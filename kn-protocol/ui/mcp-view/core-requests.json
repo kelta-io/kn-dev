@@ -2368,6 +2368,39 @@
       ]
     ]
   ],
+  "keys/kn.report-ask.json": [
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
+    [],
+    [
+      [
+        "/api/gates",
+        [
+          [
+            "filter[name][eq]",
+            "x"
+          ],
+          [
+            "page[number]",
+            "1"
+          ],
+          [
+            "page[size]",
+            "20"
+          ],
+          [
+            "fields[gates]",
+            "name"
+          ]
+        ]
+      ]
+    ]
+  ],
   "keys/kn.report-page.json": [
     [],
     [
@@ -4706,6 +4739,10 @@
     ],
     [
       [
+        "/api/report-options",
+        []
+      ],
+      [
         "/api/report-runs",
         [
           [
@@ -4741,6 +4778,10 @@
       ]
     ],
     [
+      [
+        "/api/report-options",
+        []
+      ],
       [
         "/api/report-runs",
         [
@@ -9954,6 +9995,16 @@
     ],
     []
   ],
+  "models/kn.report-ask.json": [
+    [
+      [
+        "/api/report-options",
+        []
+      ]
+    ],
+    [],
+    []
+  ],
   "models/kn.report-page.compact.json": [
     [
       [
@@ -9962,6 +10013,10 @@
       ]
     ],
     [
+      [
+        "/api/report-options",
+        []
+      ],
       [
         "/api/report-runs",
         [
@@ -9990,6 +10045,35 @@
     [],
     []
   ],
+  "models/kn.report-page.draft-questions.json": [
+    [
+      [
+        "/api/report-drafts/d1",
+        []
+      ]
+    ],
+    [],
+    []
+  ],
+  "models/kn.report-page.draft.json": [
+    [
+      [
+        "/api/report-drafts/d1",
+        []
+      ]
+    ],
+    [],
+    [
+      [
+        "/api/report-drafts/d1",
+        []
+      ]
+    ],
+    [],
+    [],
+    [],
+    []
+  ],
   "models/kn.report-page.json": [
     [
       [
@@ -9998,6 +10082,10 @@
       ]
     ],
     [
+      [
+        "/api/report-options",
+        []
+      ],
       [
         "/api/report-runs",
         [
@@ -10058,6 +10146,10 @@
     ],
     [
       [
+        "/api/report-options",
+        []
+      ],
+      [
         "/api/report-runs",
         [
           [
@@ -10106,6 +10198,10 @@
       ]
     ],
     [
+      [
+        "/api/report-options",
+        []
+      ],
       [
         "/api/report-runs",
         [
@@ -10158,6 +10254,64 @@
         ]
       ]
     ],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    []
+  ],
+  "models/kn.report-page.summary.json": [
+    [
+      [
+        "/api/reports/rpt1",
+        []
+      ]
+    ],
+    [
+      [
+        "/api/report-options",
+        []
+      ],
+      [
+        "/api/report-runs",
+        [
+          [
+            "filter[report][eq]",
+            "rpt1"
+          ],
+          [
+            "filter[mode][eq]",
+            "background"
+          ],
+          [
+            "sort",
+            "-createdAt"
+          ],
+          [
+            "page[size]",
+            "1"
+          ]
+        ]
+      ]
+    ],
+    [],
+    [],
+    [
+      [
+        "/api/report-summaries/sum1",
+        []
+      ]
+    ],
+    [],
+    [
+      [
+        "/api/report-summaries/sum1",
+        []
+      ]
+    ],
+    [],
     [],
     [],
     [],

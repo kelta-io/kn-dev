@@ -2,8 +2,10 @@
  * The View's `Host` (kn-dev spec p8/08 R11; a security path): which of the core's effects reaches
  * which host capability. Every member of `@kn/ui-core`'s `Host` is here or deliberately absent:
  *
- * - `http` is `tools/call view_request` (R13), `GET` only. A non-`GET` effect is answered here
- *   with `403 VIEW_REQUEST_REFUSED` (`write-tier`) and never sent.
+ * - `http` is `tools/call view_request` (R13): a `GET`, or one of the two `POST`s that run a report
+ *   and change no data (`COMPUTATIONS`, kn-dev spec p11/03 R8), by its exact path and with the
+ *   members it may carry. Any other effect is answered here with `403 VIEW_REQUEST_REFUSED`
+ *   (`write-tier`) and never sent.
  * - `openExternal` is `ui/open-link` with the URL the core and `execute` already checked.
  * - `navigate` opens the workspace (kn-dev spec p8/10 R18): an admin-written page's route, by
  *   name, as `{workspace.origin}/{workspace.slug}{path}` with each `:param` filled and encoded once,
@@ -33,6 +35,40 @@ export const RELAY_TOOL = 'view_request';
 /** The first open's reads in one call (kn-dev spec p8/37 R16). */
 export const OPEN_TOOL = 'view_open';
 const VIEW_TOOLS: readonly unknown[] = [RELAY_TOOL, OPEN_TOOL];
+
+/**
+ * The two `POST`s the View sends (kn-dev spec p11/03 R8): a report's preview and its run. kn-mcp's
+ * relay and the shared core's `read_only.rs` name the same two (kn-mcp's `computations_agree`).
+ */
+export const COMPUTATIONS: readonly string[] = ['/api/report-previews', '/api/report-runs'];
+/** The attributes both may carry, `mode` only as `live`; never `summary` (R30). */
+const COMPUTE_ATTRIBUTES: readonly string[] = ['parameters', 'timeZone', 'datasets', 'mode'];
+
+/** Whether `value` is an object whose members are all in `names`. */
+function holdsOnly(value: unknown, names: readonly string[]): value is Record<string, unknown> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.keys(value).every((name) => names.includes(name))
+  );
+}
+
+/** Whether `effect` is one of the two computations, with a document it may carry. */
+export function computes(effect: HttpEffect): boolean {
+  if (effect.method !== 'POST' || !COMPUTATIONS.includes(effect.path) || effect.query.length > 0) return false;
+  const { body } = effect;
+  if (!holdsOnly(body, ['data']) || !holdsOnly(body.data, ['type', 'attributes', 'relationships'])) return false;
+  const { type, attributes = {}, relationships = {} } = body.data;
+  // A run names its saved report, a preview holds its definition.
+  const runs = effect.path === '/api/report-runs';
+  return (
+    type === (runs ? 'report-runs' : 'report-previews') &&
+    holdsOnly(attributes, runs ? COMPUTE_ATTRIBUTES : [...COMPUTE_ATTRIBUTES, 'definition']) &&
+    (attributes.mode === undefined || attributes.mode === 'live') &&
+    holdsOnly(relationships, runs ? ['report'] : [])
+  );
+}
 
 /** The requests the View sends to the host. */
 export const VIEW_REQUESTS: readonly string[] = ['ui/initialize', 'tools/call', 'ui/open-link'];
@@ -175,6 +211,7 @@ function toolErrorAnswer(structured: unknown): AnswerResult {
 /** The `view_request` arguments of an `http` effect (`view-result.v1` `$defs/relayInput`). */
 export function relayArguments(effect: HttpEffect): Record<string, unknown> {
   const query = effect.query as unknown as readonly (readonly [string, string])[];
+  if (effect.method === 'POST') return { method: 'POST', path: effect.path, body: effect.body };
   return {
     method: 'GET',
     path: effect.path,
@@ -208,7 +245,7 @@ function busyError(error: unknown): number | null | undefined {
   return busy ? retryAfterMs(data.retryAfter) : undefined;
 }
 
-/** One `GET` through `view_request`, as the core's answer. */
+/** One request through `view_request`, as the core's answer. */
 async function relay(bridge: Bridge, effect: HttpEffect, signal: AbortSignal): Promise<Relayed> {
   let result: unknown;
   try {
@@ -252,6 +289,13 @@ export type Primed = Map<string, AnswerResult>;
 /** What makes two `GET`s one read: the path and the ordered query. */
 function readKey(path: unknown, query: unknown): string {
   return JSON.stringify([path, query]);
+}
+
+/** What makes two requests one: a computation's document too. */
+function requestKey(effect: HttpEffect): string {
+  return effect.method === 'POST'
+    ? JSON.stringify(['POST', effect.path, effect.body])
+    : readKey(effect.path, effect.query);
 }
 
 /** How much longer than `view-open-wait-ms` the View waits for its `view_open` (R19b). */
@@ -399,10 +443,10 @@ export class RelayGate {
     return this.inFlight;
   }
 
-  /** One `GET` through the gate, as the core's answer. */
+  /** One `GET` or computation through the gate, as the core's answer. */
   relay(effect: HttpEffect, signal: AbortSignal): Promise<AnswerResult> {
     if (signal.aborted) return Promise.resolve({ failure: 'cancelled' });
-    const key = readKey(effect.path, effect.query);
+    const key = requestKey(effect);
     const joined = this.pending.get(key);
     if (joined !== undefined) return cancellable(joined, signal);
     return new Promise((resolve) => {
@@ -535,7 +579,7 @@ export function createViewHost(bridge: Bridge, ui: ViewUi, links?: ViewLinks, ga
   const relays = gate ?? new RelayGate(bridge);
   return {
     async http(effect, signal) {
-      if (effect.method !== 'GET') {
+      if (effect.method !== 'GET' && !computes(effect)) {
         return { status: 403, headers: {}, body: refusedWrite() } as unknown as AnswerResult;
       }
       return relays.relay(effect, signal);

@@ -103,6 +103,11 @@
               ],
               "default": "live",
               "description": "`background`: queue it, for a report that needs more time than a page waits."
+            },
+            "summary": {
+              "type": "boolean",
+              "default": false,
+              "description": "Also ask for the report's summary, when it has one (kn-dev spec p11/03 R30). `live` only, for a signed-in person."
             }
           }
         },
@@ -427,6 +432,44 @@
                   "type": "object"
                 }
               }
+            },
+            "summary": {
+              "type": "object",
+              "properties": {
+                "data": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "report-summaries"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "meta": {
+                          "type": "object"
+                        }
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "links": {
+                  "type": "object"
+                },
+                "meta": {
+                  "type": "object"
+                }
+              },
+              "description": "The summary being written for this run, or one that already says it (kn-dev spec p11/03 R37). Absent: there is none."
             }
           }
         },

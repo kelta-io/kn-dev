@@ -25,8 +25,10 @@ core-views.workspace = true
 futures.workspace = true
 jiff.workspace = true
 rust_decimal.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+core-llm.workspace = true
 core-reporting = { path = ".", features = ["testing"] }

@@ -816,3 +816,74 @@ fn selection_and_export_are_inert() {
     assert_eq!(io.save(1, &file, cont()), None);
     assert!(io.save(2, &file, cont()).is_some());
 }
+
+/// Kn-dev spec p11/03 R8: the two computations leave a read-only session, by their exact paths, and
+/// nothing beside them.
+#[test]
+fn only_the_two_computations_leave_as_a_post() {
+    let mut io = Io::default();
+    io.read_only.insert(1);
+    let sent = |request: Request| {
+        let mut request = Some(request);
+        !io.refuses(1, &request.take().expect("a request"))
+    };
+    for path in super::COMPUTATIONS {
+        assert!(sent(Request::post(path, json!({}), 1000)), "{path}");
+        let mut other = Request::post(path, json!({}), 1000);
+        other.method = "PATCH";
+        assert!(!sent(other), "PATCH {path}");
+        let mut asked = Request::post(path, json!({}), 1000);
+        asked.query.push(("a".to_owned(), "b".to_owned()));
+        assert!(!sent(asked), "{path} with a query");
+    }
+    for path in [
+        "/api/report-runs/",
+        "/api/report-runs/r1",
+        "/api/report-runs?mode=background",
+        "/api/report-previews/../reports",
+        "/api/Report-Runs",
+        "/api/report-drills",
+        "/api/report-drivers",
+        "/api/report-drafts",
+        "/api/reports",
+    ] {
+        assert!(!sent(Request::post(path, json!({}), 1000)), "{path}");
+    }
+}
+
+/// Kn-dev spec p11/03 R8: the core's guard, kn-mcp's relay, the view app's host and core's
+/// computations name the same two paths.
+#[test]
+fn computations_agree() {
+    let named = |file: &str, after: &str| -> std::collections::BTreeSet<String> {
+        let path = format!("{}/../../../{file}", env!("CARGO_MANIFEST_DIR"));
+        let source = std::fs::read_to_string(&path).expect("the source");
+        let (_, rest) = source
+            .split_once(after)
+            .unwrap_or_else(|| panic!("no {after} in {file}"));
+        let (list, _) = rest.split_once("];").expect("the list's end");
+        list.split(['"', '\''])
+            .filter(|part| part.starts_with("/api/"))
+            .map(str::to_owned)
+            .collect()
+    };
+    let own: std::collections::BTreeSet<String> = super::COMPUTATIONS.map(str::to_owned).into();
+    assert_eq!(
+        named(
+            "kn-mcp/crates/kn-mcp/src/view.rs",
+            "pub const COMPUTATIONS: [(&str, &str); 2] = ["
+        ),
+        own
+    );
+    assert_eq!(
+        named(
+            "kn-sdk-web/packages/mcp-view/src/host.ts",
+            "export const COMPUTATIONS: readonly string[] = ["
+        ),
+        own
+    );
+    assert!(own.is_subset(&named(
+        "kn-core/crates/core-authz/src/delegated.rs",
+        "pub const COMPUTE_ONLY: &[&str] = &["
+    )));
+}

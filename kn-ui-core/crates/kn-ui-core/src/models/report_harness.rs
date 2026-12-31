@@ -60,6 +60,9 @@ pub(crate) fn manifest() -> Value {
         "messages": serde_json::from_str::<Value>(MESSAGES).expect("the messages"),
         "routes": [
             route("core.app.report", "/app/reports/:id", "kn.report-page"),
+            json!({"name": "core.app.report-draft", "area": "app", "path": "/app/report-drafts/:id",
+                "permissions": [], "target": {"kind": "component", "ref": "kn.report-page",
+                    "params": {"draft": {"$route": "id"}}}}),
             route("core.app.reports", "/app/reports", "x"),
             route("core.app.records", "/app/o/:collection", "kn.record-list"),
             route("core.app.record", "/app/o/:collection/:id", "kn.record-detail"),
@@ -180,14 +183,22 @@ pub(crate) fn server(actions: &[&str]) -> Server {
 }
 
 pub(crate) fn open(server: Server, query: Value, size: &str) -> Page {
+    open_as(
+        server,
+        json!({"kind": "open", "sizeClass": size,
+            "target": {"reportPage": {"id": "rpt1"}, "query": query}}),
+    )
+}
+
+/// Opens what `input` names.
+pub(crate) fn open_as(server: Server, input: Value) -> Page {
     let mut page = Page {
         core: UiCore::new(&catalog(), manifest(), context()),
         server,
         effects: Vec::new(),
         inputs: Vec::new(),
     };
-    page.send(json!({"kind": "open", "sizeClass": size,
-        "target": {"reportPage": {"id": "rpt1"}, "query": query}}));
+    page.send(input);
     page
 }
 

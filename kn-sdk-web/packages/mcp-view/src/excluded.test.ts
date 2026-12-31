@@ -8,4 +8,9 @@ describe('the excluded blocks', () => {
     expect(Object.keys(EXCLUDED)).toContain('kn.record-composer');
     expect(JSON.stringify(catalog)).not.toContain('"kn.record-composer"');
   });
+
+  // Kn-dev spec p11/03 R6: `show_report` draws them.
+  it('a report is drawn', () => {
+    for (const key of ['kn.report-page', 'kn.pivot']) expect(Object.keys(EXCLUDED)).not.toContain(key);
+  });
 });

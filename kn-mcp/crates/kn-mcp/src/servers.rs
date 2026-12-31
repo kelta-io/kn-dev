@@ -63,6 +63,7 @@ pub const ADDRESSES: &[(&str, &[Address])] = &[
     (automation::LIST_APPROVALS, USER),
     (automation::SEARCH, BOTH),
     (reports::DESCRIBE_REPORT_FORMAT, USER),
+    (reports::SHOW_REPORT, USER),
     ("get_me", BOTH),
     ("get_my_permissions", BOTH),
 ];

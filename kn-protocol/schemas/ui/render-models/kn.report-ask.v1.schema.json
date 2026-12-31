@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.report-ask.v1.schema.json",
+  "title": "kn.report-ask render model v1",
+  "description": "The `model` of a `kn.report-ask` node (kn-dev spec p11/03 R40, R42): the question that becomes a draft report. Both members are `null` when the reader cannot ask and has nothing to set: the renderer then draws nothing. Events: `question {value}`, `ask`.",
+  "type": "object",
+  "required": [
+    "ask",
+    "setup"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "ask": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "kn.report-page.v1.schema.json#/$defs/ask"
+        }
+      ]
+    },
+    "setup": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "What is still to set, for a reader who may set it."
+    }
+  }
+}

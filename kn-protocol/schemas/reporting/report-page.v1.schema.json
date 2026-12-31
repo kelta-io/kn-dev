@@ -165,6 +165,10 @@
           "delete"
         ]
       }
+    },
+    "summary": {
+      "type": "boolean",
+      "description": "The report asks for a summary (kn-dev spec p11/03 R29): run it with `summary: true` when `report-options` says summaries work. Absent is false."
     }
   }
 }

@@ -778,6 +778,227 @@
       "exposure": "admin"
     },
     {
+      "key": "reports.ai.drafts",
+      "label": "Ask for a report in words",
+      "description": "Whether people may ask for a report in their own words. The question and the names of the fields they may open go to the model of `reports.ai.model`; never a record or a figure (kn-dev spec p11/03 R15).",
+      "category": "reports",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": false,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_LLM_MODELS",
+      "guard": true
+    },
+    {
+      "key": "reports.ai.summaries",
+      "label": "Summaries of reports",
+      "description": "Whether a report's page may carry a few sentences about its figures. Totals and the largest groups go to the model of `reports.ai.model`; never a record (kn-dev spec p11/03 R15).",
+      "category": "reports",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": false,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_LLM_MODELS",
+      "guard": true
+    },
+    {
+      "key": "reports.ai.model",
+      "label": "Model for reports",
+      "description": "The active model that drafts reports and writes their summaries, by its name. It cannot be deleted while it is named here (kn-dev spec p11/03 R15).",
+      "category": "reports",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 40,
+        "pattern": "^[a-z][a-z0-9-]{0,39}$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_LLM_MODELS",
+      "guard": true
+    },
+    {
+      "key": "reports.ai.leave-out-personal",
+      "label": "Keep personal fields from the model",
+      "description": "Leaves fields classified `pii` or `sensitive`, and people, out of what a model is told about reports: their names are not sent, and a group of them is a number (kn-dev spec p11/03 R16).",
+      "category": "reports",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_LLM_MODELS",
+      "guard": true
+    },
+    {
+      "key": "reports.ai.instructions",
+      "label": "What a model should know about your reports",
+      "description": "The workspace's own words, sent with each question and summary, such as \"we call customers members\" (kn-dev spec p11/03 R14).",
+      "category": "reports",
+      "schema": {
+        "type": "string",
+        "maxLength": 2000
+      },
+      "default": "",
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_LLM_MODELS",
+      "guard": true
+    },
+    {
+      "key": "reports.ai.min-group-records",
+      "label": "Fewest records behind a figure in a summary",
+      "description": "A figure of a report goes to a model only when at least this many records made it, now and in the comparison (kn-dev spec p11/03 R17, R31). A tenant or tier value may only raise the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 1000,
+        "x-kn-check": "at-least-inherited"
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_LLM_MODELS",
+      "guard": true
+    },
+    {
+      "key": "reports.ai.max-requests-per-user-per-hour",
+      "label": "Reports asked for per person and hour",
+      "description": "The questions one person may ask, and the summaries begun for them, in an hour. One more question is `429 REPORT_AI_LIMIT`; a report past it opens without a summary (kn-dev spec p11/03 R17). A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.ai.max-attempts",
+      "label": "Tries for one question",
+      "description": "The answers a model may give to one question before it counts as not understood (kn-dev spec p11/03 R17, R24). A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 3,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.ai.max-seconds",
+      "label": "Longest wait for a model",
+      "description": "The seconds one question or one summary may take, without the wait for the workspace's calls per minute (kn-dev spec p11/03 R17). A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 600,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 120,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.ai.max-catalog-bytes",
+      "label": "Most a model reads about the workspace",
+      "description": "The bytes of field names, labels and descriptions sent with a question. A workspace with more has its collections chosen first, in a call of its own (kn-dev spec p11/03 R17, R22). A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 4096,
+        "maximum": 524288,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 65536,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.ai.max-facts",
+      "label": "Most figures in a summary's request",
+      "description": "The most figures of a report a model is told for a summary (kn-dev spec p11/03 R17, R31). A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 120,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.ai.retention-hours",
+      "label": "Hours a question or a summary is kept",
+      "description": "How long a question with its answer, and a summary, are kept, encrypted, for the person they belong to (kn-dev spec p11/03 R17, R27, R37). A tenant or tier value may only lower the inherited one.",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 168,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 24,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "calendar.week-start",
       "label": "First day of the week",
       "description": "The ISO weekday a week starts on (1 = Monday, 7 = Sunday): week time buckets of an aggregate and the date range input's weekly presets both start on it.",

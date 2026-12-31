@@ -60,9 +60,35 @@ pub(crate) struct Param {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Unusable;
 
+/// What a report's page was opened from (kn-dev specs p11/02 R34, p11/03 R7, R41).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Origin {
+    /// The saved report `id`.
+    Saved,
+    /// The caller's draft `id`, which the model writes and the caller changes and saves.
+    Draft,
+    /// A page the host was given with its report or its definition: nothing of it is read.
+    Given,
+}
+
 /// The open report of a session.
 pub(crate) struct ReportState {
+    pub(crate) origin: Origin,
+    /// The saved report's or the draft's; empty for a given definition.
     pub(crate) id: String,
+    /// The definition the page runs when it names no saved report.
+    pub(crate) definition: Option<Value>,
+    /// The values a given page starts with, by parameter.
+    pub(crate) first: Map<String, Value>,
+    /// What `report-options` says the caller can do; none until it answered.
+    pub(crate) options: Option<Value>,
+    /// Whether the last run also asked for the summary.
+    pub(crate) summarized: bool,
+    /// The saved report a draft changes: `None` until it answered, null when it is not the
+    /// caller's to change.
+    pub(crate) base: Option<Value>,
+    /// The draft as it ended, to open with its page in place of this one.
+    pub(crate) next: Option<Value>,
     /// The `reports` resource as last read.
     pub(crate) resource: Value,
     /// The page node.
@@ -109,6 +135,27 @@ impl ReportState {
 
     pub(crate) fn text(&self, name: &str) -> Option<&str> {
         str_of(&self.resource["attributes"], name).filter(|text| !text.is_empty())
+    }
+
+    /// The report as a request names it: the definition the page runs, or the saved report.
+    pub(crate) fn named(&self) -> (Option<Value>, Value) {
+        match &self.definition {
+            Some(definition) => (Some(definition.clone()), empty_object()),
+            None => (
+                None,
+                object([(
+                    "report",
+                    crate::models::report_page::linkage("reports", &self.id),
+                )]),
+            ),
+        }
+    }
+
+    /// Whether `report-options` says the caller may use `name` (`ask`, `summaries`).
+    pub(crate) fn offers(&self, name: &str) -> bool {
+        self.options
+            .as_ref()
+            .is_some_and(|options| options[name] == true)
     }
 
     /// The dataset of the result by its key.
@@ -668,7 +715,14 @@ pub(crate) fn open(
         ("actions", empty_object()),
     ]);
     let state = ReportState {
+        origin: Origin::Saved,
         id: str_of(resource, "id")?.to_owned(),
+        definition: None,
+        first: Map::new(),
+        options: None,
+        summarized: false,
+        base: None,
+        next: None,
         resource: resource.clone(),
         node,
         params,
@@ -682,6 +736,30 @@ pub(crate) fn open(
         opened: BTreeMap::new(),
     };
     Some((definition, state))
+}
+
+/// [`open`] for a page the host was given with its report's id or its definition (kn-dev spec p11/03
+/// R7): nothing of it is read, and it starts with the values it came with.
+pub(crate) fn given(
+    given: &Value,
+    catalog: &BTreeMap<String, Value>,
+    env: &Env<'_>,
+) -> Option<(Value, ReportState)> {
+    let definition = given.get("definition").filter(|one| one.is_object());
+    let id = str_of(given, "id").filter(|id| !id.is_empty());
+    if id.is_some() == definition.is_some() {
+        return None;
+    }
+    let resource = object([
+        ("type", Value::from("reports")),
+        ("id", Value::from(id.unwrap_or_default())),
+        ("attributes", object([("page", given["page"].clone())])),
+    ]);
+    let (view, mut report) = open(&resource, catalog, env)?;
+    report.origin = Origin::Given;
+    report.definition = definition.cloned();
+    report.first = given["parameters"].as_object().cloned().unwrap_or_default();
+    Some((view, report))
 }
 
 // ---- a result's texts ----
@@ -970,7 +1048,9 @@ pub(crate) fn said(controller: &Controller, env: &Env<'_>, sources: &[String]) -
         Some("timedOut") => {
             return Some(stopped(
                 message(env, "blocks.report.stopped.timedOut", &[]),
-                (!env.read_only).then(|| message(env, "blocks.report.background", &[])),
+                // Only a saved report runs in the background.
+                (!env.read_only && report.definition.is_none())
+                    .then(|| message(env, "blocks.report.background", &[])),
             ));
         }
         status => {

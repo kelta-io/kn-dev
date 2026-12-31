@@ -151,6 +151,8 @@ enum ComponentViews {
         },
         // Kn-dev spec p11/02 R34-R40: a saved report's page and its pivot (ReportViews, PivotViews).
         "kn.pivot": entry { node, session in PivotNode(node: node, session: session) },
+        // Kn-dev spec p11/03 R40: the library's question (ReportAskViews).
+        "kn.report-ask": entry { node, session in ReportAskNode(node: node, session: session) },
         "kn.report-page": entry { node, session in ReportPageNode(node: node, session: session) },
         "kn.tag-input": entry { node, session in TagInputNode(node: node, session: session) },
         "kn.property-list": entry { node, session in
@@ -213,7 +215,9 @@ enum ComponentViews {
         #endif
         case "kn.report-page":
             // At compact the inputs are in the sheet; a page with no parameters has none.
-            return (model?["compact"]?.bool == true ? [] : node.children("parameters")) + node.children()
+            // A draft with no report yet has a line in the body's place (kn-dev spec p11/03 R41).
+            let body = model?["draft"]?["empty"]?.string == nil ? node.children() : []
+            return (model?["compact"]?.bool == true ? [] : node.children("parameters")) + body
         case "kn.tab":
             return model == nil || model?["selected"]?.bool == true ? node.children() : []
         case "kn.record-form":

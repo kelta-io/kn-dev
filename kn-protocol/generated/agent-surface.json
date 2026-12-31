@@ -2892,11 +2892,53 @@
       "area": "core/reports",
       "server": "/{tenantSlug}",
       "method": "POST",
+      "path": "/api/report-drafts",
+      "operationId": "createReportDraft",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/03 R19: an assistant has a model of its own; it calls preview_report."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-drafts/{id}",
+      "operationId": "getReportDraft",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/03 R19: a draft is for the person who asked."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/report-drafts/{id}",
+      "operationId": "cancelReportDraft",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/03 R19: a draft is for the person who asked."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "POST",
       "path": "/api/report-drills",
       "operationId": "drillReport",
       "expose": "tool",
       "tier": "read",
       "detail": "The records behind one figure of a report, as you.",
+      "gate": "none",
+      "toolset": "reports"
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-drivers",
+      "operationId": "explainReportChange",
+      "expose": "tool",
+      "tier": "read",
+      "detail": "What moved one figure of a report, as you.",
       "gate": "none",
       "toolset": "reports"
     },
@@ -2913,6 +2955,16 @@
         "system": "SHARE_REPORTS"
       },
       "toolset": "reports"
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-options",
+      "operationId": "getReportOptions",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/03 R18: an assistant writes reports itself, and it asks for no summary."
     },
     {
       "area": "core/reports",
@@ -3003,6 +3055,29 @@
         "system": "SHARE_REPORTS"
       },
       "toolset": "reports"
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-sources/{collection}",
+      "operationId": "getReportSource",
+      "expose": "tool",
+      "tier": "read",
+      "detail": "One collection as a report may use it: fields, choices, metrics. No tool of its own: describe_report_format answers it.",
+      "gate": {
+        "system": "CREATE_REPORTS"
+      }
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-summaries/{id}",
+      "operationId": "getReportSummary",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/03 R30: a summary is for the page; an assistant has the figures."
     },
     {
       "area": "core/reports",

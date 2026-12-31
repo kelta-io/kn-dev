@@ -171,7 +171,7 @@ struct Table<'a> {
 }
 
 /// The function's name in a definition.
-fn name_of(function: Function) -> &'static str {
+pub(crate) fn name_of(function: Function) -> &'static str {
     match function {
         Function::Count => "count",
         Function::CountDistinct => "countDistinct",
@@ -181,6 +181,44 @@ fn name_of(function: Function) -> &'static str {
         Function::Max => "max",
         Function::Median => "median",
         Function::Percentile(_) => "percentile",
+    }
+}
+
+/// The field `found` as a client prints it, under its own label.
+pub(crate) fn shown(key: &str, found: &Found) -> Shown {
+    let node = found.field.name == core_model::tree::ORG_NODE_FIELD;
+    Shown {
+        key: key.to_owned(),
+        label: found.label.clone(),
+        kind: found.kind,
+        format: None,
+        target: found
+            .target
+            .clone()
+            .or_else(|| found.definition()?.target().filter(|_| node).map(str::to_owned)),
+        source: Some((found.collection.name().to_owned(), found.field.name.clone())),
+    }
+}
+
+/// The key that groups by `found`, its references followed in `parts`.
+pub(crate) fn sound_key(
+    asking: &Asking<'_>,
+    parts: &mut Parts,
+    found: &Found,
+    shown: Shown,
+    cut: Option<Cut>,
+) -> sound::Key {
+    let column = parts.column(asking, found);
+    let follows = parts.itself(asking, found, column.part);
+    sound::Key {
+        shown,
+        sql: SqlKey {
+            column,
+            follows,
+            bins: None,
+            options: found.options(),
+        },
+        cut,
     }
 }
 
@@ -445,17 +483,10 @@ impl Checker<'_> {
     // --- keys and values -----------------------------------------------------------------------
 
     fn shown(&self, key: &str, label: Option<&Label>, format: Option<&Value>, found: &Found) -> Shown {
-        let node = found.field.name == core_model::tree::ORG_NODE_FIELD;
         Shown {
-            key: key.to_owned(),
             label: self.label(label, &found.label),
-            kind: found.kind,
             format: format.cloned(),
-            target: found
-                .target
-                .clone()
-                .or_else(|| found.definition()?.target().filter(|_| node).map(str::to_owned)),
-            source: Some((found.collection.name().to_owned(), found.field.name.clone())),
+            ..shown(key, found)
         }
     }
 
@@ -487,21 +518,9 @@ impl Checker<'_> {
                     continue;
                 }
             };
-            let column = table.parts.column(self.asking, &found);
-            let follows = table.parts.itself(self.asking, &found, column.part);
-            out.push((
-                sound::Key {
-                    shown: self.shown(&key.key, key.label.as_ref(), key.format.as_ref(), &found),
-                    sql: SqlKey {
-                        column,
-                        follows,
-                        bins: None,
-                        options: found.options(),
-                    },
-                    cut,
-                },
-                key.field.clone(),
-            ));
+            let shown = self.shown(&key.key, key.label.as_ref(), key.format.as_ref(), &found);
+            let made = sound_key(self.asking, &mut table.parts, &found, shown, cut);
+            out.push((made, key.field.clone()));
         }
         out
     }

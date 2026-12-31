@@ -4,7 +4,9 @@
  * `bundle: setup` is the view app's catalog (`catalog.ts`). kn-ui-core's
  * `models::tests::only_excluded_blocks_write_or_use_ports` keeps the list honest from the core's
  * side: in a read-only session (kn-dev spec p8/10 R14), a block left in the catalog sends only
- * `GET`s and asks no port.
+ * `GET`s and asks no port. `kn.report-page` and `kn.pivot` are drawn for `show_report` (kn-dev spec
+ * p11/03 R6): a read-only session runs the report, the two `POST`s of `host.ts`' `COMPUTATIONS`, and
+ * offers nothing that writes. A written view may place neither (kn-mcp's checker).
  */
 export const EXCLUDED: Readonly<Record<string, string>> = {
   // A port the View does not offer.
@@ -21,6 +23,7 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   'kn.inbox': 'writes /api/notifications and /api/notify/inbox-reads',
   'kn.favorite-toggle': 'writes /api/me/ui-menus',
   'kn.menu-tree': 'writes /api/ui-menus/{id}',
+  'kn.report-ask': 'creates a draft report, and asks a model the workspace pays for',
   'kn.media-review': 'moderation writes and private native Files routes',
   // A block that writes by itself, with no view action. `kn.record-detail` and `kn.record-list`
   // are drawn: the View's read-only session (kn-dev spec p8/10 R14, R16; p8/17 R17) turns their
@@ -28,9 +31,6 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   // locally.
   'kn.stage-path': 'moves a record with PATCH',
   'kn.tree': 'reparents records with PATCH',
-  'kn.report-page': 'writes reports and shares',
-  // Drawn only in a saved report's page (kn-dev spec p11/02 R41), which the View does not open.
-  'kn.pivot': "placed only in a report's layout",
   // An embedded document.
   'kn.html-document': 'content Kelta does not draw itself',
 };

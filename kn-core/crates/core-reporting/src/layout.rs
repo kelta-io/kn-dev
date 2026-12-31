@@ -829,5 +829,201 @@ fn made(place: usize, dataset: &model::Dataset, sound: Option<&sound::Dataset>) 
     }
 }
 
+// ---- a changed report -------------------------------------------------------------------------
+
+/// A layout as a model writes it, with what it need not say filled in: the kind and version of
+/// each block, and an id that is free.
+pub(crate) fn completed(layout: &mut Value) {
+    fn walk(nodes: &mut Value, taken: &mut BTreeSet<String>) {
+        for node in nodes
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_object_mut)
+        {
+            node.entry("kind").or_insert_with(|| json!("component"));
+            let kind = node.get("type").and_then(Value::as_str).unwrap_or_default().to_owned();
+            node.insert("componentVersion".into(), json!(version(&kind)));
+            if node
+                .get("id")
+                .and_then(Value::as_str)
+                .is_none_or(|id| !taken.insert(id.to_owned()))
+            {
+                node.insert("id".into(), json!(free(taken, "block")));
+            }
+            node.entry("props").or_insert_with(|| json!({}));
+            let slots = node.get_mut("slots").and_then(Value::as_object_mut);
+            slots
+                .into_iter()
+                .flat_map(Map::values_mut)
+                .for_each(|nodes| walk(nodes, taken));
+        }
+    }
+    walk(&mut layout["nodes"], &mut BTreeSet::new());
+}
+
+/// An id with `start` that no block has yet.
+fn free(taken: &mut BTreeSet<String>, start: &str) -> String {
+    let id = (1..)
+        .map(|n| format!("{start}-{n}"))
+        .find(|id| !taken.contains(id))
+        .unwrap_or_default();
+    taken.insert(id.clone());
+    id
+}
+
+/// The blocks a dataset gets with no layout, as a definition writes them.
+fn default_blocks(
+    place: usize,
+    definition: &Definition,
+    sound: &[sound::Dataset],
+    taken: &mut BTreeSet<String>,
+) -> Vec<Value> {
+    fn walk(node: &mut Value, source: &str, key: &str, taken: &mut BTreeSet<String>) {
+        if let Some(node) = node.as_object_mut() {
+            node.remove("events");
+            node.insert("id".into(), json!(free(taken, "block")));
+            if let Some(props) = node.get_mut("props") {
+                named(props, source, key);
+            }
+            let slots = node.get_mut("slots").and_then(Value::as_object_mut);
+            let nodes = slots
+                .into_iter()
+                .flat_map(Map::values_mut)
+                .filter_map(Value::as_array_mut);
+            nodes.flatten().for_each(|node| walk(node, source, key, taken));
+        }
+    }
+    fn named(value: &mut Value, source: &str, key: &str) {
+        match value {
+            Value::Object(map) => {
+                for (name, member) in map {
+                    if matches!(name.as_str(), "source" | "$source") && *member == source {
+                        *member = json!(key);
+                    } else {
+                        named(member, source, key);
+                    }
+                }
+            }
+            Value::Array(items) => items.iter_mut().for_each(|item| named(item, source, key)),
+            _ => {}
+        }
+    }
+    let Some(dataset) = definition.datasets.get(place) else {
+        return Vec::new();
+    };
+    let mut nodes = made(place, dataset, sound.get(place));
+    let source = source_name(place);
+    nodes
+        .iter_mut()
+        .for_each(|node| walk(node, &source, &dataset.key, taken));
+    nodes
+}
+
+/// The layout of a changed report (kn-dev spec p11/03 R26): `before`'s, where the blocks of a
+/// dataset of `remade` give way to the plain ones, in place, and those of a dataset that is gone
+/// go. A dataset of `added` gets the plain blocks at the end.
+pub(crate) fn changed(
+    before: &Value,
+    definition: &Definition,
+    sound: &[sound::Dataset],
+    remade: &BTreeSet<String>,
+    added: &BTreeSet<String>,
+) -> Value {
+    struct Work<'a> {
+        definition: &'a Definition,
+        sound: &'a [sound::Dataset],
+        remade: &'a BTreeSet<String>,
+        taken: BTreeSet<String>,
+        done: BTreeSet<usize>,
+    }
+    fn uses(value: &Value, out: &mut BTreeSet<String>) {
+        match value {
+            Value::Object(map) => {
+                for (name, member) in map {
+                    match member.as_str() {
+                        Some(key) if matches!(name.as_str(), "source" | "$source") => {
+                            out.insert(key.to_owned());
+                        }
+                        _ => uses(member, out),
+                    }
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|item| uses(item, out)),
+            _ => {}
+        }
+    }
+    fn ids(nodes: &Value, out: &mut BTreeSet<String>) {
+        for node in nodes.as_array().into_iter().flatten() {
+            out.extend(node["id"].as_str().map(str::to_owned));
+            let slots = node.get("slots").and_then(Value::as_object);
+            slots
+                .into_iter()
+                .flat_map(Map::values)
+                .for_each(|nodes| ids(nodes, out));
+        }
+    }
+    impl Work<'_> {
+        fn blocks(&mut self, key: &str) -> Vec<Value> {
+            match self.definition.datasets.iter().position(|own| own.key == key) {
+                Some(place) if self.done.insert(place) => {
+                    default_blocks(place, self.definition, self.sound, &mut self.taken)
+                }
+                _ => Vec::new(),
+            }
+        }
+
+        fn node(&mut self, node: &Value) -> Vec<Value> {
+            let mut used = BTreeSet::new();
+            uses(&node["props"], &mut used);
+            let known = |key: &String| self.definition.datasets.iter().any(|own| own.key == *key);
+            if let Some(key) = used
+                .iter()
+                .find(|key| !known(key) || self.remade.contains(*key))
+                .cloned()
+            {
+                return self.blocks(&key);
+            }
+            let mut node = node.clone();
+            let Some(slots) = node.get_mut("slots").and_then(Value::as_object_mut) else {
+                return vec![node];
+            };
+            let full = slots
+                .values()
+                .any(|nodes| nodes.as_array().is_some_and(|nodes| !nodes.is_empty()));
+            for nodes in slots.values_mut() {
+                *nodes = nodes
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .flat_map(|node| self.node(node))
+                    .collect();
+            }
+            let left = slots
+                .values()
+                .any(|nodes| nodes.as_array().is_some_and(|nodes| !nodes.is_empty()));
+            if full && !left { Vec::new() } else { vec![node] }
+        }
+    }
+    let mut work = Work {
+        definition,
+        sound,
+        remade,
+        taken: BTreeSet::new(),
+        done: BTreeSet::new(),
+    };
+    ids(&before["nodes"], &mut work.taken);
+    let mut nodes: Vec<Value> = before["nodes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|node| work.node(node))
+        .collect();
+    for key in added {
+        nodes.extend(work.blocks(key));
+    }
+    json!({"nodes": nodes})
+}
+
 #[cfg(test)]
 mod tests;

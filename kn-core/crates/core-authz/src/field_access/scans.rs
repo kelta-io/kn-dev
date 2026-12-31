@@ -775,6 +775,15 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/reports/rules.rs",
             "kn-core/src/reports/runs.rs",
             "kn-core/src/reports/transfers.rs",
+            // Kn-dev spec p11/03: a person's own questions and summaries (`report_draft`,
+            // `report_summary`, always with their user id, the content sealed), how often they asked,
+            // whether they are assigned at the root, the name of the report they opened and the
+            // chosen model's output limit. A record's figures are read through the report engine.
+            "kn-core/src/reports/ai.rs",
+            "kn-core/src/reports/drafting.rs",
+            "kn-core/src/reports/drafts.rs",
+            "kn-core/src/reports/summaries.rs",
+            "kn-core/src/reports/summarizing.rs",
             // Kn-dev spec p6/03: the sandbox routes and runs read the sandbox tenant's first
             // user, its edition and its inherited values; nothing is served but the row.
             "core-authz/src/sandboxes.rs",
@@ -1097,7 +1106,7 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/internal/public_media/store.rs",
             // Kn-dev spec p10/12 R12: the model call reads the prompt and the model rows it runs
             // and counts the run tree's calls; its answer is a model's text, never a record field.
-            "kn-core/src/llm/mod.rs",
+            "kn-core/src/llm/client.rs",
             // Kn-dev spec p10/12: the retention sweep of the call and recording tables of a model
             // run; it deletes by age and answers no record field.
             "kn-core/src/llm/retention.rs",

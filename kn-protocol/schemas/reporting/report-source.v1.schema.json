@@ -1,0 +1,226 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-source.v1.schema.json",
+  "title": "Report source card v1 (kn-dev spec p11/03 R3)",
+  "description": "What a report over one collection may name, for the caller: made from the same facts as `core_reporting::check`, so it never offers what the checker refuses. A field the caller may not read is not here, and nothing says so.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+    }
+  ],
+  "required": [
+    "jsonapi",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "jsonapi": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": "1.1"
+        }
+      },
+      "required": [
+        "version"
+      ]
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "report-sources"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The collection's name."
+        },
+        "attributes": {
+          "type": "object",
+          "required": [
+            "collection",
+            "label",
+            "dateFields",
+            "fields",
+            "metrics"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "collection": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "dateFields": {
+              "type": "array",
+              "description": "The paths a period may be on, the default one first.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "fields": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "path",
+                  "label",
+                  "type",
+                  "use"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "As a definition names it; `account.region` follows the reference `account`."
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "enum": [
+                      "text",
+                      "number",
+                      "money",
+                      "boolean",
+                      "date",
+                      "datetime",
+                      "picklist",
+                      "reference",
+                      "other"
+                    ]
+                  },
+                  "use": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "description": "`key`: `rows` or `columns`. `value`: what `fn` measures. `filter`: a condition. `column`: a detail column.",
+                    "items": {
+                      "enum": [
+                        "key",
+                        "value",
+                        "filter",
+                        "column"
+                      ]
+                    }
+                  },
+                  "help": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "options": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "value",
+                        "label"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "value": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "moreOptions": {
+                    "const": true,
+                    "description": "There are more options than these."
+                  },
+                  "currency": {
+                    "type": "string",
+                    "description": "`money` only: the fixed currency. Without it, group by or filter on `<path>.currency`."
+                  },
+                  "target": {
+                    "type": "string",
+                    "description": "`reference` only: the collection it points to."
+                  }
+                }
+              }
+            },
+            "metrics": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "label",
+                  "dimensions"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "synonyms": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "timeField": {
+                    "type": "string"
+                  },
+                  "dimensions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "field",
+                        "label"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "field": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    },
+    "links": {
+      "type": "object"
+    },
+    "meta": {
+      "type": "object"
+    }
+  }
+}

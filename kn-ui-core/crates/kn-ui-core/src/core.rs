@@ -88,6 +88,38 @@ fn component_page(node: Value) -> Value {
     ])
 }
 
+/// What a `reportPage` target opens.
+#[derive(Debug, Clone)]
+enum ReportTarget {
+    /// A saved report by its id.
+    Saved(String),
+    /// A draft of the caller by its id (kn-dev spec p11/03 R41).
+    Draft(String),
+    /// `{page, id | definition, parameters?}`: a page the host was given (R7).
+    Given(Value),
+}
+
+impl ReportTarget {
+    /// `{id}`, `{draft}` or `{given}`.
+    fn of(target: &Value) -> Option<Self> {
+        let named = |name: &str| {
+            str_of(target, name)
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned)
+        };
+        if let Some(id) = named("id") {
+            return Some(Self::Saved(id));
+        }
+        if let Some(draft) = named("draft") {
+            return Some(Self::Draft(draft));
+        }
+        target
+            .get("given")
+            .filter(|given| given["page"].is_object())
+            .map(|given| Self::Given(given.clone()))
+    }
+}
+
 struct Session {
     number: u64,
     view: String,
@@ -121,9 +153,9 @@ struct Session {
     /// A `recordPage` target's collection (`record_view.rs`): its definition is read, the default
     /// record page built from it and opened as a local definition. A failed read is retryable.
     record_page: Option<String>,
-    /// A `reportPage` target's report (kn-dev spec p11/02 R34): the `reports` resource is read and
+    /// A `reportPage` target's report (kn-dev specs p11/02 R34, p11/03 R7, R41): it is read and
     /// its page opened as a local definition. A failed read is retryable.
-    report_page: Option<String>,
+    report_page: Option<ReportTarget>,
     /// A create form's collection and component target (kn-dev spec p8/32 R4b): its definition
     /// is read before the form opens.
     create_form: Option<(String, Value)>,
@@ -601,15 +633,13 @@ impl UiCore {
             .map(str::to_owned);
         let report_page = target
             .get("reportPage")
-            .and_then(|page| str_of(page, "id"))
             .or_else(|| {
                 // A route row names the page as a component (kn-dev spec p11/02 R34).
                 let component = component.as_ref()?;
                 (str_of(component, "key") == Some(crate::models::report_page::KEY))
-                    .then(|| str_of(&component["props"], "id"))?
+                    .then(|| &component["props"])
             })
-            .filter(|id| !id.is_empty())
-            .map(str::to_owned);
+            .and_then(ReportTarget::of);
         if report_page.is_some() {
             component = None;
         }
@@ -826,13 +856,22 @@ impl UiCore {
     }
 
     /// A `reportPage` target's read (kn-dev spec p11/02 R34): `GET /api/reports/{id}`.
+    /// A draft is read from its own route, and a given page not at all.
     fn read_report_page(&mut self, index: usize) {
         let session = &mut self.sessions[index];
-        let Some(id) = session.report_page.as_deref() else {
-            return;
+        let path = match &session.report_page {
+            Some(ReportTarget::Saved(id)) => crate::models::report_page::report_path(id),
+            Some(ReportTarget::Draft(id)) => crate::models::report_draft::draft_path(id),
+            Some(ReportTarget::Given(given)) => {
+                let given = given.clone();
+                self.open_report(index, |catalog, env| {
+                    crate::report::given(&given, catalog, env)
+                });
+                return;
+            }
+            None => return,
         };
         session.phase = Phase::Reading;
-        let path = format!("/api/reports/{}", crate::controller::encode_component(id));
         let request = Request::get(path, Vec::new(), REQUEST_TIMEOUT_MS);
         let (number, generation) = (session.number, session.generation);
         let cont = HttpCont::RecordPage {
@@ -846,7 +885,14 @@ impl UiCore {
 
     /// The report answered: its layout and an input per parameter open as a local definition
     /// (`report.rs`), judged as a report's own.
-    fn open_report(&mut self, index: usize, resource: &Value) {
+    fn open_report(
+        &mut self,
+        index: usize,
+        open: impl FnOnce(
+            &BTreeMap<String, Value>,
+            &Env<'_>,
+        ) -> Option<(Value, crate::report::ReportState)>,
+    ) {
         let held = Held {
             read_only: self.sessions[index].read_only,
             ..Held::default()
@@ -861,7 +907,7 @@ impl UiCore {
             locale: &*self.locale,
             cells: &self.cells,
         };
-        let opened = crate::report::open(resource, &self.catalog, &shared.env_for(&held));
+        let opened = open(&self.catalog, &shared.env_for(&held));
         let admitted = opened.filter(|(definition, _)| {
             refusals(definition, "app", &self.served, &DEFAULT_LIMITS, true).is_empty()
         });
@@ -871,6 +917,43 @@ impl UiCore {
             }
             None => self.sessions[index].phase = Phase::Error,
         }
+    }
+
+    /// Opens a draft's page from its resource (kn-dev spec p11/03 R41).
+    fn open_draft(&mut self, index: usize, resource: &Value) {
+        self.open_report(index, |catalog, env| {
+            crate::models::report_draft::open(resource, catalog, env)
+        });
+    }
+
+    /// The drafts that ended while they were shown open their pages in place, with what the reader
+    /// typed meanwhile. True when one did.
+    fn drafts_ended(&mut self) -> bool {
+        let mut opened = false;
+        for index in 0..self.sessions.len() {
+            let ended = self.sessions[index]
+                .controller
+                .as_mut()
+                .and_then(|controller| {
+                    let next = controller.report.as_mut()?.next.take()?;
+                    let node = crate::models::report_page::node_of(controller)?;
+                    Some((next, crate::models::report_ask::text(controller, &node)))
+                });
+            let Some((resource, typed)) = ended else {
+                continue;
+            };
+            self.halt(index, true);
+            self.sessions[index].generation += 1;
+            self.open_draft(index, &resource);
+            if let Some(controller) = self.sessions[index].controller.as_mut()
+                && let Some(node) = crate::models::report_page::node_of(controller)
+                && !typed.is_empty()
+            {
+                crate::models::report_ask::typed(controller, &mut self.io, &node, &typed);
+            }
+            opened = true;
+        }
+        opened
     }
 
     /// A `recordPage` target's read (ops/ui-ledger R23): `GET /api/collection-definitions/{name}`
@@ -917,6 +1000,14 @@ impl UiCore {
             if matches!(reply, Reply::Failed(Failure::Cancelled)) {
                 return;
             }
+            // A draft whose content the caller may no longer see says so and takes a question.
+            if let Some(ReportTarget::Draft(id)) = &self.sessions[index].report_page
+                && crate::models::report_page::code_of(reply) == Some("REPORT_RESULT_OUTDATED")
+            {
+                let resource = crate::models::report_draft::outdated(id);
+                self.open_draft(index, &resource);
+                return;
+            }
             self.sessions[index].phase = if reply.error_status() == Some(404) {
                 Phase::NotFound
             } else {
@@ -925,9 +1016,18 @@ impl UiCore {
             return;
         };
         let resource = &body["data"];
-        if self.sessions[index].report_page.is_some() {
-            self.open_report(index, resource);
-            return;
+        match &self.sessions[index].report_page {
+            Some(ReportTarget::Draft(_)) => {
+                self.open_draft(index, resource);
+                return;
+            }
+            Some(_) => {
+                self.open_report(index, |catalog, env| {
+                    crate::report::open(resource, catalog, env)
+                });
+                return;
+            }
+            None => {}
         }
         let built = Some(&resource["attributes"])
             .filter(|attributes| attributes.is_object())
@@ -2071,6 +2171,9 @@ impl UiCore {
     fn settle(&mut self) {
         for _ in 0..200 {
             self.settle_jobs();
+            if self.drafts_ended() {
+                continue;
+            }
             let refused = std::mem::take(&mut self.io.refused);
             if refused.is_empty() {
                 return;

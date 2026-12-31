@@ -782,7 +782,9 @@ impl QuotaMeter {
 }
 
 /// One upsert: adds `amount` to `(tenant, key, start)` unless the result would pass `limit`.
-/// `None` when it would.
+/// `None` when it would. A negative `amount` gives back what an earlier call added, never below
+/// zero, and only updates: Postgres checks `used >= 0` on the row an upsert proposes, before it
+/// finds the one to add to.
 async fn add(
     tx: &mut TenantTx<'_>,
     key: &str,
@@ -790,6 +792,19 @@ async fn add(
     amount: i64,
     limit: Option<i64>,
 ) -> Result<Option<i64>, sqlx::Error> {
+    if amount < 0 {
+        let left: Option<i64> = sqlx::query_scalar(
+            "UPDATE quota_usage SET used = GREATEST(used + $4, 0), updated_at = now() \
+             WHERE tenant_id = $1 AND key = $2 AND period_start = $3::timestamptz RETURNING used",
+        )
+        .bind(tx.tenant().as_uuid())
+        .bind(key)
+        .bind(start.to_string())
+        .bind(amount)
+        .fetch_optional(tx.conn())
+        .await?;
+        return Ok(Some(left.unwrap_or(0)));
+    }
     sqlx::query_scalar(
         "INSERT INTO quota_usage AS q (id, tenant_id, key, period_start, used, updated_at) \
          SELECT $1, $2, $3, $4::timestamptz, $5, now() WHERE $6::bigint IS NULL OR $5 <= $6 \

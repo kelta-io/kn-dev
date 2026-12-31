@@ -840,7 +840,12 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
             )
         })
         .collect();
-    let groups: [(&str, &[&str]); 14] = [
+    let groups: [(&str, &[&str]); 15] = [
+        (
+            "one person's own, sealed for them and reached by their id alone: a question about data, and the \
+             summary of a run (kn-dev spec p11/03 R27, R37)",
+            &["report_draft", "report_summary"],
+        ),
         (
             "a report run's sealed result: one person's, reached only through their run (kn-dev spec \
              p11/02 R28)",

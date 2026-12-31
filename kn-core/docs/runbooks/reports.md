@@ -27,6 +27,37 @@ Expected. A kept result is served only while its reader's access is what it was 
 work at, the rows and fields of each collection it read, the org tree at and below their node, and the
 definition. Any change to those ends it, so a change to the org tree ends many at once.
 
+## Ask or summaries do not work (kn-dev spec p11/03)
+
+`GET /{slug}/api/report-options` as an administrator says what is missing (`missing`), and who sets it:
+the platform's `llm.platform-enabled`, the workspace's `llm.enabled`, `reports.ai.model`,
+`reports.ai.drafts` or `reports.ai.summaries`. `MODEL_OUTPUT_SMALL` is a model whose
+`limits.maxOutputTokens` is under 8,192: long proposals are then cut off and fail.
+
+- The metric `kn.report.ai.requests` counts by `kind` and `outcome` (`completed`, `none`, `cancelled` or
+  the reason in lower case); `kn.report.ai.duration` is how long each took. The span is `kn.report.ai`.
+- `NOT_UNDERSTOOD` for most questions means the model does not hold the format: compare it with the one
+  in `reports/p11/ask-quality.md`. `llm-calls` with `purpose` `report-draft` shows the calls, their
+  tokens and codes; the question itself is nowhere but in the person's own sealed draft.
+- `none` summaries: the text was refused twice (a number written out, a claim that does not hold, a word
+  that compares). The page then shows nothing, by design.
+- A summary that never appears for a small report: groups of fewer than `reports.ai.min-group-records`
+  records are not told to the model, and with no figure left there is no summary.
+- Turning a switch off stops what is waiting; a call already on its way is not used.
+
+### Changing a prompt, or scoring a model
+
+The three packaged prompts are `metadata/system/records/llm-prompts.json`. After a change:
+
+1. raise the prompt's `version`, and the constant that names it (`reports/drafting.rs`,
+   `reports/summarizing.rs`);
+2. `scripts/report-questions.sh --record` from the kn-dev root, with `KN_ANTHROPIC_KEY_FILE` naming the
+   file that holds the key. It sends only the made-up workspace of
+   `kn-protocol/schemas/reporting/questions/`, asks only for answers that are not recorded yet, and costs
+   about 60 to 70 calls when the drafting prompt changed. Try a few first with `--only <id>,<id>`;
+3. read `reports/p11/ask-quality.md` and commit it with the recordings. CI replays them
+   (`core_reporting::ask::quality::replay`) and never calls a model.
+
 ## Stored results
 
 - `report_run_result` holds each result sealed under the workspace's data key of the purpose `documents`.

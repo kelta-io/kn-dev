@@ -1,4 +1,5 @@
 /** Kn-dev spec p11/02 fixtures: a collection of deals, saved reports over it, and the page's own run requests. */
+import AxeBuilder from '@axe-core/playwright';
 import type { APIRequestContext, Page, Request } from '@playwright/test';
 import { createCollection, createRecord, dropCollection, idOf, jsonapi, memberToken, type OwnedCollection } from './config';
 import { api, expect, resource, type Json } from './runtime';
@@ -83,4 +84,14 @@ export function runsOf(page: Page): Json[] {
     runs.push(((sent.postDataJSON() as { data: { attributes: Json } }).data).attributes);
   });
   return runs;
+}
+
+/** What axe finds that stops someone, once the page has stopped changing its colors. */
+export async function axeFindings(page: Page): Promise<unknown[]> {
+  await page.evaluate(async () => {
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await Promise.allSettled(document.getAnimations().filter((each) => each instanceof CSSTransition).map((each) => each.finished));
+  });
+  const found = await new AxeBuilder({ page }).analyze();
+  return found.violations.filter((each) => each.impact === 'serious' || each.impact === 'critical');
 }

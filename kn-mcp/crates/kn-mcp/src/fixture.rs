@@ -305,14 +305,23 @@ pub(crate) fn rows() -> Rows {
         flows: vec![crate::automation::tests::flow("f-1", "alpha")],
         actions: vec![crate::automation::tests::action("acme.refund", false)],
         types: types_document(&[("global-picklists", true, true), ("flows", true, false)]),
-        answers: BTreeMap::from([(
-            "agent-record-pages/orders".to_owned(),
-            Ok(
-                json!({"data": {"type": "agent-record-pages", "id": "orders", "attributes": {
+        answers: BTreeMap::from([
+            (
+                "agent-record-pages/orders".to_owned(),
+                Ok(
+                    json!({"data": {"type": "agent-record-pages", "id": "orders", "attributes": {
                 "page": "assigned", "view": "tenant.orders", "params": [], "routes": [],
                 "definition": table_view("orders", &["title"])}}}),
+                ),
             ),
-        )]),
+            (
+                "reports/rpt_0000000000000000000001".to_owned(),
+                Ok(
+                    json!({"data": {"type": "reports", "id": "rpt_0000000000000000000001",
+                "attributes": {"page": report_page("Won deals")}}}),
+                ),
+            ),
+        ]),
     }
 }
 
@@ -354,6 +363,15 @@ pub(crate) fn table_view(collection: &str, select: &[&str]) -> Value {
         "nodes": [{"kind": "component", "id": "t", "type": "kn.data-table", "componentVersion": "1.2.0",
             "props": {"source": "rows", "columns": [{"label": "First", "path": ["attributes", select.first().unwrap()]}]},
             "slots": {}, "events": {}}]})
+}
+
+/// A report's page (`report-page.v1`) as core serves it.
+pub(crate) fn report_page(title: &str) -> Value {
+    json!({"title": title, "description": null, "parameters": [], "actions": [],
+        "datasets": [{"key": "deals", "title": title, "kind": "groups", "status": "ok",
+            "source": "deals", "drill": true}],
+        "layout": {"schemaVersion": 1, "state": {}, "actions": {},
+            "sources": {"deals": {"kind": "report", "dataset": "deals"}}, "nodes": []}})
 }
 
 /// Every tool name of this binary, one module action's included.
@@ -419,6 +437,7 @@ pub(crate) fn arguments(tool: &str) -> Value {
         "view_open" => json!({"definition": table_view("orders", &["title"]), "params": {},
             "routes": [], "origin": "agent", "context": {"now": "2026-12-27T10:00:00Z",
             "timeZone": "UTC", "locale": "en-US", "sizeClass": "regular", "weekStart": 1}}),
+        "show_report" => json!({"report": "rpt_0000000000000000000001"}),
         "view_request" => json!({"method": "GET", "path": "/api/orders"}),
         "describe_flow" | "run_flow" => json!({"flow": "alpha"}),
         "search" => json!({"query": "a"}),

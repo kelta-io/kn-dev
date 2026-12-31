@@ -43,6 +43,19 @@ pub struct Definition {
     pub broken_datasets: BTreeSet<String>,
     /// How the page is drawn (kn-dev spec p11/02 R24); `None` when the core decides.
     pub layout: Option<Vec<Node>>,
+    /// A few sentences about the figures (kn-dev spec p11/03 R29); `None` when the report has none.
+    pub summary: Option<Summary>,
+}
+
+/// What a report says about its summary.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Summary {
+    /// Whether it wants one.
+    pub enabled: bool,
+    /// What to look at, in the author's words.
+    pub instructions: Option<String>,
+    /// Only these datasets; every one for `None`.
+    pub datasets: Option<Vec<String>>,
 }
 
 /// One block of the layout.
@@ -673,7 +686,7 @@ impl Reader {
         let Some(at) = self.object(
             value,
             "",
-            &["schemaVersion", "parameters", "datasets", "layout"],
+            &["schemaVersion", "parameters", "datasets", "layout", "summary"],
             &["schemaVersion", "datasets"],
         ) else {
             return out;
@@ -713,7 +726,45 @@ impl Reader {
             }
         }
         out.layout = self.layout(&at);
+        out.summary = self.summary(&at, &out);
         out
+    }
+
+    fn summary(&mut self, at: &At<'_>, read: &Definition) -> Option<Summary> {
+        let summary = self.object(
+            at.map.get("summary")?,
+            "/summary",
+            &["enabled", "instructions", "datasets"],
+            &["enabled"],
+        )?;
+        let enabled = self.flag(&summary, "enabled").ok()?;
+        let instructions = self
+            .text(&summary, "instructions", "1 to 500 characters", |text| {
+                (1..=500).contains(&length(text))
+            })
+            .ok()?;
+        let datasets = self
+            .list(&summary, "datasets", 1, most::DATASETS, "datasets")
+            .map(|items| {
+                let mut out: Vec<String> = Vec::new();
+                for (i, item) in items.iter().enumerate() {
+                    let pointer = format!("/summary/datasets/{i}");
+                    let key = item.as_str().unwrap_or_default();
+                    if !is_key(key) || out.iter().any(|known| known == key) {
+                        self.invalid(pointer, "the key of a dataset, once");
+                    } else if !read.datasets.iter().any(|d| d.key == key) && !read.broken_datasets.contains(key) {
+                        self.report(pointer, "REPORT_KEY_UNKNOWN", &[("thing", "dataset"), ("name", key)]);
+                    } else {
+                        out.push(key.to_owned());
+                    }
+                }
+                out
+            });
+        Some(Summary {
+            enabled,
+            instructions,
+            datasets,
+        })
     }
 
     fn layout(&mut self, at: &At<'_>) -> Option<Vec<Node>> {

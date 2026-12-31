@@ -6990,7 +6990,7 @@
         }
       },
       "summary": "Check a report definition (kn-dev spec p11/01 R19-R23).",
-      "description": "Needs `CREATE_REPORTS`. Answers `201` with every problem at its JSON pointer into the\ndefinition; `valid` is false when one is an `error`. The format is `report.v1`; read\n`kn://docs/reports` before writing one. A field or a collection the caller may not read is\nreported with the same words as one that does not exist. Nothing about the number of\nrecords is in the answer. A broken envelope is 400. Cache-Control is no-store.",
+      "description": "Needs `CREATE_REPORTS`. Answers `201` with every problem at its JSON pointer into the\ndefinition; `valid` is false when one is an `error`. The format is `report.v1`; read\n`kn://docs/reports` before writing one. A field or a collection the caller may not read is\nreported with the same words as one that does not exist. Nothing about the number of\nrecords is in the answer. A valid definition is answered with its `page` as well. A broken envelope is 400. Cache-Control is no-store.",
       "parameters": [],
       "body": {
         "mediaType": "application/vnd.api+json",
@@ -7025,6 +7025,34 @@
         "required": true,
         "schema": {
           "$ref": "schemas/reporting/report-drill.v1.schema.json#"
+        }
+      },
+      "success": 201,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "explain_report_change",
+      "operationId": "explainReportChange",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-drivers",
+      "file": "openapi/core/reports.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "What moved one figure of a report, as you.",
+        "gate": "none",
+        "toolset": "reports",
+        "about": "Says what moved one figure of a report between two periods, as the user: for each field in by, the groups with the largest change. Name the saved report, or give the definition you ran, with the same parameters. dataset, value, row and column come from the result you have: copy the entry of rows and columns as it is. Leave by out to get the fields that fit best. A calc has no records of its own: ask about the value it is made from."
+      },
+      "summary": "What moved one figure (kn-dev spec p11/03 R38, R39).",
+      "description": "Names a saved `report`, which the caller may open, or a `definition`, which needs\n`CREATE_REPORTS`, as `by` does. It needs a period to compare with: the dataset's own `compare`,\nor `compare` here. A row, a column or a value that is not in the dataset is 400 `reportCell`; a\n`calc` value is 400 with what to ask about in `meta.hint`. `share` is given only for a count or\na sum. No model is involved. Nothing is stored. Cache-Control is no-store.",
+      "parameters": [],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "schemas/reporting/report-drivers.v1.schema.json#"
         }
       },
       "success": 201,
@@ -7113,7 +7141,7 @@
         "about": "Runs a saved report as the user and answers its tables: the figures count only records the user can open, so another person may see other numbers. Find reports with list_records on reports. parameters takes the report's own choices by key. Each dataset has its own status, and hidden counts what was left out because the user may not read it: say so when you quote a total. Ask for few datasets to keep the answer short."
       },
       "summary": "Run a saved report as the caller (kn-dev spec p11/02 R26, R27).",
-      "description": "Needs only that the caller may open the report. `mode: live` (the default) answers `201`\nwith the run and, included, its `report-results`: the figures are in this answer only and are\nnot kept. `mode: background` answers `202` with the run queued: it has more time, runs with\nthe caller's access as it is when it starts, and its result is kept for the caller for\n`reports.results.retention-hours`. A stored definition that no longer checks is 422\n`REPORT_INVALID`; a required parameter with no value is 400 `REPORT_PARAMETER_REQUIRED`. Past\nthe runs allowed at once, or waiting, 429 `REPORT_BUSY` with `Retry-After`.",
+      "description": "Needs only that the caller may open the report. `mode: live` (the default) answers `201`\nwith the run and, included, its `report-results`: the figures are in this answer only and are\nnot kept. `mode: background` answers `202` with the run queued: it has more time, runs with\nthe caller's access as it is when it starts, and its result is kept for the caller for\n`reports.results.retention-hours`. A stored definition that no longer checks is 422\n`REPORT_INVALID`; a required parameter with no value is 400 `REPORT_PARAMETER_REQUIRED`. Past\nthe runs allowed at once, or waiting, 429 `REPORT_BUSY` with `Retry-After`. `summary: true`,\nfrom a signed-in person on a live run, also asks for the report's summary: when there will be\none, `relationships.summary` names it (`getReportSummary`). A run made for someone, by an\nassistant or by staff, is 403 with it.",
       "parameters": [],
       "body": {
         "mediaType": "application/vnd.api+json",
@@ -7153,6 +7181,39 @@
         }
       },
       "success": 201,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "get_report_source",
+      "operationId": "getReportSource",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-sources/{collection}",
+      "file": "openapi/core/reports.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "One collection as a report may use it: fields, choices, metrics. No tool of its own: describe_report_format answers it.",
+        "gate": {
+          "system": "CREATE_REPORTS"
+        }
+      },
+      "summary": "What a report over one collection may name (kn-dev spec p11/03 R3).",
+      "description": "Needs `CREATE_REPORTS`. The fields and paths the caller may use as a key, a value, a filter or a\ndetail column, the date fields (the default one first) and the metrics on the collection. A\nfield the caller may not read is not there, and nothing says so. A collection that is unknown,\nclosed to the caller or not one a report can start from is 404 `COLLECTION_NOT_FOUND`.",
+      "parameters": [
+        {
+          "name": "collection",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
       "successMediaType": "application/vnd.api+json"
     },
     {
@@ -22015,6 +22076,10 @@
                       "items": {
                         "$ref": "schemas/reporting/report-check.v1.schema.json#/$defs/datasetShape"
                       }
+                    },
+                    "page": {
+                      "$ref": "schemas/reporting/report-page.v1.schema.json#",
+                      "description": "The page of a definition that is valid, as the caller sees it (kn-dev spec p11/03 R6). Its title is the first dataset's; it has no actions."
                     }
                   }
                 }
@@ -22681,6 +22746,612 @@
               "type": "object"
             }
           }
+        }
+      }
+    },
+    "schemas/reporting/report-drivers.v1.schema.json#": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-drivers.v1.schema.json",
+      "title": "Report drivers v1 (kn-dev spec p11/03 R38, R39)",
+      "description": "A creation resource that is not stored: what moved one figure of a report, read as the caller. Name either a saved `report` or a `definition`.",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "report-drivers"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "dataset",
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "definition": {
+                  "type": "object",
+                  "description": "A `report.v1` document (`describe_report_format`), for a report that is not saved. Leave it out when `report` is given."
+                },
+                "parameters": {
+                  "type": "object",
+                  "maxProperties": 20,
+                  "propertyNames": {
+                    "type": "string",
+                    "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+                  },
+                  "description": "The reader's choices, by parameter key: a literal, a list of them, a date range, or `null` for none.",
+                  "additionalProperties": {
+                    "oneOf": [
+                      {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 200,
+                        "items": {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "minProperties": 1,
+                        "additionalProperties": false,
+                        "description": "A date range: `preset`, or `from` and `to`, `to` exclusive.",
+                        "properties": {
+                          "preset": {
+                            "type": "string",
+                            "maxLength": 32
+                          },
+                          "from": {
+                            "type": "string",
+                            "maxLength": 40
+                          },
+                          "to": {
+                            "type": "string",
+                            "maxLength": 40
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "timeZone": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "An IANA zone. Default: the caller's own, then `UTC`."
+                },
+                "dataset": {
+                  "type": "string",
+                  "pattern": "^[a-z][A-Za-z0-9_]{0,39}$",
+                  "description": "The key of a dataset of kind groups or blend."
+                },
+                "value": {
+                  "type": "string",
+                  "pattern": "^[a-z][A-Za-z0-9_]{0,39}$",
+                  "description": "The key of one of its values; not a `calc`."
+                },
+                "row": {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "keys"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "group",
+                        "subtotal",
+                        "other",
+                        "total"
+                      ]
+                    },
+                    "keys": {
+                      "type": "array",
+                      "maxItems": 4,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true,
+                        "description": "One key as the result has it: `{value}`, `{value, to}` or `{state}`."
+                      }
+                    }
+                  },
+                  "description": "One entry of the dataset's `rows` in the result, as it is. Absent: the total."
+                },
+                "column": {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "keys"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "group",
+                        "subtotal",
+                        "other",
+                        "total"
+                      ]
+                    },
+                    "keys": {
+                      "type": "array",
+                      "maxItems": 4,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true,
+                        "description": "One key as the result has it: `{value}`, `{value, to}` or `{state}`."
+                      }
+                    }
+                  },
+                  "description": "One entry of its `columns`. Absent: all of them."
+                },
+                "compare": {
+                  "enum": [
+                    "previous",
+                    "previous-year"
+                  ],
+                  "description": "Needed when the dataset has no `compare`."
+                },
+                "by": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 10,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "description": "The field paths to split by. Absent: the dataset's keys, the metric's dimensions, then other fields that fit."
+                }
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "report": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "reports"
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      }
+                    }
+                  },
+                  "description": "The saved report."
+                }
+              }
+            }
+          }
+        },
+        "jsonapi": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          },
+          "required": [
+            "version"
+          ]
+        }
+      },
+      "$defs": {
+        "response": {
+          "type": "object",
+          "allOf": [
+            {
+              "$ref": "schemas/jsonapi/document.schema.json#/$defs/resourceDocument"
+            }
+          ],
+          "required": [
+            "jsonapi",
+            "data"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "jsonapi": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "version": {
+                  "const": "1.1"
+                }
+              },
+              "required": [
+                "version"
+              ]
+            },
+            "data": {
+              "type": "object",
+              "required": [
+                "type",
+                "id",
+                "attributes"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "report-drivers"
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A fresh id. Nothing is stored under it."
+                },
+                "attributes": {
+                  "type": "object",
+                  "required": [
+                    "ranAt",
+                    "timeZone",
+                    "dataset",
+                    "value",
+                    "total",
+                    "dimensions"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "ranAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "dataset": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/column"
+                    },
+                    "goodDirection": {
+                      "enum": [
+                        "up",
+                        "down",
+                        "neutral"
+                      ],
+                      "description": "A metric's own."
+                    },
+                    "total": {
+                      "type": "object",
+                      "required": [
+                        "value",
+                        "previous",
+                        "delta",
+                        "deltaRatio"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "value": {
+                          "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/datum"
+                        },
+                        "previous": {
+                          "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/datum"
+                        },
+                        "delta": {
+                          "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/datum"
+                        },
+                        "deltaRatio": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "Decimal text."
+                        }
+                      }
+                    },
+                    "dimensions": {
+                      "type": "array",
+                      "description": "One per field, in the order asked.",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "field",
+                          "column",
+                          "status",
+                          "values",
+                          "more"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "column": {
+                            "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/column"
+                          },
+                          "status": {
+                            "enum": [
+                              "ok",
+                              "tooLarge",
+                              "timedOut"
+                            ]
+                          },
+                          "more": {
+                            "type": "boolean",
+                            "description": "There are more groups than these."
+                          },
+                          "values": {
+                            "type": "array",
+                            "description": "The largest change first.",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "key",
+                                "value",
+                                "previous",
+                                "delta",
+                                "deltaRatio",
+                                "share"
+                              ],
+                              "additionalProperties": false,
+                              "properties": {
+                                "key": {
+                                  "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/keyValue"
+                                },
+                                "value": {
+                                  "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/datum"
+                                },
+                                "previous": {
+                                  "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/datum"
+                                },
+                                "delta": {
+                                  "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/datum"
+                                },
+                                "deltaRatio": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
+                                  "description": "Decimal text."
+                                },
+                                "share": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
+                                  "description": "Of the whole change; only for a count or a sum."
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "links": {
+                  "type": "object"
+                },
+                "meta": {
+                  "type": "object"
+                }
+              }
+            },
+            "links": {
+              "type": "object"
+            },
+            "meta": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    },
+    "schemas/reporting/report-page.v1.schema.json#": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-page.v1.schema.json",
+      "title": "Report page v1 (kn-dev spec p11/02 R25)",
+      "description": "What `GET /api/reports/{id}` serves as `page` to everyone who may open the report: what a client needs to draw it, made for this caller, in their language, without anything they may not read. `layout` is a complete `view.v1` definition; its sources are of kind `report` only, one per dataset.",
+      "type": "object",
+      "required": [
+        "title",
+        "parameters",
+        "datasets",
+        "layout",
+        "actions"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parameters": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "type",
+              "label",
+              "required",
+              "multiple",
+              "default"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+              },
+              "type": {
+                "enum": [
+                  "dateRange",
+                  "date",
+                  "number",
+                  "text",
+                  "boolean",
+                  "choice",
+                  "reference"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "multiple": {
+                "type": "boolean"
+              },
+              "options": {
+                "type": "array",
+                "description": "`choice` only.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "value",
+                    "label"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "collection": {
+                "type": "string",
+                "description": "`reference` only."
+              },
+              "displayField": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "`reference` only: the collection's display field, which a lookup searches and shows; `null` when the caller may not read it."
+              },
+              "default": {
+                "description": "As the definition has it; `null` is none."
+              }
+            }
+          }
+        },
+        "datasets": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "title",
+              "kind",
+              "status",
+              "source",
+              "drill"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+              },
+              "title": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "groups",
+                  "records",
+                  "blend"
+                ]
+              },
+              "status": {
+                "enum": [
+                  "ok",
+                  "refused",
+                  "noAccess"
+                ],
+                "description": "As a run would answer now. A run can still end otherwise."
+              },
+              "source": {
+                "type": "string",
+                "description": "The name of its entry in `layout.sources`."
+              },
+              "drill": {
+                "type": "boolean",
+                "description": "Whether a figure of it opens its records."
+              }
+            }
+          }
+        },
+        "layout": {
+          "$ref": "schemas/ui/view.v1.schema.json#"
+        },
+        "actions": {
+          "type": "array",
+          "uniqueItems": true,
+          "description": "What this caller may do with the report (R10, R12, R14, R35); the server checks each again. `edit` changes title, description and definition; `rename` changes `name` too; `move` changes `folder`; `share` opens the share dialog; `publish` and `takeBack` are `report-transfers`; `copy` needs a served `definition`.",
+          "items": {
+            "enum": [
+              "edit",
+              "rename",
+              "move",
+              "share",
+              "publish",
+              "takeBack",
+              "copy",
+              "delete"
+            ]
+          }
+        },
+        "summary": {
+          "type": "boolean",
+          "description": "The report asks for a summary (kn-dev spec p11/03 R29): run it with `summary: true` when `report-options` says summaries work. Absent is false."
         }
       }
     },
@@ -23888,6 +24559,11 @@
                   ],
                   "default": "live",
                   "description": "`background`: queue it, for a report that needs more time than a page waits."
+                },
+                "summary": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Also ask for the report's summary, when it has one (kn-dev spec p11/03 R30). `live` only, for a signed-in person."
                 }
               }
             },
@@ -24212,6 +24888,44 @@
                       "type": "object"
                     }
                   }
+                },
+                "summary": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "id"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "type": {
+                              "const": "report-summaries"
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "meta": {
+                              "type": "object"
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "links": {
+                      "type": "object"
+                    },
+                    "meta": {
+                      "type": "object"
+                    }
+                  },
+                  "description": "The summary being written for this run, or one that already says it (kn-dev spec p11/03 R37). Absent: there is none."
                 }
               }
             },
@@ -24575,6 +25289,44 @@
                   "type": "object"
                 }
               }
+            },
+            "summary": {
+              "type": "object",
+              "properties": {
+                "data": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "report-summaries"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "meta": {
+                          "type": "object"
+                        }
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "links": {
+                  "type": "object"
+                },
+                "meta": {
+                  "type": "object"
+                }
+              },
+              "description": "The summary being written for this run, or one that already says it (kn-dev spec p11/03 R37). Absent: there is none."
             }
           }
         },
@@ -27436,11 +28188,2269 @@
         }
       ]
     },
+    "schemas/ui/view.v1.schema.json#": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/view.v1.schema.json",
+      "title": "View definition v1",
+      "description": "The `definition` of a `ui-views` record (kn-dev spec p2/29 → Definition, bindings and catalog integration; p2/41 adds `$message`): the closed declarative tree the view runtime renders. This schema is the structural contract; the validator (kn-core `core-views`, kept in step by `view-corpus.v1.json`) adds what a schema cannot say: unique ids across the view, descriptor existence and placement, declared props, slots and events, binding positions, the dependency graph, formula types and the configured limits. A definition has no URL, header, credential, CSS, HTML or code. Names of a named map are never `__proto__`, `prototype` or `constructor`, and the members `links` and `relationships` never occur inside the attribute (JSON:API 1.1, spec p2/40 rule 4).",
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "state",
+        "sources",
+        "actions",
+        "nodes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": {
+          "const": 1,
+          "description": "The contract major of the definition."
+        },
+        "state": {
+          "type": "object",
+          "description": "Typed page-local values, one entry per name.",
+          "propertyNames": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/stateEntry"
+          }
+        },
+        "sources": {
+          "type": "object",
+          "description": "Reads as the signed-in caller: through the ordinary record API, or a module's own `GET` route (kn-dev spec p4/16 G1).",
+          "propertyNames": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/source"
+          }
+        },
+        "actions": {
+          "type": "object",
+          "description": "What an event may do; a node's events name these ids in order.",
+          "propertyNames": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/action"
+          }
+        },
+        "nodes": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/nodeList"
+        }
+      },
+      "$defs": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "maxLength": 64,
+          "not": {
+            "enum": [
+              "prototype",
+              "constructor",
+              "links",
+              "relationships"
+            ]
+          },
+          "description": "A state, source, action, slot, event, route parameter or formula input name."
+        },
+        "queryName": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]*(\\[[a-z][A-Za-z0-9]*\\])?$",
+          "maxLength": 64,
+          "not": {
+            "pattern": "^page(\\[|$)"
+          },
+          "description": "A `module-route` source's query parameter name (kn-dev spec p4/16 G1): a name, or a name with one bracketed member (`filter[from]`). `page` and `page[…]` are the runtime's: it sends `pageSize` as `page[size]` and follows `links.next`."
+        },
+        "nodeId": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+          "description": "Unique across the whole view, text nodes included; `view-node-<id>` is its test id."
+        },
+        "key": {
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+          "description": "A dotted natural key: a component, a route."
+        },
+        "fieldName": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+          "maxLength": 100,
+          "not": {
+            "enum": [
+              "links",
+              "relationships"
+            ]
+          }
+        },
+        "collectionName": {
+          "type": "string",
+          "description": "A collection's `name` (kn-dev spec p8/35 R1): every name a packaged or a tenant's collection may have, hyphens and underscores included. `links` and `relationships` are JSON:API member names, which no collection takes.",
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "maxLength": 100,
+          "not": {
+            "enum": [
+              "links",
+              "relationships"
+            ]
+          }
+        },
+        "nodeList": {
+          "type": "array",
+          "items": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/node"
+          }
+        },
+        "node": {
+          "oneOf": [
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/componentNode"
+            },
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/textNode"
+            }
+          ]
+        },
+        "componentNode": {
+          "type": "object",
+          "required": [
+            "kind",
+            "id",
+            "type",
+            "componentVersion",
+            "props",
+            "slots",
+            "events"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "component"
+            },
+            "id": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/nodeId"
+            },
+            "type": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/key",
+              "description": "A `components` key with the placement `view`."
+            },
+            "componentVersion": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+              "description": "The version authored against. Only a descriptor of the same major renders it, never silently a later one (Q3)."
+            },
+            "visible": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/visible"
+            },
+            "visibleWhen": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/when"
+            },
+            "props": {
+              "type": "object",
+              "description": "Literal JSON, or a binding where the descriptor marks the prop `x-kn-bindable`.",
+              "propertyNames": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+              }
+            },
+            "slots": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+              },
+              "additionalProperties": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/nodeList"
+              }
+            },
+            "events": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+              },
+              "additionalProperties": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+                }
+              }
+            }
+          }
+        },
+        "textNode": {
+          "type": "object",
+          "required": [
+            "kind",
+            "id",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "text"
+            },
+            "id": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/nodeId"
+            },
+            "visible": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/visible"
+            },
+            "value": {
+              "description": "Escaped text: no HTML mode.",
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+                }
+              ]
+            }
+          }
+        },
+        "when": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Kn-dev spec p8/24: a BOOLEAN formula (p2/16) over the record of the nearest enclosing `kn.record-detail` or `kn.record-form`, and nothing else: its context is the fields of that block's literal `collection`, the record as read on a detail and the live values on a form. The node draws only while this and `visible` are true; an error hides it (`VIEW_VISIBILITY_FAILED`). Refused outside a record block or under a bound `collection` (`VIEW_WHEN_SCOPE`), unless it is a BOOLEAN formula reading no protected field (`VIEW_WHEN_INVALID`), and, on a form, above a required field with no default or `applicableWhen` (`VIEW_WHEN_REQUIRED_HIDDEN`). Presentation only."
+        },
+        "visible": {
+          "description": "Presentation only. The subtree mounts only for strict boolean true.",
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+            }
+          ]
+        },
+        "binding": {
+          "description": "The closed binding language. Every other `$` member is refused.",
+          "oneOf": [
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/plainBinding"
+            },
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/formulaBinding"
+            }
+          ]
+        },
+        "plainBinding": {
+          "oneOf": [
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/routeBinding"
+            },
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/messageBinding"
+            },
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/stateBinding"
+            },
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/sourceBinding"
+            }
+          ]
+        },
+        "routeBinding": {
+          "type": "object",
+          "required": [
+            "$route"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$route": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+            }
+          },
+          "description": "A path parameter or a literal target parameter: string or missing."
+        },
+        "messageBinding": {
+          "type": "object",
+          "required": [
+            "$message"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$message": {
+              "type": "string",
+              "maxLength": 120,
+              "pattern": "^[a-z][a-zA-Z0-9]*(\\.[a-zA-Z0-9-]+)+$"
+            },
+            "values": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+              },
+              "additionalProperties": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/plainBinding"
+              }
+            }
+          },
+          "description": "Copy by key, for text props only (spec p2/41 → Copy). A missing key renders the key, visibly."
+        },
+        "stateBinding": {
+          "type": "object",
+          "required": [
+            "$state"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$state": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+            }
+          }
+        },
+        "sourceBinding": {
+          "type": "object",
+          "required": [
+            "$source",
+            "path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$source": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+            },
+            "path": {
+              "description": "Starts at the source's whole result, a JSON:API document (kn-dev spec p8/11 R1). For a `record`, `query`, `aggregate` or `metric` source the validator checks it against that shape: segment 0 is `data`, `included`, `meta` or `error`; after `data` a `record`, `aggregate` or `metric` source's next segment is a resource member (`type`, `id`, `attributes`, …), a `query` source's an index and then a member. Otherwise `VIEW_SOURCE_PATH_INVALID` at the segment. For a `record` or `query` source the segment after `attributes` is a field of its collection (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). `relationships` stands only where a record has it, before a to-one reference field the source selects, and reads its id or type: `[\"data\", \"relationships\", <field>, \"data\", \"id\"]` for a `record` source, with the index after `data` for a `query` source (kn-dev spec p8/20 R1); anywhere else it is `VIEW_SOURCE_PATH_INVALID`. A path that stops early is valid; a `report` source's result starts at `rows` or `total` (kn-dev spec p11/02 R41); a `module-route` source's answer is the module's and stays unchecked.",
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "not": {
+                      "enum": [
+                        "__proto__",
+                        "prototype",
+                        "constructor",
+                        "links"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Own-property segments into the source's normalized result, starting at `data`."
+        },
+        "formulaBinding": {
+          "type": "object",
+          "required": [
+            "$formula"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$formula": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1048576
+            },
+            "inputs": {
+              "type": "object",
+              "description": "The named inputs, typed from route strings, state schemas and the caller's source fields; they become ordinary field identifiers.",
+              "propertyNames": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+              },
+              "additionalProperties": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/plainBinding"
+              }
+            }
+          },
+          "description": "The p2/16 formula language on its WASM engine. No ambient globals, no dotted traversal, no JavaScript."
+        },
+        "stateEntry": {
+          "type": "object",
+          "required": [
+            "schema",
+            "default"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "schema": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/stateSchema"
+            },
+            "default": {
+              "description": "Validated against `schema` before a save."
+            }
+          }
+        },
+        "stateSchema": {
+          "type": "object",
+          "description": "The closed subset of JSON Schema 2020-12 for state: one concrete type, optionally with null. A string needs `maxLength`, an array `items` and `maxItems`, an object `properties` and `additionalProperties: false`, an integer finite `minimum` and `maximum` within ±9007199254740991. No `number`, no `$ref`, no conditionals, no tuples.",
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "oneOf": [
+                {
+                  "enum": [
+                    "string",
+                    "boolean",
+                    "integer",
+                    "array",
+                    "object",
+                    "null"
+                  ]
+                },
+                {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "uniqueItems": true,
+                  "contains": {
+                    "const": "null"
+                  },
+                  "items": {
+                    "enum": [
+                      "string",
+                      "boolean",
+                      "integer",
+                      "array",
+                      "object",
+                      "null"
+                    ]
+                  }
+                }
+              ]
+            },
+            "maxLength": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1048576
+            },
+            "minLength": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1048576
+            },
+            "pattern": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "enum": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200
+            },
+            "format": {
+              "enum": [
+                "date",
+                "date-time"
+              ]
+            },
+            "minimum": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "maximum": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "items": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/stateSchema"
+            },
+            "maxItems": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "properties": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/fieldName"
+              },
+              "additionalProperties": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/stateSchema"
+              }
+            },
+            "required": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/fieldName"
+              }
+            },
+            "additionalProperties": {
+              "const": false
+            },
+            "x-kn-formula-type": {
+              "const": "NUMBER",
+              "description": "An exact decimal carried as a string: selects the formula context's type and never changes validity. Needs the shared p2/16 decimal wire pattern."
+            }
+          }
+        },
+        "activation": {
+          "enum": [
+            "consumer",
+            "control"
+          ],
+          "default": "consumer",
+          "description": "Read scheduling, never a permission. `consumer`: starts when an enabled node needs it. `control`: starts on admission, so visibility may depend on it."
+        },
+        "flowLaunchInput": {
+          "type": "object",
+          "description": "The `flow` adapter's one operation, `flow.launch` (kn-dev spec p3/12 C13, p8/19 R16, R17). On run the shell reads the flow from the caller's launchable flows (`GET /api/launchable-flows?filter[name][eq]=<flow>&fields[launchable-flows]=displayName`; an empty page fails the action before any dialog), confirms with its `displayName` (`flow-launch-dialog`), then launches it (`POST /api/flow-runs`), has the page's sources read again and resolves on the `201`; it does not wait for the run. Placing or changing one needs the author to hold `MANAGE_WORKFLOWS` (`403 VIEW_AUTHOR_NOT_PERMITTED`, before the save checks). Save checks: a literal `flow` naming no flow is `VIEW_ACTION_UNRESOLVED` at `/actions/<id>/input/flow` (a draft's warning, a published view's error); a bound `flow` is `VIEW_ACTION_INVALID` there. The literal is a config graph edge to `flows`, so deleting the flow is `409 IN_USE`.",
+          "required": [
+            "flow"
+          ],
+          "dependentRequired": {
+            "collection": [
+              "id"
+            ],
+            "id": [
+              "collection"
+            ]
+          },
+          "additionalProperties": false,
+          "properties": {
+            "flow": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/literalOrBinding",
+              "description": "A flow's `name`, as a literal string; a binding is `VIEW_ACTION_INVALID`."
+            },
+            "collection": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/literalOrBinding",
+              "description": "With `id`, the record the run is about (a flow that declares that collection, spec p3/12 C8); both or neither."
+            },
+            "id": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/literalOrBinding",
+              "description": "With `collection`, the record's id; both or neither."
+            },
+            "input": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/literalOrBinding",
+              "description": "The run input, at most what spec p3/03 admits."
+            }
+          }
+        },
+        "literalOrBinding": {
+          "description": "A JSON literal or a binding; an object with a `$` member is always read as a binding.",
+          "oneOf": [
+            {
+              "type": [
+                "string",
+                "integer",
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+            }
+          ]
+        },
+        "filter": {
+          "type": "object",
+          "description": "The record API's typed filter: field, then operator, then value (spec p1/08 R14a). Never a raw query string. The operand of `in`, `containsAny` or `containsAll` may also be a literal array (kn-dev spec p8/18 R1): `{\"status\": {\"in\": [\"open\", \"won\"]}}`. Every other operator takes a scalar literal or a binding; an array there is `VIEW_SOURCE_INVALID` at the operand.",
+          "propertyNames": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/fieldName"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "minProperties": 1,
+            "propertyNames": {
+              "pattern": "^[a-z][a-zA-Z]*$",
+              "maxLength": 32
+            },
+            "properties": {
+              "in": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/listOperand"
+              },
+              "containsAny": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/listOperand"
+              },
+              "containsAll": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/listOperand"
+              }
+            },
+            "additionalProperties": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/literalOrBinding"
+            }
+          }
+        },
+        "listOperand": {
+          "description": "A list operator's operand (kn-dev spec p8/18 R1–R3): a literal or a binding, or a literal array of 1 to 500 strings, numbers or booleans. An `in` item holds no comma, since the wire form joins the items with commas (`VIEW_SOURCE_INVALID` at the item); the comma-separated string stays valid.",
+          "anyOf": [
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/literalOrBinding"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 500,
+              "items": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              }
+            }
+          ]
+        },
+        "source": {
+          "oneOf": [
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/querySource"
+            },
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/recordSource"
+            },
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/moduleRouteSource"
+            },
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/aggregateSource"
+            },
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/metricSource"
+            },
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/reportSource"
+            }
+          ]
+        },
+        "aggregateSource": {
+          "type": "object",
+          "description": "`GET /{slug}/api/<collection>/_aggregate` as the signed-in caller (kn-dev spec p2/43 R9–R12), with the same activation, pending and error states as `query`. With `timeBucket` the runtime sends `timeZone`, its own zone (the `tz` formulas see), never one an author types. The normalized result is the `record-aggregates` document, and each group gains `label`: one member per `groupBy` field, the key's display text (a picklist option's label, a referenced record's display value read as the caller, a boolean's copy, `kn.chart.empty-key` for a null key, a bucket's start in the runtime's zone and locale, any other key as text). The checker answers `VIEW_SOURCE_UNRESOLVED` for a collection or field that does not resolve and `VIEW_SOURCE_INVALID` for a type rule of `_aggregate` (a measure of the wrong type, a literal `timeBucket` without a date or date-time field first in `groupBy`, or one of `minute` or `hour` on a `DATE`). A literal or bound `timeBucket` also needs, in `filter`, a lower bound (`gte` or `gt`) and an upper bound (`lt` or `lte`) on the first `groupBy` field, each a literal or a binding: without them it is `VIEW_SOURCE_INVALID` at `filter` (at the source when there is no `filter`), with `_aggregate`'s own words, \"timeBucket needs filter[<field>][gte] and filter[<field>][lt]\" (kn-dev spec p8/11 R3).",
+          "required": [
+            "kind",
+            "collection"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "aggregate"
+            },
+            "collection": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/collectionName"
+            },
+            "groupBy": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/aggregateFields",
+              "maxItems": 5
+            },
+            "timeBucket": {
+              "oneOf": [
+                {
+                  "enum": [
+                    "minute",
+                    "hour",
+                    "day",
+                    "week",
+                    "month",
+                    "quarter",
+                    "year",
+                    "auto"
+                  ]
+                },
+                {
+                  "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+                }
+              ]
+            },
+            "sumOf": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/aggregateFields"
+            },
+            "avgOf": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/aggregateFields"
+            },
+            "minOf": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/aggregateFields"
+            },
+            "maxOf": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/aggregateFields"
+            },
+            "filter": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/filter"
+            },
+            "activation": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/activation"
+            }
+          }
+        },
+        "reportSource": {
+          "type": "object",
+          "description": "One dataset of a report (kn-dev spec p11/02 R41). It stands only in a report's own layout (`report-page.v1` `layout`); anywhere else the validator refuses it with `VIEW_SOURCE_INVALID`. The runtime reads nothing for it: the page's one run fills every one. Its result is the dataset in block form, `{rows, total}`: `rows` has one entry per group, totals and subtotals left out, `{<key>: {value, label, state?}, <value>: number, previous: {<value>: number}}` (a `records` dataset has one entry per record, `{<field>: {value, label, state?}}`), and `total` has the same values for the whole. `kn.pivot` reads the dataset itself.",
+          "required": [
+            "kind",
+            "dataset"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "report"
+            },
+            "dataset": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+            }
+          }
+        },
+        "metricSource": {
+          "type": "object",
+          "description": "`GET /{slug}/api/metric-definitions/<metric>/results` as the signed-in caller (kn-dev spec p8/09 R9, R18), with the same activation, pending and error states as `query`. The runtime sends its own zone as `timeZone`, never one an author types, and each other member as the route's parameter of the same name; a `filter` as `filter[<dimension>][<op>]`. A bound member that resolves to null or `''` is not sent, and a `rangePreset` that resolves to a key wins over `rangeFrom` and `rangeTo`, so one `kn.date-range-input`'s preset, from and to states can all be bound. The normalized result is the `metric-results` document (the server labels every key but a bucket's), and each group of a bucketed result gains `label.<timeField>`: the bucket's start in the runtime's zone and locale, formatted for its unit. The save and publish checks resolve against the tenant's metrics: a name with no metric, active or not, is `VIEW_SOURCE_UNRESOLVED` at `metric`, and a `groupBy` or `filter` field the metric does not declare as a dimension is `VIEW_SOURCE_INVALID` there. A validation by a caller without `VIEW_SETUP`, and a client's check, answer every well-formed name as a metric with any dimensions. That the caller may read the metric is a run-time answer: an unreadable or inactive one is the route's `404 METRIC_NOT_FOUND`, the node's error. The literal `metric` is a config graph edge to `metrics`, so deleting the metric is `409 IN_USE`.",
+          "required": [
+            "kind",
+            "metric"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "metric"
+            },
+            "metric": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "maxLength": 100,
+              "description": "A metric's `name`, always a literal."
+            },
+            "rangePreset": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]*$",
+                  "maxLength": 32
+                },
+                {
+                  "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+                }
+              ],
+              "description": "A key of `ui/date-range-presets.json`, resolved by the route in the runtime's zone."
+            },
+            "rangeFrom": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                {
+                  "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+                }
+              ],
+              "description": "The range's start: an RFC 3339 instant, or `YYYY-MM-DD` for a `DATE` time field."
+            },
+            "rangeTo": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                {
+                  "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+                }
+              ],
+              "description": "The range's exclusive end, as `rangeFrom`."
+            },
+            "timeBucket": {
+              "oneOf": [
+                {
+                  "enum": [
+                    "minute",
+                    "hour",
+                    "day",
+                    "week",
+                    "month",
+                    "quarter",
+                    "year",
+                    "auto"
+                  ]
+                },
+                {
+                  "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+                }
+              ]
+            },
+            "groupBy": {
+              "type": "array",
+              "maxItems": 5,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/fieldName"
+              },
+              "description": "Dimension fields the metric declares."
+            },
+            "filter": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/filter",
+              "description": "On dimension fields the metric declares; it narrows the metric's own filter."
+            },
+            "compareTo": {
+              "enum": [
+                "previous",
+                "previous-year"
+              ]
+            },
+            "activation": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/activation"
+            }
+          }
+        },
+        "aggregateFields": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/fieldName"
+          }
+        },
+        "querySource": {
+          "type": "object",
+          "required": [
+            "kind",
+            "collection",
+            "select",
+            "pageSize"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "query"
+            },
+            "collection": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/collectionName"
+            },
+            "select": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/select"
+            },
+            "filter": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/filter"
+            },
+            "sort": {
+              "type": "array",
+              "maxItems": 8,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^-?[a-zA-Z][a-zA-Z0-9_]*$",
+                "maxLength": 101
+              }
+            },
+            "pageSize": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "activation": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/activation"
+            },
+            "include": {
+              "type": "array",
+              "description": "Reference fields of the collection, one level, whose related records label each row (kn-dev spec p8/15 R28-R30): the read sends `include`, leaving out a field the caller may not read, and each row's `relationships.<field>.meta.label` is the included record's display value. With a non-empty `select`, each is also selected. The validator answers `VIEW_SOURCE_UNRESOLVED` for a name that is not a field and `VIEW_SOURCE_INVALID` for one that is not a reference or not selected, at `/include/<i>`.",
+              "minItems": 1,
+              "maxItems": 5,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/fieldName"
+              }
+            }
+          }
+        },
+        "recordSource": {
+          "type": "object",
+          "required": [
+            "kind",
+            "collection",
+            "id",
+            "select"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "record"
+            },
+            "collection": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/collectionName"
+            },
+            "id": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                {
+                  "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+                }
+              ]
+            },
+            "select": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/select"
+            },
+            "activation": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/activation"
+            }
+          }
+        },
+        "moduleRouteSource": {
+          "type": "object",
+          "description": "One `GET` of a module's own route as the signed-in caller (kn-dev spec p4/16 G1), through the client's `moduleRoute` call: `/{slug}/modules/<module>` and the route's path, each `*` segment filled from `params` in order, `query` as query parameters and `pageSize` as `page[size]`. The route is found in the UI manifest's `moduleRoutes`; absent there, the read fails with no request. A `params` value that is not a non-empty string without `/` leaves the source missing, so no request goes. A `query` value that resolves to null or `''` omits that parameter; a number or boolean query value is sent as text. The answer must be a JSON:API document. The normalized result is `{data, meta, error}`: `error` is null after a `2xx` and `{status, code}` after any other answer (`status` null when no request was made), and it stays readable when the read failed, so a part can hide on a `403` while a binding into `data` shows the node's error. `links.next` pages the source for `kn.data-table`'s Load more. The validator answers `VIEW_SOURCE_UNRESOLVED` for a module or route the tenant does not serve, or one that is not an `auth: required` `http` route with `GET`, and `VIEW_SOURCE_INVALID` when `params` does not fill the path's `*` segments exactly.",
+          "required": [
+            "kind",
+            "module",
+            "route"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "module-route"
+            },
+            "module": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,62}$",
+              "description": "The id of an installed module."
+            },
+            "route": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,55}$",
+              "description": "The route's `key` in the module's `module-routes.json`."
+            },
+            "params": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/literalOrBinding"
+              },
+              "description": "One value per `*` segment of the route's path, in order."
+            },
+            "query": {
+              "type": "object",
+              "maxProperties": 16,
+              "propertyNames": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/queryName"
+              },
+              "additionalProperties": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/literalOrBinding"
+              },
+              "description": "The query parameters, each `name` or one bracketed member `name[member]` (`filter[from]`); never `page` or `page[…]`, which the runtime owns (`pageSize`, `links.next`)."
+            },
+            "pageSize": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "activation": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/activation"
+            }
+          }
+        },
+        "select": {
+          "type": "array",
+          "maxItems": 100,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/fieldName"
+          }
+        },
+        "action": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "routeId"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "navigate"
+                },
+                "routeId": {
+                  "$ref": "schemas/ui/view.v1.schema.json#/$defs/key"
+                },
+                "params": {
+                  "type": "object",
+                  "propertyNames": {
+                    "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+                  },
+                  "additionalProperties": {
+                    "oneOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      {
+                        "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "name",
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "setState"
+                },
+                "name": {
+                  "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+                },
+                "value": {
+                  "description": "A literal of the entry's schema, or a binding."
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "nodeId"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "openDialog",
+                    "closeDialog",
+                    "submitForm"
+                  ]
+                },
+                "nodeId": {
+                  "$ref": "schemas/ui/view.v1.schema.json#/$defs/nodeId"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "message",
+                "severity"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "toast"
+                },
+                "message": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    {
+                      "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+                    }
+                  ]
+                },
+                "severity": {
+                  "enum": [
+                    "info",
+                    "success",
+                    "warning",
+                    "error"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "adapter",
+                "operation"
+              ],
+              "additionalProperties": false,
+              "if": {
+                "properties": {
+                  "adapter": {
+                    "const": "flow"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "operation": {
+                    "const": "flow.launch"
+                  },
+                  "input": {
+                    "$ref": "schemas/ui/view.v1.schema.json#/$defs/flowLaunchInput"
+                  }
+                },
+                "required": [
+                  "input"
+                ]
+              },
+              "properties": {
+                "kind": {
+                  "const": "invoke"
+                },
+                "adapter": {
+                  "enum": [
+                    "module",
+                    "service",
+                    "flow"
+                  ]
+                },
+                "operation": {
+                  "$ref": "schemas/ui/view.v1.schema.json#/$defs/key",
+                  "description": "A protocol-registered action or port id of the installed capability. With `adapter: \"module\"` (kn-dev spec p6/06 C15): a module's direct action by its tool key `<moduleId>.<key>`, called with `POST /api/module-action-calls` as the signed-in user. Input members `collection` and `id` together name its `record` (one without the other refuses the run); every other member is a parameter. A first segment `kn`, `shell` or `core` names no module, so no adapter runs it."
+                },
+                "input": {
+                  "type": "object",
+                  "propertyNames": {
+                    "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+                  },
+                  "additionalProperties": {
+                    "$ref": "schemas/ui/view.v1.schema.json#/$defs/literalOrBinding"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "examples": [
+        {
+          "schemaVersion": 1,
+          "state": {
+            "showDetails": {
+              "schema": {
+                "type": "boolean"
+              },
+              "default": true
+            }
+          },
+          "sources": {},
+          "actions": {},
+          "nodes": [
+            {
+              "kind": "component",
+              "id": "heading",
+              "type": "kn.page-header",
+              "componentVersion": "1.0.0",
+              "props": {
+                "title": "Work queue"
+              },
+              "slots": {},
+              "events": {}
+            },
+            {
+              "kind": "component",
+              "id": "details",
+              "type": "kn.section",
+              "componentVersion": "1.0.0",
+              "visible": {
+                "$state": "showDetails"
+              },
+              "props": {
+                "title": "Details"
+              },
+              "slots": {
+                "children": [
+                  {
+                    "kind": "text",
+                    "id": "hint",
+                    "value": "Choose a record to inspect its details."
+                  }
+                ]
+              },
+              "events": {}
+            }
+          ]
+        }
+      ]
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/action": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "routeId"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "navigate"
+            },
+            "routeId": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/key"
+            },
+            "params": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+              },
+              "additionalProperties": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  {
+                    "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "name",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "setState"
+            },
+            "name": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+            },
+            "value": {
+              "description": "A literal of the entry's schema, or a binding."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "nodeId"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "openDialog",
+                "closeDialog",
+                "submitForm"
+              ]
+            },
+            "nodeId": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/nodeId"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "message",
+            "severity"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "toast"
+            },
+            "message": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                {
+                  "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+                }
+              ]
+            },
+            "severity": {
+              "enum": [
+                "info",
+                "success",
+                "warning",
+                "error"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "adapter",
+            "operation"
+          ],
+          "additionalProperties": false,
+          "if": {
+            "properties": {
+              "adapter": {
+                "const": "flow"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "operation": {
+                "const": "flow.launch"
+              },
+              "input": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/flowLaunchInput"
+              }
+            },
+            "required": [
+              "input"
+            ]
+          },
+          "properties": {
+            "kind": {
+              "const": "invoke"
+            },
+            "adapter": {
+              "enum": [
+                "module",
+                "service",
+                "flow"
+              ]
+            },
+            "operation": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/key",
+              "description": "A protocol-registered action or port id of the installed capability. With `adapter: \"module\"` (kn-dev spec p6/06 C15): a module's direct action by its tool key `<moduleId>.<key>`, called with `POST /api/module-action-calls` as the signed-in user. Input members `collection` and `id` together name its `record` (one without the other refuses the run); every other member is a parameter. A first segment `kn`, `shell` or `core` names no module, so no adapter runs it."
+            },
+            "input": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+              },
+              "additionalProperties": {
+                "$ref": "schemas/ui/view.v1.schema.json#/$defs/literalOrBinding"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/activation": {
+      "enum": [
+        "consumer",
+        "control"
+      ],
+      "default": "consumer",
+      "description": "Read scheduling, never a permission. `consumer`: starts when an enabled node needs it. `control`: starts on admission, so visibility may depend on it."
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/aggregateFields": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "schemas/ui/view.v1.schema.json#/$defs/fieldName"
+      }
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/aggregateSource": {
+      "type": "object",
+      "description": "`GET /{slug}/api/<collection>/_aggregate` as the signed-in caller (kn-dev spec p2/43 R9–R12), with the same activation, pending and error states as `query`. With `timeBucket` the runtime sends `timeZone`, its own zone (the `tz` formulas see), never one an author types. The normalized result is the `record-aggregates` document, and each group gains `label`: one member per `groupBy` field, the key's display text (a picklist option's label, a referenced record's display value read as the caller, a boolean's copy, `kn.chart.empty-key` for a null key, a bucket's start in the runtime's zone and locale, any other key as text). The checker answers `VIEW_SOURCE_UNRESOLVED` for a collection or field that does not resolve and `VIEW_SOURCE_INVALID` for a type rule of `_aggregate` (a measure of the wrong type, a literal `timeBucket` without a date or date-time field first in `groupBy`, or one of `minute` or `hour` on a `DATE`). A literal or bound `timeBucket` also needs, in `filter`, a lower bound (`gte` or `gt`) and an upper bound (`lt` or `lte`) on the first `groupBy` field, each a literal or a binding: without them it is `VIEW_SOURCE_INVALID` at `filter` (at the source when there is no `filter`), with `_aggregate`'s own words, \"timeBucket needs filter[<field>][gte] and filter[<field>][lt]\" (kn-dev spec p8/11 R3).",
+      "required": [
+        "kind",
+        "collection"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "aggregate"
+        },
+        "collection": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/collectionName"
+        },
+        "groupBy": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/aggregateFields",
+          "maxItems": 5
+        },
+        "timeBucket": {
+          "oneOf": [
+            {
+              "enum": [
+                "minute",
+                "hour",
+                "day",
+                "week",
+                "month",
+                "quarter",
+                "year",
+                "auto"
+              ]
+            },
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+            }
+          ]
+        },
+        "sumOf": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/aggregateFields"
+        },
+        "avgOf": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/aggregateFields"
+        },
+        "minOf": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/aggregateFields"
+        },
+        "maxOf": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/aggregateFields"
+        },
+        "filter": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/filter"
+        },
+        "activation": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/activation"
+        }
+      }
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/binding": {
+      "description": "The closed binding language. Every other `$` member is refused.",
+      "oneOf": [
+        {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/plainBinding"
+        },
+        {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/formulaBinding"
+        }
+      ]
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/collectionName": {
+      "type": "string",
+      "description": "A collection's `name` (kn-dev spec p8/35 R1): every name a packaged or a tenant's collection may have, hyphens and underscores included. `links` and `relationships` are JSON:API member names, which no collection takes.",
+      "pattern": "^[a-z][a-z0-9_-]*$",
+      "maxLength": 100,
+      "not": {
+        "enum": [
+          "links",
+          "relationships"
+        ]
+      }
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/componentNode": {
+      "type": "object",
+      "required": [
+        "kind",
+        "id",
+        "type",
+        "componentVersion",
+        "props",
+        "slots",
+        "events"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "component"
+        },
+        "id": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/nodeId"
+        },
+        "type": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/key",
+          "description": "A `components` key with the placement `view`."
+        },
+        "componentVersion": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+          "description": "The version authored against. Only a descriptor of the same major renders it, never silently a later one (Q3)."
+        },
+        "visible": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/visible"
+        },
+        "visibleWhen": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/when"
+        },
+        "props": {
+          "type": "object",
+          "description": "Literal JSON, or a binding where the descriptor marks the prop `x-kn-bindable`.",
+          "propertyNames": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+          }
+        },
+        "slots": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/nodeList"
+          }
+        },
+        "events": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+            }
+          }
+        }
+      }
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/fieldName": {
+      "type": "string",
+      "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+      "maxLength": 100,
+      "not": {
+        "enum": [
+          "links",
+          "relationships"
+        ]
+      }
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/filter": {
+      "type": "object",
+      "description": "The record API's typed filter: field, then operator, then value (spec p1/08 R14a). Never a raw query string. The operand of `in`, `containsAny` or `containsAll` may also be a literal array (kn-dev spec p8/18 R1): `{\"status\": {\"in\": [\"open\", \"won\"]}}`. Every other operator takes a scalar literal or a binding; an array there is `VIEW_SOURCE_INVALID` at the operand.",
+      "propertyNames": {
+        "$ref": "schemas/ui/view.v1.schema.json#/$defs/fieldName"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "minProperties": 1,
+        "propertyNames": {
+          "pattern": "^[a-z][a-zA-Z]*$",
+          "maxLength": 32
+        },
+        "properties": {
+          "in": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/listOperand"
+          },
+          "containsAny": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/listOperand"
+          },
+          "containsAll": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/listOperand"
+          }
+        },
+        "additionalProperties": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/literalOrBinding"
+        }
+      }
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/flowLaunchInput": {
+      "type": "object",
+      "description": "The `flow` adapter's one operation, `flow.launch` (kn-dev spec p3/12 C13, p8/19 R16, R17). On run the shell reads the flow from the caller's launchable flows (`GET /api/launchable-flows?filter[name][eq]=<flow>&fields[launchable-flows]=displayName`; an empty page fails the action before any dialog), confirms with its `displayName` (`flow-launch-dialog`), then launches it (`POST /api/flow-runs`), has the page's sources read again and resolves on the `201`; it does not wait for the run. Placing or changing one needs the author to hold `MANAGE_WORKFLOWS` (`403 VIEW_AUTHOR_NOT_PERMITTED`, before the save checks). Save checks: a literal `flow` naming no flow is `VIEW_ACTION_UNRESOLVED` at `/actions/<id>/input/flow` (a draft's warning, a published view's error); a bound `flow` is `VIEW_ACTION_INVALID` there. The literal is a config graph edge to `flows`, so deleting the flow is `409 IN_USE`.",
+      "required": [
+        "flow"
+      ],
+      "dependentRequired": {
+        "collection": [
+          "id"
+        ],
+        "id": [
+          "collection"
+        ]
+      },
+      "additionalProperties": false,
+      "properties": {
+        "flow": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/literalOrBinding",
+          "description": "A flow's `name`, as a literal string; a binding is `VIEW_ACTION_INVALID`."
+        },
+        "collection": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/literalOrBinding",
+          "description": "With `id`, the record the run is about (a flow that declares that collection, spec p3/12 C8); both or neither."
+        },
+        "id": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/literalOrBinding",
+          "description": "With `collection`, the record's id; both or neither."
+        },
+        "input": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/literalOrBinding",
+          "description": "The run input, at most what spec p3/03 admits."
+        }
+      }
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/formulaBinding": {
+      "type": "object",
+      "required": [
+        "$formula"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "$formula": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1048576
+        },
+        "inputs": {
+          "type": "object",
+          "description": "The named inputs, typed from route strings, state schemas and the caller's source fields; they become ordinary field identifiers.",
+          "propertyNames": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/plainBinding"
+          }
+        }
+      },
+      "description": "The p2/16 formula language on its WASM engine. No ambient globals, no dotted traversal, no JavaScript."
+    },
     "schemas/ui/view.v1.schema.json#/$defs/key": {
       "type": "string",
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
       "description": "A dotted natural key: a component, a route."
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/listOperand": {
+      "description": "A list operator's operand (kn-dev spec p8/18 R1–R3): a literal or a binding, or a literal array of 1 to 500 strings, numbers or booleans. An `in` item holds no comma, since the wire form joins the items with commas (`VIEW_SOURCE_INVALID` at the item); the comma-separated string stays valid.",
+      "anyOf": [
+        {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/literalOrBinding"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 500,
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        }
+      ]
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/literalOrBinding": {
+      "description": "A JSON literal or a binding; an object with a `$` member is always read as a binding.",
+      "oneOf": [
+        {
+          "type": [
+            "string",
+            "integer",
+            "boolean",
+            "null"
+          ]
+        },
+        {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+        }
+      ]
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/messageBinding": {
+      "type": "object",
+      "required": [
+        "$message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "$message": {
+          "type": "string",
+          "maxLength": 120,
+          "pattern": "^[a-z][a-zA-Z0-9]*(\\.[a-zA-Z0-9-]+)+$"
+        },
+        "values": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/plainBinding"
+          }
+        }
+      },
+      "description": "Copy by key, for text props only (spec p2/41 → Copy). A missing key renders the key, visibly."
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/metricSource": {
+      "type": "object",
+      "description": "`GET /{slug}/api/metric-definitions/<metric>/results` as the signed-in caller (kn-dev spec p8/09 R9, R18), with the same activation, pending and error states as `query`. The runtime sends its own zone as `timeZone`, never one an author types, and each other member as the route's parameter of the same name; a `filter` as `filter[<dimension>][<op>]`. A bound member that resolves to null or `''` is not sent, and a `rangePreset` that resolves to a key wins over `rangeFrom` and `rangeTo`, so one `kn.date-range-input`'s preset, from and to states can all be bound. The normalized result is the `metric-results` document (the server labels every key but a bucket's), and each group of a bucketed result gains `label.<timeField>`: the bucket's start in the runtime's zone and locale, formatted for its unit. The save and publish checks resolve against the tenant's metrics: a name with no metric, active or not, is `VIEW_SOURCE_UNRESOLVED` at `metric`, and a `groupBy` or `filter` field the metric does not declare as a dimension is `VIEW_SOURCE_INVALID` there. A validation by a caller without `VIEW_SETUP`, and a client's check, answer every well-formed name as a metric with any dimensions. That the caller may read the metric is a run-time answer: an unreadable or inactive one is the route's `404 METRIC_NOT_FOUND`, the node's error. The literal `metric` is a config graph edge to `metrics`, so deleting the metric is `409 IN_USE`.",
+      "required": [
+        "kind",
+        "metric"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "metric"
+        },
+        "metric": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "maxLength": 100,
+          "description": "A metric's `name`, always a literal."
+        },
+        "rangePreset": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "maxLength": 32
+            },
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+            }
+          ],
+          "description": "A key of `ui/date-range-presets.json`, resolved by the route in the runtime's zone."
+        },
+        "rangeFrom": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+            }
+          ],
+          "description": "The range's start: an RFC 3339 instant, or `YYYY-MM-DD` for a `DATE` time field."
+        },
+        "rangeTo": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+            }
+          ],
+          "description": "The range's exclusive end, as `rangeFrom`."
+        },
+        "timeBucket": {
+          "oneOf": [
+            {
+              "enum": [
+                "minute",
+                "hour",
+                "day",
+                "week",
+                "month",
+                "quarter",
+                "year",
+                "auto"
+              ]
+            },
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+            }
+          ]
+        },
+        "groupBy": {
+          "type": "array",
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/fieldName"
+          },
+          "description": "Dimension fields the metric declares."
+        },
+        "filter": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/filter",
+          "description": "On dimension fields the metric declares; it narrows the metric's own filter."
+        },
+        "compareTo": {
+          "enum": [
+            "previous",
+            "previous-year"
+          ]
+        },
+        "activation": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/activation"
+        }
+      }
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/moduleRouteSource": {
+      "type": "object",
+      "description": "One `GET` of a module's own route as the signed-in caller (kn-dev spec p4/16 G1), through the client's `moduleRoute` call: `/{slug}/modules/<module>` and the route's path, each `*` segment filled from `params` in order, `query` as query parameters and `pageSize` as `page[size]`. The route is found in the UI manifest's `moduleRoutes`; absent there, the read fails with no request. A `params` value that is not a non-empty string without `/` leaves the source missing, so no request goes. A `query` value that resolves to null or `''` omits that parameter; a number or boolean query value is sent as text. The answer must be a JSON:API document. The normalized result is `{data, meta, error}`: `error` is null after a `2xx` and `{status, code}` after any other answer (`status` null when no request was made), and it stays readable when the read failed, so a part can hide on a `403` while a binding into `data` shows the node's error. `links.next` pages the source for `kn.data-table`'s Load more. The validator answers `VIEW_SOURCE_UNRESOLVED` for a module or route the tenant does not serve, or one that is not an `auth: required` `http` route with `GET`, and `VIEW_SOURCE_INVALID` when `params` does not fill the path's `*` segments exactly.",
+      "required": [
+        "kind",
+        "module",
+        "route"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "module-route"
+        },
+        "module": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,62}$",
+          "description": "The id of an installed module."
+        },
+        "route": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,55}$",
+          "description": "The route's `key` in the module's `module-routes.json`."
+        },
+        "params": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/literalOrBinding"
+          },
+          "description": "One value per `*` segment of the route's path, in order."
+        },
+        "query": {
+          "type": "object",
+          "maxProperties": 16,
+          "propertyNames": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/queryName"
+          },
+          "additionalProperties": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/literalOrBinding"
+          },
+          "description": "The query parameters, each `name` or one bracketed member `name[member]` (`filter[from]`); never `page` or `page[…]`, which the runtime owns (`pageSize`, `links.next`)."
+        },
+        "pageSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "activation": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/activation"
+        }
+      }
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/name": {
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9]*$",
+      "maxLength": 64,
+      "not": {
+        "enum": [
+          "prototype",
+          "constructor",
+          "links",
+          "relationships"
+        ]
+      },
+      "description": "A state, source, action, slot, event, route parameter or formula input name."
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/node": {
+      "oneOf": [
+        {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/componentNode"
+        },
+        {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/textNode"
+        }
+      ]
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/nodeId": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+      "description": "Unique across the whole view, text nodes included; `view-node-<id>` is its test id."
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/nodeList": {
+      "type": "array",
+      "items": {
+        "$ref": "schemas/ui/view.v1.schema.json#/$defs/node"
+      }
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/plainBinding": {
+      "oneOf": [
+        {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/routeBinding"
+        },
+        {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/messageBinding"
+        },
+        {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/stateBinding"
+        },
+        {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/sourceBinding"
+        }
+      ]
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/queryName": {
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9]*(\\[[a-z][A-Za-z0-9]*\\])?$",
+      "maxLength": 64,
+      "not": {
+        "pattern": "^page(\\[|$)"
+      },
+      "description": "A `module-route` source's query parameter name (kn-dev spec p4/16 G1): a name, or a name with one bracketed member (`filter[from]`). `page` and `page[…]` are the runtime's: it sends `pageSize` as `page[size]` and follows `links.next`."
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/querySource": {
+      "type": "object",
+      "required": [
+        "kind",
+        "collection",
+        "select",
+        "pageSize"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "query"
+        },
+        "collection": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/collectionName"
+        },
+        "select": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/select"
+        },
+        "filter": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/filter"
+        },
+        "sort": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^-?[a-zA-Z][a-zA-Z0-9_]*$",
+            "maxLength": 101
+          }
+        },
+        "pageSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "activation": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/activation"
+        },
+        "include": {
+          "type": "array",
+          "description": "Reference fields of the collection, one level, whose related records label each row (kn-dev spec p8/15 R28-R30): the read sends `include`, leaving out a field the caller may not read, and each row's `relationships.<field>.meta.label` is the included record's display value. With a non-empty `select`, each is also selected. The validator answers `VIEW_SOURCE_UNRESOLVED` for a name that is not a field and `VIEW_SOURCE_INVALID` for one that is not a reference or not selected, at `/include/<i>`.",
+          "minItems": 1,
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/fieldName"
+          }
+        }
+      }
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/recordSource": {
+      "type": "object",
+      "required": [
+        "kind",
+        "collection",
+        "id",
+        "select"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "record"
+        },
+        "collection": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/collectionName"
+        },
+        "id": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+            }
+          ]
+        },
+        "select": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/select"
+        },
+        "activation": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/activation"
+        }
+      }
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/reportSource": {
+      "type": "object",
+      "description": "One dataset of a report (kn-dev spec p11/02 R41). It stands only in a report's own layout (`report-page.v1` `layout`); anywhere else the validator refuses it with `VIEW_SOURCE_INVALID`. The runtime reads nothing for it: the page's one run fills every one. Its result is the dataset in block form, `{rows, total}`: `rows` has one entry per group, totals and subtotals left out, `{<key>: {value, label, state?}, <value>: number, previous: {<value>: number}}` (a `records` dataset has one entry per record, `{<field>: {value, label, state?}}`), and `total` has the same values for the whole. `kn.pivot` reads the dataset itself.",
+      "required": [
+        "kind",
+        "dataset"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "report"
+        },
+        "dataset": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+        }
+      }
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/routeBinding": {
+      "type": "object",
+      "required": [
+        "$route"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "$route": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+        }
+      },
+      "description": "A path parameter or a literal target parameter: string or missing."
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/select": {
+      "type": "array",
+      "maxItems": 100,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "schemas/ui/view.v1.schema.json#/$defs/fieldName"
+      }
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/source": {
+      "oneOf": [
+        {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/querySource"
+        },
+        {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/recordSource"
+        },
+        {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/moduleRouteSource"
+        },
+        {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/aggregateSource"
+        },
+        {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/metricSource"
+        },
+        {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/reportSource"
+        }
+      ]
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/sourceBinding": {
+      "type": "object",
+      "required": [
+        "$source",
+        "path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "$source": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+        },
+        "path": {
+          "description": "Starts at the source's whole result, a JSON:API document (kn-dev spec p8/11 R1). For a `record`, `query`, `aggregate` or `metric` source the validator checks it against that shape: segment 0 is `data`, `included`, `meta` or `error`; after `data` a `record`, `aggregate` or `metric` source's next segment is a resource member (`type`, `id`, `attributes`, …), a `query` source's an index and then a member. Otherwise `VIEW_SOURCE_PATH_INVALID` at the segment. For a `record` or `query` source the segment after `attributes` is a field of its collection (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). `relationships` stands only where a record has it, before a to-one reference field the source selects, and reads its id or type: `[\"data\", \"relationships\", <field>, \"data\", \"id\"]` for a `record` source, with the index after `data` for a `query` source (kn-dev spec p8/20 R1); anywhere else it is `VIEW_SOURCE_PATH_INVALID`. A path that stops early is valid; a `report` source's result starts at `rows` or `total` (kn-dev spec p11/02 R41); a `module-route` source's answer is the module's and stays unchecked.",
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "not": {
+                  "enum": [
+                    "__proto__",
+                    "prototype",
+                    "constructor",
+                    "links"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      },
+      "description": "Own-property segments into the source's normalized result, starting at `data`."
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/stateBinding": {
+      "type": "object",
+      "required": [
+        "$state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "$state": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/name"
+        }
+      }
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/stateEntry": {
+      "type": "object",
+      "required": [
+        "schema",
+        "default"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/stateSchema"
+        },
+        "default": {
+          "description": "Validated against `schema` before a save."
+        }
+      }
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/stateSchema": {
+      "type": "object",
+      "description": "The closed subset of JSON Schema 2020-12 for state: one concrete type, optionally with null. A string needs `maxLength`, an array `items` and `maxItems`, an object `properties` and `additionalProperties: false`, an integer finite `minimum` and `maximum` within ±9007199254740991. No `number`, no `$ref`, no conditionals, no tuples.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "oneOf": [
+            {
+              "enum": [
+                "string",
+                "boolean",
+                "integer",
+                "array",
+                "object",
+                "null"
+              ]
+            },
+            {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "uniqueItems": true,
+              "contains": {
+                "const": "null"
+              },
+              "items": {
+                "enum": [
+                  "string",
+                  "boolean",
+                  "integer",
+                  "array",
+                  "object",
+                  "null"
+                ]
+              }
+            }
+          ]
+        },
+        "maxLength": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1048576
+        },
+        "minLength": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1048576
+        },
+        "pattern": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "enum": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200
+        },
+        "format": {
+          "enum": [
+            "date",
+            "date-time"
+          ]
+        },
+        "minimum": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "maximum": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "items": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/stateSchema"
+        },
+        "maxItems": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "properties": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/fieldName"
+          },
+          "additionalProperties": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/stateSchema"
+          }
+        },
+        "required": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "schemas/ui/view.v1.schema.json#/$defs/fieldName"
+          }
+        },
+        "additionalProperties": {
+          "const": false
+        },
+        "x-kn-formula-type": {
+          "const": "NUMBER",
+          "description": "An exact decimal carried as a string: selects the formula context's type and never changes validity. Needs the shared p2/16 decimal wire pattern."
+        }
+      }
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/textNode": {
+      "type": "object",
+      "required": [
+        "kind",
+        "id",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "text"
+        },
+        "id": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/nodeId"
+        },
+        "visible": {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/visible"
+        },
+        "value": {
+          "description": "Escaped text: no HTML mode.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+            }
+          ]
+        }
+      }
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/visible": {
+      "description": "Presentation only. The subtree mounts only for strict boolean true.",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "$ref": "schemas/ui/view.v1.schema.json#/$defs/binding"
+        }
+      ]
+    },
+    "schemas/ui/view.v1.schema.json#/$defs/when": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000,
+      "description": "Kn-dev spec p8/24: a BOOLEAN formula (p2/16) over the record of the nearest enclosing `kn.record-detail` or `kn.record-form`, and nothing else: its context is the fields of that block's literal `collection`, the record as read on a detail and the live values on a form. The node draws only while this and `visible` are true; an error hides it (`VIEW_VISIBILITY_FAILED`). Refused outside a record block or under a bound `collection` (`VIEW_WHEN_SCOPE`), unless it is a BOOLEAN formula reading no protected field (`VIEW_WHEN_INVALID`), and, on a form, above a required field with no default or `applicableWhen` (`VIEW_WHEN_REQUIRED_HIDDEN`). Presentation only."
     },
     "schemas/vault/credential-test.v1.schema.json#/$defs/create": {
       "description": "The test request: no attribute, the credential as a relationship.",

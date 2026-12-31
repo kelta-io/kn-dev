@@ -16,7 +16,7 @@ use serde_json::{Map, Value};
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use super::runs::{ended, fingerprint, finish, status_of};
+use super::runs::{Finished, ended, fingerprint, finish, status_of};
 use super::{Definition, Records, measured, ready, rules, zone_of};
 use crate::calculations::acting::{Unavailable, acting};
 use crate::form_documents::seal::{REPORT_RESULT, Sealer};
@@ -191,10 +191,11 @@ impl RunHandler {
         let report = Definition::Saved(run.report_id);
         let mut ready = ready(records, identity, run.user_id, &view, report, zone, rules::RUNS).await?;
         let fingerprint = fingerprint(&mut ready, assignment).await?;
-        let (ran, hash, _) = finish(ready, &run.parameters, asked.datasets.as_deref(), ends).await?;
+        let Finished { ran, hash, .. } = finish(ready, &run.parameters, asked.datasets.as_deref(), ends, None).await?;
         let sealer = Sealer::of(records.engine(), tenant)?;
-        sealer.ready().await?;
-        let sealed = sealer.seal(REPORT_RESULT, run.id, ran.result.to_string().as_bytes())?;
+        let sealed = sealer
+            .sealed(REPORT_RESULT, run.id, ran.result.to_string().as_bytes())
+            .await?;
         Ok(Done {
             status: status_of(ran.timed_out),
             datasets: ended(&ran.result),

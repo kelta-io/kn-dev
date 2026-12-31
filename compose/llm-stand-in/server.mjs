@@ -46,10 +46,12 @@ export function createStandIn() {
         !Number.isInteger(delayMs) || delayMs < 0 || delayMs > 60_000 ||
         !Number.isInteger(failTimes) || failTimes < 0 ||
         !Number.isSafeInteger(usage?.input) || usage.input < 0 ||
-        !Number.isSafeInteger(usage?.output) || usage.output < 0) {
+        !Number.isSafeInteger(usage?.output) || usage.output < 0 ||
+        (controls.outputs !== undefined && (!Array.isArray(controls.outputs) || controls.outputs.length === 0)) ||
+        (controls.aside !== undefined && (typeof controls.aside?.system !== 'string' || controls.aside.system === ''))) {
         return reply(response, 400, { error: 'invalid case controls' });
       }
-      scripts.set(tag, { ...controls, status, delayMs, failTimes, usage, requests: [] });
+      scripts.set(tag, { ...controls, status, delayMs, failTimes, usage, requests: [], asides: [] });
       return reply(response, 200, { ok: true });
     }
     if (request.method === 'DELETE') {
@@ -57,7 +59,7 @@ export function createStandIn() {
       return reply(response, 200, { ok: true });
     }
     const script = scripts.get(tag);
-    if (request.method === 'GET' && script) return reply(response, 200, { requests: script.requests });
+    if (request.method === 'GET' && script) return reply(response, 200, { requests: script.requests, asides: script.asides });
     return reply(response, 404, { error: 'unknown case' });
   }));
 
@@ -74,15 +76,21 @@ export function createStandIn() {
       const tag = request.headers['x-acc-tag'] ?? marker;
       const script = typeof tag === 'string' && validTag.test(tag) ? scripts.get(tag) : undefined;
       if (!script) return reply(response, 404, { error: 'unknown case' });
-      script.requests.push({ path: url.pathname, query: url.search, headers: request.headers, body });
+      const kept = { path: url.pathname, query: url.search, headers: request.headers, body };
+      // `aside {system, output}` answers a call whose system prompt holds `system`, whenever it comes, and
+      // counts it apart: a preparing call that only some workspaces need leaves the rest as scripted.
+      const aside = script.aside && JSON.stringify([body.messages, body.system]).includes(JSON.stringify(script.aside.system).slice(1, -1));
+      (aside ? script.asides : script.requests).push(kept);
       const attempt = script.requests.length;
-      if (script.delayMs > 0) await delay(script.delayMs);
-      if (attempt <= script.failTimes || (script.failTimes === 0 && script.status >= 300)) {
+      if (!aside && script.delayMs > 0) await delay(script.delayMs);
+      if (!aside && (attempt <= script.failTimes || (script.failTimes === 0 && script.status >= 300))) {
         return reply(response, script.status >= 300 ? script.status : 503, { error: 'scripted provider failure' });
       }
+      // `outputs` answers the first call that succeeds with its first entry, and so on; the last one stays.
+      const at = Math.min(attempt - script.failTimes, script.outputs?.length ?? 0) - 1;
       const text = JSON.stringify(script.echoAuthorization
         ? { answer: request.headers.authorization ?? '' }
-        : (script.output ?? { answer: 'stand-in' }));
+        : aside ? script.aside.output : (script.outputs?.[at] ?? script.output ?? { answer: 'stand-in' }));
       const { input, output } = script.usage;
       const status = script.status < 300 ? script.status : 200;
       return messages

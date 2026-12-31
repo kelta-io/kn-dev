@@ -14,9 +14,13 @@
 //! access-stage decision per collection, the metadata a check asks for ([`facts`]), the run's time
 //! and the runs at once ([`concurrency`]).
 
+pub(crate) mod ai;
 pub(crate) mod background;
 pub mod concurrency;
+pub(crate) mod drafting;
+mod drafts;
 mod drills;
+mod drivers;
 pub(crate) mod extension;
 mod facts;
 mod grantees;
@@ -24,6 +28,9 @@ mod registrations;
 pub(crate) mod retention;
 pub(crate) mod rules;
 pub(crate) mod runs;
+mod sources;
+mod summaries;
+pub(crate) mod summarizing;
 mod transfers;
 
 use std::collections::BTreeMap;
@@ -119,7 +126,12 @@ where
     Records: FromRef<S>,
 {
     let routes = runs::add(routes, runs.clone());
-    let routes = drills::add(routes, runs);
+    let routes = drills::add(routes, runs.clone());
+    let routes = drivers::add(routes, runs);
+    let routes = sources::add(routes);
+    let routes = ai::add(routes);
+    let routes = drafts::add(routes);
+    let routes = summaries::add(routes);
     let routes = transfers::add(routes);
     let routes = grantees::add(routes);
     registrations::add(routes)
@@ -294,6 +306,7 @@ struct Ready<'s, G: Gate> {
     session: Session<'s, G>,
     checked: Checked,
     facts: Facts,
+    definition: Value,
     /// SHA-256 of the definition, in lower-case hex.
     hash: String,
 }
@@ -340,6 +353,7 @@ async fn ready<'s, G: Gate>(
         checked,
         facts,
         hash: core_calculations::hash::of(&definition),
+        definition,
     })
 }
 
@@ -387,9 +401,13 @@ async fn check<G: Gate>(
     let mut session = session(state, identity, user, view.clone(), CHECKS).await?;
     let (definition, _) = attributes(bytes, CHECKS, &[])?;
     let zone = own_zone(&mut session.asks()).await?;
-    let (checked, _) = facts::check(&mut session.asks(), &view, &definition, zone).await?;
+    let (paged, checked) = facts::page(&mut session.asks(), &view, &definition, zone).await?;
     let problems: Vec<Value> = checked.problems.iter().map(Problem::json).collect();
-    let answer = json!({"valid": checked.valid(), "problems": problems, "datasets": checked.datasets});
+    let mut answer = json!({"valid": checked.valid(), "problems": problems, "datasets": checked.datasets});
+    if checked.valid() {
+        // A definition has no title of its own: the one who shows it gives one (kn-dev spec p11/03 R7).
+        answer["page"] = paged.json("", None, &[]);
+    }
     Ok(created(ctx, CHECKS, &answer))
 }
 

@@ -1,0 +1,22 @@
+id: core.reports.ai
+name: "Report AI: ask for a report in words, a written summary above its figures, and what moved a figure"
+area: core
+decision: change
+decisionSource: reviewed
+why: "Kelta Next only. The model proposes a definition or words; Kelta checks the definition, computes every figure as the reader and fills each number into the text itself. It sees field names and totals, never a record. Both switches start off (Craig, 2026-12-30; specs/p11/README.md §7)"
+target: { repo: kn-core, phase: 11 }
+status: complete
+owns: []
+docs:
+  - "kn-dev:kn-core/docs/runbooks/reports.md"
+  - "kn-dev:kn-core/.claude/docs/settings.md"
+  - "kn-dev:reports/p11/ask-quality.md"
+tests:
+  - "kn-dev:acceptance/api/tests/reports/ask.spec.ts"
+  - "kn-dev:acceptance/api/tests/reports/summary.spec.ts"
+  - "kn-dev:acceptance/api/tests/reports/drivers.spec.ts"
+  - "kn-dev:acceptance/api/tests/reports/sources.spec.ts"
+  - "kn-dev:acceptance/ui-runtime/tests/report-ask.spec.ts"
+  - "kn-dev:acceptance/ui-runtime/tests/report-summary.spec.ts"
+notes: |
+  built: slice p11/03 (security slice): core-reporting `ask`, `explain`, `facts`, `summary`, `drivers` and `sources`; kn-core `reports` (`report-drafts`, `report-summaries`, `report-options`, `report-sources`, `report-drivers`), one model client for flows and reports, three packaged prompts, the settings `reports.ai.*`; Ask and the summary in the shared UI core, on the web and Apple. Scored with 60 questions (kn-protocol `schemas/reporting/questions/`, `scripts/report-questions.sh`).

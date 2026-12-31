@@ -75,7 +75,8 @@ pub(super) async fn page<R: Decides>(
     Ok((paged, checked))
 }
 
-fn facts<R: Decides>(asks: &Asks<'_, '_, R>, view: &View, (time_zone, zone): (String, TimeZone)) -> Facts {
+/// Nothing read yet: the limits and the reader's clock.
+pub(super) fn facts<R: Decides>(asks: &Asks<'_, '_, R>, view: &View, (time_zone, zone): (String, TimeZone)) -> Facts {
     let wire = |collection: &str, id: uuid::Uuid| {
         let registry = asks.engine.pipeline().registry();
         registry
@@ -99,7 +100,12 @@ fn facts<R: Decides>(asks: &Asks<'_, '_, R>, view: &View, (time_zone, zone): (St
     }
 }
 
-async fn read<R: Decides>(asks: &mut Asks<'_, '_, R>, needs: &Needs, facts: &mut Facts) -> Result<(), ApiError> {
+/// Reads what a check, a card or an explanation lacks into `facts`.
+pub(super) async fn read<R: Decides>(
+    asks: &mut Asks<'_, '_, R>,
+    needs: &Needs,
+    facts: &mut Facts,
+) -> Result<(), ApiError> {
     for name in &needs.collections {
         let decision = asks.decided(name).await?;
         let scoped = decision.map(|decision| Scoped {
@@ -163,7 +169,10 @@ impl<G: Gate> Reads for Session<'_, G> {
 }
 
 /// The labels a record page prints, one list per entry.
-async fn labels<R: Decides>(asks: &mut Asks<'_, '_, R>, wanted: &[Labels]) -> Result<Vec<Vec<String>>, ApiError> {
+pub(super) async fn labels<R: Decides>(
+    asks: &mut Asks<'_, '_, R>,
+    wanted: &[Labels],
+) -> Result<Vec<Vec<String>>, ApiError> {
     let mut out = Vec::with_capacity(wanted.len());
     for asked in wanted {
         // Read before, so the collection is one the caller reads.

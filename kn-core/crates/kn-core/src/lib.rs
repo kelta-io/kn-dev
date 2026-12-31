@@ -815,14 +815,16 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let api_caller =
         api_calls::caller::Caller::new(db.clone(), settings.clone(), api_egress.clone(), api_reader.clone());
     api_slot.set(Arc::new(api_caller.clone()));
-    llm_slot.set(llm::Complete::new(
+    // Kn-dev spec p11/03 R11: the one client of a model, for the flow step and the report jobs.
+    let llm_client = llm::client::Client::new(
         db.clone(),
         settings.clone(),
         api_egress.clone(),
         api_reader.clone(),
         llm::calls::Calls::new(db.clone(), records.clone(), outbox.clone(), vault_emitter.clone()),
         QuotaMeter::new(quotas.clone()),
-    ));
+    );
+    llm_slot.set(llm::Complete::new(db.clone(), settings.clone(), llm_client.clone()));
     // Spec p3/15: the git connector, its queue kind and its drift job type.
     let config_git = config_git::ConfigGit::new(config_git::ConfigGitParts {
         db: db.clone(),
@@ -1213,6 +1215,15 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 (
                     reports::background::KIND,
                     reports::background::RunHandler::new(records.clone()),
+                ),
+                // Kn-dev spec p11/03 R19, R30: what a model proposes for a question, and a run's words.
+                (
+                    reports::drafting::KIND,
+                    reports::drafting::DraftHandler::new(records.clone(), llm_client.clone()),
+                ),
+                (
+                    reports::summarizing::KIND,
+                    reports::summarizing::SummaryHandler::new(records.clone(), llm_client.clone()),
                 ),
                 // Kn-dev spec p6/03: the sandbox runs.
                 (

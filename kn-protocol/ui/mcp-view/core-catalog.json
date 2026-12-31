@@ -1896,6 +1896,50 @@
     },
     {
       "a11y": {
+        "pattern": "grid"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.pivot",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "shading": {
+            "default": "none",
+            "enum": [
+              "none",
+              "size",
+              "change"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-source": true
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
         "pattern": "progressbar"
       },
       "bundle": null,
@@ -4233,6 +4277,44 @@
         "apple"
       ],
       "slots": [],
+      "surface": "runtime",
+      "version": "1.1.0"
+    },
+    {
+      "a11y": {
+        "pattern": "region"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.report-page",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "draft": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "id": {
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        },
+        {
+          "multiple": true,
+          "name": "parameters"
+        }
+      ],
       "surface": "runtime",
       "version": "1.1.0"
     },

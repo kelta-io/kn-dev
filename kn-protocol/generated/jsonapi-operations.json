@@ -6786,6 +6786,60 @@
     {
       "server": "/{tenantSlug}",
       "method": "POST",
+      "path": "/api/report-drafts",
+      "operationId": "createReportDraft",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 202,
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p11/03 R19: an assistant has a model of its own; it calls preview_report."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-drafts/{id}",
+      "operationId": "getReportDraft",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p11/03 R19: a draft is for the person who asked."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/report-drafts/{id}",
+      "operationId": "cancelReportDraft",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p11/03 R19: a draft is for the person who asked."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
       "path": "/api/report-drills",
       "operationId": "drillReport",
       "caller": "member",
@@ -6803,6 +6857,28 @@
         "gate": "none",
         "toolset": "reports",
         "about": "Lists the records behind one figure of a report, as the user. Name the saved report, or give the definition you ran, with the same parameters. dataset, row and column come from the result you have: copy the entry of rows and columns as it is. value is the key of a value, so its own filter counts too. The list never holds more than the figure counted. more says there are further records."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-drivers",
+      "operationId": "explainReportChange",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/reports.yaml",
+      "noLocation": "Nonpersisted read; its fresh resource id has no GET, list or retained representation.",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "What moved one figure of a report, as you.",
+        "gate": "none",
+        "toolset": "reports",
+        "about": "Says what moved one figure of a report between two periods, as the user: for each field in by, the groups with the largest change. Name the saved report, or give the definition you ran, with the same parameters. dataset, value, row and column come from the result you have: copy the entry of rows and columns as it is. Leave by out to get the fields that fit best. A calc has no records of its own: ask about the value it is made from."
       }
     },
     {
@@ -6830,6 +6906,24 @@
         },
         "toolset": "reports",
         "about": "Finds people, profiles and org nodes a report can be shared with, by a part of their name from two characters. The id of an answer goes in the matching relationship of draft_share_report."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-options",
+      "operationId": "getReportOptions",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p11/03 R18: an assistant writes reports itself, and it asks for no summary."
       }
     },
     {
@@ -7018,6 +7112,45 @@
         },
         "toolset": "reports",
         "about": "Drafts sharing one of the user's own reports with one person, one profile or one org node; the user approves it in Kelta. Find who with list_report_grantees. access open lets them read it, edit also change it. It gives away the report, never data: everyone sees it built from the records they can open."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-sources/{collection}",
+      "operationId": "getReportSource",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "One collection as a report may use it: fields, choices, metrics. No tool of its own: describe_report_format answers it.",
+        "gate": {
+          "system": "CREATE_REPORTS"
+        }
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-summaries/{id}",
+      "operationId": "getReportSummary",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p11/03 R30: a summary is for the page; an assistant has the figures."
       }
     },
     {

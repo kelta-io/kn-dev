@@ -54,6 +54,8 @@ pub(crate) struct Table {
 pub(crate) struct Source {
     pub relation: Relation,
     pub keys: Vec<SqlKey>,
+    /// The keys the comparison was read with: bucket n is set beside bucket n (K5).
+    pub keys_before: Vec<SqlKey>,
     /// Per key, the start and end of each bucket.
     pub spans: Vec<BTreeMap<u64, (Point, Point)>>,
     /// The outermost groups a limit kept.
@@ -420,10 +422,12 @@ impl Work<'_> {
                 }
                 let measured = answers.cells.get(&(line.path.clone(), path));
                 for (place, value) in self.groups.values.iter().enumerate() {
+                    let counted = counted(value, self.first[place], measured);
                     let (value, mixed) = self.value(value, self.first[place], measured);
                     let pair: &mut Pair = &mut grid.cells[row][column][place];
                     pair.set(before, value);
                     pair.mixed |= mixed;
+                    pair.counted[usize::from(before)] = counted;
                 }
             }
         }
@@ -451,6 +455,16 @@ impl Work<'_> {
             }
             _ => (None, false),
         }
+    }
+}
+
+/// The records behind a measured value; a ratio stands on the fewer of its two sides.
+fn counted(value: &ValueOf, first: usize, measured: Option<&Vec<Measured>>) -> u64 {
+    let of = |place: usize| measured.and_then(|m| m.get(place)).map_or(0, |m| m.count);
+    match value.what {
+        What::Plain(_) => of(first),
+        What::Ratio(_) => of(first).min(of(first + 1)),
+        _ => 0,
     }
 }
 
@@ -565,9 +579,27 @@ fn term(order: &Order) -> Term {
     }
 }
 
+/// Only the records of one cell of another table: of the range, and of the comparison's (kn-dev
+/// spec p11/03 R39).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Narrowed {
+    pub now: Vec<Filter>,
+    pub before: Vec<Filter>,
+}
+
+impl Narrowed {
+    fn within(relation: &mut Relation, filters: &[Filter]) {
+        if !filters.is_empty() {
+            let all = relation.filter.take().into_iter().chain(filters.iter().cloned());
+            relation.filter = Some(Filter::All(all.collect()));
+        }
+    }
+}
+
 /// Runs a `groups` dataset.
 pub(crate) async fn groups<R: Reads>(
     groups: &Groups,
+    narrowed: &Narrowed,
     values: &Values,
     facts: &Facts,
     reads: &mut R,
@@ -579,7 +611,8 @@ pub(crate) async fn groups<R: Reads>(
         in_max: facts.limits.in_max,
         compare: None,
     };
-    let now = relation(&groups.rows, bind, facts);
+    let mut now = relation(&groups.rows, bind, facts);
+    Narrowed::within(&mut now, &narrowed.now);
     let compared = groups
         .compare
         .and_then(|compare| Some((compare, comparable(groups, compare, bind)?)));
@@ -588,7 +621,9 @@ pub(crate) async fn groups<R: Reads>(
             compare: Some(compare),
             ..bind
         };
-        (relation(&groups.rows, bind, facts), leaf)
+        let mut before = relation(&groups.rows, bind, facts);
+        Narrowed::within(&mut before, &narrowed.before);
+        (before, leaf)
     });
 
     // 1. The dates to cut that no range bounds.
@@ -881,17 +916,20 @@ pub(crate) async fn groups<R: Reads>(
         grid.keep_outer(&outer);
         chosen = Some(outer.iter().map(pick).collect());
     }
-    let source = Source {
-        relation: now.clone(),
-        keys: sql_keys(&cuts),
-        spans: cuts
-            .iter()
+    let spans = |cuts: &[Option<Cuts>]| {
+        cuts.iter()
             .map(|cuts| {
                 cuts.iter()
                     .flat_map(|cuts| cuts.places.iter().copied().zip(cuts.spans.iter().copied()))
                     .collect()
             })
-            .collect(),
+            .collect()
+    };
+    let source = Source {
+        relation: now.clone(),
+        keys: sql_keys(&cuts),
+        keys_before: sql_keys(&cuts_before),
+        spans: spans(&cuts),
         chosen: chosen.clone(),
     };
     let other = more && limit.is_some_and(|limit| limit.other);

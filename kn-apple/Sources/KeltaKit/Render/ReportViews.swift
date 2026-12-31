@@ -2,7 +2,8 @@
 // core owns the run, the parameters, what each caller may do and every text; this draws them and
 // sends the events back. Only copying the link is the app's own work. The questions, the share list,
 // the parameters of a narrow page and the records behind a figure are sheets, each closed by an
-// event, never by this file.
+// event, never by this file. Kn-dev spec p11/03 adds the question, a draft's conversation, the
+// summary and what changed (ReportAskViews.swift).
 // Not on the watch: it draws only the wrist keys (kn-dev spec p8/02 W2, W4).
 #if !os(watchOS)
 import SwiftUI
@@ -20,8 +21,21 @@ struct ReportPageNode: View {
             VStack(alignment: .leading, spacing: 16) {
                 ReportHead(model: model, send: send)
                 ForEach(model["notices"]?.array ?? [], id: \.["key"]) { ReportNotice(notice: $0, send: send) }
-                parameters(model["parameters"] ?? .null, compact: compact)
-                ReportBody(children: node.children(), compact: compact, session: session)
+                if let draft = model["draft"], draft.object != nil {
+                    // Beside each other where the page is wide enough (kn-dev spec p11/03 R41).
+                    if compact {
+                        ReportDraft(draft: draft, ask: model["ask"] ?? .null, send: send)
+                        report(model, compact: true)
+                    } else {
+                        HStack(alignment: .top, spacing: 24) {
+                            ReportDraft(draft: draft, ask: model["ask"] ?? .null, send: send).frame(width: 320)
+                            VStack(alignment: .leading, spacing: 16) { report(model, compact: false) }
+                        }
+                    }
+                } else {
+                    report(model, compact: compact)
+                    if let ask = model["ask"], ask.object != nil { ReportAsk(ask: ask, send: send) }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .sheet(isPresented: open(model["dialog"], close: { send("close", nil) })) {
@@ -42,7 +56,7 @@ struct ReportPageNode: View {
                     title: model["drill"]?["title"]?.string, id: "kn-report-drill", size: "lg",
                     done: (model["drill"]?["closeLabel"]?.string ?? "", { send("close", nil) })
                 ) {
-                    ReportDrill(drill: model["drill"] ?? .null, copy: session.copy) { link in
+                    ReportDrill(drill: model["drill"] ?? .null, copy: session.copy, send: send) { link in
                         // The records' page opens behind the sheet, so the sheet goes first.
                         send("close", nil)
                         session.follow(link)
@@ -50,11 +64,33 @@ struct ReportPageNode: View {
                 }
             }
             .onChange(of: spoken(model)) { _, text in say(text) }
+            // Once, when it is complete (kn-dev spec p11/03 R36, R41).
+            .onChange(of: model["summary"]?["text"]?.string) { _, text in say(text ?? "") }
+            .onChange(of: model["draft"]?["progress"]?.string ?? model["draft"]?["message"]?["text"]?.string) { _, text in say(text ?? "") }
             .onChange(of: (model["notices"]?.array ?? []).compactMap { $0["text"]?.string }) { before, now in
                 for text in now where !before.contains(text) { say(text) }
             }
         } else {
             ModelLoading(text: nil, session: session).accessibilityIdentifier("kn-report-loading")
+        }
+    }
+
+    /// The parameters, the summary and the blocks; in a draft's page what stands there while there is
+    /// no report.
+    @ViewBuilder
+    private func report(_ model: JSONValue, compact: Bool) -> some View {
+        parameters(model["parameters"] ?? .null, compact: compact)
+        if let summary = model["summary"], summary.object != nil { ReportSummary(summary: summary, send: send) }
+        if let empty = model["draft"]?["empty"]?.string {
+            Text(empty)
+                .font(.subheadline)
+                .foregroundStyle(ThemeColor(.mutedFg))
+                .frame(maxWidth: .infinity)
+                .padding(32)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(ThemeColor(.border), style: StrokeStyle(dash: [4])))
+                .accessibilityIdentifier("kn-report-draft-empty")
+        } else {
+            ReportBody(children: node.children(), compact: compact, session: session)
         }
     }
 
@@ -143,7 +179,7 @@ struct ReportHead: View {
     let model: JSONValue
     let send: ReportSend
 
-    private static let icons = ["refresh": "refresh-cw", "share": "share-2", "copy": "copy"]
+    private static let icons = ["refresh": "refresh-cw", "share": "share-2", "copy": "copy", "save": "save", "saveChanges": "save", "saveAsNew": "copy-plus"]
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -167,7 +203,8 @@ struct ReportHead: View {
                 .accessibilityIdentifier("kn-report-title")
             Group {
                 if let description = model["description"]?.string { Text(description) }
-                Text(model["audience"]?.string ?? "").accessibilityIdentifier("kn-report-audience")
+                // None while a page has nothing to say on it.
+                if let audience = model["audience"]?.string, !audience.isEmpty { Text(audience).accessibilityIdentifier("kn-report-audience") }
                 if let built = model["built"]?.string { Text(built).accessibilityIdentifier("kn-report-built") }
             }
             .font(.subheadline)
@@ -409,7 +446,7 @@ private struct ReportWarnings: View {
     }
 }
 
-private struct ReportFailure: View {
+struct ReportFailure: View {
     let text: JSONValue?
 
     var body: some View {
@@ -574,6 +611,7 @@ struct ReportShare: View {
 struct ReportDrill: View {
     let drill: JSONValue
     let copy: RendererCopy
+    var send: ReportSend = { _, _ in }
     let follow: (JSONValue) -> Void
 
     var body: some View {
@@ -598,6 +636,7 @@ struct ReportDrill: View {
                 ProgressView().accessibilityLabel(copy.text("blocks.view.loading")).accessibilityIdentifier("kn-report-drill-loading")
             }
             ReportFailure(text: drill["error"])
+            if let changed = drill["changed"], changed.object != nil { ReportChanged(changed: changed, send: send) }
             if let records = drill["records"], records.object != nil {
                 if let empty = records["empty"]?.string {
                     Text(empty).foregroundStyle(ThemeColor(.mutedFg))

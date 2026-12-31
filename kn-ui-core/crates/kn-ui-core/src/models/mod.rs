@@ -52,11 +52,15 @@ pub(crate) mod record_values;
 pub(crate) mod record_when;
 pub(crate) mod record_write;
 pub(crate) mod related_record;
+pub(crate) mod report_ask;
+pub(crate) mod report_changed;
+pub(crate) mod report_draft;
 pub(crate) mod report_drill;
 #[cfg(test)]
 pub(crate) mod report_harness;
 pub(crate) mod report_page;
 pub(crate) mod report_share;
+pub(crate) mod report_summary;
 pub(crate) mod row_actions;
 pub(crate) mod signature;
 pub(crate) mod slider;
@@ -299,10 +303,39 @@ pub(crate) mod tests {
         }
     }
 
+    /// Whether `effect` is a `POST` the relay admits (kn-dev spec p11/03 R8): one of the two exact
+    /// paths, no query, a live run and no member the relay refuses (a summary, a kept run).
+    fn computes(effect: &Value) -> bool {
+        let members = |value: &Value, allowed: &[&str]| {
+            value.as_object().is_none_or(|object| {
+                object
+                    .keys()
+                    .all(|member| allowed.contains(&member.as_str()))
+            })
+        };
+        let data = &effect["body"]["data"];
+        effect["kind"] == "http"
+            && effect["method"] == "POST"
+            && effect["path"]
+                .as_str()
+                .is_some_and(|path| crate::read_only::COMPUTATIONS.contains(&path))
+            && effect["query"].as_array().is_none_or(Vec::is_empty)
+            && data.is_object()
+            && members(&effect["body"], &["data"])
+            && members(data, &["type", "attributes", "relationships"])
+            && members(
+                &data["attributes"],
+                &["parameters", "timeZone", "datasets", "mode", "definition"],
+            )
+            && (data["attributes"]["mode"].is_null() || data["attributes"]["mode"] == "live")
+            && members(&data["relationships"], &["report"])
+    }
+
     /// kn-dev spec p8/08 R9, p8/10 R16: a block the view app draws (kn-protocol
     /// `ui/mcp-view/catalog.json`), in the read-only session the View opens, lets only `GET`s
-    /// reach the host and asks for no host port; there is no admitted case (the caller's own
-    /// preference is the guard's refusal now). Every render fixture is replayed with its opens
+    /// reach the host and asks for no host port. The one admitted case is a report's live
+    /// computation (kn-dev spec p11/03 R8, [`computes`]); the caller's own preference is the
+    /// guard's refusal now. Every render fixture is replayed with its opens
     /// read-only, then every event this core's models match on (other than those the definition
     /// wires to actions) is sent to each drawn node of a kept key with a few payloads, and every
     /// request that follows is answered.
@@ -427,7 +460,7 @@ pub(crate) mod tests {
                                     drive(&mut core, &now, effects, &mut seen);
                                 }
                             }
-                            for effect in seen {
+                            for effect in seen.into_iter().filter(|effect| !computes(effect)) {
                                 writes.push(format!(
                                     "{}: {key} `{name}` sent {} {} {}",
                                     path.file_name().unwrap_or_default().to_string_lossy(),

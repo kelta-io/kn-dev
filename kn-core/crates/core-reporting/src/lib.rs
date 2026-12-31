@@ -4,30 +4,39 @@
 #![forbid(unsafe_code)]
 
 pub mod access;
+pub mod ask;
 mod blend;
 mod calc;
 pub mod check;
 mod datum;
 pub mod drill;
+pub mod drivers;
+pub mod explain;
+pub mod facts;
 mod filter;
 mod format;
 mod layout;
 pub mod model;
 pub mod page;
 mod params;
+mod personal;
 mod plan;
 pub mod problem;
 pub mod run;
 mod shape;
 mod sound;
+pub mod sources;
+pub mod summary;
+mod words;
 
 pub use access::{Clock, Facts, Limits, Needs};
 pub use check::{Checked, check};
 pub use drill::{Asked, Drilled, drill};
 pub use page::{Paged, page};
 pub use params::ParameterProblem;
-pub use run::{Labels, Ran, Reads, RunError, Stopped, admits, run};
+pub use run::{Labels, Ran, Reads, RunError, Stopped, admits, noting, run};
 pub use sound::Sound;
+pub use words::{language, language_name};
 
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;

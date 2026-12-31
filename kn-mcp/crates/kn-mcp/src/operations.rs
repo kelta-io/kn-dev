@@ -166,6 +166,13 @@ pub const CLAIMS: &[(&str, &[&str])] = &[
     // Kn-dev spec p8/10 R20: the offered views and a record page, never relayable.
     ("show_view", &["listAgentViews", "getAgentView"]),
     ("show_record", &["getAgentRecordPage"]),
+    // Kn-dev spec p11/03 R2: a collection's source card, never relayable.
+    (
+        crate::reports::DESCRIBE_REPORT_FORMAT,
+        &[crate::reports::SOURCE],
+    ),
+    // Kn-dev spec p11/03 R6: a saved report's page, or the page of a definition that checks.
+    (crate::reports::SHOW_REPORT, &["getRecord", "checkReport"]),
     (
         crate::automation::MODULE_ACTION,
         &[
@@ -175,6 +182,10 @@ pub const CLAIMS: &[(&str, &[&str])] = &[
         ],
     ),
 ];
+
+/// Attributes of an operation's body that no assistant sends, so its tool does not name them: kn-dev
+/// spec p11/03 R30, a report's summary is for the page, and core refuses a delegated caller's.
+const NOT_FOR_AGENTS: &[(&str, &[&str])] = &[(crate::reports::RUN, &["summary"])];
 
 /// Whether a hand-written tool serves `operation_id` (C6).
 pub fn claimed(operation_id: &str) -> bool {
@@ -677,14 +688,21 @@ impl Operation {
                     .copy(body.get("schema").unwrap_or(&json!({})), "components")
                     .ok_or_else(unresolved)?;
                 let mut schema = unwrapped(&schema, bundle.defs(), &["data"]);
-                if let Some((_, member)) = PLANNED_AT_APPROVAL
-                    .iter()
-                    .find(|(id, _)| *id == operation_id)
-                {
-                    let member = [(*member).to_owned()];
+                let mut hidden: Vec<String> = Vec::new();
+                for (id, member) in PLANNED_AT_APPROVAL {
+                    if *id == operation_id {
+                        hidden.push((*member).to_owned());
+                    }
+                }
+                for (id, members) in NOT_FOR_AGENTS {
+                    if *id == operation_id {
+                        hidden.extend(members.iter().map(|member| (*member).to_owned()));
+                    }
+                }
+                if !hidden.is_empty() {
                     under(&mut schema, "data", &mut |data| {
                         under(data, "attributes", &mut |attributes| {
-                            strip(attributes, &member);
+                            strip(attributes, &hidden);
                         });
                     });
                 }

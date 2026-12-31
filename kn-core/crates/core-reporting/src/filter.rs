@@ -201,7 +201,7 @@ pub(crate) fn window(range: &DateRange, date: bool, clock: &Clock, compare: Opti
 
 /// A relative value as the text the grammar reads. `None`: the caller has none, so nothing
 /// matches.
-fn relative_text(value: &Value, date: bool, clock: &Clock) -> Option<Option<String>> {
+pub(crate) fn relative_text(value: &Value, date: bool, clock: &Clock) -> Option<Option<String>> {
     let moved = |duration: &relative::Duration| -> Option<Date> {
         let months = Span::new()
             .try_years(duration.signed(duration.years))

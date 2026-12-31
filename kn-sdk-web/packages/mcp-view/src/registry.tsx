@@ -56,6 +56,8 @@ import { RelatedListNode } from '../../blocks/src/RelatedList.tsx';
 import { FavoritesNode, RecentItemsNode } from '../../blocks/src/record-links/RecordLinks.tsx';
 import { RecordPagerNode } from '../../blocks/src/record-pager/RecordPager.tsx';
 import { RelatedRecordNode } from '../../blocks/src/related-record/RelatedRecord.tsx';
+import { PivotNode } from '../../blocks/src/report/Pivot.tsx';
+import { ReportPageNode } from '../../blocks/src/report/ReportPage.tsx';
 import { SliderInputNode } from '../../blocks/src/slider/SliderInput.tsx';
 import { SplitViewNode } from '../../blocks/src/split-view/SplitView.tsx';
 import { StatNode } from '../../blocks/src/stat/Stat.tsx';
@@ -231,6 +233,9 @@ export const NODES: Readonly<Record<string, ViewRegistryEntry['Component']>> = {
   'kn.drawer': DrawerNode as never,
   // Kn-dev spec p8/29: a read; a peek sends `peek {field}`, which the host answers with GETs only.
   'kn.related-record': RelatedRecordNode as never,
+  // Kn-dev spec p11/03 R6: a report's page and its pivot, for `show_report` alone.
+  'kn.report-page': ReportPageNode as never,
+  'kn.pivot': PivotNode as never,
 };
 
 /** The view app's registry: one entry per kept catalog key, in the shape `CoreView` reads. */

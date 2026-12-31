@@ -48,6 +48,7 @@ fields are in [`system-collections.md`](system-collections.md) (generated); thei
 | `core.app.search` | `/app/search` | `shell.search-results` (spec p2/32) |
 | `core.app.reports` | `/app/reports` | the app view `core.reports.library` (kn-dev spec p11/02 R33); the default app menu's item `reports` |
 | `core.app.report` | `/app/reports/:id` | `kn.report-page` |
+| `core.app.report-draft` | `/app/report-drafts/:id` | `kn.report-page` with `draft` (kn-dev spec p11/03 R41): a proposal of Ask, its conversation beside it |
 | `core.portal` | `/portal` | area `portal`, chrome `none`: redirect → `core.portal.home` (kn-dev spec p5/10 C15) |
 | `core.portal.home` | `/portal/home` | area `portal`, chrome `app`: the portal view `core.portal.home` (a `kn.page` holding a `kn.page-header` with the app message `core.portal.home.heading`, "Welcome") |
 | `core.portal.report` | `/portal/reports/:id` | area `portal`, chrome `app`: `kn.report-page` |

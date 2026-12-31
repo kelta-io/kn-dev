@@ -1464,6 +1464,36 @@ paths:
   - path: /kn-core/crates/core-reporting/src/drill.rs
     spec: p11/02
     reason: "the records behind a figure: never more than the figure counted, and no hidden field decides (R30)"
+  - path: /kn-core/crates/core-reporting/src/ask.rs
+    spec: p11/03
+    reason: "what a question sends to an outside model and what is believed of the answer (R20, R21, R24-R26)"
+  - path: /kn-core/crates/core-reporting/src/facts.rs
+    spec: p11/03
+    reason: "which figures of a report leave for an outside model: never a record, a small group or a person's name (R31, R32)"
+  - path: /kn-core/crates/core-reporting/src/summary.rs
+    spec: p11/03
+    reason: "the words a model may put above a report's figures: each number a reference, each claim checked (R33-R35)"
+  - path: /kn-core/crates/core-reporting/src/words.rs
+    spec: p11/03
+    reason: "the word lists a summary is judged by (R33, R34)"
+  - path: /kn-core/crates/core-reporting/src/personal.rs
+    spec: p11/03
+    reason: "which fields are personal, so neither named nor told to a model (R16, R32)"
+  - path: /kn-core/crates/core-reporting/src/sources.rs
+    spec: p11/03
+    reason: "what of a collection is offered to a report's author, and through Ask to a model (R3, R20)"
+  - path: /kn-core/crates/core-reporting/src/drivers.rs
+    spec: p11/03
+    reason: "which fields may split a figure for its reader (R38, R39)"
+  - path: /kn-core/metadata/reporting/
+    spec: p11/03
+    reason: "the words a summary may not write (R33, R34)"
+  - path: /kn-core/metadata/system/records/llm-prompts.json
+    spec: p11/03
+    reason: "the packaged prompts sent to every workspace's model (R14)"
+  - path: /kn-core/crates/kn-core/migrations/0450_report_ai.sql
+    spec: p11/03
+    reason: "the tenant policies of drafts and summaries, sealed and personal by row (R19, R27, R37)"
   - path: /kn-core/crates/kn-core/migrations/0449_reports.sql
     spec: p11/02
     reason: "the tenant and node policies of reports, shares and runs, and the sealed results (R28, R45)"

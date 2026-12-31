@@ -1845,6 +1845,7 @@ LLM calls · table `llm_call` · core package · kind `log` · tenancy `tenant` 
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the run was created at. |
 | `status` | `STRING` | `status` | required, system-maintained, ≤ 20 chars | STARTED, SUCCEEDED, FAILED, INVALID_OUTPUT, BLOCKED, REPLAYED, PENDING_REVIEW, APPROVED or REJECTED. |
+| `purpose` | `STRING` | `purpose` | required, default `"flow"`, ≤ 20 chars | What the call was for (kn-dev spec p11/03 R12): `flow`, a flow's step; `report-draft`, a report asked for in words; `report-summary`, the summary of a report. A report's call keeps no content. |
 | `attempt` | `INTEGER` | `attempt` | required, system-maintained | 1, then 2 for a repair attempt. |
 | `promptName` | `STRING` | `prompt_name` | system-maintained, ≤ 60 chars | The prompt's name. |
 | `promptVersion` | `INTEGER` | `prompt_version` | system-maintained | The version the call resolved (R9). |

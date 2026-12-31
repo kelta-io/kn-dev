@@ -39,6 +39,16 @@
       "systemMaintained": true
     },
     {
+      "name": "purpose",
+      "type": "STRING",
+      "description": "What the call was for (kn-dev spec p11/03 R12): `flow`, a flow's step; `report-draft`, a report asked for in words; `report-summary`, the summary of a report. A report's call keeps no content.",
+      "validation": {
+        "maxLength": 20
+      },
+      "required": true,
+      "default": "flow"
+    },
+    {
       "name": "attempt",
       "type": "INTEGER",
       "description": "1, then 2 for a repair attempt.",

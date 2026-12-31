@@ -181,6 +181,25 @@
       "sortOrder": 0
     },
     {
+      "name": "core.app.report-draft",
+      "path": "/app/report-drafts/:id",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "component",
+        "ref": "kn.report-page",
+        "params": {
+          "draft": {
+            "$route": "id"
+          }
+        }
+      },
+      "title": "Draft report",
+      "icon": "chart-column",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
       "name": "core.bulk-jobs",
       "path": "/bulk-jobs",
       "area": "app",

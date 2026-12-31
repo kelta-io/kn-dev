@@ -36,6 +36,10 @@ Set `llm.replay.mode` to `record` for the failing run, then `replay`: a call who
 
 ## Content kept
 
+A call has a `purpose` (kn-dev spec p11/03 R12): `flow`, `report-draft` or `report-summary`. The two of
+reports have the person as `actor` and no run; whatever the settings below say, they keep no messages, no
+answer and no hash of either, and are never recorded or replayed.
+
 `llm.calls.record-content` is `none`, `output` (default) or `full`; `full` stores the rendered
 messages and is for debugging only.
 

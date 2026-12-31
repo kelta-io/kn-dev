@@ -27,6 +27,12 @@ const OLD: &str = "DELETE FROM report_run WHERE tenant_id = $1 AND id IN \
      (SELECT id FROM report_run WHERE tenant_id = $1 AND created_at < $2::text::timestamptz \
          AND status NOT IN ('queued', 'running') LIMIT $3)";
 
+/// Drafts, and summaries that did not go with their run.
+const DRAFTS: &str = "DELETE FROM report_draft WHERE tenant_id = $1 AND id IN \
+     (SELECT id FROM report_draft WHERE tenant_id = $1 AND expires_at <= $2::text::timestamptz LIMIT $3)";
+const SUMMARIES: &str = "DELETE FROM report_summary WHERE tenant_id = $1 AND id IN \
+     (SELECT id FROM report_summary WHERE tenant_id = $1 AND expires_at <= $2::text::timestamptz LIMIT $3)";
+
 /// The type's handler.
 pub(crate) struct ReportsRetention {
     db: Db,
@@ -45,7 +51,7 @@ impl ReportsRetention {
         let age = Duration::from_secs(view.u64_or(DAYS, 90).saturating_mul(86_400));
         let cutoff = now.checked_sub(age)?;
         let (mut deleted, mut remaining) = (0, false);
-        for (sql, before) in [(EXPIRED, now), (OLD, cutoff)] {
+        for (sql, before) in [(EXPIRED, now), (DRAFTS, now), (SUMMARIES, now), (OLD, cutoff)] {
             let mut more = true;
             for _ in 0..ROUNDS {
                 let binding = kn_db::NodeBinding::root("kn-core:reports/retention");

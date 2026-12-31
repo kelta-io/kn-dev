@@ -1759,6 +1759,7 @@ version = "0.0.0"
 dependencies = [
  "core-catalogs",
  "core-formula",
+ "core-llm",
  "core-metadata",
  "core-model",
  "core-query",
@@ -1767,6 +1768,7 @@ dependencies = [
  "futures",
  "jiff",
  "rust_decimal",
+ "serde",
  "serde_json",
  "uuid",
 ]
@@ -4347,7 +4349,7 @@ dependencies = [
 
 [[package]]
 name = "kn-mcp"
-version = "1.36.0"
+version = "1.37.0"
 dependencies = [
  "axum",
  "base64 0.22.1",

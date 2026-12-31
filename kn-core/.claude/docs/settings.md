@@ -347,7 +347,7 @@ one `RICH_TEXT` value's document, serialized. Seeded in `core_settings::seed` an
 default when no reader is bound; more answers `400 maxLength` at the field. A protected field's
 value is not measured (it is sealed).
 
-## The `reports.*` settings (kn-dev specs p11/01 R42, p11/02 R32)
+## The `reports.*` settings (kn-dev specs p11/01 R42, p11/02 R32, p11/03 R17)
 
 Scopes platform, tier and tenant; `x-kn-check: at-most-inherited`, so a tenant or tier only lowers
 the inherited value. Read from the caller's view at each request.
@@ -369,6 +369,26 @@ the inherited value. Read from the caller's view at each request.
 | `reports.max-per-user` | 200 | 1–5000 | the reports one person owns |
 | `reports.max-shares` | 50 | 1–500 | the shares of one report |
 | `reports.grantees.max-per-minute` | 60 | 5–600 | one person's searches for whom to share with |
+
+`reports.ai.*` (kn-dev spec p11/03 R15–R17; read by kn-core `reports::ai::Ai::of` before every call to a
+model). The first six decide what is sent and to whom: a tenant sets them, with `MANAGE_LLM_MODELS`
+(`guard` definitions, so in a signed-in session or an approved plan, never by a token). The rest are
+bounds at platform, tier and tenant (`at-most-inherited`).
+
+| Key | Default | Range | What it does |
+|---|---|---|---|
+| `reports.ai.drafts` | false | | people may ask for a report in their own words |
+| `reports.ai.summaries` | false | | a report's page may carry a few sentences about its figures |
+| `reports.ai.model` | none | an active `llm-models` name | the model of both; while it is named, `409 IN_USE` for its delete |
+| `reports.ai.leave-out-personal` | true | | fields classified `pii` or `sensitive`, and people, are not named to the model |
+| `reports.ai.instructions` | empty | 2000 characters | the workspace's own words, sent with each request |
+| `reports.ai.min-group-records` | 5 | 2–1000 | a figure made from fewer records is not told to the model; `x-kn-check: at-least-inherited`: a tenant or tier only raises it |
+| `reports.ai.max-requests-per-user-per-hour` | 30 | 1–1000 | questions and summaries of one person; then `429 REPORT_AI_LIMIT`, or a run without a summary |
+| `reports.ai.max-attempts` | 3 | 1–5 | a question's answers, repairs included |
+| `reports.ai.max-seconds` | 120 | 10–600 | one question or summary, without its wait for the calls per minute |
+| `reports.ai.max-catalog-bytes` | 65536 | 4096–524288 | what the fields sent with a question may take; more has the collections chosen first |
+| `reports.ai.max-facts` | 120 | 1–500 | the figures a summary is told |
+| `reports.ai.retention-hours` | 24 | 1–168 | how long a question with its answer, and a summary, are kept sealed |
 
 ## The `ui.layout.collapsed` user setting (kn-dev spec ops/ui-portability R20)
 

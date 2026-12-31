@@ -555,6 +555,8 @@ impl EffectHook for PersonalRows {
                 // Kn-dev spec p5/07: an anonymized user's provisioning receipts go with it, so a
                 // later sign-in of that identity is a new user, not this one.
                 delete_receipts(tx, id).await?;
+                // Kn-dev spec p11/03 R27, R37: what they asked about data, and the summaries they read.
+                delete_report_texts(tx, id).await?;
             }
             Ok(Vec::new())
         })
@@ -573,6 +575,26 @@ async fn delete_receipts(tx: &mut Tx<'_, '_>, user: Uuid) -> Result<(), WriteErr
         Tx::Tenant(tx) => query.execute(tx.conn()).await?,
         Tx::PlatformFor(tx, _) | Tx::Platform(tx) => query.execute(tx.conn()).await?,
     };
+    Ok(())
+}
+
+const DELETE_REPORT_TEXTS: [&str; 2] = [
+    "DELETE FROM report_draft WHERE tenant_id = $1 AND user_id = $2",
+    "DELETE FROM report_summary WHERE tenant_id = $1 AND user_id = $2",
+];
+
+/// Deletes `user`'s drafts and summaries of reports (kn-dev spec p11/03 R27, R37).
+async fn delete_report_texts(tx: &mut Tx<'_, '_>, user: Uuid) -> Result<(), WriteError> {
+    let Some(tenant) = tx.tenant() else {
+        return Ok(());
+    };
+    for sql in DELETE_REPORT_TEXTS {
+        let query = sqlx::query(sql).bind(tenant.as_uuid()).bind(user);
+        match tx {
+            Tx::Tenant(tx) => query.execute(tx.conn()).await?,
+            Tx::PlatformFor(tx, _) | Tx::Platform(tx) => query.execute(tx.conn()).await?,
+        };
+    }
     Ok(())
 }
 

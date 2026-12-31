@@ -1,13 +1,18 @@
-import type { RenderModelPivot, RenderModelReportPage } from '@kn/protocol';
+import type { RenderModelPivot, RenderModelReportAsk, RenderModelReportPage } from '@kn/protocol';
 import { Field, Input } from '@kn/ui';
 import type { Story, StoryDefault } from '@ladle/react';
 import type { ReactNode } from 'react';
 import pivot from './report/conformance/kn.pivot.json' with { type: 'json' };
+import library from './report/conformance/kn.report-ask.json' with { type: 'json' };
 import compact from './report/conformance/kn.report-page.compact.json' with { type: 'json' };
+import draft from './report/conformance/kn.report-page.draft.json' with { type: 'json' };
+import questions from './report/conformance/kn.report-page.draft-questions.json' with { type: 'json' };
 import page from './report/conformance/kn.report-page.json' with { type: 'json' };
 import messages from './report/conformance/kn.report-page.messages.json' with { type: 'json' };
 import share from './report/conformance/kn.report-page.share.json' with { type: 'json' };
+import summary from './report/conformance/kn.report-page.summary.json' with { type: 'json' };
 import { PivotNode } from './report/Pivot.tsx';
+import { ReportAskNode } from './report/ReportAsk.tsx';
 import { ReportPageNode } from './report/ReportPage.tsx';
 import { FakeBlocks, sampleServer } from './testing/harness.tsx';
 import { fixtureNode, readable } from './testing/reportFixture.ts';
@@ -16,7 +21,7 @@ import { ChildNodeContext } from './view-runtime/runtime.ts';
 /** Keyboard and ARIA notes: the descriptor's `a11y` (Ladle's descriptor panel, spec p2/09 K6). */
 export default {
   title: 'blocks/ReportPage',
-  meta: { components: ['kn.report-page', 'kn.pivot'] },
+  meta: { components: ['kn.report-page', 'kn.pivot', 'kn.report-ask'] },
 } satisfies StoryDefault;
 
 /** What a node gets besides its model: these stories draw the core's fixture models, nothing reads. */
@@ -116,3 +121,75 @@ export const Share: Story = () => <Page of={model(share, 9)} />;
 export const ShareWithEveryone: Story = () => <Page of={model(share, 13)} />;
 
 export const Drill: Story = () => <Page of={model(pivot, 6)} />;
+
+/** The library's question (kn-dev spec p11/03 R40). */
+export const Ask: Story = () => (
+  <FakeBlocks server={sampleServer()}>
+    <ReportAskNode
+      {...node('ask')}
+      model={readable(fixtureNode(library, 'ask', 2).model as RenderModelReportAsk)}
+      slots={{}}
+    />
+  </FakeBlocks>
+);
+
+/** Sent with nothing typed. */
+export const AskNeeded: Story = () => (
+  <FakeBlocks server={sampleServer()}>
+    <ReportAskNode
+      {...node('ask')}
+      model={readable(fixtureNode(library, 'ask').model as RenderModelReportAsk)}
+      slots={{}}
+    />
+  </FakeBlocks>
+);
+
+/** Where asking is not set up, for the person who can set it up. */
+export const AskSetup: Story = () => (
+  <FakeBlocks server={sampleServer()}>
+    <ReportAskNode
+      {...node('ask')}
+      model={{ ask: null, setup: 'Asking for a report is off: no model is chosen (reports.ai.model).' }}
+      slots={{}}
+    />
+  </FakeBlocks>
+);
+
+/** The summary of the figures (R36), and the question under them (R43). */
+export const Summary: Story = () => <Page of={model(summary, 8)} />;
+
+export const SummaryWriting: Story = () => <Page of={model(summary, 5)} />;
+
+export const SummaryOffer: Story = () => <Page of={model(summary, 11)} />;
+
+export const SummaryCompact: Story = () => (
+  <div style={{ maxWidth: 380 }}>
+    <Page of={{ ...model(summary, 8), compact: true }} body={compact} />
+  </div>
+);
+
+/** A draft while it is made, then beside its report (R41). */
+export const DraftWorking: Story = () => <Page of={model(draft, 2)} />;
+
+export const Draft: Story = () => <Page of={model(draft, 6)} />;
+
+export const DraftQuestions: Story = () => (
+  <div style={{ maxWidth: 380 }}>
+    <Page of={model(questions, 3)} />
+  </div>
+);
+
+export const DraftFailed: Story = () => {
+  const of = model(draft, 2);
+  const failed = {
+    ...of.draft,
+    status: 'failed',
+    progress: null,
+    stop: null,
+    message: { tone: 'danger', text: 'The report was not understood. Say it in other words.' },
+  };
+  return <Page of={{ ...of, draft: failed as NonNullable<RenderModelReportPage['draft']> }} />;
+};
+
+/** What a figure's change is made of (R43). */
+export const Changed: Story = () => <Page of={model(summary, 15)} />;

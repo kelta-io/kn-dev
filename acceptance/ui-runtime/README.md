@@ -230,3 +230,5 @@ local run used its own (spec §9).
 | `tests/report-page.spec.ts` | `core.reports.sharing`, `ui.blocks.pivot`, `analytics.reports` | @p11-02 |
 | `tests/report-share.spec.ts` | `core.reports.sharing` | @p11-02 |
 | `tests/reports-library.spec.ts` | `core.reports.sharing`, `analytics.reports` | @p11-02 |
+| `tests/report-ask.spec.ts` | `core.reports.ai` | @p11-03 |
+| `tests/report-summary.spec.ts` | `core.reports.ai` | @p11-03 |

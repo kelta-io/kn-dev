@@ -2,8 +2,7 @@
 
 > **Status:** 🟡 Plan accepted by Craig, 2026-12-30, with all seven recommendations (§16). R1,
 > [`01-report-engine.md`](01-report-engine.md), is built and merged; R2, [`02-reports-and-sharing.md`](02-reports-and-sharing.md),
-> is built and waits for Craig's review of the PR; the spec of
-> R4, [`03-ai.md`](03-ai.md), is approved for building once R2 is merged; the spec of R3, [`04-builder.md`](04-builder.md),
+> is built and merged; R4, [`03-ai.md`](03-ai.md), is built and waits for Craig's review of the PR; the spec of R3, [`04-builder.md`](04-builder.md),
 > is approved for building once R4 is merged; the spec of R5, [`05-paper-and-files.md`](05-paper-and-files.md), is approved for
 > building once R3 is merged; the spec of R6, [`06-delivery.md`](06-delivery.md), is approved for building once R5 is merged;
 > the spec of R7, [`07-everywhere.md`](07-everywhere.md), is approved for building once R6 is merged.

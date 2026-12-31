@@ -904,6 +904,114 @@ test.describe("P11.02 kn-mcp saved reports", forSlice("p11/02"), () => {
   });
 });
 
+// Spec p11/03 R1, R2, R4, R5, K3: an assistant writes a report from its question to a saved, shown one,
+// as its person. It gives none away, and reaches only its person's own.
+test.describe("P11.03 kn-mcp makes reports", forSlice("p11/03"), () => {
+  test.describe.configure({ mode: "serial" });
+
+  let scratch: Scratch | null = null;
+  const made: string[] = [];
+
+  test.beforeAll(async ({ request }) => {
+    await ensureLatest(request, admin);
+    scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_made"), ["title", "stage"], false, { canRead: true, canCreate: true });
+    for (const stage of ["a", "a", "b"]) {
+      const row = await call(request, admin, "POST", `/api/${scratch.name}`, { data: { type: scratch.name, attributes: { stage } } });
+      expect(row.status, show(row)).toBe(201);
+    }
+  });
+
+  test.afterAll(async ({ request }) => {
+    for (const id of made) await call(request, admin, "DELETE", `/api/reports/${id}`);
+    await dropScratch(request, admin, scratch);
+  });
+
+  function byStage(fn = "count", field?: string): Record<string, unknown> {
+    return { schemaVersion: 1, datasets: [{
+      key: "d", collection: (scratch as Scratch).name, rows: [{ key: "stage", field: "stage" }],
+      values: [{ key: "n", fn, ...(field === undefined ? {} : { field }) }], totals: ["rows"],
+    }] };
+  }
+
+  async function save(request: APIRequestContext, attributes: Record<string, unknown>): Promise<string> {
+    const saved = documentOf(await callTool(request, admin, "create_record", { collection: "reports", attributes }));
+    const { id } = saved.data as { id: string };
+    made.push(id);
+    return id;
+  }
+
+  test("P11.03 make a report and save it", async ({ request }) => {
+    const { name } = scratch as Scratch;
+    // R1: the order, in the guide and in what the server says of itself.
+    const format = documentOf(await callTool(request, admin, "describe_report_format", {})).format as string;
+    const order = ["`describe_report_format`", "with `collection`", "`preview_report`", "`create_record` on `reports`", "`show_report`"];
+    let from = 0;
+    for (const step of order) {
+      const at = format.indexOf(step, from);
+      expect(at, step).toBeGreaterThanOrEqual(from);
+      from = at + step.length;
+    }
+    // R2: one collection's card, alone and small.
+    const described = documentOf(await callTool(request, admin, "describe_report_format", { collection: name }));
+    expect(described.format, "the guide is not sent twice").toBeUndefined();
+    const card = JSON.stringify(described);
+    expect(Buffer.byteLength(card)).toBeLessThanOrEqual(16_384);
+    expect(card).toContain('"stage"');
+    // A wrong draft is told what to correct, then runs.
+    expectToolError(await callTool(request, admin, "preview_report", { attributes: { definition: byStage("sum", "title") } }), 422, "REPORT_INVALID");
+    const ran = JSON.stringify(documentOf(await callTool(request, admin, "preview_report", { attributes: { definition: byStage() } })));
+    expect(ran).toContain('"ok"');
+    // R4: saved through the record tools, and `show_report` has its address and no figure.
+    const title = uniqueName("acc_mcp_made_report");
+    const id = await save(request, { displayName: title, definition: byStage() });
+    const shown = await callTool(request, admin, "show_report", { report: id });
+    expect(shown.isError, JSON.stringify(shown.structuredContent)).toBe(false);
+    const text = shown.content.filter(isRecord).map((part) => String(part.text ?? "")).join("\n");
+    expect(text).toContain(title);
+    expect(text).toContain(`/app/reports/${id}`);
+    expect(JSON.stringify(shown)).not.toContain('"cells"');
+  });
+
+  test("P11.03 cannot share, publish or delete", async ({ request }) => {
+    const id = await save(request, { displayName: uniqueName("acc_mcp_kept"), definition: byStage() });
+    const tools = names(await toolsOf(request, admin));
+    for (const name of tools) expect(name, "nothing gives a report away").not.toMatch(/transfer|report_registration|publish_report|^share_report|^delete_report/);
+    // It drafts a share for its person to approve; nobody has gained the report by it.
+    expect(tools).toContain("draft_share_report");
+    const gone = await callTool(request, admin, "delete_record", { collection: "reports", id });
+    expect(gone.isError, "delete_record takes no report").toBe(true);
+    const share = await callTool(request, admin, "create_record", { collection: "report-shares", attributes: { access: "view" }, relationships: { report: id } });
+    expect(share.isError, "no share by a record write").toBe(true);
+    // The model's prose is its person's workspace's to pay for: no tool offers `summary` (R30).
+    const run = (await toolsOf(request, admin)).find((tool) => tool.name === "run_report");
+    expect(JSON.stringify(run?.inputSchema)).not.toContain('"summary"');
+    const kept = await call(request, admin, "GET", `/api/reports/${id}`);
+    expect(kept.status, show(kept)).toBe(200);
+  });
+
+  test("P11.03 own reports only", async ({ request }) => {
+    const reader = need(member, "MEMBER_TOKEN is required");
+    const id = await save(request, { displayName: uniqueName("acc_mcp_own"), definition: byStage() });
+    // R5: found and read with the record tools, by its owner's assistant alone.
+    const found = documentOf(await callTool(request, admin, "list_records", { collection: "reports", filter: { id: { eq: id } } }));
+    expect(rowsOf(found).map((row) => row.id)).toEqual([id]);
+    // The view tools are offered only to a reader of some collection of the workspace (p8/08 R1): a
+    // member with none has no `show_report` to call, which is a refusal too. The others are offered.
+    const offered = (await toolsOf(request, reader)).map((tool) => tool.name);
+    expect(offered).toEqual(expect.arrayContaining(["get_record", "update_record", "run_report"]));
+    for (const [name, args] of [
+      ["get_record", { collection: "reports", id }],
+      ["update_record", { collection: "reports", id, attributes: { displayName: "Taken" } }],
+      ["run_report", { attributes: {}, relationships: { report: id } }],
+      ["show_report", { report: id }],
+    ] as const) {
+      if (!offered.includes(name)) continue;
+      const refused = await callTool(request, reader, name, args);
+      expect(refused.isError, `${name} on another person's report`).toBe(true);
+    }
+  });
+});
+
 // Spec p8/05 C9 (with p8/06 R7): kn-files' reads through kn-mcp, on its `delegatedCallers` routes,
 // which kn-mcp's consent names in `moduleRoutes`. A delegated token reaches only their `GET`, the
 // parent check is two-sided, and no token is forwarded to kn-files.

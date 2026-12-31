@@ -59,6 +59,36 @@ test('a per-tag failure budget is consumed before a successful response', async 
   assert.equal((await provider('/v1/messages', prompt('fail'))).status, 200);
 });
 
+test('a list of outputs answers one call each, and the last one stays', async () => {
+  await configure('list', { status: 429, failTimes: 1, outputs: [{ answer: 'first' }, { answer: 'second' }] });
+  const answers = [];
+  assert.equal((await provider('/v1/chat/completions', prompt('list'))).status, 429);
+  for (let n = 0; n < 3; n += 1) {
+    const { body } = await provider('/v1/chat/completions', prompt('list'));
+    answers.push(JSON.parse(body.choices[0].message.content).answer);
+  }
+  assert.deepEqual(answers, ['first', 'second', 'second']);
+  const refused = await fetch(`${admin}/list`, { method: 'PUT', body: JSON.stringify({ outputs: [] }) });
+  assert.equal(refused.status, 400);
+});
+
+test('a call aside has its own answer and leaves the list as it is', async () => {
+  await configure('aside', { aside: { system: 'You choose', output: { names: ['a'] } }, outputs: [{ answer: 'first' }, { answer: 'second' }] });
+  const ask = async (system) => {
+    const { body } = await provider('/v1/chat/completions', [{ role: 'system', content: system }, ...prompt('aside')]);
+    return JSON.parse(body.choices[0].message.content);
+  };
+  assert.deepEqual(await ask('You choose. Say which.'), { names: ['a'] });
+  assert.deepEqual(await ask('You write.'), { answer: 'first' });
+  assert.deepEqual(await ask('You choose. Say which.'), { names: ['a'] });
+  assert.deepEqual(await ask('You write.'), { answer: 'second' });
+  const recorded = await (await fetch(`${admin}/aside`)).json();
+  assert.equal(recorded.requests.length, 2);
+  assert.equal(recorded.asides.length, 2);
+  const refused = await fetch(`${admin}/aside`, { method: 'PUT', body: JSON.stringify({ aside: {} }) });
+  assert.equal(refused.status, 400);
+});
+
 test('delay, query and credential echo are observable only through the test fixture', async () => {
   await configure('echo', { delayMs: 30, echoAuthorization: true });
   const before = performance.now();

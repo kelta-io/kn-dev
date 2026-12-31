@@ -1734,6 +1734,8 @@ fn claims_cover_hand_written_tools() {
             crate::view::SHOW_VIEW,
             crate::view::SHOW_RECORD,
             crate::view::VIEW_REQUEST,
+            crate::reports::DESCRIBE_REPORT_FORMAT,
+            crate::reports::SHOW_REPORT,
             MODULE_ACTION,
         ])
         .collect();
@@ -1745,9 +1747,10 @@ fn claims_cover_hand_written_tools() {
     }
 }
 
-/// Kn-dev specs p11/01 R47, R47a and p11/02 R44: the report tools and no other, each for who may use
+/// Kn-dev specs p11/01 R47, R47a, p11/02 R44 and p11/03 R9: the report tools and no other, each for who may use
 /// it; listed as `tools/list` sends them, each at most 4 KB and the set at most 20 KB. A saved report
-/// is run and drilled by whoever may open it. Nothing gives one away.
+/// is run, drilled, explained and shown by whoever may open it. Nothing gives one away, and no tool
+/// names a summary (p11/03 R30).
 #[test]
 fn report_tools_are_small() {
     let tools_of = |catalog: &Catalog, limits: &Limits| -> Vec<Value> {
@@ -1764,6 +1767,9 @@ fn report_tools_are_small() {
         if crate::reports::listed(&operations) {
             tools.push(crate::reports::tool());
         }
+        if crate::reports::show_listed(catalog, &operations) {
+            tools.push(crate::reports::show_tool());
+        }
         tools
     };
     let holder =
@@ -1778,10 +1784,12 @@ fn report_tools_are_small() {
         [
             "draft_share_report",
             "drill_report",
+            "explain_report_change",
             "list_report_grantees",
             "preview_report",
             "run_report",
-            "describe_report_format"
+            "describe_report_format",
+            "show_report"
         ]
     );
     let sizes: Vec<usize> = tools.iter().map(|t| t.to_string().len()).collect();
@@ -1795,11 +1803,23 @@ fn report_tools_are_small() {
             "{tool}"
         );
         assert!(definition.get("properties").is_none(), "{definition}");
+        assert!(
+            !tool["inputSchema"].to_string().contains("summary"),
+            "{tool}"
+        );
     }
 
     let other = catalog_with(json!({"systemPermissions": {}}));
     let tools = tools_of(&other, &Limits::default());
-    assert_eq!(names_of(&tools), ["drill_report", "run_report"]);
+    assert_eq!(
+        names_of(&tools),
+        [
+            "drill_report",
+            "explain_report_change",
+            "run_report",
+            "show_report"
+        ]
+    );
     let off = Limits {
         toolsets: vec!["me".into()],
         ..Limits::default()

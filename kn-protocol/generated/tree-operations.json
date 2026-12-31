@@ -3693,6 +3693,42 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/report-drafts",
+      "method": "POST",
+      "operationId": "createReportDraft",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-drafts/{id}",
+      "method": "GET",
+      "operationId": "getReportDraft",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-drafts/{id}",
+      "method": "PATCH",
+      "operationId": "cancelReportDraft",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/report-drills",
       "method": "POST",
       "operationId": "drillReport",
@@ -3705,9 +3741,33 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/report-drivers",
+      "method": "POST",
+      "operationId": "explainReportChange",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/report-grantees",
       "method": "GET",
       "operationId": "listReportGrantees",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-options",
+      "method": "GET",
+      "operationId": "getReportOptions",
       "file": "openapi/core/reports.yaml",
       "tree": {
         "scope": "reach"
@@ -3804,6 +3864,30 @@
       "pattern": "/api/report-shares",
       "method": "POST",
       "operationId": "shareReport",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-sources/{collection}",
+      "method": "GET",
+      "operationId": "getReportSource",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-summaries/{id}",
+      "method": "GET",
+      "operationId": "getReportSummary",
       "file": "openapi/core/reports.yaml",
       "tree": {
         "scope": "reach"

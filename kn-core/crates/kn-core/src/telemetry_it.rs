@@ -33,6 +33,11 @@ async fn a_report_run_is_stamped(pool: PgPoolOptions, connect: PgConnectOptions)
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_report_ai_job_is_stamped(pool: PgPoolOptions, connect: PgConnectOptions) {
+    crate::authz_it::report_ai::a_report_ai_job_is_stamped(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn internal_call_naming_a_tenant_is_stamped_after_its_check(pool: PgPoolOptions, connect: PgConnectOptions) {
     crate::authz_it::telemetry::internal_call_naming_a_tenant_is_stamped_after_its_check(pool, connect).await;
 }

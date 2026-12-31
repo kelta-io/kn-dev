@@ -3524,6 +3524,7 @@ mod record_entries;
 mod record_tools;
 mod recovery;
 mod report_access;
+pub(crate) mod report_ai;
 mod reports;
 mod request_cpu;
 mod routes;

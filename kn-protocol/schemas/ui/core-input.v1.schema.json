@@ -101,13 +101,32 @@
               "type": "object",
               "required": ["reportPage"],
               "additionalProperties": false,
-              "description": "A saved report (kn-dev spec p11/02 R34): the core reads `GET /api/reports/{id}` and opens what it serves as `page` as a local definition under the view name `report`: one `kn.report-page` node whose slot `parameters` holds an input per parameter and whose slot `children` holds the report's own layout, the one place the source kind `report` is admitted. Then one `POST /api/report-runs` fills every block. No render read and no watch; `view.name` and `contentHash` stay null. A `404` is the root's `VIEW_NOT_FOUND`; any other failure is a retryable `VIEW_UNAVAILABLE`. `query` is the page's query: the chosen values are its members `p.<key>` (R29), and a target that carries one writes a change back as a `routeQuery` effect.",
+              "description": "A saved report (kn-dev spec p11/02 R34): the core reads `GET /api/reports/{id}` and opens what it serves as `page` as a local definition under the view name `report`: one `kn.report-page` node whose slot `parameters` holds an input per parameter and whose slot `children` holds the report's own layout, the one place the source kind `report` is admitted. Then one `POST /api/report-runs` fills every block. No render read and no watch; `view.name` and `contentHash` stay null. A `404` is the root's `VIEW_NOT_FOUND`; any other failure is a retryable `VIEW_UNAVAILABLE`. `query` is the page's query: the chosen values are its members `p.<key>` (R29), and a target that carries one writes a change back as a `routeQuery` effect. `draft` (kn-dev spec p11/03 R41) is one of the caller's drafts: the core reads `GET /api/report-drafts/{id}`, draws its `page` and runs its `definition` with `POST /api/report-previews`. `given` (R6) is a page the host already has, with the id of its saved report or its definition: nothing is read before the run.",
               "properties": {
                 "reportPage": {
-                  "type": "object",
-                  "required": ["id"],
-                  "additionalProperties": false,
-                  "properties": { "id": { "type": "string", "minLength": 1 } }
+                  "oneOf": [
+                    { "type": "object", "required": ["id"], "additionalProperties": false, "properties": { "id": { "type": "string", "minLength": 1 } } },
+                    { "type": "object", "required": ["draft"], "additionalProperties": false, "properties": { "draft": { "type": "string", "minLength": 1 } } },
+                    {
+                      "type": "object",
+                      "required": ["given"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "given": {
+                          "type": "object",
+                          "required": ["page"],
+                          "additionalProperties": false,
+                          "oneOf": [{ "required": ["id"] }, { "required": ["definition"] }],
+                          "properties": {
+                            "page": { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-page.v1.schema.json" },
+                            "id": { "type": "string", "minLength": 1 },
+                            "definition": { "type": "object" },
+                            "parameters": { "type": "object", "description": "The reader's first choices, by key." }
+                          }
+                        }
+                      }
+                    }
+                  ]
                 },
                 "params": { "$ref": "#/$defs/params" },
                 "query": { "$ref": "#/$defs/query" }

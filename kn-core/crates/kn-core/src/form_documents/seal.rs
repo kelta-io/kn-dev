@@ -28,6 +28,10 @@ pub(crate) const REVIEW_PDF: (&str, &str) = ("form_review", "pdf");
 pub(crate) const EVIDENCE: (&str, &str) = ("form_evidence", "evidence");
 /// `report_run_result.result` (kn-dev spec p11/02 R28).
 pub(crate) const REPORT_RESULT: (&str, &str) = ("report_run_result", "result");
+/// `report_draft.content` (kn-dev spec p11/03 R27).
+pub(crate) const REPORT_DRAFT: (&str, &str) = ("report_draft", "content");
+/// `report_summary.content` (kn-dev spec p11/03 R37).
+pub(crate) const REPORT_SUMMARY: (&str, &str) = ("report_summary", "content");
 /// `document_content.sealed`.
 pub(crate) const DOCUMENT: (&str, &str) = ("document_content", "sealed");
 
@@ -91,6 +95,22 @@ impl Sealer {
         self.keys
             .document_seal(&self.slot(column, row), plain)
             .map_err(|_| unavailable())
+    }
+
+    /// `plain` sealed for `column` of `row`, the key made ready with it. Never call it with a
+    /// transaction open. A workspace's first key is announced to every pod, its maker included,
+    /// which then drops it: a seal that finds it gone makes it ready again.
+    pub(crate) async fn sealed(&self, column: (&str, &str), row: Uuid, plain: &[u8]) -> Result<Vec<u8>, ApiError> {
+        const TRIES: usize = 3;
+        let mut sealed = Err(unavailable());
+        for _ in 0..TRIES {
+            self.ready().await?;
+            sealed = self.seal(column, row, plain);
+            if sealed.is_ok() {
+                break;
+            }
+        }
+        sealed
     }
 
     /// The plaintext of `envelope`, read from `column` of `row`. Never call it with a transaction

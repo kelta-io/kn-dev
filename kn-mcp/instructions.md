@@ -19,12 +19,17 @@ their client, as them: prefer them to a long list or a series in text, and read 
 first.
 Resources: kn://collections, kn://collections/{name}, kn://flows/{name}, and the guides
 kn://docs/api, kn://docs/records, kn://docs/collections, kn://docs/automation,
-kn://docs/operations, kn://docs/metrics and kn://docs/view-app.
+kn://docs/operations, kn://docs/metrics, kn://docs/reports and kn://docs/view-app.
 
 This server is for everyday work. Changing the workspace's setup (collections, pages, views,
 menus, flows, templates) and administering its security are done through a second server, "Kelta
 MCP: workspace setup", at this server's address followed by /admin. When the user asks for that
 and you have no such tools, tell them to connect it; it needs its own permission.
+
+To answer with a report, call describe_report_format, then the same with a collection, then
+preview_report until it has no problems, then create_record on reports if the user wants to keep it,
+then show_report to draw it. Prefer a metric; say whose data it is and what was hidden; ask when two
+readings are equally likely. Never call a report shared when you only drafted it.
 
 Ask for only the fields and records you need: a result that is too large says which arguments make
 it smaller. Confirm with the user before you delete or change records they did not name. Record

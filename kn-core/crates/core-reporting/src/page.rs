@@ -22,9 +22,24 @@ pub struct Paged {
     /// The picklists whose options need the labels a record page prints, each with the place of
     /// its parameter.
     pub options: Vec<(usize, Labels)>,
+    /// Whether the report asks for a summary (kn-dev spec p11/03 R29).
+    pub summary: bool,
 }
 
 impl Paged {
+    /// `report-page.v1`: `actions` is what its reader may do with the report.
+    pub fn json(&self, title: &str, description: Option<&str>, actions: &[&str]) -> Value {
+        json!({
+            "title": title,
+            "description": description,
+            "parameters": self.parameters,
+            "datasets": self.datasets,
+            "layout": self.layout,
+            "actions": actions,
+            "summary": self.summary,
+        })
+    }
+
     /// Gives each option its label: one list per entry of `options`.
     pub fn label(&mut self, labels: Vec<Vec<String>>) {
         for ((place, asked), labels) in std::mem::take(&mut self.options).into_iter().zip(labels) {
@@ -138,6 +153,7 @@ pub fn page(definition: &Value, facts: &Facts) -> (Paged, Checked) {
         datasets,
         layout,
         options,
+        summary: read.summary.as_ref().is_some_and(|summary| summary.enabled),
     };
     (paged, checked)
 }

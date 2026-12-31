@@ -1206,6 +1206,7 @@ llm-prompts on AnyUpdate: llm-models.name
 llm-prompts on AnyUpdate: llm-prompts.changeNote
 llm-prompts on AnyUpdate: llm-prompts.description
 llm-prompts on AnyUpdate: llm-prompts.model
+llm-prompts on AnyUpdate: llm-prompts.name
 llm-prompts on AnyUpdate: llm-prompts.outputSchema
 llm-prompts on AnyUpdate: llm-prompts.parameters
 llm-prompts on AnyUpdate: llm-prompts.reviewRequired

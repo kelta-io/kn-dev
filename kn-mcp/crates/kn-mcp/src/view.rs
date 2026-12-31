@@ -7,7 +7,8 @@
 //! checked definition with the caller's permissions: never record data (R1–R5). The View reads its
 //! own data, each read one `view_request` call, which kn-mcp admits only when a tool of the
 //! caller's own catalog already serves that read (R13–R17): the relay adds a way to call the
-//! tools, not a power. Nothing of a view is kept between requests (K2); the catalog's parts may be
+//! tools, not a power. The one thing it runs is a report: `previewReport` and `runReport`, two
+//! computations that change no data ([`COMPUTATIONS`], kn-dev spec p11/03 R8). Nothing of a view is kept between requests (K2); the catalog's parts may be
 //! (kn-dev spec p8/37 R7).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,11 +42,18 @@ pub const SHOW_RECORD: &str = "show_record";
 /// The view app's relay tool (R13).
 pub const VIEW_REQUEST: &str = "view_request";
 /// The view tools, in listing order (C5: hand-written meta tools, listed after the record
-/// tools).
-pub const VIEW_TOOL_NAMES: [&str; 4] =
-    [SHOW_VIEW, SHOW_RECORD, VIEW_REQUEST, crate::open::VIEW_OPEN];
-/// The contract version kn-mcp sends (kn-dev spec p8/10 R10).
+/// tools); `show_report` is listed with the report tools ([`crate::reports`]).
+pub const VIEW_TOOL_NAMES: [&str; 5] = [
+    SHOW_VIEW,
+    SHOW_RECORD,
+    VIEW_REQUEST,
+    crate::open::VIEW_OPEN,
+    crate::reports::SHOW_REPORT,
+];
+/// The contract version kn-mcp sends of a view (kn-dev spec p8/10 R10).
 pub const CONTRACT_VERSION: u64 = 3;
+/// The contract version of a report (kn-dev spec p11/03 R7): `report` in place of `definition`.
+pub const REPORT_CONTRACT_VERSION: u64 = 4;
 /// No offered view of that name for this caller (kn-dev spec p8/10 R11).
 pub const VIEW_NOT_FOUND: &str = "VIEW_NOT_FOUND";
 /// A saved view or assigned page the view app cannot show (kn-dev spec p8/10 R11).
@@ -60,6 +68,11 @@ const ORIGIN_SAVED: &str = "saved";
 const ORIGIN_RECORD: &str = "record";
 /// Kn-dev spec p8/17 R21: an agent's unsaved record page.
 const ORIGIN_DRAFT: &str = "draft";
+/// Kn-dev spec p11/03 R7: a saved report, and one the agent wrote and nobody saved.
+const ORIGIN_REPORT: &str = "report";
+const ORIGIN_REPORT_DRAFT: &str = "report-draft";
+/// The page of a saved report in the workspace: the seeded `ui-routes` row `core.app.report`.
+const REPORT_ROUTE: (&str, &str) = ("core.app.report", "/app/reports/:id");
 /// The view app's UI resource (R6).
 pub const VIEW_URI: &str = "ui://kn-mcp/view";
 /// The MCP Apps media type (R6).
@@ -331,8 +344,18 @@ fn saved_lines(saved: Option<&SavedViews>) -> String {
     text
 }
 
+/// The blocks of a report's own page (core-views `REPORT_NODES`): the View draws them for
+/// `show_report` (kn-dev spec p11/03 R6), and no written view may place one.
+const REPORT_BLOCKS: [&str; 2] = ["kn.pivot", "kn.report-page"];
+
+/// The blocks a written view may place.
 fn block_keys() -> String {
-    COMPONENTS.keys().cloned().collect::<Vec<_>>().join(", ")
+    COMPONENTS
+        .keys()
+        .filter(|key| !REPORT_BLOCKS.contains(&key.as_str()))
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn show_view_tool(catalog: &Catalog, saved: Option<&SavedViews>) -> Definition {
@@ -434,7 +457,7 @@ fn view_request_tool() -> Definition {
     Definition::own(json!({
         "name": VIEW_REQUEST,
         "title": "View request",
-        "description": "Used by the Kelta view app only. One GET of a read a tool of yours already serves, as you. Call the named tools instead.",
+        "description": "Used by the Kelta view app only. One GET of a read a tool of yours already serves, or one live run of a report, as you. Call the named tools instead.",
         "inputSchema": RELAY_INPUT.clone(),
         "annotations": {"readOnlyHint": true, "openWorldHint": false},
         "_meta": {"ui": {"resourceUri": VIEW_URI, "visibility": ["app"]}},
@@ -959,6 +982,8 @@ fn invalid_view(problems: &[Problem]) -> ToolResult {
 
 /// What a result over `max-result-bytes` asks for (R4).
 const VIEW_HINT: &str = "Show a smaller definition.";
+/// The same of a report (kn-dev spec p11/03 R6).
+const REPORT_HINT: &str = "Show a report with a smaller definition or page.";
 
 /// `show_view` (R2–R5): no platform request beyond the catalog's parts.
 ///
@@ -1094,21 +1119,113 @@ fn shown(
         "view": view.view,
         "routes": view.routes,
         "readOnly": true,
-        // Kn-dev spec p8/21 R9: the View's relay bound, capped by the caller's.
-        // Kn-dev spec p8/37 R19b: how long the View waits for `view_open`.
-        "limits": {
-            "maxRelaysInFlight": workspace.max_relays_in_flight,
-            "viewOpenWaitMs": workspace.view_open_wait_ms,
-        },
+        "limits": limits_of(workspace),
     });
-    let size =
-        serde_json::to_vec(&structured).map_or(usize::MAX, |bytes| bytes.len()) + view.text.len();
-    if size > max_result_bytes {
-        return Over::hint(VIEW_HINT).answer(None, Some(size), max_result_bytes);
-    }
     let mut result = ToolResult::ok(structured);
     result.text = Some(view.text);
+    bounded(result, max_result_bytes, VIEW_HINT)
+}
+
+/// The View's own bounds: its relays, capped by the caller's (kn-dev spec p8/21 R9), and how long
+/// it waits for `view_open` (kn-dev spec p8/37 R19b).
+fn limits_of(workspace: &Workspace) -> Value {
+    json!({
+        "maxRelaysInFlight": workspace.max_relays_in_flight,
+        "viewOpenWaitMs": workspace.view_open_wait_ms,
+    })
+}
+
+/// `result` within `max_result_bytes`, its text counted, or the refusal that says `hint`.
+fn bounded(result: ToolResult, max_result_bytes: usize, hint: &str) -> ToolResult {
+    let size = serde_json::to_vec(&result.structured).map_or(usize::MAX, |bytes| bytes.len())
+        + result.text.as_ref().map_or(0, String::len);
+    if size > max_result_bytes {
+        return Over::hint(hint).answer(None, Some(size), max_result_bytes);
+    }
     result
+}
+
+/// The report a View shows (kn-dev spec p11/03 R6).
+pub(crate) enum ReportOf<'a> {
+    /// A saved one, by its id.
+    Saved(&'a str),
+    /// One the agent wrote, by its definition.
+    Draft(&'a Value),
+}
+
+/// The `kn-view` result of contract version 4 (kn-dev spec p11/03 R6, R7): the report's page, its
+/// title and its address, and none of its figures.
+pub(crate) fn shown_report(
+    catalog: &Catalog,
+    workspace: &Workspace,
+    max_result_bytes: usize,
+    report: &ReportOf<'_>,
+    mut page: Value,
+    parameters: Value,
+) -> ToolResult {
+    // Kn-dev spec p11/03 R30: an assistant asks for no summary, so its View offers none.
+    if let Some(page) = page.as_object_mut() {
+        page.remove("summary");
+    }
+    let title: String = page
+        .get("title")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+        .unwrap_or("Report")
+        .chars()
+        .take(120)
+        .collect();
+    let mut shown = json!({"page": page, "parameters": parameters});
+    let (origin, routes, text) = match report {
+        ReportOf::Saved(id) => {
+            shown["id"] = json!(id);
+            let (name, path) = REPORT_ROUTE;
+            let address = if workspace.origin.is_empty() || workspace.slug.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "\nIts address: {}/{}{}",
+                    workspace.origin,
+                    workspace.slug,
+                    path.replace(":id", id)
+                )
+            };
+            (
+                ORIGIN_REPORT,
+                json!([{"name": name, "path": path}]),
+                format!(
+                    "{title}\n\nThe person's client draws this saved report and runs it as them. This result holds no figures: run_report returns them.{address}"
+                ),
+            )
+        }
+        ReportOf::Draft(definition) => {
+            shown["definition"] = (*definition).clone();
+            (
+                ORIGIN_REPORT_DRAFT,
+                json!([]),
+                format!(
+                    "{title}\n\nThe person's client draws this draft and runs it as them. It is not saved: create_record on reports saves it. This result holds no figures: preview_report returns them.{}",
+                    workspace_link(workspace)
+                ),
+            )
+        }
+    };
+    let mut result = ToolResult::ok(json!({
+        "kind": "kn-view",
+        "contractVersion": REPORT_CONTRACT_VERSION,
+        "title": title,
+        "report": shown,
+        "workspace": {"origin": workspace.origin, "slug": workspace.slug},
+        "permissions": catalog.permissions(),
+        "origin": origin,
+        "view": null,
+        "routes": routes,
+        "readOnly": true,
+        "limits": limits_of(workspace),
+    }));
+    result.text = Some(text);
+    bounded(result, max_result_bytes, REPORT_HINT)
 }
 
 /// `show_view` (R2–R5; kn-dev spec p8/10 R10): a definition, or a saved view's name.
@@ -1641,6 +1758,9 @@ pub struct Admitted {
     pub operation_id: String,
     /// The decoded segments after `api/`, which `request_answer` encodes once each.
     pub segments: Vec<String>,
+    /// The document of a computation (kn-dev spec p11/03 R8), which is then a `POST`; `None` for
+    /// every read.
+    pub computes: Option<Value>,
 }
 
 fn hex(byte: u8) -> Option<u8> {
@@ -1954,10 +2074,115 @@ pub fn admit(
     Ok(Admitted {
         operation_id: op.operation_id.clone(),
         segments,
+        computes: None,
+    })
+}
+
+/// The two computations a View may ask for (kn-dev spec p11/03 R8), by exact path: each changes no
+/// data, is tier `read` and is in core's `COMPUTE_ONLY`. The app's `host.ts` and the shared core's
+/// `read_only.rs` name the same two (`computations_agree`). A code constant: another path here is
+/// a security review, never data.
+pub const COMPUTATIONS: [(&str, &str); 2] = [
+    ("previewReport", "/api/report-previews"),
+    ("runReport", "/api/report-runs"),
+];
+
+/// The most bytes of a computation's document (kn-dev spec p11/03 R8): the most
+/// `reports.max-definition-bytes` can be, and 16 KiB for the rest. A tenant's own value is
+/// core's to hold, which refuses a longer definition.
+pub const MAX_COMPUTE_BYTES: usize = 1_048_576 + 16_384;
+
+/// The attributes a computation's document may hold (kn-dev spec p11/03 R8). `mode` only as
+/// `live`; `definition` only for a preview. Never `summary` (R30).
+const COMPUTE_ATTRIBUTES: [&str; 5] = ["definition", "parameters", "timeZone", "datasets", "mode"];
+
+/// The document of computation `operation_id`, when it holds only what R8 names.
+fn computation_body(operation_id: &str, body: &Value) -> Option<()> {
+    let only = |value: &Value, members: &[&str]| -> Option<()> {
+        value
+            .as_object()?
+            .keys()
+            .all(|key| members.contains(&key.as_str()))
+            .then_some(())
+    };
+    let run = operation_id == "runReport";
+    only(body, &["data"])?;
+    let data = body.get("data")?;
+    only(data, &["type", "attributes", "relationships"])?;
+    let kind = if run {
+        "report-runs"
+    } else {
+        "report-previews"
+    };
+    (data.get("type")?.as_str()? == kind).then_some(())?;
+    if let Some(attributes) = data.get("attributes") {
+        only(attributes, &COMPUTE_ATTRIBUTES)?;
+        let live = attributes.get("mode").is_none_or(|mode| mode == "live");
+        (live && !(run && attributes.get("definition").is_some())).then_some(())?;
+    }
+    match data.get("relationships") {
+        None => (!run).then_some(()),
+        Some(relationships) => {
+            only(relationships, &["report"])?;
+            run.then_some(())
+        }
+    }
+}
+
+/// The admission of a `POST` (kn-dev spec p11/03 R8): the method and the exact path decide, then
+/// the query, then this caller's own tool list, then the document.
+///
+/// # Errors
+/// The first [`Refusal`]; any other path is a write, refused as one.
+pub fn admit_computation(
+    operations: &Operations,
+    path: &str,
+    query: &[(String, String)],
+    body: Option<&Value>,
+) -> Result<Admitted, Refusal> {
+    let Some((operation_id, _)) = COMPUTATIONS.iter().find(|(_, exact)| *exact == path) else {
+        return Err(refuse(ViewRequestOutcome::WriteTier, "Views only read"));
+    };
+    if !query.is_empty() {
+        return Err(refuse(
+            ViewRequestOutcome::Path,
+            "A report's run takes no query",
+        ));
+    }
+    let listed = operations
+        .listed_operation(operation_id)
+        .is_some_and(|(op, _)| op.tier == operations::Tier::Read && op.path == path);
+    if !listed {
+        return Err(Refusal {
+            rests_on_catalog: true,
+            ..refuse(
+                ViewRequestOutcome::NotInCatalog,
+                "No tool of yours runs this report",
+            )
+        });
+    }
+    let refused = |detail| refuse(ViewRequestOutcome::Body, detail);
+    let Some(body) = body else {
+        return Err(refused("A report's run needs its document"));
+    };
+    if computation_body(operation_id, body).is_none() {
+        return Err(refused(
+            "A view runs a report live, by its definition or its id, with parameters, timeZone and datasets only",
+        ));
+    }
+    if serde_json::to_vec(body).map_or(usize::MAX, |bytes| bytes.len()) > MAX_COMPUTE_BYTES {
+        return Err(refused("The report's definition is too large"));
+    }
+    Ok(Admitted {
+        operation_id: (*operation_id).to_owned(),
+        segments: canonical(path)?,
+        computes: Some(body.clone()),
     })
 }
 
 const RELAY_HINT: &str = "Ask for a smaller page.";
+/// What a run over `max-result-bytes` says (kn-dev spec p11/03 R8).
+pub const REPORT_TOO_LARGE: &str = "This report is too large to show here. Open it in Kelta.";
 
 /// `view_request` (R13–R17): `catalog` is the narrow read (R16a), `operations` its operation tools.
 #[allow(clippy::too_many_arguments)]
@@ -2007,7 +2232,13 @@ async fn relay_inner(
             ))
         })
         .collect();
-    let admitted = match admit(catalog, operations, path, &query) {
+    let body = arguments.get("body");
+    let admitted = match arguments.get("method").and_then(Value::as_str) {
+        Some("POST") => admit_computation(operations, path, &query, body),
+        _ if body.is_some() => return invalid("/body", "A GET has no body"),
+        _ => admit(catalog, operations, path, &query),
+    };
+    let admitted = match admitted {
         Ok(admitted) => admitted,
         Err(refusal) => {
             metrics.view_request(refusal.reason);
@@ -2015,9 +2246,14 @@ async fn relay_inner(
         }
     };
     metrics.view_request(ViewRequestOutcome::Sent);
+    let over = Over::hint(if admitted.computes.is_some() {
+        REPORT_TOO_LARGE
+    } else {
+        RELAY_HINT
+    });
     match sent(api, admitted, query, max_bytes, deadline).await {
-        Ok(answer) => sized(ToolResult::ok(answer), max_bytes, &Over::hint(RELAY_HINT)),
-        Err(error) => platform_error(error, max_bytes, &Over::hint(RELAY_HINT)),
+        Ok(answer) => sized(ToolResult::ok(answer), max_bytes, &over),
+        Err(error) => platform_error(error, max_bytes, &over),
     }
 }
 
@@ -2033,7 +2269,7 @@ pub(crate) fn refused(refusal: &Refusal) -> ToolResult {
     )
 }
 
-/// One admitted read, answered as `{status, headers, body}` (R15), read up to `max_bytes`; the
+/// One admitted read or computation, answered as `{status, headers, body}` (R15), read up to `max_bytes`; the
 /// wait ends at `deadline` less [`DEADLINE_MARGIN`].
 pub(crate) async fn sent(
     api: &dyn Api,
@@ -2043,7 +2279,12 @@ pub(crate) async fn sent(
     deadline: Option<tokio::time::Instant>,
 ) -> Result<Value, ApiError> {
     let segments: Vec<&str> = admitted.segments.iter().map(String::as_str).collect();
-    let call = ApiCall::new(Method::GET, &segments, query, None);
+    let method = if admitted.computes.is_some() {
+        Method::POST
+    } else {
+        Method::GET
+    };
+    let call = ApiCall::new(method, &segments, query, admitted.computes);
     let sent = api.answer(call, max_bytes);
     let answer = match deadline {
         Some(deadline) => {
@@ -2185,7 +2426,7 @@ mod tests {
         );
         assert_eq!(
             relay["inputSchema"]["properties"]["method"],
-            json!({"const": "GET", "description": "Views only read (R14.4)."})
+            json!({"enum": ["GET", "POST"], "description": "Views only read (R14.4). `POST` runs a report and nothing else."})
         );
     }
 
@@ -3054,10 +3295,10 @@ mod tests {
             &Host::default(),
         )
         .await;
-        assert_eq!(
-            post["result"]["structuredContent"]["errors"][0]["code"],
-            "INVALID_ARGUMENT"
-        );
+        let error = &post["result"]["structuredContent"]["errors"][0];
+        assert_eq!(error["code"], VIEW_REQUEST_REFUSED);
+        assert_eq!(error["meta"]["reason"], "write-tier");
+        assert_eq!(fake.requests.lock().unwrap().len(), 2, "nothing is sent");
     }
 
     /// R15: a platform 4xx is a successful tool result carrying that status.
@@ -3921,6 +4162,440 @@ mod tests {
             result["structuredContent"]["errors"]
         );
         assert_eq!(result["structuredContent"]["status"], 200);
+    }
+
+    /// One preview's and one run's document, as the shared core writes them.
+    fn preview_body() -> Value {
+        json!({"data": {"type": "report-previews", "attributes": {
+            "definition": {"schemaVersion": 1, "title": "Won"}, "timeZone": "UTC",
+            "parameters": {"stage": "won"}, "datasets": ["deals"]}}})
+    }
+
+    fn run_body() -> Value {
+        json!({"data": {"type": "report-runs", "attributes": {"timeZone": "UTC", "mode": "live"},
+            "relationships": {"report": {"data": {"type": "reports", "id": "r-1"}}}}})
+    }
+
+    fn post(path: &str, body: &Value) -> Value {
+        json!({"method": "POST", "path": path, "body": body})
+    }
+
+    /// `tool` called by a caller of `fixture::rows`: its result, and what else was sent.
+    async fn called(
+        tenant: &crate::fixture::Tenant,
+        tool: &str,
+        arguments: Value,
+    ) -> (Value, Vec<String>) {
+        let response = answer(
+            &rpc(tool, arguments),
+            tenant,
+            &settings(),
+            "1.7.0",
+            &Metrics::global(),
+            None,
+            &Host::default(),
+        )
+        .await;
+        (response["result"].clone(), tenant.take_parts().1)
+    }
+
+    fn reporter() -> crate::fixture::Tenant {
+        crate::fixture::Tenant::new(crate::fixture::rows())
+    }
+
+    fn refused_for(result: &Value) -> &Value {
+        &result["structuredContent"]["errors"][0]["meta"]["reason"]
+    }
+
+    /// Kn-dev spec p11/03 R8: the relay sends a report's preview and its run, by the exact path and
+    /// with their document, for whoever has the tool; every other `POST` is refused and not sent.
+    #[tokio::test]
+    async fn two_computations_and_no_other_post() {
+        let tenant = reporter();
+        for (path, body) in [
+            ("/api/report-previews", preview_body()),
+            ("/api/report-runs", run_body()),
+        ] {
+            tenant.change(|rows| {
+                rows.answers.insert(
+                    path.trim_start_matches("/api/").to_owned(),
+                    Ok(json!({"data": {"type": "x", "attributes": {"status": "ok"}}})),
+                );
+            });
+            let arguments = post(path, &body);
+            let response = answer(
+                &rpc(VIEW_REQUEST, arguments),
+                &tenant,
+                &settings(),
+                "1.7.0",
+                &Metrics::global(),
+                None,
+                &Host::default(),
+            )
+            .await;
+            let result = &response["result"];
+            assert_eq!(result["isError"], false, "{result}");
+            assert_eq!(
+                result["structuredContent"]["body"]["data"]["attributes"]["status"],
+                "ok"
+            );
+            let sent = tenant.take();
+            let sent: Vec<_> = sent.iter().filter(|sent| sent.part().is_none()).collect();
+            assert_eq!(sent.len(), 1);
+            assert_eq!(sent[0].call.method, Method::POST);
+            assert_eq!(format!("/api/{}", sent[0].path()), path);
+            assert_eq!(sent[0].call.body.as_ref(), Some(&body));
+        }
+        for path in [
+            "/api/report-drills",
+            "/api/report-drivers",
+            "/api/report-checks",
+            "/api/report-registrations",
+            "/api/reports",
+            "/api/orders",
+            "/api/report-runs/",
+            "/api/report%2Druns",
+            "/api/report-runs/r-1",
+        ] {
+            let (result, sent) = called(&tenant, VIEW_REQUEST, post(path, &run_body())).await;
+            assert_eq!(result["structuredContent"]["status"], 403, "{path}");
+            assert_eq!(refused_for(&result), "write-tier", "{path}");
+            assert!(sent.is_empty(), "{path}: {sent:?}");
+        }
+        // A query, a `GET` of the same path, and a `GET` with a body.
+        let mut with_query = post("/api/report-runs", &run_body());
+        with_query["query"] = json!([["include", "report"]]);
+        let (result, sent) = called(&tenant, VIEW_REQUEST, with_query).await;
+        assert_eq!(refused_for(&result), "path");
+        assert!(sent.is_empty());
+        for arguments in [
+            json!({"method": "GET", "path": "/api/report-previews"}),
+            json!({"method": "GET", "path": "/api/orders", "body": run_body()}),
+        ] {
+            let (result, sent) = called(&tenant, VIEW_REQUEST, arguments).await;
+            assert_eq!(result["isError"], true, "{result}");
+            assert!(sent.is_empty(), "{sent:?}");
+        }
+        // Without `CREATE_REPORTS` there is no `preview_report`, so no relayed preview; a saved
+        // report still runs.
+        tenant.change(|rows| {
+            rows.permissions["systemPermissions"]["CREATE_REPORTS"] = json!(false);
+        });
+        let (result, sent) = called(
+            &tenant,
+            VIEW_REQUEST,
+            post("/api/report-previews", &preview_body()),
+        )
+        .await;
+        assert_eq!(refused_for(&result), "not-in-catalog");
+        assert!(sent.is_empty());
+        let (result, sent) =
+            called(&tenant, VIEW_REQUEST, post("/api/report-runs", &run_body())).await;
+        assert_eq!(result["isError"], false);
+        assert_eq!(sent, ["POST report-runs"]);
+    }
+
+    /// Kn-dev spec p11/03 R8, R30: a View runs live and asks for no summary, whatever its document
+    /// says, and names nothing R8 does not.
+    #[tokio::test]
+    async fn background_and_summary_are_refused() {
+        let tenant = reporter();
+        let changed = |mut body: Value, pointer: &str, name: &str, value: Value| {
+            body.pointer_mut(pointer).unwrap()[name] = value;
+            body
+        };
+        let attributes = "/data/attributes";
+        let related = "/data/relationships";
+        for (path, body) in [
+            (
+                "/api/report-runs",
+                changed(run_body(), attributes, "mode", json!("background")),
+            ),
+            (
+                "/api/report-runs",
+                changed(run_body(), attributes, "mode", Value::Null),
+            ),
+            (
+                "/api/report-runs",
+                changed(run_body(), attributes, "summary", json!(true)),
+            ),
+            (
+                "/api/report-runs",
+                changed(run_body(), attributes, "summary", json!(false)),
+            ),
+            (
+                "/api/report-runs",
+                changed(run_body(), attributes, "definition", json!({})),
+            ),
+            (
+                "/api/report-runs",
+                changed(run_body(), related, "owner", json!({})),
+            ),
+            (
+                "/api/report-runs",
+                changed(run_body(), "/data", "id", json!("x")),
+            ),
+            (
+                "/api/report-runs",
+                changed(run_body(), "", "included", json!([])),
+            ),
+            ("/api/report-runs", preview_body()),
+            ("/api/report-previews", run_body()),
+            (
+                "/api/report-previews",
+                changed(preview_body(), attributes, "summary", json!(true)),
+            ),
+            ("/api/report-previews", json!([])),
+        ] {
+            let (result, sent) = called(&tenant, VIEW_REQUEST, post(path, &body)).await;
+            assert_eq!(result["isError"], true, "{body}");
+            assert!(sent.is_empty(), "{body}: {sent:?}");
+        }
+        let (result, sent) = called(
+            &tenant,
+            VIEW_REQUEST,
+            json!({"method": "POST", "path": "/api/report-runs"}),
+        )
+        .await;
+        assert_eq!(refused_for(&result), "body");
+        assert!(sent.is_empty());
+    }
+
+    /// Kn-dev spec p11/03 R8: the document's cap is the longest definition any tenant may allow and
+    /// 16 KiB; a report over `max-result-bytes` says where to open it.
+    #[tokio::test]
+    async fn body_cap() {
+        let settings_file: Value = serde_json::from_str(include_str!(
+            "../../../../kn-core/metadata/system/platform/setting-definitions.json"
+        ))
+        .unwrap();
+        let most = settings_file["records"]
+            .as_array()
+            .or(settings_file.as_array())
+            .unwrap()
+            .iter()
+            .find_map(|row| {
+                let row = row.get("attributes").unwrap_or(row);
+                (row["key"] == "reports.max-definition-bytes")
+                    .then(|| row["schema"]["maximum"].as_u64().unwrap())
+            })
+            .unwrap();
+        assert_eq!(MAX_COMPUTE_BYTES as u64, most + 16 * 1024);
+
+        let tenant = reporter();
+        let mut body = preview_body();
+        let around = body.to_string().len();
+        for (length, admitted) in [
+            (MAX_COMPUTE_BYTES - around - 12, true),
+            (MAX_COMPUTE_BYTES, false),
+        ] {
+            body["data"]["attributes"]["definition"]["pad"] = json!("x".repeat(length));
+            let (result, sent) =
+                called(&tenant, VIEW_REQUEST, post("/api/report-previews", &body)).await;
+            assert_eq!(result["isError"] == false, admitted);
+            assert_eq!(sent.len(), usize::from(admitted));
+        }
+
+        tenant.change(|rows| {
+            rows.answers.insert(
+                "report-runs".to_owned(),
+                Ok(json!({"data": {"attributes": {"text": "x".repeat(2_000_000)}}})),
+            );
+        });
+        let (result, _) =
+            called(&tenant, VIEW_REQUEST, post("/api/report-runs", &run_body())).await;
+        assert_eq!(result["isError"], true);
+        assert!(
+            result["structuredContent"]
+                .to_string()
+                .contains(REPORT_TOO_LARGE),
+            "{result}"
+        );
+    }
+
+    /// Kn-dev spec p11/03 R8: this relay, the shared core's read-only session, the view app's host
+    /// and core's `COMPUTE_ONLY` name the same two computations.
+    #[test]
+    fn computations_agree() {
+        let own: BTreeSet<&str> = COMPUTATIONS.iter().map(|(_, path)| *path).collect();
+        for (operation_id, path) in COMPUTATIONS {
+            let op = operations::GENERATED
+                .iter()
+                .find(|op| op.operation_id == operation_id)
+                .unwrap();
+            assert_eq!(op.path, path);
+            assert_eq!(op.tier, operations::Tier::Read);
+            assert_eq!(op.method, Method::POST);
+        }
+        // The string literals of the list named `after` in each source.
+        fn named<'a>(source: &'a str, after: &str) -> BTreeSet<&'a str> {
+            let rest = source
+                .split_once(after)
+                .unwrap_or_else(|| panic!("no {after}"))
+                .1;
+            rest.split_once(']')
+                .unwrap()
+                .0
+                .split(['"', '\''])
+                .filter(|part| part.starts_with("/api/"))
+                .collect()
+        }
+        let core = named(
+            include_str!("../../../../kn-core/crates/core-authz/src/delegated.rs"),
+            "pub const COMPUTE_ONLY: &[&str] = &[",
+        );
+        assert!(own.is_subset(&core), "{core:?}");
+        let app = named(
+            include_str!("../../../../kn-sdk-web/packages/mcp-view/src/host.ts"),
+            "COMPUTATIONS: readonly string[] = [",
+        );
+        assert_eq!(app, own);
+        let session = named(
+            include_str!("../../../../kn-ui-core/crates/kn-ui-core/src/read_only.rs"),
+            "const COMPUTATIONS: [&str; 2] = [",
+        );
+        assert_eq!(session, own);
+    }
+
+    /// Kn-dev spec p11/03 R6: the result has the page, the title and the address, says it holds no
+    /// figures and which tools do; a definition that does not check answers its problems.
+    #[tokio::test]
+    async fn show_report_has_no_figures() {
+        use crate::reports::SHOW_REPORT;
+        let tenant = reporter();
+        let id = "rpt_0000000000000000000001";
+        let (result, sent) = called(&tenant, SHOW_REPORT, json!({"report": id})).await;
+        assert_eq!(result["isError"], false, "{result}");
+        assert_eq!(sent, [format!("GET reports/{id}")], "nothing is run");
+        let text = result["content"][0]["text"].as_str().unwrap();
+        assert!(text.starts_with("Won deals\n"), "{text}");
+        assert!(text.contains("no figures: run_report"), "{text}");
+        assert!(
+            text.contains(&format!("https://kelta.example/acme/app/reports/{id}")),
+            "{text}"
+        );
+
+        let definition = json!({"schemaVersion": 1, "title": "Draft", "datasets": []});
+        let checked = |attributes: Value| {
+            tenant.change(|rows| {
+                rows.answers.insert(
+                    "report-checks".to_owned(),
+                    Ok(json!({"data": {"type": "report-checks", "attributes": attributes}})),
+                );
+            });
+        };
+        let mut page = crate::fixture::report_page("Draft");
+        page["summary"] = json!(true);
+        checked(json!({"valid": true, "problems": [], "page": page}));
+        let (result, sent) = called(&tenant, SHOW_REPORT, json!({"definition": definition})).await;
+        assert_eq!(sent, ["POST report-checks"]);
+        let text = result["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("no figures: preview_report"), "{text}");
+        assert!(text.contains("not saved"), "{text}");
+        assert!(!text.contains("/app/reports/"), "{text}");
+        assert!(
+            result["structuredContent"]["report"]["page"]
+                .get("summary")
+                .is_none(),
+            "R30: a View offers no summary"
+        );
+
+        checked(json!({"valid": false, "problems": [
+            {"pointer": "/datasets", "code": "reportDatasetsMissing", "severity": "error",
+                "detail": "A report needs a dataset.", "hint": "Add one."},
+            {"pointer": "", "code": "note", "severity": "notice", "detail": "Fine."}]}));
+        let (result, _) = called(&tenant, SHOW_REPORT, json!({"definition": definition})).await;
+        assert_eq!(result["isError"], true);
+        let errors = result["structuredContent"]["errors"].as_array().unwrap();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0]["code"], "reportDatasetsMissing");
+        assert_eq!(errors[0]["source"]["pointer"], "/definition/datasets");
+        assert_eq!(errors[0]["meta"]["hint"], "Add one.");
+
+        // A name its user cannot use is a warning to a reader, and a failure here (R6).
+        checked(json!({"valid": true, "page": page, "problems": [
+            {"pointer": "/datasets/0/rows/0", "code": "REPORT_FIELD_UNAVAILABLE", "severity": "warning",
+                "detail": "There is no such field."}]}));
+        let (result, _) = called(&tenant, SHOW_REPORT, json!({"definition": definition})).await;
+        assert_eq!(result["isError"], true);
+        assert_eq!(
+            result["structuredContent"]["errors"][0]["code"],
+            "REPORT_FIELD_UNAVAILABLE"
+        );
+
+        for arguments in [
+            json!({}),
+            json!({"report": id, "definition": definition}),
+            json!({"report": "../users"}),
+            json!({"report": id, "summary": true}),
+        ] {
+            let (result, sent) = called(&tenant, SHOW_REPORT, arguments.clone()).await;
+            assert_eq!(result["isError"], true, "{arguments}");
+            assert!(sent.is_empty(), "{arguments}");
+        }
+    }
+
+    /// Kn-dev spec p11/03 R7: both results are `view-result.v1` of contract version 4, `report` in
+    /// place of `definition`; a view's stays version 3.
+    #[tokio::test]
+    async fn contract_four() {
+        use crate::reports::SHOW_REPORT;
+        let schema: Value = serde_json::from_str(RESULT_SCHEMA).unwrap();
+        let tenant = reporter();
+        tenant.change(|rows| {
+            rows.answers.insert(
+                "report-checks".to_owned(),
+                Ok(
+                    json!({"data": {"attributes": {"valid": true, "problems": [],
+                    "page": crate::fixture::report_page("Draft")}}}),
+                ),
+            );
+        });
+        let id = "rpt_0000000000000000000001";
+        for (arguments, origin, routes) in [
+            (
+                json!({"report": id, "parameters": {"stage": "won"}}),
+                "report",
+                json!([{"name": "core.app.report", "path": "/app/reports/:id"}]),
+            ),
+            (
+                json!({"definition": {"schemaVersion": 1}}),
+                "report-draft",
+                json!([]),
+            ),
+        ] {
+            let (result, _) = called(&tenant, SHOW_REPORT, arguments.clone()).await;
+            let shown = &result["structuredContent"];
+            assert!(problems(&schema, shown).is_empty(), "{shown}");
+            assert_eq!(shown["contractVersion"], REPORT_CONTRACT_VERSION);
+            assert_eq!(shown["origin"], origin);
+            assert_eq!(shown["routes"], routes);
+            assert_eq!(shown["readOnly"], true);
+            assert!(shown.get("definition").is_none() && shown.get("params").is_none());
+            let report = &shown["report"];
+            assert_eq!(
+                report["id"],
+                arguments.get("report").cloned().unwrap_or(Value::Null)
+            );
+            assert_eq!(
+                report["definition"],
+                arguments.get("definition").cloned().unwrap_or(Value::Null)
+            );
+            assert_eq!(
+                report["parameters"],
+                arguments.get("parameters").cloned().unwrap_or(json!({}))
+            );
+        }
+        let (view, _) = called(
+            &tenant,
+            SHOW_VIEW,
+            json!({"definition": crate::fixture::table_view("orders", &["title"])}),
+        )
+        .await;
+        assert_eq!(view["structuredContent"]["contractVersion"], 3);
+        assert!(problems(&schema, &view["structuredContent"]).is_empty());
+        // The report's blocks are its page's alone: a written view may not name them.
+        assert!(!block_keys().contains("kn.report-page") && !block_keys().contains("kn.pivot"));
     }
 
     /// Kn-dev spec p8/41 R13: the saved views' lines take at most 2,000 bytes, in core's order; the

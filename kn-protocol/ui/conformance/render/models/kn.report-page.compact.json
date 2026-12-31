@@ -559,7 +559,8 @@
         "type": "object"
       },
       "renderers": [
-        "web"
+        "web",
+        "apple"
       ],
       "slots": [],
       "surface": "runtime",
@@ -574,24 +575,34 @@
       "key": "kn.report-page",
       "props": {
         "additionalProperties": false,
-        "properties": {},
+        "properties": {
+          "draft": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "id": {
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
         "type": "object"
       },
       "renderers": [
-        "web"
+        "web",
+        "apple"
       ],
       "slots": [
         {
           "multiple": true,
-          "name": "parameters"
+          "name": "children"
         },
         {
           "multiple": true,
-          "name": "children"
+          "name": "parameters"
         }
       ],
       "surface": "runtime",
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -898,6 +909,21 @@
       },
       {
         "area": "app",
+        "name": "core.app.report-draft",
+        "path": "/app/report-drafts/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "draft": {
+              "$route": "id"
+            }
+          },
+          "ref": "kn.report-page"
+        }
+      },
+      {
+        "area": "app",
         "name": "core.app.reports",
         "path": "/app/reports",
         "permissions": [],
@@ -1019,6 +1045,22 @@
       "expect": {
         "effects": [
           {
+            "headers": {
+              "Accept": "application/vnd.api+json"
+            },
+            "id": "e3",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/report-options",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e4",
+            "kind": "timer"
+          },
+          {
             "body": {
               "data": {
                 "attributes": {
@@ -1040,7 +1082,7 @@
               "Accept": "application/vnd.api+json",
               "Content-Type": "application/vnd.api+json"
             },
-            "id": "e3",
+            "id": "e5",
             "kind": "http",
             "method": "POST",
             "path": "/api/report-runs",
@@ -1049,14 +1091,14 @@
           },
           {
             "afterMs": 30000,
-            "id": "e4",
+            "id": "e6",
             "kind": "timer"
           },
           {
             "headers": {
               "Accept": "application/vnd.api+json"
             },
-            "id": "e5",
+            "id": "e7",
             "kind": "http",
             "method": "GET",
             "path": "/api/report-runs",
@@ -1082,7 +1124,7 @@
           },
           {
             "afterMs": 30000,
-            "id": "e6",
+            "id": "e8",
             "kind": "timer"
           }
         ],
@@ -1148,12 +1190,14 @@
                               "place": "menu"
                             }
                           ],
+                          "ask": null,
                           "audience": "blocks.report.audience.private",
                           "built": null,
                           "busy": true,
                           "compact": true,
                           "description": "Every open deal.",
                           "dialog": null,
+                          "draft": null,
                           "drill": null,
                           "menuLabel": "blocks.report.more",
                           "notices": [],
@@ -1186,6 +1230,7 @@
                             "open": false
                           },
                           "share": null,
+                          "summary": null,
                           "title": "Sales by region"
                         },
                         "props": {},
@@ -1459,7 +1504,7 @@
                         },
                         "status": "ready",
                         "testId": "view-node-report-page",
-                        "version": "1.0.0"
+                        "version": "1.1.0"
                       }
                     ]
                   },
@@ -1657,7 +1702,7 @@
         "effects": [
           {
             "afterMs": 60000,
-            "id": "e7",
+            "id": "e9",
             "kind": "timer"
           }
         ],
@@ -2221,7 +2266,7 @@
         ]
       },
       "input": {
-        "id": "e3",
+        "id": "e5",
         "kind": "answer",
         "result": {
           "body": {
@@ -2511,7 +2556,7 @@
         "patches": []
       },
       "input": {
-        "id": "e5",
+        "id": "e7",
         "kind": "answer",
         "result": {
           "body": {
