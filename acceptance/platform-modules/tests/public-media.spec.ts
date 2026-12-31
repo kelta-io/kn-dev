@@ -303,7 +303,8 @@ async function automatic(request: APIRequestContext, f: Fixture): Promise<string
   return published(await complete(request, p));
 }
 
-test.describe.configure({ mode: 'serial' });
+// The platform-modules runner has one worker. Each case owns and restores its fixture,
+// so a failure must preserve the remaining independent case results.
 
 test.describe('P6.15 public media', forSlice('p6/15'), () => {
   test('R7 defaults closed, even with ordinary Guest read and create grants', async ({ request }) => {
