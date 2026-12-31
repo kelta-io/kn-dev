@@ -156,6 +156,16 @@ pub async fn load_platform(db: &Db) -> Result<Layers, SettingsError> {
 /// The platform layers on `tx`: an apply reads them there, frozen under its guards (spec p2/31
 /// R30), since it may take no second connection.
 pub async fn read_platform(tx: &mut PlatformTx<'_>) -> Result<Layers, SettingsError> {
+    read_platform_filtered(tx, None).await
+}
+
+/// Read a fresh, bounded exact-key subset of platform and tier settings, before the caller
+/// opens its tenant transaction. The registry resolution rules are the same as the full read.
+pub async fn read_platform_keys(tx: &mut PlatformTx<'_>, keys: &[&str]) -> Result<Layers, SettingsError> {
+    read_platform_filtered(tx, Some(keys)).await
+}
+
+async fn read_platform_filtered(tx: &mut PlatformTx<'_>, keys: Option<&[&str]>) -> Result<Layers, SettingsError> {
     let definitions: Vec<String> = sqlx::query_scalar(
         "SELECT jsonb_build_object('key', key, 'label', label, 'description', description, \
                 'category', category, 'schema', schema, 'default', default_value, \
@@ -163,8 +173,9 @@ pub async fn read_platform(tx: &mut PlatformTx<'_>) -> Result<Layers, SettingsEr
                 'writePermission', write_permission, 'userEditable', user_editable, \
                 'protected', protected, 'guard', guard, 'local', local, 'combine', combine, \
                 'owner', owner)::text \
-         FROM setting_definition ORDER BY key",
+         FROM setting_definition WHERE ($1::text[] IS NULL OR key = ANY($1)) ORDER BY key",
     )
+    .bind(keys)
     .fetch_all(tx.conn())
     .await
     .map_err(SettingsError::source)?;
@@ -173,7 +184,8 @@ pub async fn read_platform(tx: &mut PlatformTx<'_>) -> Result<Layers, SettingsEr
         .await
         .map_err(SettingsError::source)?;
     let values: Vec<(String, Option<Uuid>, String, String)> =
-        sqlx::query_as("SELECT scope, tier_id, key, value::text FROM setting_platform_value ORDER BY key, tier_id")
+        sqlx::query_as("SELECT scope, tier_id, key, value::text FROM setting_platform_value WHERE ($1::text[] IS NULL OR key = ANY($1)) ORDER BY key, tier_id")
+            .bind(keys)
             .fetch_all(tx.conn())
             .await
             .map_err(SettingsError::source)?;

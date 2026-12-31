@@ -812,6 +812,7 @@ mod tests {
             "profile_object_permission",
             "profile_system_permission",
             "public_media_policy_head",
+            "public_media_receipt",
             "quota_usage",
             "rate_tenant_head",
             "rate_tenant_realm",
@@ -912,8 +913,9 @@ mod tests {
                 "notification_preference",
                 "llm_model",
                 "llm_prompt",
-                // P6/15: the policy head denies every direct application-role write.
+                // P6/15: the policy head and receipt deny every direct application-role write.
                 "public_media_policy_head",
+                "public_media_receipt",
                 // P7.01: only the scoped converter root transaction writes these journals.
                 "legacy_migration_identity",
                 "legacy_migration_run",
@@ -1199,6 +1201,7 @@ mod tests {
             "profile_object_permission",
             "profile_system_permission",
             "public_media_policy_head",
+            "public_media_receipt",
             "quota_usage",
             "rate_authority",
             "rate_capacity",

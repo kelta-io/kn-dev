@@ -276,6 +276,9 @@ const GATE: &str = "the record gate without a bound user: the guest on a platfor
     Q2; a guest on a custom host binds its node, kn-dev spec p9/10 R33), a run identity, the \
     trait's default (R38); a bound user takes `NodeBinding::node`";
 const INTERNAL: &str = "an `/internal/**` route: the token names no one (R38)";
+const PUBLIC_MEDIA: &str = "P6/15: the private native Files receipt bridge verifies an exact Guest \
+    route, a root-bound member route or the signed sweep job before binding the named tenant. \
+    Guest and member record access still passes through the ordinary authorization gate";
 const FLOW: &str = "a flow run, its steps and tools, a webhook delivery (R38; slice 06 binds a node)";
 const BACKGROUND: &str = "no verified caller: a job, consumer, background task or startup read (R38)";
 const SIGNED: &str = "a signed inbound delivery (kn-dev spec p10/16 R3): the signature, not a caller, admits \
@@ -404,6 +407,16 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:internal/module_records", INTERNAL),
     ("kn-core:internal/record_access", INTERNAL),
     ("kn-core:internal/portal_signups", INTERNAL),
+    ("kn-core:media-approval", PUBLIC_MEDIA),
+    ("kn-core:media-cancel", PUBLIC_MEDIA),
+    ("kn-core:media-commit", PUBLIC_MEDIA),
+    ("kn-core:media-compensate", PUBLIC_MEDIA),
+    ("kn-core:media-prepare", PUBLIC_MEDIA),
+    ("kn-core:media-public-read", PUBLIC_MEDIA),
+    ("kn-core:media-register", PUBLIC_MEDIA),
+    ("kn-core:media-reserve", PUBLIC_MEDIA),
+    ("kn-core:media-review", PUBLIC_MEDIA),
+    ("kn-core:media-revoke", PUBLIC_MEDIA),
     ("kn-core:migrate/org_tree", OPERATOR),
     ("kn-core:module_deliveries", BACKGROUND),
     ("kn-core:module_fanout", BACKGROUND),

@@ -155,8 +155,15 @@ pub(crate) fn parse(body: &[u8]) -> Result<Body, ApiError> {
 /// The forwarded `assertion`, verified with `keys` (the `module-call` ring's published keys) for
 /// `issuer` at `now` (Unix seconds): see the module docs. Pure: the distribution check and the
 /// tenant follow in [`post`].
-pub(crate) fn verify(assertion: &str, keys: &KeySet, issuer: &str, now: i64) -> Result<Forwarded, Refusal> {
-    use Refusal::{Forbidden, Unauthorized};
+/// Signature, lifetime and native distribution subject shared by the forwarded native capability
+/// verifiers. Each endpoint separately checks its own closed operation and route authority.
+pub(crate) fn verify_native_claims(
+    assertion: &str,
+    keys: &KeySet,
+    issuer: &str,
+    now: i64,
+) -> Result<CallClaims, Refusal> {
+    use Refusal::Unauthorized;
     let decoded = jws::decode(assertion, MAX_ASSERTION_BYTES).map_err(|_| Unauthorized("malformed"))?;
     let kid = jws::check_header(&decoded.header, CALL_TYP).map_err(|_| Unauthorized("header"))?;
     let key = keys.get(kid).ok_or(Unauthorized("kid"))?;
@@ -177,13 +184,29 @@ pub(crate) fn verify(assertion: &str, keys: &KeySet, issuer: &str, now: i64) -> 
     if claims.exp <= now {
         return Err(Unauthorized("exp"));
     }
-    if claims.exp <= claims.iat || claims.exp - claims.iat > MAX_LIFETIME_SECONDS {
+    if claims.exp <= claims.iat || claims.exp.saturating_sub(claims.iat) > MAX_LIFETIME_SECONDS {
         return Err(Unauthorized("lifetime"));
     }
     let module_id = call::native_module_id(&claims.aud).ok_or(Unauthorized("aud"))?;
     // A distribution module's own call: `sub` is the module, never an install.
     if claims.sub != module_id || claims.scope.is_some() {
         return Err(Unauthorized("sub"));
+    }
+    Ok(claims)
+}
+
+pub(crate) fn verify(assertion: &str, keys: &KeySet, issuer: &str, now: i64) -> Result<Forwarded, Refusal> {
+    use Refusal::{Forbidden, Unauthorized};
+    let claims = verify_native_claims(assertion, keys, issuer, now)?;
+    let module_id = call::native_module_id(&claims.aud).ok_or(Unauthorized("aud"))?;
+    if claims
+        .route
+        .as_ref()
+        .is_some_and(|route| route.guest_media_admission.is_some())
+    {
+        return Err(Forbidden(
+            "a public-media admission belongs only to its scoped capability",
+        ));
     }
     let tenant = claims
         .tenant_id

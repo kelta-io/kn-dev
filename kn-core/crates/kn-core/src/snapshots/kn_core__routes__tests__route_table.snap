@@ -305,6 +305,7 @@ POST /internal/tenants/{tenantId}/portal-signups
 POST /internal/tenants/{tenantId}/portal-signups/expired
 POST /internal/tenants/{tenantId}/portal-signups/{userId}/activation
 POST /internal/modules/record-access
+POST /internal/modules/kn-files/public-media
 GET /internal/connected-apps
 GET /internal/connected-apps/{tenantId}/{appId}
 GET /internal/oauth-resources/{tenantId}

@@ -2127,6 +2127,14 @@ pub const ENTRIES: &[CatalogEntry] = &[
     },
     // Kn-dev spec p6/04 → Events: kn-files' attachments.
     CatalogEntry {
+        name: "files.public-media.transition",
+        category: "files",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core", "kn-files"],
+    },
+    CatalogEntry {
         name: "files.attachment.created",
         category: "files",
         severity: Severity::Info,
@@ -2260,7 +2268,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 254);
+        assert_eq!(file.len(), 255);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();

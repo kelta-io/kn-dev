@@ -380,6 +380,38 @@ impl RecordGate {
         })
     }
 
+    /// Current media policy checks are the native receipt capability's only authorization source.
+    pub fn media_authorization(&self) -> Option<&crate::runtime::TenantAuthorization> {
+        self.authorization.as_deref()
+    }
+
+    /// An internal Guest identity for a verified current native media policy. Receipt operations
+    /// still check their signed route, ids and durable policy generation before using this identity.
+    pub fn media_guest_identity(&self, current: &crate::runtime::public_media::CurrentPolicy) -> Option<Identity> {
+        let authorization = self.authorization.as_ref()?;
+        let tenant = self.auth.routable(current.tenant())?;
+        if (!current.policy.guest_read_enabled && !current.policy.guest_intake_enabled)
+            || !authorization.guest_enabled(tenant.id)
+            || !authorization.current(tenant.id, &current.binding.media)
+            || !authorization.current(tenant.id, &current.binding.catalog)
+        {
+            return None;
+        }
+        Some(Identity {
+            tenant,
+            user: None,
+            guest: true,
+            credential: None,
+            amr: None,
+            resource: None,
+            app: None,
+            client_ip: None,
+            run: false,
+            host_node: None,
+            guest_media_admission: None,
+        })
+    }
+
     /// The caller's profile name, the one a record action's `profile` names (kn-dev spec p8/26
     /// R9).
     pub fn profile_name(&self, caller: &RecordCaller) -> Option<String> {

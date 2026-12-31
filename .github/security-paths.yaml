@@ -210,6 +210,9 @@ paths:
   - path: /kn-core/crates/kn-core/src/testing.rs
     spec: p9/03
     reason: "the catalog exception lists: each entry waives the reach policy for a table"
+  - path: /kn-core/crates/kn-core/src/internal/public_media/
+    spec: p6/15 B4
+    reason: "The narrow native Files receipt capability and its exact signed Guest and moderator authority."
   - path: /kn-core/crates/kn-core/src/internal/record_access.rs
     spec: p9/03
     reason: "a module's record access answers within the user's reach (R39)"

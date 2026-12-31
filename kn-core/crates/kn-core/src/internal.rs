@@ -24,6 +24,7 @@
 pub mod email_verifications;
 pub mod module_records;
 pub mod portal_signups;
+mod public_media;
 pub mod record_access;
 
 use std::collections::BTreeMap;
@@ -303,6 +304,7 @@ where
         .post(portal_signups::EXPIRED_PATH, portal_signups::expired)
         .post(portal_signups::ACTIVATION_PATH, portal_signups::activation)
         .post(record_access::PATH, record_access::post)
+        .post(public_media::PATH, public_media::post)
 }
 
 fn status_only(status: StatusCode) -> Response {

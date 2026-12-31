@@ -5,6 +5,15 @@
   "description": "Closed operation union for POST /internal/modules/kn-files/public-media (p6/15 B4). The verified native assertion binds tenant, exact operation route, request method, URL and signed body. Schema validity alone is never admission. The runtime enforces stored receipt identity and current policy/record permissions.",
   "oneOf": [
     {
+      "$ref": "#/$defs/prepareIntake"
+    },
+    {
+      "$ref": "#/$defs/prepareCompletion"
+    },
+    {
+      "$ref": "#/$defs/preparePublication"
+    },
+    {
       "$ref": "#/$defs/reserve"
     },
     {
@@ -33,6 +42,62 @@
     }
   ],
   "$defs": {
+    "prepareIntake": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assertion",
+        "operation",
+        "body"
+      ],
+      "properties": {
+        "assertion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "operation": {
+          "const": "prepareIntake"
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 21846,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Base64url exact originally signed body, at most 16 KiB decoded; the runtime verifies the decoded bound and signed digest."
+        }
+      }
+    },
+    "prepareCompletion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assertion",
+        "operation",
+        "uploadId",
+        "receiptId"
+      ],
+      "properties": {
+        "assertion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "operation": {
+          "const": "prepareCompletion"
+        },
+        "uploadId": {
+          "type": "string",
+          "format": "uuid",
+          "x-kn-internal-id": true
+        },
+        "receiptId": {
+          "type": "string",
+          "format": "uuid",
+          "x-kn-internal-id": true
+        }
+      }
+    },
     "reserve": {
       "type": "object",
       "additionalProperties": false,
@@ -239,7 +304,7 @@
         },
         "uploadIds": {
           "type": "array",
-          "minItems": 1,
+          "minItems": 0,
           "maxItems": 50,
           "uniqueItems": true,
           "items": {
@@ -307,7 +372,7 @@
         },
         "publicIds": {
           "type": "array",
-          "minItems": 1,
+          "minItems": 0,
           "maxItems": 50,
           "uniqueItems": true,
           "items": {
@@ -408,6 +473,32 @@
           "format": "uuid",
           "x-kn-internal-id": true,
           "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      }
+    },
+    "preparePublication": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assertion",
+        "operation",
+        "body"
+      ],
+      "properties": {
+        "assertion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "operation": {
+          "const": "preparePublication"
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 21846,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Base64url exact originally signed body, at most 16 KiB decoded; the runtime verifies the decoded bound and signed digest."
         }
       }
     }

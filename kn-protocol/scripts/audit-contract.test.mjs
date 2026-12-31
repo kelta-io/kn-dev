@@ -70,10 +70,20 @@ test('the catalog names the spec\'s lanes', () => {
   // Kn-dev spec p10/16 and p10/17: the connector and analytics-schema entries (connector.*, connector-webhook-secret.set,
   // connector-inbound.refused, analytics-schema.*, analytics-grant.*, analytics-role.unsafe, analytics.replica-lag).
   // Kn-dev spec p6/17 R30: form-document.* (seven, ordinary).
-  assert.equal(audit.length, 254)
+  // P6/15: the native media receipt and decision (ordinary).
+  assert.equal(audit.length, 255)
   const lane = (name) => audit.filter((entry) => entry.lane === name).map((entry) => entry.eventType).sort()
   assert.deepEqual(lane('containment'), ['claim-link.revoked', 'connected-app-principal.retired', 'connected-app-principal.suspended', 'connected-app.grant-revoked', 'connected-app.grants-revoked', 'connected-app.secret-deleted', 'consent.withdrawn', 'federated-identity.unlinked', 'federation.backchannel-logout', 'impersonation.ended', 'impersonation.started', 'module-principal.retired', 'module-principal.suspended', 'password.changed', 'pat.revoked', 'tenant-module.disabled', 'tenant-module.failed', 'tenant-module.uninstalled', 'token.dpop-mismatch', 'token.reuse-detected', 'user.status-changed'])
   assert.deepEqual(lane('intake'), ['access.denied'])
-  assert.equal(lane('ordinary').length, 209)
+  assert.equal(lane('ordinary').length, 210)
   assert.ok(audit.filter((entry) => entry.scope === 'platform').every((entry) => !entry.lane))
+})
+
+test('the native media audit contract agrees with the seeded catalog', () => {
+  const entry = catalog.eventTypes.find((event) => event.eventType === 'files.public-media.transition')
+  const seed = JSON.parse(readFileSync(join(root, '../kn-core/metadata/system/records/event-types.json'), 'utf8'))
+  const row = seed.records.find((record) => record.name === entry.eventType)
+  assert.deepEqual(row.detailsSchema, entry.detailsSchema)
+  assert.deepEqual(row.producers, entry.producers)
+  assert.equal(row.lane, entry.lane)
 })

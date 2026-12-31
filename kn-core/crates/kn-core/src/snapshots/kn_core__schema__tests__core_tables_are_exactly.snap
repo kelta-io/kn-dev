@@ -210,6 +210,7 @@ profile_field_permission
 profile_object_permission
 profile_system_permission
 public_media_policy_head
+public_media_receipt
 quota_usage
 rate_authority
 rate_capacity

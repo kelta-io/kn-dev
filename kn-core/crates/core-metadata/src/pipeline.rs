@@ -823,6 +823,14 @@ pub(crate) fn next_updated_at(stored: Option<&Value>, now: jiff::Timestamp) -> V
 pub type Precondition<'a> = &'a (dyn Fn(&Record) -> Result<(), WriteError> + Send + Sync);
 
 /// The precondition that admits every record.
+/// Canonical digest of the complete pristine media row, including all stored audit fields.
+pub fn public_media_record_digest(record: &Record) -> [u8; 32] {
+    use sha2::Digest as _;
+    let mut value = serde_json::Value::Object(record.clone());
+    value.sort_all_objects();
+    sha2::Sha256::digest(value.to_string().as_bytes()).into()
+}
+
 fn always(_: &Record) -> Result<(), WriteError> {
     Ok(())
 }
@@ -1596,6 +1604,13 @@ impl Pipeline {
         org_invitations_scope(request.actor, collection)?;
         org_node_provision_scope(request.actor, collection, matches!(write, Some(Write::Create)))?;
         org_node_purge_scope(request.actor, collection, matches!(write, Some(Write::Update)))?;
+        if *request.actor == Actor::Platform(PlatformWriter::PUBLIC_MEDIA_COMPENSATION)
+            && (write.is_some() || collection.origin != core_model::Origin::User || request.in_cascade)
+        {
+            return Err(WriteError::Forbidden(
+                "Public media compensation can only delete its pristine user row".into(),
+            ));
+        }
         if !request.actor.is_api_caller() {
             return Ok(());
         }
@@ -2643,6 +2658,31 @@ impl Pipeline {
             changed: true,
             warnings,
         })
+    }
+
+    /// Delete the one pristine Core-created public media orphan through normal deletion,
+    /// including all guards, history, audit and events. The caller holds the exact receipt and
+    /// record lock and independently proved Files terminal never-published state. A cascade
+    /// or another write is refused by the private writer's scope.
+    pub async fn delete_public_media_pristine(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        collection: &Collection,
+        id: Uuid,
+        expected_digest: &[u8],
+    ) -> Result<Written, WriteError> {
+        if collection.origin != core_model::Origin::User || collection.id.is_none() {
+            return Err(WriteError::NotFound);
+        }
+        let request = Request::platform(PlatformWriter::PUBLIC_MEDIA_COMPENSATION, None, None);
+        let pristine = |record: &Record| {
+            if public_media_record_digest(record).as_slice() == expected_digest {
+                Ok(())
+            } else {
+                Err(WriteError::NotFound)
+            }
+        };
+        self.delete_if(tx, &request, collection, id, false, &pristine).await
     }
 
     /// Deletes record `id` of `collection`. `confirmed` is the request's `?confirmDestructive=true`.

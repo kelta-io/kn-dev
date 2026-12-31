@@ -98,8 +98,9 @@ pub async fn view_for_tx(settings: &Settings, tx: &mut Tx<'_, '_>) -> Result<Vie
     view_on(settings.registry(), tx).await
 }
 
-/// [`view_for_tx`] over `registry`: the live one, or an apply's frozen map (spec p2/31 R30).
-async fn view_on(registry: Arc<Registry>, tx: &mut Tx<'_, '_>) -> Result<View, WriteError> {
+/// [`view_for_tx`] over a supplied registry: the live one, an apply's frozen map (p2/31 R30),
+/// or a fresh subset read before native media opens its tenant transaction.
+pub async fn view_on(registry: Arc<Registry>, tx: &mut Tx<'_, '_>) -> Result<View, WriteError> {
     let Some(tenant) = tenant_of(tx) else {
         return Ok(View::new(registry, None));
     };

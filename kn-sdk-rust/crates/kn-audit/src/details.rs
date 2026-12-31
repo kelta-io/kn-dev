@@ -1084,6 +1084,14 @@ details! {
         #[serde(skip_serializing_if = "Option::is_none")] client_name: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")] client_host: Option<String>,
     }
+    /// `files.public-media.transition` (P6/15): exact ids and a bounded decision, no sensitive bytes.
+    "files.public-media.transition" => PublicMediaTransition {
+        collection_id: Uuid,
+        upload_id: Option<Uuid>,
+        public_id: Option<Uuid>,
+        receipt_id: Option<Uuid>,
+        decision: String,
+    }
     /// `files.attachment.created` (kn-dev spec p6/04 → Events): the parent, the size and no type
     /// yet. No name, link, object key or digest.
     "files.attachment.created" => FilesAttachmentCreated {
