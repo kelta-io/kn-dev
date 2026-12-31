@@ -4,6 +4,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -83,7 +84,12 @@ describe('kelta mcp install (kn-dev spec p5/22 C12)', () => {
     w.rt.process.execPath = path.join(w.home, 'bin', 'kelta');
     expect(await install(w, ['cursor'])).toBe(0);
     const entry = readJson(cursorFile(w)).mcpServers[`kn-${SLUG}`];
-    expect(entry).toEqual({ command: real, args: ARGS, env: { KN_CONFIG_DIR: w.rt.dir, KN_CREDENTIAL_STORE: 'file' } });
+    expect(entry).toEqual({
+      // The temporary directory may be behind a link itself: macOS's /var is /private/var.
+      command: realpathSync(real),
+      args: ARGS,
+      env: { KN_CONFIG_DIR: w.rt.dir, KN_CREDENTIAL_STORE: 'file' },
+    });
   });
 
   it('dev build writes kelta', async () => {
