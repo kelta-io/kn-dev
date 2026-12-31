@@ -676,18 +676,24 @@ kn-dev spec p5/14 C3, C18. Struct literals of `kn_jose::call::RouteClaim` in con
 - **`kn-conformance`**: `Version::tier`; `run --native <id>` on a `tier: tenant` manifest signs
   route calls as installed native calls and checks that one without a token is `401` (M10).
 
-## P8/06 the tenant base
+## P8/06 the issuer's address
 
-kn-dev spec p8/06 R18 (a security rule). `kn-module`'s `PlatformClient::request_path(method, path,
-query, body)` is `request` for any percent-encoded `path` below `/{slug}/`, not only `/api/`:
-kn-identity's admin reads live on the issuer base (`/{slug}/connected-app-grants`,
-`/{slug}/user-delivery-work/{operationId}`). The token goes only to `KN_MODULE_API_BASE`'s origin
-(the built URL is checked to stay on it and below the slug), no redirect is followed (C24), and a
-path is refused (`ClientError::Request`) before any request when it is not absolute, has an empty,
-`.` or `..` segment (also percent-encoded), an encoded `/` or `\`, a `\`, `?`, `#` or control
-character, or begins with `/modules/`. `request` is unchanged. Tests:
-`client::tests::{token_only_to_the_api_base_origin, no_dot_segments, issuer_paths_reach_the_slug,
-unlisted_module_path_refused}`.
+kn-dev spec p8/06 R18 (a security rule). `kn-module`'s `PlatformClient::issuer_request(method, path,
+query, body)` reaches kn-identity's JSON:API routes (`/connected-app-grants`,
+`/user-delivery-work/{operationId}`), which live on the tenant's issuer, not below `/{slug}/api/`. It
+replaces `request_path`, which sent them to `/{slug}/…` of the API base, where the edge serves the
+shell. The request still goes only to `KN_MODULE_API_BASE`'s origin. `ModuleConfig::issuer_base`
+(`IssuerBase::parse`, spec p1/09a's rules) says how the edge serves the issuer there: below the base's
+path (all-in-one, `/auth/{slug}{path}`), or with the base's `Host` (split). It is `None` by default and
+no `KN_MODULE_*` variable sets it: a native module sets it from its own bootstrap value (kn-mcp:
+`KELTA_AUTH_ISSUER_URI`). No caller names a host. The client is HTTP/1.1 only, so the edge reads one
+`Host`. No redirect is followed (C24), and a path is refused (`ClientError::Request`) before any
+request when it is not absolute, has an empty, `.` or `..` segment (also percent-encoded), an encoded
+`/` or `\`, a `\`, `?`, `#` or control character, or begins with `/modules/`. Tests:
+`client::tests::{token_only_to_the_api_base_origin, no_dot_segments, issuer_paths_use_the_issuer_path,
+issuer_host_on_its_own_origin, no_issuer_base_is_refused, unlisted_module_path_refused}`,
+`config::tests::issuer_base_is_a_path_or_a_host`. Breaking for out-of-tree modules (a removed method, a
+new `ModuleConfig` field): the next SDK release is a minor bump.
 
 ## P8/06 R7 delegated module reads
 
@@ -697,7 +703,7 @@ include `GET`; the derived `Route` carries it). `kn-module`'s `PlatformClient::m
 path, query)` (JSON:API) and `module_bytes(module, path, query, max_bytes)` (`ModuleBytes
 {content_type, body}`, `Accept: */*`, a body past `max_bytes` refused as it streams) send a `GET`
 to `/{slug}/modules/{module}{path}`. The module id must pass `kn_jose::call::is_module_id` and the
-path the same segment checks as `request_path`; the token goes only to the API base's origin.
+path the same segment checks as `issuer_request`; the token goes only to the API base's origin.
 `Outbound.max_body` lets the transport cap a body below `MAX_ANSWER_BYTES`. Tests:
 `client::tests::{module_route_needs_get, module_route_refuses_other_methods,
 bytes_refuses_a_long_content_length, bytes_stops_at_the_bound, bytes_keeps_content_type}`;

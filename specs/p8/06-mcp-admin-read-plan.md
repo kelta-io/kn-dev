@@ -2,7 +2,7 @@
 
 > **Status:** ✅ Built: [#922](https://github.com/kelta-io/kn-dev/pull/922), merged 2026-12-02 after Craig's review; R7 built 2026-12-08 with p8/05 C9, on Craig's design call (§10 D4). §5
 > answered (extractor, 2026-12-01; revised the same day for the reviewer bot's review of
-> kelta-io/kn-dev#909, §9). §10 lists where the build differs from this text and why. **Security
+> kelta-io/kn-dev#909, §9). §10 lists where the build differs from this text and why. R18 amended and R18a added 2026-12-31 (D14). **Security
 > slice:** it changes kn-mcp's delegated grant, core-authz's two-sided decision, kn-identity's and
 > kn-notify's admission of a delegated token (spec p5/01 C11, C12), core's internal principal read,
 > kn-sdk-rust's `PlatformClient` reach and kn-cli's approve command. Craig reviews this spec
@@ -191,7 +191,8 @@ and `acceptance/platform-modules/tests/cli-approve.spec.ts`. No earlier gate sui
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
 | R17 | **The catalog** (amends p8/05 C4, C8).<br>• p8/05 C4's gate check also passes on `readOnlySystemPermissions[<p>]` for an operation whose method R4 calls a read. So the reads in scope are listed for a caller who holds them.<br>• p8/05 C8 changes: a `plan`-tier operation in `agent-tools.json` gets one generated tool, `draft_<snake operationId>`. Its input schema is the operation's, built as p8/05 C5 builds it, plus `note`. Its call is `POST /api/operation-plans`, never the operation. It is listed when the meet holds the operation's gate under R9's union.<br>• Its annotations are `readOnlyHint: false`, `destructiveHint: false` and `idempotentHint: false`. Its description starts "Drafts a change for your person to approve; it changes nothing until they run kelta approve".<br>• Its result is the created plan plus `approval: {command}`.<br>• The test `plan_tier_is_never_generated` becomes `plan_tier_generates_only_a_draft_tool`, which fails if a plan-tier tool's call path is anything but `POST /api/operation-plans`.<br>• The plan routes themselves (R10) are generated tools (`list_operation_plans`, `get_operation_plan`, `withdraw_operation_plan`).<br>• A call refused with R8's `OPERATION_NEEDS_APPROVAL` names in its tool error the draft tool to use.<br>• The budget test `admin_catalog_fits_the_budget` (p8/05 C7) is rerun. The draft tools join a new toolset, `admin`, which the install can drop (`operation-toolsets`). | yes | p8/05 D2's condition holds: the platform is the gate (R12), so kn-mcp may list draft tools. Answers B1's A1 and A3 points |
-| R18 | **Where kn-mcp sends the token** (kn-sdk-rust `kn-module` `PlatformClient`; amends p5/14 design call 8 and p8/05 C9). `PlatformClient::request` takes a path under `/{slug}/`, not only `/{slug}/api/`. It sends the delegated token only to `KN_MODULE_API_BASE`'s origin, never follows a redirect (p4/10 C24), and refuses a path that is not absolute, has a `..` segment, or begins with `/{slug}/modules/` for a module whose route `agent-tools.json` does not list. kn-mcp passes only paths built from `agent-tools.json`'s `server` and `path` (p8/05 C5). Tests: `kn_module::client::tests::token_only_to_the_api_base_origin`, `::no_dot_segments`, `::issuer_paths_reach_the_slug`. | no | kn-identity's reads live on the issuer base (`/{slug}/connected-app-grants`). Where a delegated token may go is an SDK security rule. Answers B1's A4 point |
+| R18 | **Where kn-mcp sends the token** (kn-sdk-rust `kn-module` `PlatformClient`; amends p5/14 design call 8 and p8/05 C9; the issuer's address: Craig, 2026-12-31, §10 D14).<br>• **One destination.** For every operation the client connects only to `KN_MODULE_API_BASE`'s origin, the edge. No redirect is followed (p4/10 C24). It never connects to the public issuer URL.<br>• **An operation of server `/{tenantSlug}`** is `{api base}/{slug}/api/…`, through `PlatformClient::request`.<br>• **An operation of server `{issuer}`** goes through `PlatformClient::issuer_request`, in the form in which the edge serves the issuer base (p1/10, Matching 1). All-in-one, the base has a path: `{api base}/auth/{slug}/…`, with the API base's own `Host`. Split, the base is an origin of its own (an empty path): `{api base}/{slug}/…`, with the issuer base's host and port as `Host`. The client speaks HTTP/1.1, so the edge reads one `Host`.<br>• **Where the issuer base comes from.** Only the bootstrap value `KELTA_AUTH_ISSUER_URI`, which the edge, core and kn-identity read too, checked by the same rules (p1/09a). The split `kn-mcp` requires it (exit `78` without it); `kn` has it. It is never taken from a request, a token, a setting or an answer, and no caller of the client can name a host. A module that configures none gets a refusal before any request.<br>• **The path** is the part after the slug. It is refused before any request unless it is absolute, has no empty, `.` or `..` segment and no encoded separator, and does not begin with `/modules/`. kn-mcp passes only paths built from `agent-tools.json`'s `server` and `path` (p8/05 C5).<br>• If a TLS front in front of the edge ties `Host` to its certificate, it refuses the split form and the tool answers an error: point `KN_MODULE_API_BASE` at the edge's internal address. | no | kn-identity's reads live on the issuer base. Where a delegated token may go is an SDK security rule. Answers B1's A4 point |
+| R18a | **A connected app is named by its wire id** on kn-identity's routes (part of p10/09 R40; Craig, 2026-12-31). `filter[connectedApp]` and the mint body's `connectedApp` take the `coa_…` id core serves, and a secret, a grant and a consent serve it in their `connectedApp` linkage. A bare UUID or another type's id names no app: `404 NOT_FOUND` in the filter, `400` at `/data/relationships/connectedApp` in the body. The secrets', grants' and consents' own ids, and the grant's `user`, stay UUIDs until p10/09 converts them. | yes | An agent and the shell hold the id core gave them. Both sent it unchanged and kn-identity refused it |
 | R19 | **The files that now decide what an agent may do are security paths** (`.github/security-paths.yaml`, in the build PR that adds each): `kn-protocol/modules/kn-mcp/` (the generated grant and its consent), `kn-protocol/schemas/agent/` (the security areas, the secret members), `kn-protocol/generated/agent-*.json`, `kn-protocol/scripts/agent-grant.mjs`, `kn-protocol/scripts/agent-surface.mjs`, kn-core's `core-plans`, and `kn-cli/src/commands/approve.ts`. The tags in `openapi/**` and `agent.read` in `kn-core/metadata/system/collections/` are not listed: R4 takes the read intent from code, and a tag or collection change that widens the grant changes the generated manifest, which is listed. | no | A widening of what an agent may do cannot merge without Craig. Answers B6 |
 | R20 | **Docs and instructions.** A new agent doc topic, `administration` (`kn://docs/administration`), explains these points:<br>• the read-only grants;<br>• that a draft changes nothing;<br>• that the agent shows the person the plan and the command, then reads the plan's state;<br>• that no secret comes back to it.<br>It also says plainly that a plan protects nothing when the agent runs on the person's machine with the person's own CLI profile, because the agent is then the person (§5 Q3). The packaged `instructions.md` adds two sentences. | yes | p5/14 C15: docs are package data. Answers B7's residual-risk point |
 | R21 | **Version.** kn-mcp's next minor version after p8/05's 1.5.0 and p8/07's, whichever lands last. The manifest and `Cargo.toml` move together, and the route table is unchanged (it only grows). An install upgrades by its admin's plan and apply, and `consent.widened` lists the new `objects`, `system`, `readOnlySystem` and `moduleRoutes` entries (K8). | yes (consent) | p4/03 C25: nothing upgrades on its own |
@@ -262,7 +263,8 @@ Craig answered all five on 2026-12-01: "Accept all (Recommended)".
 | R15 | `cli-approve.spec.ts › a person without MANAGE_USERS carries out an invitation draft and gets 403` | acceptance |
 | R16 | `jsonapi-lint › agent › a plan operation with a secret member fails`; `› a plan operation without x-kn-ref on a record id fails`; `› mintClaimLink is never secret`; `kn_core::plans_it::a_claim_link_draft_is_not_plannable` | kn-protocol; kn-core |
 | R17 | `kn_mcp::operations::tests::{plan_tier_generates_only_a_draft_tool, draft_tool_annotations, gate_passes_on_read_only_for_reads, needs_approval_names_the_draft_tool}`; p8/05's `admin_catalog_fits_the_budget`; `mcp-admin.spec.ts › get_operation_plan shows applied after kelta approve` | kn-mcp; acceptance |
-| R18 | `kn_module::client::tests::{token_only_to_the_api_base_origin, no_dot_segments, issuer_paths_reach_the_slug, unlisted_module_path_refused}` | kn-sdk-rust |
+| R18 | `kn_module::client::tests::{token_only_to_the_api_base_origin, no_dot_segments, issuer_paths_use_the_issuer_path, issuer_host_on_its_own_origin, no_issuer_base_is_refused, unlisted_module_path_refused}`, `kn_module::config::tests::issuer_base_is_a_path_or_a_host`; `kn_mcp::config::tests::the_issuer_base_is_required_in_split`; `kn_edge_core::pipeline::tests::issuer_reads_at_the_edges_own_address` (both topologies); black-box: "lists a connected app's grants and reads delivery work" | kn-sdk-rust, kn-mcp, kn-edge, acceptance |
+| R18a | `kn_identity::connected_apps::routes::tests::mint_body_needs_the_app_relationship`, kn-identity's `it::connected_apps` and `it::consent`; the auth suite's connected-app and consent cases | kn-identity, acceptance |
 | R19 | `scripts/codeowners.py --check` (the generated CODEOWNERS holds the new paths); review | CI; PR |
 | R20 | `kn_mcp::resources::tests::administration_doc_is_listed`; review | kn-mcp; PR |
 | R21 | `kn_mcp::tests::version_files`, `route_table_only_grows`; `mcp-admin.spec.ts › the upgrade's consent lists the read-only grants and kn-observability's routes` | kn-mcp; acceptance |
@@ -283,7 +285,7 @@ The kn-mcp, kn-observability and kn-identity package digests move
 - `kn-mcp/docs/agents/administration.md` (new) and `instructions.md`.
 - `kn-core/CLAUDE.md`: the read-only set and `COMPUTE_ONLY`, the via-keyed principal read, `operation-plans`.
 - `kn-identity/CLAUDE.md` and `kn-notify/CLAUDE.md`: delegated reads through the via-keyed read (R5), and plan consumption (R12).
-- `kn-sdk-rust` `kn-module` docs: `PlatformClient`'s reach (R18).
+- `kn-sdk-rust` `kn-module` docs: `PlatformClient`'s reach (R18). `kn-identity` docs: the app's wire id (R18a).
 - `kn-cli/CLAUDE.md`: `kelta approve <id>`.
 - `kn-protocol/README.md`: rows for `operation-plans.yaml`, the plan schema, `secret-members.json` and `agent-grant.mjs`.
 - `.github/security-paths.yaml`: R19's paths.
@@ -349,8 +351,8 @@ and Craig decides on it at the code PR's review.
   `permissions.delegated.moduleRoutes`, and the route's permission must also be in
   `delegated.system` (Q5). The token is never forwarded: core signs `caller.via` into the
   module-call assertion. R7 above is written to match, and p8/05 §10 N1 records the same call.
-  The two kn-observability acceptance cases run. `PlatformClient::request_path` still refuses
-  `/modules` (R18); kn-mcp reaches a module route only through `module_get` and `module_bytes`.
+  The two kn-observability acceptance cases run. `PlatformClient::issuer_request` refuses
+  `/modules` too (R18); kn-mcp reaches a module route only through `module_get` and `module_bytes`.
 - **D5. R16's lint.** `planSecretProblems` walks a plan-tier operation's request and 2xx responses.
   It treats a member named in `schemas/agent/secret-members.json` as a secret. A record id needs
   `x-kn-ref`, a linkage (`type` and `id`) counts as a reference, and `tenantId` is exempt.
@@ -359,7 +361,7 @@ and Craig decides on it at the code PR's review.
 - **D6. Toolsets.** Every §1 read and plan operation is tagged `toolset: admin`, `applyConfigTree`
   included. The draft tools take their operation's toolset.
 - **D7. Test names.** R18's tests are `kn_module::client::tests::…`: the method is
-  `PlatformClient::request_path` in `client.rs`. R3's and R5 (a)'s DB tests are in
+  `PlatformClient::issuer_request` in `client.rs` (`request_path` until D14). R3's and R5 (a)'s DB tests are in
   `kn_core::authz_it::read_only`.
 
 - **D8. The generated grant (R2).** `kn-protocol/scripts/agent-grant.mjs` writes kn-mcp's
@@ -404,8 +406,11 @@ and Craig decides on it at the code PR's review.
   the agent may write (p5/15 C2), so an agent makes no plan of `profiles`, for example, and has no
   digest to draft `applyConfigTree` with. The person plans and drafts it. Opening `plan_config` to
   such types is a product decision.
-- **D14. Not working: kn-mcp's reads of kn-identity (R5, R18).** `PlatformClient` sends an issuer
-  operation to `{KN_MODULE_API_BASE}/{slug}/…`, where the edge serves the shell, not kn-identity, so
-  `list_connected_app_grants`, `get_connected_app_grant` and `get_user_delivery_work` answer
-  `502 PLATFORM_UNAVAILABLE`. R18 must first say at which address the delegated token goes to the
-  issuer. The acceptance case is `fixme` until then; kn-identity's own decisions are tested directly.
+- **D14. The issuer's address (R5, R18, R18a; Craig, 2026-12-31).** As first built, `PlatformClient`
+  sent an issuer operation to `{KN_MODULE_API_BASE}/{slug}/…`. The edge serves the shell there in
+  both topologies, so `list_connected_app_grants`, `get_connected_app_grant` and
+  `get_user_delivery_work` answered `502 PLATFORM_UNAVAILABLE`. R18 now says how the edge is asked for
+  the issuer. The alternative, connecting to the public issuer URL, was refused: it is a second
+  destination for the token, it needs a route from the cluster out and back in, and in the split
+  compose stack `auth.app.localhost` is the container itself. R18a came with it: the tools could
+  not name an app, because kn-identity took the stored UUID.

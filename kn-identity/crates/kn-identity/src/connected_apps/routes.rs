@@ -42,6 +42,7 @@ use crate::core_client::{ConnectedApp, CoreError};
 use crate::store::revoke::{Reason, Revocations, Selector};
 use crate::store::sql::{self, apps};
 use crate::web::{AppState, Identity, TenantCtx, api_error, cors, create_attributes, field_error, resolve};
+use crate::wire;
 
 /// The resource type of a secret.
 pub const SECRETS: &str = "connected-app-secrets";
@@ -167,7 +168,7 @@ fn app_filter(params: &QueryParams, allowed: &[&str]) -> Result<(Uuid, Vec<(Stri
                     &parameter,
                 ));
             }
-            app = Some(Uuid::parse_str(value).map_err(|_| not_found())?);
+            app = Some(wire::stored(wire::CONNECTED_APP, value).ok_or_else(not_found)?);
         } else if allowed.contains(&name.as_str()) {
             rest.push((name, value.to_owned()));
         } else {
@@ -187,16 +188,18 @@ fn timestamp(at: Option<Timestamp>) -> Value {
     at.map_or(Value::Null, |t| Value::String(t.to_string()))
 }
 
+/// The linkage to an app: its wire id, the one core serves (kn-dev specs p10/09 R40, p8/06 R18a).
+pub(crate) fn app_identifier(app: Uuid) -> Identifier {
+    Identifier::new(APPS, wire::wire(wire::CONNECTED_APP, app))
+}
+
 fn secret_resource(ctx: &TenantCtx, row: &apps::SecretRow) -> Resource {
     Resource::new(SECRETS, row.id.to_string())
         .attribute("hint", row.hint.clone().map_or(Value::Null, Value::String))
         .attribute("createdAt", row.created_at.to_string())
         .attribute("expiresAt", timestamp(row.expires_at))
         .attribute("lastUsedAt", timestamp(row.last_used_at))
-        .relationship(
-            "connectedApp",
-            Relationship::to_one(Some(Identifier::new(APPS, row.app_id.to_string()))),
-        )
+        .relationship("connectedApp", Relationship::to_one(Some(app_identifier(row.app_id))))
         .self_link(ctx.url(&format!("/{SECRETS}/{}", row.id)))
 }
 
@@ -212,10 +215,7 @@ fn grant_resource(ctx: &TenantCtx, app: Option<Uuid>, row: &apps::AppGrantRow) -
             "revokeReason",
             row.revoke_reason.clone().map_or(Value::Null, Value::String),
         )
-        .relationship(
-            "connectedApp",
-            Relationship::to_one(app.map(|id| Identifier::new(APPS, id.to_string()))),
-        )
+        .relationship("connectedApp", Relationship::to_one(app.map(app_identifier)))
         .relationship(
             "user",
             Relationship::to_one(Some(Identifier::new("users", row.user_id.to_string()))),
@@ -348,7 +348,7 @@ fn mint_body(body: &str) -> Result<MintBody, ErrorObject> {
     let app = linkage
         .get("id")
         .and_then(Value::as_str)
-        .and_then(|id| Uuid::parse_str(id).ok())
+        .and_then(|id| wire::stored(wire::CONNECTED_APP, id))
         .ok_or_else(|| field_error("invalid", "connectedApp names a connected-apps resource", pointer))?;
     Ok(MintBody { app, expires_at })
 }
@@ -885,7 +885,7 @@ mod tests {
     fn mint_body_needs_the_app_relationship() {
         let app = Uuid::now_v7();
         let body = json!({"data": {"type": SECRETS, "attributes": {"expiresAt": "2027-01-01T00:00:00Z"},
-            "relationships": {"connectedApp": {"data": {"type": APPS, "id": app}}}}})
+            "relationships": {"connectedApp": {"data": {"type": APPS, "id": wire::wire(wire::CONNECTED_APP, app)}}}}})
         .to_string();
         let parsed = mint_body(&body).unwrap();
         assert_eq!(parsed.app, app);
@@ -896,8 +896,20 @@ mod tests {
             Some(&Source::Pointer("/data/relationships/connectedApp".into()))
         );
         let unknown = json!({"data": {"type": SECRETS, "attributes": {"secret": "kcs_x"},
-            "relationships": {"connectedApp": {"data": {"type": APPS, "id": app}}}}})
+            "relationships": {"connectedApp": {"data": {"type": APPS, "id": wire::wire(wire::CONNECTED_APP, app)}}}}})
         .to_string();
         assert_eq!(mint_body(&unknown).unwrap_err().status(), StatusCode::BAD_REQUEST);
+        // The app's wire id only: a bare UUID and another type's id name no app.
+        for id in [app.to_string(), wire::wire(wire::USER, app)] {
+            let body = json!({"data": {"type": SECRETS,
+                "relationships": {"connectedApp": {"data": {"type": APPS, "id": id}}}}})
+            .to_string();
+            let refused = mint_body(&body).unwrap_err();
+            assert_eq!(refused.status(), StatusCode::BAD_REQUEST, "{id}");
+            assert_eq!(
+                refused.source(),
+                Some(&Source::Pointer("/data/relationships/connectedApp".into()))
+            );
+        }
     }
 }

@@ -54,6 +54,8 @@ services:
     environment:
       <<: *conformance-twin
       KN_MODULE_API_BASE: http://kn-conformance:9000
+      # Required (kn-dev spec p8/06 R18). Only the `Host` of an issuer read at the kit's API.
+      KELTA_AUTH_ISSUER_URI: http://auth.app.localhost:${KN_DEV_HTTP_PORT:-8080}
     configs:
       - source: conformance-internal-token
         target: /run/kn-conformance/internal-token

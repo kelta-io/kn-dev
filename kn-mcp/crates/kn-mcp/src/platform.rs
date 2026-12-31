@@ -1,10 +1,10 @@
 //! The platform's API as kn-mcp sees it: one request at a time, with the call's delegated token
 //! (kn-dev spec p5/14 C11, C13, C18). [`Api`] is the seam the catalog, the tools and the resources
 //! read through; [`Platform`] implements it on `kn-module`'s [`PlatformClient`], which holds the
-//! token, sends it only to `{api_base}/{slug}/api/…` (and, for an operation of kn-identity's issuer
-//! base, `{api_base}/{slug}/…` through `request_path`, kn-dev spec p8/06 R18; for a module route,
-//! `GET {api_base}/{slug}/modules/<id>/…` through `module_get` and `module_bytes`, kn-dev spec p8/05
-//! C9), follows no redirect and gives up at the least of `KN_MODULE_API_TIMEOUT_MS` and the time
+//! token and sends it only to `api_base`'s origin: `{api_base}/{slug}/api/…`; for an operation of
+//! kn-identity, the tenant's issuer as that origin serves it, through `issuer_request` (kn-dev spec
+//! p8/06 R18); for a module route, `GET {api_base}/{slug}/modules/<id>/…` through `module_get` and
+//! `module_bytes` (kn-dev spec p8/05 C9). It follows no redirect and gives up at the least of `KN_MODULE_API_TIMEOUT_MS` and the time
 //! left before the route call's deadline.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,15 +23,15 @@ pub enum Base {
     /// Below `/{slug}/api/`.
     #[default]
     Api,
-    /// Below `/{slug}/`: kn-identity's issuer base (spec p8/06 R18). The client refuses a path
-    /// under `/{slug}/modules/`.
-    Tenant,
+    /// Below the tenant's issuer, `{issuer base}/{slug}/`: kn-identity's routes (spec p8/06 R18).
+    /// The client adds the issuer base's path or `Host` and refuses a path under `modules/`.
+    Issuer,
     /// Below `/{slug}/modules/`: the first segment is the module id, the rest its route's path
     /// (kn-dev spec p8/05 C9). `GET` only: the client sends no other method there.
     Module,
 }
 
-/// One request below `/{slug}/api/` (or, with [`Base::Tenant`], below `/{slug}/`).
+/// One request below `/{slug}/api/` (or where its [`Base`] says).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ApiCall {
     /// The method.
@@ -280,11 +280,11 @@ impl Api for Platform<'_> {
                         .request(call.method, &segments, &call.query, call.body.as_ref())
                         .await
                 }
-                Base::Tenant => {
+                Base::Issuer => {
                     self.0
-                        .request_path(
+                        .issuer_request(
                             call.method,
-                            &tenant_path(&call.segments),
+                            &encoded_path(&call.segments),
                             &call.query,
                             call.body.as_ref(),
                         )
@@ -336,7 +336,7 @@ fn module_path(call: &ApiCall) -> Result<(&str, String), ClientError> {
             let path = if rest.is_empty() {
                 String::new()
             } else {
-                tenant_path(rest)
+                encoded_path(rest)
             };
             Ok((module.as_str(), path))
         }
@@ -346,9 +346,9 @@ fn module_path(call: &ApiCall) -> Result<(&str, String), ClientError> {
     }
 }
 
-/// The path after the slug of `segments`, each percent-encoded as one path segment (`/` and `\\`
+/// The path of `segments`, each percent-encoded as one path segment (`/` and `\\`
 /// included, so a value never adds a segment; the client refuses an encoded separator).
-pub fn tenant_path(segments: &[String]) -> String {
+pub fn encoded_path(segments: &[String]) -> String {
     let Ok(mut url) = url::Url::parse("http://x/") else {
         return String::new();
     };
@@ -365,8 +365,8 @@ mod tests {
 
     /// Spec p8/06 R18: each segment is encoded on its own.
     #[test]
-    fn tenant_path_encodes_each_segment() {
+    fn encoded_path_encodes_each_segment() {
         let segments = ["connected-app-grants".to_owned(), "a b/c".to_owned()];
-        assert_eq!(tenant_path(&segments), "/connected-app-grants/a%20b%2Fc");
+        assert_eq!(encoded_path(&segments), "/connected-app-grants/a%20b%2Fc");
     }
 }

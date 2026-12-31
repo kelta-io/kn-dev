@@ -175,7 +175,7 @@ fn other_servers_are_never_generated() {
     let request = request_of(grants, &json!({"filter": {"active": true}})).unwrap();
     assert_eq!(
         (request.base, request.segments.clone()),
-        (Base::Tenant, vec!["connected-app-grants".to_owned()])
+        (Base::Issuer, vec!["connected-app-grants".to_owned()])
     );
     let components = Map::new();
     let tag = json!({"expose": "tool", "tier": "read", "gate": "none", "toolset": "me"});

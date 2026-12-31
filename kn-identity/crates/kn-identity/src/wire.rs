@@ -18,6 +18,8 @@ pub const UNLOCK: &str = "aun";
 pub const DEVICE_SESSION: &str = "dss";
 /// `user-sign-outs`.
 pub const SIGN_OUT: &str = "uso";
+/// `connected-apps`: the reference a secret, a grant and a consent carry (kn-dev spec p8/06 R18a).
+pub const CONNECTED_APP: &str = "coa";
 /// `password-changes`.
 pub const PASSWORD_CHANGE: &str = "pwc";
 

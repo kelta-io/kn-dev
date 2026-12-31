@@ -938,10 +938,11 @@ async fn other_user_and_tenant_are_404(pool: PgPoolOptions, connect: PgConnectOp
     assert_eq!(s.consents(ada.user_id).await.len(), 1);
     let own = s.consent_api("GET", ada.user_id, &format!("/app-consents/{id}")).await;
     assert_eq!(own.status, 200, "{}", own.body);
-    assert_eq!(
-        own.json()["data"]["relationships"]["connectedApp"]["data"]["type"],
-        "connected-apps"
-    );
+    let linked = own.json()["data"]["relationships"]["connectedApp"]["data"].clone();
+    assert_eq!(linked["type"], "connected-apps");
+    // The app's wire id, the one core serves (kn-dev spec p8/06 R18a).
+    let id = linked["id"].as_str().unwrap();
+    assert!(crate::wire::stored(crate::wire::CONNECTED_APP, id).is_some(), "{id}");
 }
 
 /// C11: `sort=-updatedAt` is the one sort; another sort, `include` and `page[number]` are `400`;

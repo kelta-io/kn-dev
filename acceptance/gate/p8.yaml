@@ -52,9 +52,6 @@ exclude:
   - case: "acceptance/platform-modules/tests/mcp.spec.ts › * › a 2026 request to an install held at the previous version is told to use a 2025 version"
     status: proposed
     why: "needs a kn-mcp version before 1.11.0 listed in tenant B, and a stack seeds only its own build's version, so the case always skips; kn-mcp's unit tests an_install_without_list_ttl_serves_2025_only and a_2026_call_through_the_route cover C11 (spec p8/12 §10)"
-  - case: "acceptance/platform-modules/tests/mcp-admin.spec.ts › * › lists a connected app's grants and reads delivery work"
-    status: proposed
-    why: "written as `fixme`: kn-mcp sends its reads of kn-identity to the API address, where the edge serves the shell (502 PLATFORM_UNAVAILABLE), until spec p8/06 R18 says where a delegated token for the issuer goes (§10 D14); kn-identity's own decisions are gated by the next cases"
 timeouts:                              # seconds, except run; not part of any group hash (C3)
   run: 180                             # minutes: the binding limit; the first diagnostic measures it
   job: 36000

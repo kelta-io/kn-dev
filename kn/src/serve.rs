@@ -873,6 +873,8 @@ pub(crate) mod tests {
         let mcp = config.mcp_on(&loopback(), public);
         assert_eq!(mcp.core_url, loopback().url().clone());
         assert_eq!(mcp.module(issuer, &token).unwrap().api_base, "http://127.0.0.1:41999");
+        // Kn-dev spec p8/06 R18: how the edge there serves kn-identity, from the same issuer base.
+        assert!(mcp.module(issuer, &token).unwrap().issuer_base.is_some());
 
         let mut vars = serve_vars();
         vars.push((

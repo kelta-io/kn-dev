@@ -151,6 +151,10 @@ mod tests {
                 "http://127.0.0.1:2".to_owned(),
             ),
             (
+                "KELTA_AUTH_ISSUER_URI".to_owned(),
+                "http://localhost:2/auth".to_owned(),
+            ),
+            (
                 "KN_ASSERTION_PUBLIC_KEYS".to_owned(),
                 kn_service::assertion::testing::TestSigner::new().public_key_pem(),
             ),

@@ -32,7 +32,7 @@ import {
   type Client,
   type Resource,
 } from './api';
-import { storedId, wire } from '../../support/wire';
+import { wire } from '../../support/wire';
 import { registerSecret } from './run-secrets';
 import { expect } from './test';
 
@@ -626,7 +626,7 @@ export async function createPoller(
   const app = resourceOf(created);
   const secretUrl = reach(`${issuer}/connected-app-secrets`, issuer);
   const minted = await callUrl(request, owner, 'POST', secretUrl, {
-    data: { type: 'connected-app-secrets', attributes: {}, relationships: { connectedApp: { data: { type: 'connected-apps', id: storedId('coa', app.id) } } } },
+    data: { type: 'connected-app-secrets', attributes: {}, relationships: { connectedApp: { data: { type: 'connected-apps', id: app.id } } } },
   });
   expect(minted.status, `mint the app's secret: ${show(minted)}`).toBe(201);
   const value = registerSecret(String(resourceOf(minted).attributes.secret));

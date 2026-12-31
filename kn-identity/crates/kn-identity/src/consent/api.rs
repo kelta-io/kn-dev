@@ -22,14 +22,14 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use jiff::Timestamp;
-use kn_jsonapi::{Document, ErrorObject, Identifier, QueryParams, Relationship, Resource, Source};
+use kn_jsonapi::{Document, ErrorObject, QueryParams, Relationship, Resource, Source};
 use kn_service::RequestId;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::audit;
 use crate::audit::Staged;
-use crate::connected_apps::routes::{DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, cursor_links};
+use crate::connected_apps::routes::{DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, app_identifier, cursor_links};
 use crate::core_client::ConnectedApp;
 use crate::delivery::commands::{Failure, code_flow_caller};
 use crate::store::revoke::{Reason, Revocations, Selector};
@@ -173,7 +173,7 @@ fn resource(ctx: &TenantCtx, row: &Consent, owner: &Owner, fields: Option<&BTree
     }
     if wanted("connectedApp") {
         let linked = match owner {
-            Owner::App(app) => Some(Identifier::new("connected-apps", app.app_id.to_string())),
+            Owner::App(app) => Some(app_identifier(app.app_id)),
             Owner::Url { .. } => None,
         };
         resource = resource.relationship("connectedApp", Relationship::to_one(linked));

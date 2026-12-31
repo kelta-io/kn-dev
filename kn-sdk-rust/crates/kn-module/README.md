@@ -181,11 +181,14 @@ kn-dev spec p6/02 C21), `read_credential` / `read_credential_as` (the secret) an
 `publish_event`, `port_call`, `consume_quota` (one of the version's declared `quotas[]`; a
 `409 QUOTA_EXCEEDED` consumed nothing, and `QuotaRefusal::of` gives its `limit` and `used`, kn-dev
 spec p6/08 C16), and for a task `complete_task`, `fail_task`, `heartbeat_task`. `request`
-(`method` of `/{slug}/api/{segments…}`, each segment percent-encoded) and `request_path` (`method`
-of `/{slug}{path}` for a percent-encoded `path` such as `/connected-app-grants`: the whole tenant
-base, kn-identity's issuer routes too, kn-dev spec p8/06 R18) send one request, no paging. The
-token goes only to `KN_MODULE_API_BASE`'s origin and no redirect is followed; `request_path`
-refuses before any request a path that is not absolute, has an empty, `.` or `..` segment (also
+(`method` of `/{slug}/api/{segments…}`, each segment percent-encoded) and `issuer_request` (`method`
+of the tenant's issuer, kn-identity's routes, for a percent-encoded `path` after the slug such as
+`/connected-app-grants`, kn-dev spec p8/06 R18) send one request, no paging. The token goes only to
+`KN_MODULE_API_BASE`'s origin and no redirect is followed. `issuer_request` asks that origin for the
+issuer as the edge serves it, from `ModuleConfig::issuer_base` (`IssuerBase::parse` of the platform's
+issuer base): under the base's path (`/auth/{slug}{path}`), or, for a base that is an origin of its
+own, with that origin's `Host`. Without an issuer base (the default; no `KN_MODULE_*` variable sets
+it) it is refused. It also refuses before any request a path that is not absolute, has an empty, `.` or `..` segment (also
 `%2e`), an encoded `/` or `\` (`%2F`, `%5C`), a `\`, `?`, `#` or control character, or begins with
 `/modules/`. `module_get(module, path, query)` and `module_bytes(module, path, query, max_bytes)`
 send a `GET` to another module's route, `/{slug}/modules/{module}{path}` (kn-dev spec p8/05 C9,
@@ -194,7 +197,7 @@ body}`, read up to `max_bytes`, a longer answer refused). `request_answer_within
 that stops reading at the bytes the caller still has room for (kn-dev spec p8/37 R19d), and
 `authority_digest()` is the SHA-256 of the call's token: a cache key that is safe across callers,
 installs and credentials, without the token itself (R9). They send only `GET`, check the module
-id and the path like `request_path`, and the platform admits a delegated token only on a route
+id and the path like `issuer_request`, and the platform admits a delegated token only on a route
 that declares `delegatedCallers` and that the calling install consented to
 (`permissions.delegated.moduleRoutes`). The
 token is valid for this call only and is never stored or logged. `None` when the call carries no

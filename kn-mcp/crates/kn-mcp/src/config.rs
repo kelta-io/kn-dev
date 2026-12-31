@@ -1,5 +1,5 @@
 //! Declared bootstrap values (kn-dev spec p5/14 C20, C21, rule 6): `kn-module`'s `KN_MODULE_*`
-//! variables, `KN_CORE_INTERNAL_URL`, and the shared `KN_INTERNAL_TOKEN` (a kn-config variable,
+//! variables, `KN_CORE_INTERNAL_URL`, `KELTA_AUTH_ISSUER_URI`, and the shared `KN_INTERNAL_TOKEN` (a kn-config variable,
 //! read from [`kn_config::Bootstrap::internal_token`]). `KN_MODULE_API_BASE` is required in the
 //! split binary: every tool calls the platform API with the caller's delegated token there. Any
 //! `KN_MCP_*` name is refused, as kn-config refuses every undeclared `KN_*` name (exit 78). Errors
@@ -11,6 +11,9 @@ use url::Url;
 
 /// Core's internal listener: the settings layers, the tenant check and the module-call JWKS.
 pub const CORE_INTERNAL_URL: &str = "KN_CORE_INTERNAL_URL";
+/// The platform's issuer base, the value the edge, core and kn-identity read: how the edge at
+/// `KN_MODULE_API_BASE` serves kn-identity's routes (kn-dev spec p8/06 R18). Never connected to.
+pub const ISSUER_URI: &str = "KELTA_AUTH_ISSUER_URI";
 /// The prefix no variable of this service may use: kn-mcp has no knob of its own outside the
 /// settings service and its install's module settings (rule 6).
 pub const OWN_PREFIX: &str = "KN_MCP_";
@@ -37,6 +40,13 @@ pub const VARS: ServiceVars = ServiceVars {
             default: None,
             secret: false,
             format: "absolute http:// or https:// URL, no userinfo/query/fragment; in kn, unset uses core's loopback",
+        },
+        VarSpec {
+            name: ISSUER_URI,
+            required: true,
+            default: None,
+            secret: false,
+            format: "the issuer base, as kn-edge's: absolute https:// URL (http only loopback), no trailing slash/userinfo/query/fragment",
         },
         optional(
             module::ISSUER_VAR,
@@ -107,6 +117,9 @@ pub struct Config {
     /// `KN_MODULE_API_BASE` was unset (kn only): `kn` sets the edge's listener
     /// ([`Config::set_api_base`]).
     api_base_defaulted: bool,
+    /// `KELTA_AUTH_ISSUER_URI`: always set in the split binary and in `kn`, whose kn-identity
+    /// and edge refuse to start without it.
+    issuer_base: Option<kn_module::IssuerBase>,
     /// The split binary's health listener; `None` in `kn`.
     pub probe_listen: Option<std::net::SocketAddr>,
 }
@@ -117,6 +130,7 @@ impl std::fmt::Debug for Config {
             .field("core_url", &"[configured]")
             .field("module_vars", &self.module_vars.keys().collect::<Vec<_>>())
             .field("api_base_defaulted", &self.api_base_defaulted)
+            .field("issuer_base", &self.issuer_base.is_some())
             .field("probe_listen", &self.probe_listen)
             .finish()
     }
@@ -233,6 +247,26 @@ impl Config {
                 "must be unset in kn: health is served by kn's listener",
             );
         }
+        // In `kn` the edge and kn-identity check the same value and report it.
+        let issuer_base = match (raw(vars, ISSUER_URI), topology) {
+            (Some(value), _) => match (kn_module::IssuerBase::parse(value), topology) {
+                (Ok(base), _) => Some(base),
+                (Err(text), Topology::Split) => {
+                    problem(&mut errors, ISSUER_URI, text);
+                    None
+                }
+                (Err(_), Topology::AllInOne) => None,
+            },
+            (None, Topology::Split) => {
+                problem(
+                    &mut errors,
+                    ISSUER_URI,
+                    "is required: kn-mcp reads kn-identity through the edge",
+                );
+                None
+            }
+            (None, Topology::AllInOne) => None,
+        };
         let checked = module_config(&module_vars, None);
         let probe_listen = match (&checked, topology) {
             (Ok(config), Topology::Split) => Some(config.probe_listen),
@@ -246,6 +280,7 @@ impl Config {
                 core_url,
                 module_vars,
                 api_base_defaulted,
+                issuer_base,
                 probe_listen,
             }),
             _ => Err(ConfigErrors(errors)),
@@ -285,6 +320,7 @@ impl Config {
         internal_token: &kn_config::Secret<String>,
     ) -> Result<kn_module::ModuleConfig, kn_module::ConfigError> {
         let mut config = module_config(&self.module_vars, issuer)?;
+        config.issuer_base.clone_from(&self.issuer_base);
         if !self.module_vars.contains_key(module::JWKS_URL_VAR) {
             config.jwks = kn_module::Jwks::Internal {
                 url: format!(
@@ -319,6 +355,7 @@ mod tests {
 
     const CORE: &str = "http://kn-core:8081";
     const EDGE: &str = "http://kn-edge:8080";
+    const ISSUER: &str = "https://auth.kelta.example";
 
     fn vars(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         pairs
@@ -328,7 +365,11 @@ mod tests {
     }
 
     fn split(pairs: &[(&str, &str)]) -> Result<Config, ConfigErrors> {
-        let mut all = vars(&[(CORE_INTERNAL_URL, CORE), (module::API_BASE_VAR, EDGE)]);
+        let mut all = vars(&[
+            (CORE_INTERNAL_URL, CORE),
+            (module::API_BASE_VAR, EDGE),
+            (ISSUER_URI, ISSUER),
+        ]);
         all.extend(vars(pairs));
         Config::from_vars(&all, Topology::Split, None, None)
     }
@@ -437,6 +478,42 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(!bad.contains("pw"), "{bad}");
+    }
+
+    /// Kn-dev spec p8/06 R18: the split binary needs the issuer base and refuses a bad one without
+    /// its value; `kn` leaves the report to its edge and kn-identity. The module gets it.
+    #[test]
+    fn the_issuer_base_is_required_in_split() {
+        let token = kn_config::Secret::new("internal-token-0123456789abcdefghij".to_owned());
+        let issuer = Some("https://kelta.example/api/modules");
+        let module = split(&[]).unwrap().module(issuer, &token).unwrap();
+        assert_eq!(
+            module.issuer_base,
+            Some(kn_module::IssuerBase::parse(ISSUER).unwrap())
+        );
+        for bad in ["", "http://kelta.example", "https://user:pw@kelta.example"] {
+            let error = split(&[(ISSUER_URI, bad)]).unwrap_err().to_string();
+            assert!(error.contains(ISSUER_URI), "{error}");
+            assert!(!error.contains("pw"), "{error}");
+        }
+        let url = |text: &str| Some(Url::parse(text).unwrap());
+        let kn = |value: &str| {
+            Config::from_vars(
+                &vars(&[(ISSUER_URI, value)]),
+                Topology::AllInOne,
+                url("http://127.0.0.1:9000"),
+                url("http://127.0.0.1:8080"),
+            )
+            .unwrap()
+            .module(issuer, &token)
+            .unwrap()
+            .issuer_base
+        };
+        assert_eq!(
+            kn("http://localhost:8080/auth"),
+            Some(kn_module::IssuerBase::parse("http://localhost:8080/auth").unwrap())
+        );
+        assert_eq!(kn("http://kelta.example"), None);
     }
 
     /// Spec C3: a native module's API base may be `http` only on a loopback or private address.

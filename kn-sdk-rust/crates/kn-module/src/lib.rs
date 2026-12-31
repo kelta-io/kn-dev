@@ -46,7 +46,7 @@ pub use call::{Call, RecordRef, RunRef};
 pub use client::{
     Answer, AtomicRefusal, ClientError, CredentialRead, PlatformClient, QuotaRefusal, QuotaUsage, etag_of,
 };
-pub use config::{Audience, ConfigError, Jwks, ModuleConfig};
+pub use config::{Audience, ConfigError, IssuerBase, Jwks, ModuleConfig};
 pub use module::{BuildError, Builder, Module};
 pub use pack::{Packed, VersionFiles};
 pub use router::{Busy, InFlight, InFlightLimits, Slot};

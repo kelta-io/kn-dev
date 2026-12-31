@@ -111,8 +111,7 @@ async function appWithGrant(request: APIRequestContext): Promise<string> {
     data: {
       type: "connected-app-secrets",
       attributes: {},
-      // kn-identity takes the stored UUID here (as in the auth suite).
-      relationships: { connectedApp: { data: { type: "connected-apps", id: storedId("coa", app.id) } } },
+      relationships: { connectedApp: { data: { type: "connected-apps", id: app.id } } },
     },
   });
   expect(minted.status, show(minted)).toBe(201);
@@ -185,9 +184,9 @@ test.describe("P8.06 kn-mcp admin read and plan", forSlice("p8/06"), () => {
     return delegatedClient(request, admin, bare);
   }
 
-  /** The app's grants on kn-identity, whose filter takes the stored UUID (as in the auth suite). */
+  /** The app's grants on kn-identity. */
   function grantsPath(): string {
-    return `/connected-app-grants?filter[connectedApp]=${storedId("coa", appId)}`;
+    return `/connected-app-grants?filter[connectedApp]=${appId}`;
   }
 
   async function grantId(request: APIRequestContext): Promise<string> {
@@ -239,10 +238,9 @@ test.describe("P8.06 kn-mcp admin read and plan", forSlice("p8/06"), () => {
   // kn-identity's delegated reads (R5)
   // -------------------------------------------------------------------------------------------
 
-  // Fails on every topology: kn-mcp sends an issuer operation to `{KN_MODULE_API_BASE}/{slug}/…`,
-  // where the edge serves the shell, not kn-identity (`502 PLATFORM_UNAVAILABLE`). R18 has to say
-  // where a delegated token for the issuer goes first. The next cases call kn-identity directly.
-  test.fixme("lists a connected app's grants and reads delivery work", async ({ request }) => {
+  // R18: kn-mcp sends an issuer operation to the edge, under the issuer base's path (all-in-one) or
+  // with the issuer's `Host` (split). The next cases call kn-identity directly.
+  test("lists a connected app's grants and reads delivery work", async ({ request }) => {
     const grants = await until(
       async () => documentOf(await callTool(request, onAdmin(admin), "list_connected_app_grants", { filter: { connectedApp: appId } })),
       (document) => rowsOf(document).length > 0,
@@ -257,7 +255,8 @@ test.describe("P8.06 kn-mcp admin read and plan", forSlice("p8/06"), () => {
     test.skip(workId === null, "the user create answered no identity work (spec p2/17)");
     const work = documentOf(await callTool(request, onAdmin(admin), "get_user_delivery_work", { operationId: workId }));
     expect(isRecord(work.data) && work.data.type, JSON.stringify(work)).toBe("user-delivery-work");
-    expect(isRecord(work.data) && isRecord(work.data.attributes) && work.data.attributes.userId).toBe(invitee?.id);
+    // Delivery work names its user by the stored UUID until spec p10/09 R40 converts it.
+    expect(isRecord(work.data) && isRecord(work.data.attributes) && work.data.attributes.userId).toBe(storedId("usr", invitee?.id ?? ""));
     const foreign = { operationId: workId, tenantId: randomUUID() };
     expectToolError(await callTool(request, onAdmin(admin), "get_user_delivery_work", foreign), 403);
   });
