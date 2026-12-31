@@ -2220,7 +2220,7 @@ export type RenderModelDateRangeInput = {
 /**
  * kn.defined-values render model v1
  *
- * The `model` of a `kn.defined-values` node (kn-dev spec p10/11 R36): the form of a `DEFINED_VALUES` field drawn from the resolved set (R35). `groups` hold the visible items in `group`, then `order`, then `key`; each item names the control its type uses elsewhere. `change {key, value}` sets (or, for null and an empty text, clears) one key and writes the whole `values` object to the node's `state` entry, never the pin; a key whose `visibleWhen` turns false is dropped from the object (R19). Errors show once the node's `showErrors` is true; they are advisory, the server decides (R17).
+ * The `model` of a `kn.defined-values` node (kn-dev spec p10/11 R36): the form of a `DEFINED_VALUES` field drawn from the resolved set (R35). `groups` hold the visible items in `group`, then `order`, then `key`; each item names the control its type uses elsewhere. `change {key, value}` sets (or, for null and an empty text, clears) one key (a number item takes the number or the text typed, which the core reads) and writes the whole `values` object to the node's `state` entry, never the pin; a key whose `visibleWhen` turns false is dropped from the object (R19). Errors show once the node's `showErrors` is true; they are advisory, the server decides (R17).
  *
  * Source: `schemas/ui/render-models/kn.defined-values.v1.schema.json`.
  */
@@ -2244,6 +2244,8 @@ export type RenderModelDefinedValues = ({
       required: boolean;
       help: string | null;
       value: unknown;
+      /** What the input of an `integer` or `number` item shows, unless read-only: the text as typed while it means `value` (`1.`, `1.0`; a half-typed `-` with a null `value`), else the value's own text. */
+      text?: string;
       /** The localized value and pinned option labels in read-only mode. */
       displayText?: string;
       /** The active options of a picklist item. */

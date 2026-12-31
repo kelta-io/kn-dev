@@ -378,7 +378,10 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   `change {key, value}`, never the pin. The module is also the client's copy of the server's rules
   (`Condition::holds`, `Item::visible`/`is_required`, `check`, `applying`): a key whose `visibleWhen` is
   false is not drawn and is dropped from the written object; with `showErrors` each visible item shows its
-  advisory error. Keep it in step with `core_metadata::defined`. Only the state mode exists; the form
+  advisory error. An editable number item carries `text` and takes typed text: `replace` stores the number it
+  means and keeps the text in a node-local `Typed` map only while it is not that number's own text (`1.`, `-`);
+  the form keeps one per field (`definedTyped`). Test `defined_values::tests::a_number_is_typed_as_text`, fixture
+  `render/models/kn.record-form.defined-numbers.json`. Keep it in step with `core_metadata::defined`. Only the state mode exists; the form
   field mode (a `field` prop in `kn.record-form`) is not built. Messages `kn.defined-values.*`.
 - **Relative values** (kn-dev spec p8/18 R13–R16, `relative.rs`): the one binder of
   `{"$user": "id"}`, `{"$user": "orgNode"}` (kn-dev spec p9/13 R5), `{"$today": …}` and

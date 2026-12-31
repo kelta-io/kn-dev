@@ -344,6 +344,13 @@ only, declared filter keys):
   unchanged selectors and resolves the current set when a selector changes. It sends the dynamic values
   without the pin. Generic record details read the exact pin and render its authorized items and
   formatted values in the pinned definition's groups and order.
+- **R36 (typing a number).** An editable `integer` or `number` item carries `text`, what its input shows, and
+  `change` / `definedChange` takes the text typed as well as a number. The core keeps the number the text means
+  in `values`, and the text itself beside them while it is not that number's own text (`1.`, `1.0`, a half-typed
+  `-`, which has no value), so a renderer with a plain text field (Apple) neither formats nor parses a number. A
+  text that is no number is refused on save by R17's client copy. The web's number input keeps its own text and
+  sends numbers. Tests: `defined_values::tests::a_number_is_typed_as_text`, the fixture
+  `render/models/kn.record-form.defined-numbers.json`, kn-apple `DefinedNumberTests`.
 - **R8 (`kelta config seed pull`, built 2026-12-16).** `kelta config seed pull <collection> [--filter n=v]
   [--out dir]` (kn-cli, read-only, never overwrites) writes the published and retired rows of
   `field-definition-sets` and their items as `seed/<collection>/k~<key>.json` (`{key, attributes, relationships}`).

@@ -104,7 +104,7 @@ pub(crate) fn block_model(
         }
         signature::KEY => signature::model(controller, node, props, env),
         image::KEY => image::model(controller, node, props, env),
-        defined_values::KEY => defined_values::model(controller, props, env),
+        defined_values::KEY => defined_values::model(controller, node, props, env),
         map::KEY => map::model(controller, node, props, env),
         "kn.wizard" => wizard::model(controller, node, env),
         "kn.split-view" => split_view::model(controller, node, props, env),
@@ -426,7 +426,7 @@ pub(crate) fn event(
         }
         signature::KEY => signature::event(controller, io, env, node, props, name, payload),
         image::KEY => image::event(controller, io, env, node, props, name),
-        defined_values::KEY => defined_values::event(controller, io, props, name, payload),
+        defined_values::KEY => defined_values::event(controller, io, node, props, name, payload),
         map::KEY => map::event(controller, io, env, node, props, name, payload),
         "kn.wizard" => wizard::event(controller, io, env, node, name),
         "kn.split-view" => split_view::event(controller, io, env, node, props, name, payload),

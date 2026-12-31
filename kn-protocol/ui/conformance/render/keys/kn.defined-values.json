@@ -293,6 +293,7 @@
                                   "label": "Count",
                                   "options": [],
                                   "required": false,
+                                  "text": "",
                                   "type": "INTEGER",
                                   "value": null
                                 }
@@ -756,6 +757,7 @@
                             "label": "Count",
                             "options": [],
                             "required": false,
+                            "text": "",
                             "type": "INTEGER",
                             "value": null
                           }

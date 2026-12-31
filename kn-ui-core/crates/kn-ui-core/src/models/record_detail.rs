@@ -557,7 +557,14 @@ pub(crate) fn defined_display(
             .and_then(|sets| sets.get(pin))
         && !document.is_null()
     {
-        let model = defined_values::render(env, Some(document), values, "", (false, true, true));
+        let model = defined_values::render(
+            env,
+            Some(document),
+            values,
+            &Map::new(),
+            "",
+            (false, true, true),
+        );
         if model["groups"]
             .as_array()
             .is_some_and(|groups| !groups.is_empty())

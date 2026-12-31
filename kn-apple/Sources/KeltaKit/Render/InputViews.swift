@@ -221,23 +221,18 @@ private struct DefinedRecordControl: View {
         let kind = item["control"]?.string ?? "text"
         let key = item["key"]?.string ?? ""
         let renderers = ["select": "picklist", "multiselect": "multi_picklist", "toggle": "checkbox"]
-        let value = item["value"] ?? .null
-        let numeric = kind == "integer" || kind == "number"
-        let display = numeric ? value.number.map { JSONValue.string(String($0)) } ?? .null : value
         return AnyView(FieldControl(control: .object([
             "field": .string("\(field)-\(key)"),
             "renderer": .string(renderers[kind] ?? kind),
             "label": item["label"] ?? .string(key),
-            "value": display,
+            // A number item is typed as text, which the core reads and gives back.
+            "value": item["text"] ?? item["value"] ?? .null,
             "options": item["options"] ?? .array([]),
             "required": item["required"] ?? .bool(false),
             "help": item["help"] ?? .null,
             "error": item["error"] ?? .null,
         ]), copy: copy) { _, payload in
-            let entered = payload?["value"] ?? .null
-            let number = entered.string.flatMap(Double.init)
-            let changed = numeric ? number.flatMap { $0.isFinite ? .number($0) : nil } ?? .null : entered
-            send("definedChange", ["field": .string(field), "key": .string(key), "value": changed])
+            send("definedChange", ["field": .string(field), "key": .string(key), "value": payload?["value"] ?? .null])
         })
     }
 }
