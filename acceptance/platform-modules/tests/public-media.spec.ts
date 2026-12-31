@@ -5,6 +5,8 @@
  * users/tenants are absent after the slice is implemented; no success from skipped tests.
  */
 import { deflateSync } from 'node:zlib';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 import { expect, type APIRequestContext } from '@playwright/test';
 import { signIn, test, uiPath } from '../support/browser';
 import { withCollectionPrefix } from '../../support/wire';
@@ -362,16 +364,37 @@ test.describe('P6.15 public media', forSlice('p6/15'), () => {
       expect(sha256Hex(servedBytes)).not.toBe(sha256Hex(PNG_WITH_METADATA));
       expect((await content(request, id, otherGuest())).status()).toBe(404);
       expect((await content(request, p.id)).status()).toBe(404);
-      // Browser proof of a guest <img> on another origin with neither cookies nor bearer.
-      // The page itself is fulfilled locally; the image is a real request to the test stack.
-      const base = new URL(admin.base);
-      const origin = `${base.protocol}//${base.hostname}:${base.port === '43210' ? '43211' : '43210'}`;
+      // The browser visits a real separate loopback HTTP origin. The embedding page supplies
+      // only HTML; its image request goes straight to the tested edge without a credential.
       const imageUrl = `${anonymous.base}${MEDIA}/${encodeURIComponent(id)}/content`;
-      await page.route(`${origin}/`, route => route.fulfill({
-        contentType: 'text/html', body: `<img id="image" src="${imageUrl}">`,
-      }));
-      await page.goto(`${origin}/`);
-      await expect.poll(() => page.locator('#image').evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(1);
+      const embedding = createServer((_request, response) => {
+        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        response.end(`<img id="image" src="${imageUrl}">`);
+      });
+      embedding.listen(0, '127.0.0.1');
+      await once(embedding, 'listening');
+      try {
+        const address = embedding.address();
+        if (address === null || typeof address === 'string') throw new Error('Loopback media fixture has no port');
+        const origin = `http://127.0.0.1:${address.port}`;
+        expect(new URL(imageUrl).origin).not.toBe(origin);
+        await readyForPublicRead(request, f);
+        const imageResponse = Promise.race([
+          page.waitForResponse(response => response.url() === imageUrl, { timeout: 15_000 }),
+          page.waitForEvent('requestfailed', {
+            predicate: failed => failed.url() === imageUrl, timeout: 15_000,
+          }).then(failed => { throw new Error(`Browser image network failure: ${failed.failure()?.errorText ?? 'unknown'}`); }),
+        ]);
+        const [rendered] = await Promise.all([imageResponse, page.goto(`${origin}/`, { waitUntil: 'domcontentloaded' })]);
+        expect(rendered.status()).toBe(200);
+        const imageHeaders = await rendered.request().allHeaders();
+        expect(imageHeaders.authorization).toBeUndefined();
+        expect(imageHeaders.cookie).toBeUndefined();
+        await expect.poll(() => page.locator('#image').evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(1);
+      } finally {
+        embedding.closeAllConnections();
+        await new Promise<void>((resolve, reject) => embedding.close(error => error ? reject(error) : resolve()));
+      }
     } finally {
       await cleanup(request, f);
     }
