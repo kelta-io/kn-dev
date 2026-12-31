@@ -603,10 +603,7 @@ mod tests {
             "maxPending": 200, "maxDailyAttempts": 100, "maxDailyBytes": 409600, "moderationTtlSeconds": 1209600
         }]);
         let scope = scope(tenant);
-        let mut tx = db
-            .begin_tenant(&scope, NodeBinding::root("test: media head"))
-            .await
-            .unwrap();
+        let mut tx = db.begin_tenant(&scope, NodeBinding::root("test")).await.unwrap();
         synchronize_heads(&mut Tx::Tenant(&mut tx), &enabled).await.unwrap();
         assert_eq!(read_head(&mut tx, collection).await, (1, 1, 1, true));
         synchronize_heads(&mut Tx::Tenant(&mut tx), &enabled).await.unwrap();
@@ -641,7 +638,7 @@ mod tests {
             SchemaName::parse(&format!("t_{}", other.as_uuid().simple())).unwrap(),
         );
         let mut foreign = db
-            .begin_tenant_read(&other_scope, NodeBinding::root("test: foreign media head"))
+            .begin_tenant_read(&other_scope, NodeBinding::root("test"))
             .await
             .unwrap();
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM public_media_policy_head WHERE collection_id = $1")

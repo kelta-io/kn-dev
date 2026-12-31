@@ -912,6 +912,8 @@ mod tests {
                 "notification_preference",
                 "llm_model",
                 "llm_prompt",
+                // P6/15: the policy head denies every direct application-role write.
+                "public_media_policy_head",
                 // P7.01: only the scoped converter root transaction writes these journals.
                 "legacy_migration_identity",
                 "legacy_migration_run",
