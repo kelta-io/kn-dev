@@ -640,12 +640,10 @@ async fn published(records: &Records, scope: &TenantScope, route: &Route, ids: &
                 collection,
                 catalog_key,
             } = route
+                && (policy.binding.media.name() != collection
+                    || stored(&policy.binding.catalog, catalog_key)? != receipt.catalog_record_id)
             {
-                if policy.binding.media.name() != collection
-                    || stored(&policy.binding.catalog, catalog_key)? != receipt.catalog_record_id
-                {
-                    return Err(absent());
-                }
+                return Err(absent());
             }
             let identity = guest(records, &policy)?;
             guest_media(
@@ -787,6 +785,8 @@ fn member_receipt(receipt: &Receipt) -> Result<Value, ApiError> {
     )
 }
 
+// Keep each signed request binding explicit at the receipt boundary.
+#[allow(clippy::too_many_arguments)]
 async fn register_member(
     records: &Records,
     scope: &TenantScope,
@@ -926,10 +926,10 @@ async fn review(records: &Records, scope: &TenantScope, verified: &Verified, ids
         let result = async {
             let receipt = store::upload(&mut tx, *id, false).await?.ok_or_else(absent)?;
             let policy = current(records, &mut tx, receipt.collection_id, false).await?;
-            if let Route::ReviewList { collection, .. } = &verified.route {
-                if policy.binding.media.name() != collection {
-                    return Err(absent());
-                }
+            if let Route::ReviewList { collection, .. } = &verified.route
+                && policy.binding.media.name() != collection
+            {
+                return Err(absent());
             }
             let published = matches!(verified.route, Route::ReviewList { published: true, .. })
                 || matches!(verified.route, Route::Approval(_) | Route::ReviewContent(_))
@@ -1180,9 +1180,10 @@ async fn revoke(
             }
             Err(error) => return Err(error),
             Ok(policy) => {
-                if !policy.policy.guest_read_enabled || !initial.same_binding(&policy) {
-                    false
-                } else if initial.state == "AWAITING_APPROVAL" && initial.reservation_expiry <= now() {
+                if !policy.policy.guest_read_enabled
+                    || !initial.same_binding(&policy)
+                    || (initial.state == "AWAITING_APPROVAL" && initial.reservation_expiry <= now())
+                {
                     false
                 } else {
                     let identity = guest(records, &policy)?;
