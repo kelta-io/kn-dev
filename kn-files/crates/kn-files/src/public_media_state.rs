@@ -459,6 +459,7 @@ pub async fn cancel(
 
 /// Reserve byte accounting and pin the exact original and prospective derivative, before any
 /// immutable derivative PUT. No byte reservation can escape the ordinary tenant quota.
+#[allow(clippy::too_many_arguments)] // The tenant, original and derivative bindings are explicit.
 pub async fn reserve_derivative(
     files: &Files,
     tenant_id: TenantId,

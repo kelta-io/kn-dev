@@ -95,17 +95,24 @@ async fn the_kit_passes_against_the_module(pool: PgPoolOptions, connect: PgConne
     let out = String::from_utf8(out).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     assert!(report.module.native);
-    let failed: Vec<String> = report
-        .checks
-        .iter()
-        .filter(|check| check.outcome == Outcome::Failed)
-        .map(|check| format!("{}: {}", check.id, check.detail))
-        .collect();
-    assert!(failed.is_empty(), "{failed:?}\n{out}");
-    let passed = report
-        .checks
-        .iter()
-        .filter(|check| check.outcome == Outcome::Passed)
-        .count();
-    assert!(passed >= 3, "{out}");
+    let expectations: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../acceptance/modules/conformance/kn-files.json"
+    ))
+    .unwrap();
+    let expected = expectations["checks"].as_object().unwrap();
+    assert_eq!(report.checks.len(), expected.len(), "{out}");
+    for check in &report.checks {
+        let actual = match check.outcome {
+            Outcome::Passed => "passed",
+            Outcome::Skipped => "skipped",
+            Outcome::Failed => "failed",
+            Outcome::Error => "error",
+        };
+        assert_eq!(
+            expected[&check.id].as_str(),
+            Some(actual),
+            "{}: {out}",
+            check.id
+        );
+    }
 }

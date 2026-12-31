@@ -1748,6 +1748,24 @@
   },
   {
     "events": [],
+    "key": "kn.media-review",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.org-node-usage",
     "placements": [
       "view"
