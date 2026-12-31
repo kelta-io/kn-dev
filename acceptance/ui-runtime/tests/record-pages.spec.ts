@@ -190,7 +190,7 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
     const { collection, collectionId } = await makeRecord(request, owned);
     for (const [name, unique] of [['notes', false], ['code', true]] as const) {
       const field = await api(request, 'POST', '/api/fields', { data: { type: 'fields',
-        attributes: { name, displayName: name, fieldType: 'STRING', unique },
+        attributes: { name, displayName: name, fieldType: 'STRING', uniqueConstraint: unique },
         relationships: { collectionId: { data: { type: 'collections', id: collectionId } } } } }, { timeout: 30_000 });
       expect(field.status, JSON.stringify(field.body)).toBe(201);
     }
