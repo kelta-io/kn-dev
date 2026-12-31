@@ -105,6 +105,10 @@ fn only_the_converter_can_use_import_mode() {
 fn public_media_record_authority_has_one_owner() {
     for (method, owners) in [
         (
+            concat!(".media_", "authorization("),
+            &["kn-core/src/internal/public_media/mod.rs"][..],
+        ),
+        (
             concat!(".media_guest_", "identity("),
             &["kn-core/src/internal/public_media/mod.rs"][..],
         ),
@@ -533,6 +537,9 @@ fn direct_store_reads_are_the_checked_list() {
             // Kn-dev spec p6/12 C29: a flow's save reads a literal template's collection and
             // paths to check their flow access; the template is config no caller reads through it.
             "kn-core/src/record_tools/documents.rs",
+            // P6/15: digest the just-committed Guest row and compare the exact locked pristine
+            // row during compensation. No field or digest is returned to a native module.
+            "kn-core/src/internal/public_media/mod.rs",
             // Kn-dev spec p6/17 R8, R29: a start and a flow's save read the form template, config no
             // caller reads through it; the record is read through the record API as its caller.
             "kn-core/src/form_documents/start.rs",
