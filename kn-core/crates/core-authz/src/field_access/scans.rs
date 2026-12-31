@@ -102,6 +102,22 @@ fn only_the_converter_can_use_import_mode() {
 }
 
 #[test]
+fn public_media_record_authority_has_one_owner() {
+    for (method, owners) in [
+        (
+            concat!(".media_guest_", "identity("),
+            &["kn-core/src/internal/public_media/mod.rs"][..],
+        ),
+        (
+            concat!(".delete_public_media_", "pristine("),
+            &["kn-core/src/internal/public_media/mod.rs"][..],
+        ),
+    ] {
+        assert_eq!(users_of(&[method]), set(owners));
+    }
+}
+
+#[test]
 fn platform_writers_are_used_only_by_their_owners() {
     for (writer, owners) in [
         (
@@ -1041,6 +1057,10 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p9/12 R36: the purged-record ledger of a live export, which answers
             // record access for a purged record (ids only).
             "kn-core/src/internal/record_access.rs",
+            // P6/15: isolated receipt identities, policy heads and compensation history digest.
+            // Every parent read and media mutation uses the normal record gate and pipeline.
+            "kn-core/src/internal/public_media/mod.rs",
+            "kn-core/src/internal/public_media/store.rs",
             // Kn-dev spec p10/12 R12: the model call reads the prompt and the model rows it runs
             // and counts the run tree's calls; its answer is a model's text, never a record field.
             "kn-core/src/llm/mod.rs",

@@ -83,11 +83,7 @@ async fn audit_transition(
     };
     let event = kn_audit::AuditEvent::builder("files.public-media.transition")
         .actor(actor)
-        .target(Some(kn_audit::Target::new(
-            "public-media",
-            receipt.public_id.to_string(),
-            None,
-        )))
+        .target(None)
         .details(&kn_audit::details::PublicMediaTransition {
             collection_id: receipt.collection_id,
             upload_id: Some(receipt.upload_id),
