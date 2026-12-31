@@ -608,10 +608,12 @@ jobs:
         with:
           key: ${{ matrix.key }}
 
+  # Only on request (dispatch with `postgres_benchmark`): nothing runs PostgreSQL 19 yet, so it does
+  # not hold up pull requests or main. Skipped, it passes the Quality Gate.
   postgres-19:
     name: PostgreSQL 19 compatibility
     needs: [changes, rust-build]
-    if: contains(format('{0} ', needs.changes.outputs.rust_test_packages), '-p kn-core ')
+    if: inputs.postgres_benchmark && contains(format('{0} ', needs.changes.outputs.rust_test_packages), '-p kn-core ')
     runs-on: kelta-large
     timeout-minutes: 60
     steps:
