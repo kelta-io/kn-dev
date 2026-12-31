@@ -15,7 +15,7 @@ CREATE TABLE sandbox_initial_invitation (
 ALTER TABLE sandbox_initial_invitation ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY sandbox_initial_invitation FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON sandbox_initial_invitation FOR ALL
-    USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-    WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
 CREATE TRIGGER sandbox_initial_invitation_immutable BEFORE UPDATE OR DELETE ON sandbox_initial_invitation
     FOR EACH ROW EXECUTE FUNCTION kn_identity_creation_immutable();
