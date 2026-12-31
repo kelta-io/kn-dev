@@ -154,7 +154,7 @@ the owner, other fields, a collection query, a custom rule or an arbitrary looku
 generated media record input is the authorized LOOKUP plus ordinary declared safe defaults.
 If a required field cannot be satisfied by that fixed input and the existing validated defaults,
 the policy/intake fails closed. Guest read of the media record and the catalog record is required
-on publication and every content/list read. The policy validator checks effective Guest field permissions. The first bounded media collection can expose only its catalog LOOKUP and explicitly approved core id/audit metadata; all other custom fields are hidden to Guest. Core already hides creator/updater user references. Keep raw captions, filenames, attachment/publication ids and private source observations out of Guest-readable data fields. Pending guest records
+on publication and every content/list read. The policy validator checks effective Guest field permissions. The first bounded media collection can expose only its catalog LOOKUP and core record id and dates, including the reserved platform-maintained `erasedAt` date (p10/08 R36). All other custom fields are hidden to Guest. Core already hides creator/updater user references. Keep raw captions, filenames, attachment/publication ids and private source observations out of Guest-readable data fields. Pending guest records
 are never inserted into the Guest-visible media collection.
 
 Derive the policy's immutable structural binding and durable monotonic generation from the
