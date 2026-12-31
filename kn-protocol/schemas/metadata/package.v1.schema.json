@@ -37764,6 +37764,87 @@
         {
           "audit": true,
           "category": "files",
+          "description": "A native Files or Core media receipt decision, with only typed policy, intent and publication identities. No caption, link, secret, client address, filename, digest or object key.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collectionId": {
+                "format": "uuid",
+                "type": "string",
+                "x-kn-internal-id": true
+              },
+              "decision": {
+                "enum": [
+                  "core-reserved",
+                  "core-committed",
+                  "core-registered",
+                  "core-approved",
+                  "core-rejected",
+                  "core-cancelled",
+                  "core-revoked",
+                  "core-compensated",
+                  "reserved",
+                  "verified",
+                  "published",
+                  "rejected",
+                  "cancelled",
+                  "revoked",
+                  "read",
+                  "listed"
+                ],
+                "type": "string"
+              },
+              "publicId": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-kn-internal-id": true
+              },
+              "receiptId": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-kn-internal-id": true
+              },
+              "uploadId": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-kn-internal-id": true
+              }
+            },
+            "required": [
+              "collectionId",
+              "uploadId",
+              "publicId",
+              "receiptId",
+              "decision"
+            ],
+            "type": "object"
+          },
+          "displayName": "Public media decision",
+          "lane": "ordinary",
+          "name": "files.public-media.transition",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core",
+            "kn-files"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/15",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.files.public-media.transition"
+        },
+        {
+          "audit": true,
+          "category": "files",
           "description": "A caller asked for an upload link: the attachment row is PENDING. No name, link, object key or digest is in the entry.",
           "detailsSchema": {
             "additionalProperties": false,

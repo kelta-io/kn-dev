@@ -78,3 +78,12 @@ test('the catalog names the spec\'s lanes', () => {
   assert.equal(lane('ordinary').length, 210)
   assert.ok(audit.filter((entry) => entry.scope === 'platform').every((entry) => !entry.lane))
 })
+
+test('the native media audit contract agrees with the seeded catalog', () => {
+  const entry = catalog.eventTypes.find((event) => event.eventType === 'files.public-media.transition')
+  const seed = JSON.parse(readFileSync(join(root, '../kn-core/metadata/system/records/event-types.json'), 'utf8'))
+  const row = seed.records.find((record) => record.name === entry.eventType)
+  assert.deepEqual(row.detailsSchema, entry.detailsSchema)
+  assert.deepEqual(row.producers, entry.producers)
+  assert.equal(row.lane, entry.lane)
+})
