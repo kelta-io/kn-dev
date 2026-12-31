@@ -303,7 +303,8 @@
                     "rate-limit-rules",
                     "git-ref-name",
                     "passive-media-types",
-                    "attachment-media-types"
+                    "attachment-media-types",
+                    "public-media-policies"
                   ]
                 },
                 {

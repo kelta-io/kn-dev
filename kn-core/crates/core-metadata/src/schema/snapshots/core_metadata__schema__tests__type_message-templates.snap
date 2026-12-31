@@ -148,7 +148,8 @@ expression: to_canonical_pretty(schema)
                     "rate-limit-rules",
                     "git-ref-name",
                     "passive-media-types",
-                    "attachment-media-types"
+                    "attachment-media-types",
+                    "public-media-policies"
                   ]
                 },
                 {
