@@ -248,7 +248,9 @@ The operations are:
   use the reserved id once, with current policy and the original fixed input. Recheck
   tenant/Guest create, catalog read, field scope and current compatible revision in the
   real transaction. Run the **normal Guest create pipeline**, all ordinary validators, row
-  rules and quotas, with the authorized fixed id. Actor is Guest, `createdBy=null`. A
+  rules and quotas, with the authorized fixed id. The internal Guest identity must bind that
+  exact collection, reserved record id and current authorization version before the record
+  entry admits its identified create. Actor is Guest, `createdBy=null`. A
   validator or write refusal ends unpublished. No platform/service actor bypass or direct
   SQL insertion. A committed receipt returns the same media row on identical retries. A different target id/input or revoked policy refuses. For approval, independently
   check the signed moderator's setup permission and current catalog/create admission before

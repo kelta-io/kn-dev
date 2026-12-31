@@ -618,7 +618,8 @@ test.describe('P6.15 public media', forSlice('p6/15'), () => {
   test('R13 (browser) an administrator sees waiting photos with caption, item and origin', async ({ request, page }) => {
     const f = await fixture(request);
     try {
-      await policy(request, f, { guestReadEnabled: true, guestIntakeEnabled: true, allowCaption: true, moderationTtlSeconds: 1209600, maxPending: 200 });
+      await policy(request, f, { allowCaption: true, moderationTtlSeconds: 1209600, maxPending: 200 });
+      await policy(request, f, { guestReadEnabled: true, guestIntakeEnabled: true });
       await readyForPublicRead(request, f);
       const p = pending(await intake(request, f, PNG, { caption: 'A visitor photo' }));
       expect(await put(request, p.upload, PNG)).toBe(200);
@@ -658,7 +659,8 @@ test.describe('P6.15 public media', forSlice('p6/15'), () => {
   test('R14 (browser) approving two of three publishes exactly those and the published tab takes one down', async ({ request, page }) => {
     const f = await fixture(request);
     try {
-      await policy(request, f, { guestReadEnabled: true, guestIntakeEnabled: true, allowCaption: true });
+      await policy(request, f, { allowCaption: true });
+      await policy(request, f, { guestReadEnabled: true, guestIntakeEnabled: true });
       await readyForPublicRead(request, f);
       const ids: string[] = [];
       for (const caption of ['First visitor', 'Second visitor', 'Third visitor']) {

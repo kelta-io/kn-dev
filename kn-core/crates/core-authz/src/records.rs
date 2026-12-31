@@ -97,6 +97,10 @@ pub struct Identity {
     /// custom host it came through. `None` for a signed-in caller, whose binding is its own.
     host_node: Option<Uuid>,
     guest_media_admission: Option<kn_service::assertion::GuestMediaAdmission>,
+    /// An identified Guest create from the verified native receipt, fenced to this collection
+    /// and exact authorization version and record id. Ordinary credentials and Guest assertions
+    /// never set it.
+    media_create: Option<(Arc<Collection>, Uuid)>,
 }
 
 /// The assignment a principal read binds to (kn-dev spec p9/02 R26).
@@ -125,7 +129,13 @@ impl Identity {
             run: true,
             host_node: None,
             guest_media_admission: None,
+            media_create: None,
         }
+    }
+
+    fn media_create_binding(&self, collection: &str, record: Uuid) -> Option<&Collection> {
+        let (binding, reserved) = self.media_create.as_ref()?;
+        (self.guest && binding.name() == collection && *reserved == record).then_some(binding.as_ref())
     }
 
     /// The signed media debit, bound to this request by the edge assertion verifier.
@@ -387,7 +397,12 @@ impl RecordGate {
 
     /// An internal Guest identity for a verified current native media policy. Receipt operations
     /// still check their signed route, ids and durable policy generation before using this identity.
-    pub fn media_guest_identity(&self, current: &crate::runtime::public_media::CurrentPolicy) -> Option<Identity> {
+    /// Only a verified durable Guest receipt supplies its reserved record for a composed create.
+    pub fn media_guest_identity(
+        &self,
+        current: &crate::runtime::public_media::CurrentPolicy,
+        reserved: Option<Uuid>,
+    ) -> Option<Identity> {
         let authorization = self.authorization.as_ref()?;
         let tenant = self.auth.routable(current.tenant())?;
         if (!current.policy.guest_read_enabled && !current.policy.guest_intake_enabled)
@@ -409,6 +424,9 @@ impl RecordGate {
             run: false,
             host_node: None,
             guest_media_admission: None,
+            media_create: reserved
+                .filter(|_| current.policy.guest_read_enabled && current.policy.guest_intake_enabled)
+                .map(|record| (Arc::new(current.binding.media.clone()), record)),
         })
     }
 
@@ -1192,6 +1210,23 @@ impl Gate for RecordGate {
                 .ok_or_else(|| ApiError::busy("authorization snapshot unavailable"));
         }
         Ok(matches!(caller, RecordCaller::User(principal) if principal.has(permission)))
+    }
+
+    fn media_guest_create(&self, identity: &Identity, collection: &str, record: Uuid) -> Result<bool, ApiError> {
+        let Some(binding) = identity.media_create_binding(collection, record) else {
+            return Ok(false);
+        };
+        // The current policy binding proved Guest API_ACCESS and create access. That proof is
+        // valid only while its exact metadata and authorization version remain current.
+        if self
+            .authorization
+            .as_ref()
+            .is_some_and(|authorization| authorization.current(identity.tenant.id, binding))
+        {
+            Ok(true)
+        } else {
+            Err(ApiError::busy("public media authorization snapshot unavailable"))
+        }
     }
 
     fn setup_history(&self, caller: &RecordCaller) -> Result<bool, ApiError> {
@@ -2473,6 +2508,7 @@ impl RecordGate {
             // R33: only a guest is bound through the host; R23: never a signed-in caller.
             host_node: assertion.host_node.filter(|_| guest),
             guest_media_admission: assertion.guest_media_admission,
+            media_create: None,
         })
     }
 }
@@ -2527,6 +2563,65 @@ mod tests {
         assert!(!reads_as_converging(true, Some(bumped), stamp));
         assert!(!reads_as_converging(false, Some(stamp), stamp));
         assert!(!reads_as_converging(false, None, stamp));
+    }
+
+    #[test]
+    fn media_create_binding_requires_the_guest_and_exact_reserved_record() {
+        let tenant_id = kn_db::TenantId::generate();
+        let tenant = Arc::new(Tenant {
+            id: tenant_id,
+            slug: "media-test".into(),
+            name: "Media test".into(),
+            edition: "PROFESSIONAL".into(),
+            status: kn_service::TenantStatus::Active,
+            data_schema: kn_db::SchemaName::parse(&format!("t_{}", tenant_id.as_uuid().simple())).unwrap(),
+            status_changed_at: jiff::Timestamp::UNIX_EPOCH,
+            parent: None,
+        });
+        let files: Vec<_> = core_model::package::CORE_FILES
+            .iter()
+            .filter(|(path, _)| !path.starts_with("platform/"))
+            .copied()
+            .collect();
+        let package = core_model::Package::parse(
+            &files,
+            &core_model::kernel::collections(),
+            core_model::package::CORE_VERSION,
+        )
+        .unwrap();
+        let registry = core_model::SystemCollectionRegistry::build(
+            package,
+            Vec::new(),
+            &[],
+            core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+        )
+        .unwrap();
+        let spec: core_model::spec::CollectionSpec = serde_json::from_value(serde_json::json!({
+            "name": "media-items", "displayName": "Media items", "table": "media_items",
+            "kind": "data", "idPrefix": "pmm", "fields": []
+        }))
+        .unwrap();
+        let mut media = registry.resolve_user(&spec).unwrap();
+        media.authorization_version = Some(version(7));
+        let record = Uuid::now_v7();
+        let mut identity = Identity::run(tenant, Uuid::now_v7(), None);
+        assert!(identity.media_create_binding("media-items", record).is_none());
+        identity.user = None;
+        identity.run = false;
+        identity.guest = true;
+        assert!(identity.media_create_binding("media-items", record).is_none());
+        identity.media_create = Some((Arc::new(media), record));
+        assert_eq!(
+            identity
+                .media_create_binding("media-items", record)
+                .unwrap()
+                .authorization_version,
+            Some(version(7))
+        );
+        assert!(identity.media_create_binding("media-items", Uuid::now_v7()).is_none());
+        assert!(identity.media_create_binding("catalog-items", record).is_none());
+        identity.guest = false;
+        assert!(identity.media_create_binding("media-items", record).is_none());
     }
 
     /// Q9: the permission hook reads the definition: `readPermission` for reads,
