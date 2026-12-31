@@ -327,3 +327,196 @@ pub(super) fn admits(verified: &Verified, request: &Request) -> Result<(), ApiEr
     };
     if admitted { Ok(()) } else { Err(forbidden()) }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    use super::*;
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use kn_jose::{
+        SigningKey,
+        call::{CALL_TYP, Caller, PROTOCOL_VERSION, RouteClaim},
+    };
+    use serde_json::json;
+    const ISSUER: &str = "https://platform.test/api/modules";
+    const NOW: i64 = 1_800_000_000;
+    fn claims(
+        tenant: Uuid,
+        method: &str,
+        path: &str,
+        key: &str,
+        marker: Option<GuestMediaAdmission>,
+        body: &[u8],
+    ) -> CallClaims {
+        CallClaims {
+            iss: ISSUER.into(),
+            aud: "kn-native://kn-files".into(),
+            sub: "kn-files".into(),
+            tenant_id: Some(tenant.to_string()),
+            tenant_slug: Some("test".into()),
+            kpv: PROTOCOL_VERSION,
+            htm: method.into(),
+            htu: format!("kn-native://kn-files/routes{path}"),
+            body_sha256: kn_jose::sha256_b64url(body),
+            hct: None,
+            idk: None,
+            ath: None,
+            pth: None,
+            iat: NOW,
+            exp: NOW + 15,
+            jti: Uuid::new_v4().to_string(),
+            caller: None,
+            route: Some(RouteClaim {
+                key: key.into(),
+                url: format!("https://platform.test/test/modules/kn-files{path}"),
+                client: marker.map(|_| "192.0.2.12".to_owned()),
+                ui: None,
+                settings: None,
+                acts_for: None,
+                deadline: Some((NOW + 15) * 1000),
+                guest_media_admission: marker,
+            }),
+            scope: None,
+        }
+    }
+    #[test]
+    fn intake_assertion_and_original_body_are_bound() {
+        let key = SigningKey::generate().unwrap().0;
+        let keys = KeySet::new(vec![key.public_key().clone()]);
+        let catalog = core_model::Prefixes::of([("fixture", "rec")]).wire("fixture", &Uuid::now_v7().to_string());
+        let body=json!({"data":{"type":"public-media-uploads","attributes":{"collection":"photos","catalogKey":catalog,"name":"photo.png","contentType":"image/png","size":12,"sha256":"a".repeat(64)}}}).to_string();
+        let tenant = Uuid::now_v7();
+        let current = claims(
+            tenant,
+            "POST",
+            "/public-media-uploads",
+            "public-media-uploads",
+            Some(GuestMediaAdmission::Intake),
+            body.as_bytes(),
+        );
+        let verified = verify(&key.sign(CALL_TYP, &current).unwrap(), &keys, ISSUER, NOW * 1000).unwrap();
+        assert_eq!(verified.tenant.as_uuid(), tenant);
+        let request = Request::PrepareIntake {
+            assertion: "unused".into(),
+            body: URL_SAFE_NO_PAD.encode(&body),
+        };
+        assert!(admits(&verified, &request).is_ok());
+        let tampered = Request::PrepareIntake {
+            assertion: "unused".into(),
+            body: URL_SAFE_NO_PAD.encode(b"{}"),
+        };
+        assert!(admits(&verified, &tampered).is_err());
+        let mut missing = current.clone();
+        missing.route.as_mut().unwrap().guest_media_admission = None;
+        assert!(verify(&key.sign(CALL_TYP, &missing).unwrap(), &keys, ISSUER, NOW * 1000).is_err());
+        let mut wrong = current.clone();
+        wrong.htm = "GET".to_owned();
+        assert!(verify(&key.sign(CALL_TYP, &wrong).unwrap(), &keys, ISSUER, NOW * 1000).is_err());
+        let mut wrong = current.clone();
+        wrong.route.as_mut().unwrap().url =
+            "https://platform.test/foreign/modules/kn-files/public-media-uploads".into();
+        assert!(verify(&key.sign(CALL_TYP, &wrong).unwrap(), &keys, ISSUER, NOW * 1000).is_err());
+    }
+    #[test]
+    fn exact_completion_approval_and_sweep_are_closed() {
+        let key = SigningKey::generate().unwrap().0;
+        let keys = KeySet::new(vec![key.public_key().clone()]);
+        let tenant = Uuid::now_v7();
+        let upload = Uuid::new_v4();
+        let receipt = Uuid::now_v7();
+        let path = format!("/public-media-uploads/{upload}/completions");
+        let completion = claims(
+            tenant,
+            "POST",
+            &path,
+            "public-media-completions",
+            Some(GuestMediaAdmission::Completion),
+            b"proof",
+        );
+        let verified = verify(&key.sign(CALL_TYP, &completion).unwrap(), &keys, ISSUER, NOW * 1000).unwrap();
+        assert!(
+            admits(
+                &verified,
+                &Request::PrepareCompletion {
+                    assertion: String::new(),
+                    upload_id: upload,
+                    receipt_id: receipt
+                }
+            )
+            .is_ok()
+        );
+        assert!(
+            admits(
+                &verified,
+                &Request::PrepareCompletion {
+                    assertion: String::new(),
+                    upload_id: Uuid::new_v4(),
+                    receipt_id: receipt
+                }
+            )
+            .is_err()
+        );
+        let path = format!("/public-media-uploads/{upload}/approvals");
+        let reject = json!({"data":{"type":"public-media-approvals","attributes":{"decision":"reject"}}}).to_string();
+        let mut approval = claims(tenant, "POST", &path, "public-media-approvals", None, reject.as_bytes());
+        approval.caller = Some(Caller {
+            sub: Uuid::now_v7().to_string(),
+            user_type: "INTERNAL".into(),
+            source: None,
+            via: None,
+            nid: Some(tenant.to_string()),
+            aid: Some(Uuid::now_v7().to_string()),
+        });
+        let verified = verify(&key.sign(CALL_TYP, &approval).unwrap(), &keys, ISSUER, NOW * 1000).unwrap();
+        assert!(
+            admits(
+                &verified,
+                &Request::Cancel {
+                    assertion: String::new(),
+                    upload_id: upload,
+                    receipt_id: receipt,
+                    body: Some(URL_SAFE_NO_PAD.encode(&reject))
+                }
+            )
+            .is_ok()
+        );
+        let approve = reject.replace("reject", "approve");
+        assert!(
+            admits(
+                &verified,
+                &Request::ApprovePublication {
+                    assertion: String::new(),
+                    upload_id: upload,
+                    receipt_id: receipt,
+                    body: URL_SAFE_NO_PAD.encode(approve)
+                }
+            )
+            .is_err()
+        );
+        let mut sweep = claims(tenant, "POST", "/jobs/sweep", "unused", None, b"");
+        sweep.route = None;
+        sweep.htu = "kn-native://kn-files/jobs/sweep".into();
+        let verified = verify(&key.sign(CALL_TYP, &sweep).unwrap(), &keys, ISSUER, NOW * 1000).unwrap();
+        assert!(
+            admits(
+                &verified,
+                &Request::CompensatePristine {
+                    assertion: String::new(),
+                    upload_id: upload,
+                    receipt_id: receipt
+                }
+            )
+            .is_ok()
+        );
+        assert!(
+            admits(
+                &verified,
+                &Request::PrepareIntake {
+                    assertion: String::new(),
+                    body: String::new()
+                }
+            )
+            .is_err()
+        );
+    }
+}

@@ -31,7 +31,7 @@ use self::contract::{Request, VerifiedBytes};
 use self::store::{Receipt, absent, busy};
 use super::InternalCalls;
 
-pub const PATH: &str = "/internal/modules/kn-files/public-media";
+pub(super) const PATH: &str = "/internal/modules/kn-files/public-media";
 const MODULE: &str = "kn-files";
 const LIMIT_KEYS: [&str; 9] = [
     "files.allowed-types",
@@ -62,6 +62,63 @@ fn record_error(error: core_api::ApiError) -> ApiError {
 }
 fn records(calls: &InternalCalls) -> &Records {
     calls.modules.records()
+}
+async fn audit_transition(
+    records: &Records,
+    tx: &mut TenantTx<'_>,
+    receipt: &Receipt,
+    verified: &Verified,
+    decision: &str,
+) -> Result<kn_outbox::PendingReceipt, ApiError> {
+    let queue = records
+        .engine()
+        .pipeline()
+        .emitter()
+        .audit()
+        .ok_or_else(|| busy("media audit"))?;
+    let actor = match verified.member {
+        Some(member) => kn_audit::Actor::user(member.user).at(member.binding.node, Some(member.binding.assignment)),
+        None if verified.route == Route::Sweep => kn_audit::Actor::system(),
+        None => kn_audit::Actor::anonymous(),
+    };
+    let event = kn_audit::AuditEvent::builder("files.public-media.transition")
+        .actor(actor)
+        .target(Some(kn_audit::Target::new(
+            "public-media",
+            receipt.public_id.to_string(),
+            None,
+        )))
+        .details(&kn_audit::details::PublicMediaTransition {
+            collection_id: receipt.collection_id,
+            upload_id: Some(receipt.upload_id),
+            public_id: Some(receipt.public_id),
+            receipt_id: Some(receipt.id),
+            decision: decision.to_owned(),
+        })
+        .build()
+        .map_err(busy)?;
+    core_metadata::audit::record(queue, &mut Tx::Tenant(tx), event)
+        .await
+        .map_err(busy)
+}
+
+async fn commit_transition(
+    records: &Records,
+    mut tx: TenantTx<'_>,
+    receipt: &Receipt,
+    verified: &Verified,
+    decision: &str,
+) -> Result<(), ApiError> {
+    let event = audit_transition(records, &mut tx, receipt, verified, decision).await?;
+    records
+        .engine()
+        .pipeline()
+        .emitter()
+        .outbox()
+        .commit(tx, vec![event])
+        .await
+        .map_err(busy)?;
+    Ok(())
 }
 fn now() -> i64 {
     jiff::Timestamp::now().as_second()
@@ -384,7 +441,7 @@ async fn reserve(
     };
     store::insert(&mut tx, &receipt).await?;
     let answer = receipt.reserved(&policy)?;
-    tx.commit().await.map_err(busy)?;
+    commit_transition(records, tx, &receipt, verified, "core-reserved").await?;
     Ok(answer)
 }
 
@@ -532,12 +589,14 @@ async fn commit_guest(
     )
     .await?;
     let reply = receipt.committed(&policy);
+    let mut pending = answer.pending;
+    pending.push(audit_transition(records, &mut tx, &receipt, verified, "core-committed").await?);
     records
         .engine()
         .pipeline()
         .emitter()
         .outbox()
-        .commit(tx, answer.pending)
+        .commit(tx, pending)
         .await
         .map_err(busy)?;
     Ok(reply)
@@ -826,7 +885,7 @@ async fn register_member(
     };
     store::insert(&mut tx, &receipt).await?;
     let answer = member_receipt(&receipt)?;
-    tx.commit().await.map_err(busy)?;
+    commit_transition(records, tx, &receipt, verified, "core-registered").await?;
     Ok(answer)
 }
 
@@ -877,7 +936,7 @@ async fn review(records: &Records, scope: &TenantScope, verified: &Verified, ids
                 }
             }
             let published = matches!(verified.route, Route::ReviewList { published: true, .. })
-                || matches!(verified.route, Route::Approval(_))
+                || matches!(verified.route, Route::Approval(_) | Route::ReviewContent(_))
                     && matches!(receipt.state.as_str(), "COMMITTED" | "AUTHORIZED");
             if published {
                 if !matches!(receipt.state.as_str(), "COMMITTED" | "AUTHORIZED") || !receipt.same_binding(&policy) {
@@ -967,7 +1026,18 @@ async fn approve_member(
     store::transition(&mut tx, &receipt, target).await?;
     let mut answer = member_receipt(&receipt)?;
     answer["state"] = json!(target);
-    tx.commit().await.map_err(busy)?;
+    commit_transition(
+        records,
+        tx,
+        &receipt,
+        verified,
+        if target == "AUTHORIZED" {
+            "core-approved"
+        } else {
+            "core-rejected"
+        },
+    )
+    .await?;
     Ok(answer)
 }
 
@@ -1052,7 +1122,18 @@ async fn cancel(
     }
     let target = if moderator.is_some() { "REJECTED" } else { "CANCELLED" };
     store::transition(&mut tx, &receipt, target).await?;
-    tx.commit().await.map_err(busy)?;
+    commit_transition(
+        records,
+        tx,
+        &receipt,
+        verified,
+        if target == "REJECTED" {
+            "core-rejected"
+        } else {
+            "core-cancelled"
+        },
+    )
+    .await?;
     Ok(json!({"state": target}))
 }
 
@@ -1164,7 +1245,7 @@ async fn revoke(
         return Ok(json!({"state": receipt.state}));
     }
     store::transition(&mut tx, &receipt, "REVOKED").await?;
-    tx.commit().await.map_err(busy)?;
+    commit_transition(records, tx, &receipt, verified, "core-revoked").await?;
     Ok(json!({"state":"REVOKED"}))
 }
 
@@ -1357,6 +1438,7 @@ async fn compensate(
         pending.extend(written.pending);
     }
     store::transition(&mut tx, &receipt, "COMPENSATED").await?;
+    pending.push(audit_transition(records, &mut tx, &receipt, verified, "core-compensated").await?);
     records
         .engine()
         .pipeline()

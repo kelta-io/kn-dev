@@ -38,17 +38,17 @@ pub(super) struct Receipt {
 }
 
 impl Receipt {
-    pub fn same_binding(&self, current: &CurrentPolicy) -> bool {
+    pub(super) fn same_binding(&self, current: &CurrentPolicy) -> bool {
         self.collection_id == current.policy.collection_id
             && self.catalog_collection_id == current.policy.catalog_collection_id
             && self.catalog_reference_field_id == current.policy.catalog_reference_field_id
             && self.publication_generation == current.revision.publication
             && u64::try_from(self.authorization_generation).ok() == Some(current.revision.authorization)
     }
-    pub fn same_intent_epoch(&self, current: &CurrentPolicy) -> bool {
+    pub(super) fn same_intent_epoch(&self, current: &CurrentPolicy) -> bool {
         self.same_binding(current) && self.intake_generation == current.revision.intake
     }
-    pub fn revision(&self) -> Result<Revision, ApiError> {
+    pub(super) fn revision(&self) -> Result<Revision, ApiError> {
         Ok(Revision {
             policy: self.policy_generation,
             publication: self.publication_generation,
@@ -56,7 +56,7 @@ impl Receipt {
             authorization: u64::try_from(self.authorization_generation).map_err(busy)?,
         })
     }
-    pub fn reserved(&self, current: &CurrentPolicy) -> Result<Value, ApiError> {
+    pub(super) fn reserved(&self, current: &CurrentPolicy) -> Result<Value, ApiError> {
         let media_id = current
             .binding
             .media
@@ -69,7 +69,7 @@ impl Receipt {
             "policyRevision": self.revision()?, "expiresAt": expires.to_string() }),
         )
     }
-    pub fn committed(&self, current: &CurrentPolicy) -> Value {
+    pub(super) fn committed(&self, current: &CurrentPolicy) -> Value {
         json!({ "mediaRecordId": current.binding.media.prefixes.wire(current.binding.media.name(), &self.media_record_id.to_string()), "publicId": self.public_id })
     }
 }

@@ -53,3 +53,24 @@ CREATE POLICY tenant_isolation ON public_media_receipt FOR ALL
 CREATE POLICY org_root_write_insert ON public_media_receipt AS RESTRICTIVE FOR INSERT TO SESSION_USER WITH CHECK (false);
 CREATE POLICY org_root_write_update ON public_media_receipt AS RESTRICTIVE FOR UPDATE TO SESSION_USER USING (false) WITH CHECK (false);
 CREATE POLICY org_root_write_delete ON public_media_receipt AS RESTRICTIVE FOR DELETE TO SESSION_USER USING (false);
+
+-- Receipt identity, generation and terminal decisions are immutable. The only progression of
+-- a committed Guest receipt is revocation or compensation with the independently proven row.
+CREATE FUNCTION kn_public_media_receipt_fence() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+BEGIN
+    IF TG_OP='DELETE' THEN RAISE EXCEPTION 'public media receipt is a tombstone'; END IF;
+    IF ROW(NEW.id,NEW.tenant_id,NEW.upload_id,NEW.attachment_id,NEW.public_id,NEW.collection_id,NEW.media_record_id,NEW.catalog_collection_id,NEW.catalog_reference_field_id,NEW.catalog_record_id,NEW.source_jti,NEW.source_body_sha256,NEW.origin,NEW.owner_user_id,NEW.policy_generation,NEW.publication_generation,NEW.intake_generation,NEW.authorization_generation,NEW.upload_expires_at,NEW.reservation_expires_at,NEW.original_size,NEW.original_sha256,NEW.original_content_type)
+       IS DISTINCT FROM ROW(OLD.id,OLD.tenant_id,OLD.upload_id,OLD.attachment_id,OLD.public_id,OLD.collection_id,OLD.media_record_id,OLD.catalog_collection_id,OLD.catalog_reference_field_id,OLD.catalog_record_id,OLD.source_jti,OLD.source_body_sha256,OLD.origin,OLD.owner_user_id,OLD.policy_generation,OLD.publication_generation,OLD.intake_generation,OLD.authorization_generation,OLD.upload_expires_at,OLD.reservation_expires_at,OLD.original_size,OLD.original_sha256,OLD.original_content_type)
+       OR (OLD.verified_etag IS NOT NULL AND NEW.verified_etag IS DISTINCT FROM OLD.verified_etag)
+       OR (OLD.committed_row_digest IS NOT NULL AND NEW.committed_row_digest IS DISTINCT FROM OLD.committed_row_digest)
+       OR (OLD.committed_row_revision IS NOT NULL AND NEW.committed_row_revision IS DISTINCT FROM OLD.committed_row_revision)
+       OR NOT (NEW.state=OLD.state OR (OLD.state='RESERVED' AND NEW.state IN ('COMMITTED','CANCELLED','REJECTED'))
+          OR (OLD.state='AWAITING_APPROVAL' AND NEW.state IN ('AUTHORIZED','REJECTED','CANCELLED','REVOKED'))
+          OR (OLD.state IN ('COMMITTED','AUTHORIZED') AND NEW.state='REVOKED')
+          OR (OLD.state IN ('COMMITTED','REVOKED') AND NEW.state='COMPENSATED' AND OLD.origin='GUEST')) THEN
+        RAISE EXCEPTION 'public media receipt identity or terminal state changed';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER public_media_receipt_fence BEFORE UPDATE OR DELETE ON public_media_receipt
+    FOR EACH ROW EXECUTE FUNCTION kn_public_media_receipt_fence();

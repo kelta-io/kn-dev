@@ -2127,6 +2127,14 @@ pub const ENTRIES: &[CatalogEntry] = &[
     },
     // Kn-dev spec p6/04 → Events: kn-files' attachments.
     CatalogEntry {
+        name: "files.public-media.transition",
+        category: "files",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core", "kn-files"],
+    },
+    CatalogEntry {
         name: "files.attachment.created",
         category: "files",
         severity: Severity::Info,

@@ -3000,6 +3000,21 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["moduleId", "version"], "properties": {"moduleId": {"type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$", "maxLength": 63}, "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$", "maxLength": 64}}}
     since: p4/01
     examples: [examples/audit.platform-module-version.deleted.json]
+  - eventType: files.public-media.transition
+    displayName: "Public media decision"
+    description: "A native Files or Core media receipt decision, with only typed policy, intent and publication identities. No caption, link, secret, client address, filename, digest or object key."
+    category: files
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.files.public-media.transition
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core", "kn-files"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["collectionId", "uploadId", "publicId", "receiptId", "decision"], "properties": {"collectionId": {"type": "string", "format": "uuid", "x-kn-internal-id": true}, "uploadId": {"type": ["string", "null"], "format": "uuid", "x-kn-internal-id": true}, "publicId": {"type": ["string", "null"], "format": "uuid", "x-kn-internal-id": true}, "receiptId": {"type": ["string", "null"], "format": "uuid", "x-kn-internal-id": true}, "decision": {"type": "string", "enum": ["core-reserved", "core-committed", "core-registered", "core-approved", "core-rejected", "core-cancelled", "core-revoked", "core-compensated", "reserved", "verified", "published", "rejected", "cancelled", "revoked", "read", "listed"]}}}
+    since: p6/15
+    examples: [examples/audit.files.public-media.transition.json]
   - eventType: files.attachment.created
     displayName: "File attached"
     description: "A caller asked for an upload link: the attachment row is PENDING. No name, link, object key or digest is in the entry."
