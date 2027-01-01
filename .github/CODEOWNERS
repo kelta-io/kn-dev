@@ -1003,6 +1003,8 @@
 /kn-core/crates/kn-core/migrations/0452_report_files.sql @cklinker
 # spec p11/06: the tenant policies of schedules, deliveries, their sealed files and who stopped one (R8-R13, R19, R33)
 /kn-core/crates/kn-core/migrations/0453_report_schedules.sql @cklinker
+# spec p11/07: the tenant policies of who sends for a flow, and what a kept result is asked by (R5, R17, R26)
+/kn-core/crates/kn-core/migrations/0454_report_places.sql @cklinker
 # spec p11/06: when a schedule sends: what cannot be judged on a reader's own figures never does (R7, R13)
 /kn-core/crates/core-reporting/src/condition.rs @cklinker
 # spec p11/06: the one clock of jobs and report schedules: a slot runs once, for a schedule whose owner may still have it (R5, R16)

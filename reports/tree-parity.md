@@ -14,14 +14,14 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 117 | 47 | 29 | 200 | 4 | 397 |
+| core | 117 | 47 | 29 | 201 | 4 | 398 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 16 | 8 | 29 | 60 |
 | kn-notify | 0 | 9 | 0 | 7 | 4 | 20 |
 | module:kn-files | 7 | 0 | 0 | 5 | 4 | 16 |
 | module:kn-mcp | 4 | 0 | 0 | 0 | 0 | 4 |
 | module:kn-observability | 0 | 0 | 0 | 9 | 0 | 9 |
-| **All** | **128** | **63** | **45** | **229** | **42** | **507** |
+| **All** | **128** | **63** | **45** | **230** | **42** | **508** |
 
 ## What a non-root binding reaches today
 
@@ -574,6 +574,7 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | GET | `/{slug}/api/admin/report-registrations` | listReportRegistrations | root-only |  |
 | GET | `/{slug}/api/admin/report-schedule-registrations` | listReportScheduleRegistrations | root-only |  |
 | PATCH | `/{slug}/api/admin/report-schedule-registrations/{id}` | stopReportSchedule | root-only |  |
+| GET | `/{slug}/api/admin/report-usage` | listReportUsage | root-only |  |
 | POST | `/{slug}/api/report-checks` | checkReport | reach |  |
 | GET | `/{slug}/api/report-deliveries` | listReportDeliveries | reach |  |
 | POST | `/{slug}/api/report-drafts` | createReportDraft | reach |  |

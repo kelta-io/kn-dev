@@ -158,6 +158,10 @@ enum ComponentViews {
         "kn.pivot": entry { node, session in PivotNode(node: node, session: session) },
         // Kn-dev spec p11/03 R40: the library's question (ReportAskViews).
         "kn.report-ask": entry { node, session in ReportAskNode(node: node, session: session) },
+        // Kn-dev spec p11/07 R23: reports in other places (ReportPlaceViews).
+        "kn.home-reports": entry { node, session in HomeReportsNode(node: node, session: session) },
+        "kn.record-reports": entry { node, session in RecordReportsNode(node: node, session: session) },
+        "kn.report": entry { node, session in ReportNode(node: node, session: session) },
         "kn.report-page": entry { node, session in ReportPageNode(node: node, session: session) },
         "kn.tag-input": entry { node, session in TagInputNode(node: node, session: session) },
         "kn.property-list": entry { node, session in

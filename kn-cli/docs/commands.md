@@ -796,6 +796,107 @@ It needs a session.
   kelta flow-runs retry <run-id> --wait
   ```
 
+## kelta reports
+
+List, run, export and check reports.
+
+### kelta reports list
+
+List the reports you can open, by title.
+
+```text
+kelta reports list [options]
+```
+
+It needs a session.
+
+| Option | Description |
+|---|---|
+| `--folder <name>` | only the reports in this folder (name or id) |
+| `--mine` | only your own |
+| `--all` | read every page (links.next), up to --max rows |
+| `--max <n>` | stop --all after n rows (default 10000, at most 100000) |
+| `--size <n>` | the page size (page[size]); the server clamps it |
+
+- your own reports:
+
+  ```bash
+  kelta reports list --mine
+  ```
+
+### kelta reports run
+
+Run a report as you and print its tables.
+
+```text
+kelta reports run <report> [options]
+```
+
+It needs a session.
+
+| Option | Description |
+|---|---|
+| `--param <key=value>` | one of the report's choices, typed by the report; a date range is a preset or from..to; null is none (repeats) |
+| `--dataset <key>` | run and print only this data set |
+
+- a report's tables:
+
+  ```bash
+  kelta reports run <report>
+  ```
+
+- one data set, with a choice of yours, as JSON:
+
+  ```bash
+  kelta reports run <report> --param <key>=<value> --dataset <key> --output json
+  ```
+
+### kelta reports export
+
+Make a file of a report and write it.
+
+```text
+kelta reports export <report> [options]
+```
+
+It needs a session.
+
+| Option | Description |
+|---|---|
+| `--format <format>` | pdf, xlsx or csv (required) |
+| `--out <file>` | the file to write; an existing one is refused (required) |
+| `--param <key=value>` | one of the report's choices, typed by the report (repeats) |
+| `--dataset <key>` | csv: the data set to write, when the report has several |
+| `--timeout <seconds>` | how long to wait for the file (default 300, at most 3600) |
+
+- a report as a PDF:
+
+  ```bash
+  kelta reports export <report> --format pdf --out <file>
+  ```
+
+- one data set of a report as CSV:
+
+  ```bash
+  kelta reports export <report> --format csv --dataset <key> --out <file>
+  ```
+
+### kelta reports check
+
+Check a report definition, and exit 1 when it has an error.
+
+```text
+kelta reports check <file>
+```
+
+It needs a session.
+
+- the problems of a definition, a line each:
+
+  ```bash
+  kelta reports check <file>
+  ```
+
 ## kelta users
 
 Invitations, password resets, claim links and sign-in history (list and edit users with kelta records).

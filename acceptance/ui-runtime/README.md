@@ -217,7 +217,7 @@ local run used its own (spec §9).
 | `tests/money-form.spec.ts` | `core.metadata.money-type` | @p10-03 |
 | `tests/metric-source.spec.ts` | `core.query.metrics`, `shell.stat` | @p8-09 |
 | `tests/controls-layout.spec.ts` | `shell.tabs`, `shell.accordion`, `shell.card`, `shell.alert`, `shell.stage-path`, `shell.timeline`, `shell.progress`, `shell.ui-core` | @p2-44 |
-| `tests/workspace-home.spec.ts` | `shell.end-user-shell` | @p8-27, @p8-35 |
+| `tests/workspace-home.spec.ts` | `shell.end-user-shell`, `core.reports.embedded` | @p8-27, @p8-35, @p11-07 |
 | `tests/related-record.spec.ts` | `shell.record-pages` | @p8-29 |
 | `tests/field-binder.spec.ts` | `core.ui-meta.page-builder`, `shell.record-pages`, `core.formula.formula-fields` | @p8-40 |
 | `tests/record-pager.spec.ts` | `shell.split-view`, `shell.record-pages` | @p8-30 |
@@ -236,3 +236,4 @@ local run used its own (spec §9).
 | `tests/report-builder-layout.spec.ts` | `core.reports.builder` | @p11-04 |
 | `tests/report-files.spec.ts` | `core.reports.files`, `core.reports.builder` | @p11-05 |
 | `tests/report-schedule.spec.ts` | `core.reports.schedules`, `core.reports.alerts`, `core.reports.copies` | @p11-06 |
+| `tests/report-places.spec.ts` | `core.reports.embedded`, `core.reports.setup`, `core.reports.sharing` | @p11-07 |

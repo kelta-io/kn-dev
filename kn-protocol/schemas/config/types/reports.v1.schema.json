@@ -1425,7 +1425,7 @@
       "description": "Unique among its owner's reports, or among the workspace's. Left out, it is made from the title.",
       "maxLength": 100,
       "minLength": 1,
-      "pattern": "^[a-z][a-z0-9_-]*$",
+      "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)?$",
       "title": "name",
       "type": "string",
       "x-kn-field-type": "STRING",

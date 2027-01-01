@@ -7,8 +7,11 @@
 use std::collections::BTreeMap;
 
 use core_api::error::ApiError;
-use core_api::extension::{Computed, Detail, Reader, RecordExtension, Saving};
+use core_api::extension::{Computed, Detail, Kept, Reader, RecordExtension, Saving};
+use core_catalogs::filter::Operator;
+use core_model::Collection;
 use core_query::Engine;
+use core_query::grammar::{Condition, Typed, query_field};
 use core_reporting::Checked;
 use core_reporting::problem::{Problem, Severity};
 use futures::FutureExt as _;
@@ -189,9 +192,123 @@ async fn listed(tx: &mut TenantTx<'_>, ids: &[Uuid], user: Option<Uuid>) -> Resu
         .collect())
 }
 
+/// The reports a parameter of which takes a record of collection `$2`, by title. What nobody but
+/// its owner can open is left out for everyone else, so it takes no place from what `$3` may open;
+/// the reader's own access decides after.
+const TAKING: &str = "SELECT r.id, r.definition FROM report r WHERE r.tenant_id = $1 \
+     AND r.parameter_collections @> jsonb_build_array($2::text) \
+     AND (r.owner_id IS NULL OR r.owner_id = $3 \
+          OR EXISTS (SELECT 1 FROM report_share s WHERE s.tenant_id = $1 AND s.report_id = r.id)) \
+     ORDER BY r.display_name, r.id LIMIT 1000";
+/// How many of those the reader may open are looked at for one answer.
+const MOST_TAKING: usize = 200;
+
+/// Nothing below `min` characters; else the title or the description holds `text` (kn-dev spec
+/// p11/07 R22).
+fn holding(reports: &Collection, text: &str, min: usize) -> Condition {
+    let text = text.trim();
+    if text.chars().count() < min.max(1) {
+        return Condition::Nothing;
+    }
+    let holds = ["displayName", "description"].into_iter().filter_map(|name| {
+        Some(Condition::Compare {
+            field: query_field(reports, name)?,
+            op: Operator::IContains,
+            value: Typed::Text(text.to_owned()),
+        })
+    });
+    Condition::Any(holds.collect())
+}
+
+impl Reports {
+    /// The reports that take a record of `collection` and that `reader` may open, without one whose
+    /// parameter they may not use (kn-dev spec p11/07 R7): it would say what is in a definition that
+    /// is withheld. Each with the key of its first such parameter.
+    async fn taking(
+        &self,
+        tx: &mut TenantTx<'_>,
+        reader: &dyn Reader,
+        view: &View,
+        collection: &str,
+    ) -> Result<Vec<(Uuid, String)>, ApiError> {
+        let Some(user) = reader.user() else {
+            return Ok(Vec::new());
+        };
+        if reader.hidden(tx, collection).await?.is_none() {
+            return Ok(Vec::new());
+        }
+        let found: Vec<(Uuid, Value)> = sqlx::query_as(TAKING)
+            .bind(tx.tenant().as_uuid())
+            .bind(collection)
+            .bind(user)
+            .fetch_all(tx.conn())
+            .await
+            .map_err(|error| internal(&error))?;
+        let ids: Vec<Uuid> = found.iter().map(|(id, _)| *id).collect();
+        let open = reader.readable(tx, REPORTS, &ids).await?;
+        let mut memo = Memo::default();
+        let mut asks = asks(&self.engine, tx, reader, user, &mut memo);
+        let zone = own_zone(&mut asks).await?;
+        let mut taking = Vec::new();
+        let theirs = found.into_iter().filter(|(id, _)| open.contains(id));
+        for (id, definition) in theirs.take(MOST_TAKING) {
+            let (checked, _) = facts::check(&mut asks, view, &definition, zone.clone()).await?;
+            let (read, _) = core_reporting::model::read(&definition);
+            let takes = read.parameters.into_iter().find(|parameter| {
+                parameter.collection.as_deref() == Some(collection) && !checked.withheld.contains(&parameter.key)
+            });
+            if let Some(parameter) = takes.filter(|_| checked.valid()) {
+                taking.push((id, parameter.key));
+            }
+        }
+        Ok(taking)
+    }
+}
+
 impl RecordExtension for Reports {
     fn input_only(&self) -> &'static [&'static str] {
         &[]
+    }
+
+    fn list_filters(&self) -> &'static [&'static str] {
+        &["forCollection", "q"]
+    }
+
+    fn listed<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        given: &'a [(&'static str, String)],
+        reader: &'a dyn Reader,
+    ) -> BoxFuture<'a, Result<Kept, ApiError>> {
+        async move {
+            let view = self.view(tx).await?;
+            let registry = self.engine.pipeline().registry();
+            let reports = registry
+                .get(REPORTS)
+                .ok_or_else(|| ApiError::internal(&"reports are no collection"))?;
+            let mut kept = Kept::default();
+            for (name, value) in given {
+                let condition = if *name == "q" {
+                    let min = core_search::settings::QuerySettings::of(&view).min_length;
+                    holding(reports, value, min)
+                } else {
+                    let taking = self.taking(tx, reader, &view, value).await?;
+                    let ids: Vec<Uuid> = taking.iter().map(|(id, _)| *id).collect();
+                    let said = |(id, key)| (id, Map::from_iter([("forParameter".to_owned(), json!(key))]));
+                    kept.attributes.extend(taking.into_iter().map(said));
+                    match query_field(reports, "id").filter(|_| !ids.is_empty()) {
+                        Some(field) => Condition::In {
+                            field,
+                            values: ids.into_iter().map(Typed::Uuid).collect(),
+                        },
+                        None => Condition::Nothing,
+                    }
+                };
+                kept.conditions.push(condition);
+            }
+            Ok(kept)
+        }
+        .boxed()
     }
 
     fn computed<'a>(&'a self, tx: &'a mut TenantTx<'_>, ids: &'a [Uuid]) -> BoxFuture<'a, Result<Computed, ApiError>> {

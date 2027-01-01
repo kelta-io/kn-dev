@@ -420,6 +420,7 @@ pub(crate) fn answered(
             record_page::start_default_related(controller, io, env, node, &schema);
             // Kn-dev spec p8/23 R15: the launchable flows the page's record actions need.
             record_actions::start(controller, io, env, node);
+            crate::models::record_reports::record_read(controller, io, env, node, &schema);
             related_record::settle(controller, io, env, node);
             give_draft(controller, io, env, node, &schema);
             open_next(controller, io, env, node);
@@ -1315,6 +1316,9 @@ pub(crate) fn changed(
 /// R5), then History.
 fn groups(controller: &Controller, env: &Env<'_>, node: &str, schema: &Value) -> Vec<Value> {
     let mut tabs = Vec::new();
+    // Kn-dev spec p11/07 R6: a tab of the record's reports arrives later than the page, so it is
+    // the last and moves no other.
+    let mut reports = Vec::new();
     for child in slot_nodes(controller, node, "tabs").unwrap_or_default() {
         if str_of(&child, "type") != Some(record_page::SECTION_KEY)
             || record_page::is_group(&child)
@@ -1327,7 +1331,12 @@ fn groups(controller: &Controller, env: &Env<'_>, node: &str, schema: &Value) ->
             continue;
         }
         let id = str_of(&child, "id").unwrap_or_default();
-        let title = child["props"]["title"].as_str().unwrap_or(id);
+        let about = crate::models::record_reports::only_reports(&child);
+        let title = match child["props"]["title"].as_str() {
+            Some(title) => title.to_owned(),
+            None if about => message(env, "blocks.recordReports.title", &[]),
+            None => id.to_owned(),
+        };
         let mut tab = object([("name", Value::from(id)), ("label", Value::from(title))]);
         // Kn-dev spec ops/ui-ledger R13, R23: a section tab's `count`, once it resolves to a
         // whole number (a source's `total`); zero stays.
@@ -1336,6 +1345,10 @@ fn groups(controller: &Controller, env: &Env<'_>, node: &str, schema: &Value) ->
             && let Some(count) = value.as_u64()
         {
             tab["count"] = Value::from(count);
+        }
+        if about {
+            reports.push(tab);
+            continue;
         }
         tabs.push(tab);
     }
@@ -1348,6 +1361,7 @@ fn groups(controller: &Controller, env: &Env<'_>, node: &str, schema: &Value) ->
             ),
         ]));
     }
+    tabs.append(&mut reports);
     if tabs.is_empty() {
         return tabs;
     }

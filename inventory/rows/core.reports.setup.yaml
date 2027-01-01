@@ -1,0 +1,16 @@
+id: core.reports.setup
+name: "Reporting settings, and which reports cost the most"
+area: core
+decision: change
+decisionSource: reviewed
+why: "Kelta Next only: the switches of reporting stand on one page, with what is slow and who sends copies outside (Craig, 2026-12-30; specs/p11/07-everywhere.md)"
+target: { repo: kn-core, phase: 11 }
+status: complete
+owns: []
+docs:
+  - "kn-dev:kn-core/docs/runbooks/reports.md"
+tests:
+  - "kn-dev:acceptance/ui-runtime/tests/report-places.spec.ts"
+  - "kn-dev:acceptance/api/tests/reports/places.spec.ts › P11.07 reports in other places › usage, by permission"
+notes: |
+  built: slice p11/07 (security slice): the setup page Reporting, `GET /api/admin/report-usage` (names no reader), and the audit log's filter of report events.

@@ -32,6 +32,7 @@ use crate::query::{
     is_filter_operator, route_filters, user_filters,
 };
 use crate::relative;
+use crate::report_from_list::Listed;
 
 /// The delay before a filter's typed text is applied (`TextFilter`'s 300 ms).
 const FILTER_DELAY_MS: u64 = 300;
@@ -716,6 +717,101 @@ fn read(
     ) {
         controller.set_local(io, node, "fetching", Value::Bool(false));
         controller.set_local(io, node, "listStatus", Value::from("error"));
+    }
+}
+
+/// What the plain list shows, for a report on it (kn-dev spec p11/07 R12).
+pub(crate) fn listed(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    schema: &Value,
+) -> Option<Listed> {
+    let names = column_names(props);
+    let related = related_columns(controller, io, env, node, schema, names.as_deref())?;
+    let direct = list_columns(schema, env, names.as_deref());
+    let path = |field: &&Value| (name_of(field).to_owned(), (*field).clone());
+    let mut columns: Vec<(String, Value)> = match &names {
+        Some(names) => names
+            .iter()
+            .filter_map(|name| match related.get(name) {
+                Some((_, _, field)) => Some((name.clone(), field.clone())),
+                None => direct.iter().find(|field| name_of(field) == name).map(path),
+            })
+            .collect(),
+        None => direct.iter().map(path).collect(),
+    };
+    columns.extend(
+        served_columns(props)
+            .into_iter()
+            .map(|(name, field, _)| (name, field)),
+    );
+    let mut conditions = fixed_conditions(controller, props)?;
+    for (field, operations) in filter_criteria(controller, node, props, schema) {
+        for (op, value) in operations {
+            add_condition(&mut conditions, &field, &op, value);
+        }
+    }
+    let sort = controller.local(node, "sort").cloned();
+    Some(Listed {
+        month: false,
+        conditions,
+        columns,
+        group: None,
+        sort: sort
+            .into_iter()
+            .filter(Value::is_object)
+            .map(|sort| {
+                (
+                    str_of(&sort, "field").unwrap_or_default().to_owned(),
+                    sort["desc"] == Value::Bool(true),
+                )
+            })
+            .collect(),
+        search: searched(controller, node),
+        picked: false,
+    })
+}
+
+/// The text searched for now.
+pub(crate) fn searched(controller: &Controller, node: &str) -> String {
+    controller
+        .local(node, "search")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// The fixed filters as conditions, with the route's values in and the relative ones as written.
+pub(crate) fn fixed_conditions(
+    controller: &Controller,
+    props: &Map<String, Value>,
+) -> Option<Vec<Value>> {
+    let filters = props
+        .get("fixedFilters")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    let params = Value::Object(controller.route_params().clone());
+    let filters = route_filters(filters, Some(&params));
+    filters
+        .iter()
+        .all(|filter| filter.get("value").is_some())
+        .then_some(filters)
+}
+
+/// Adds a condition unless one on the same field and operator stands: a fixed filter wins.
+pub(crate) fn add_condition(conditions: &mut Vec<Value>, field: &str, op: &str, value: Value) {
+    if !conditions
+        .iter()
+        .any(|each| each["field"] == field && each["op"] == op)
+    {
+        conditions.push(object([
+            ("field", Value::from(field)),
+            ("op", Value::from(op)),
+            ("value", value),
+        ]));
     }
 }
 

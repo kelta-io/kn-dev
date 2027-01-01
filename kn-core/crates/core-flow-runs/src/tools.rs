@@ -412,6 +412,14 @@ impl Tools {
         self
     }
 
+    /// Runs each of `tools`, a key and what runs it, in its step's transaction.
+    #[must_use]
+    pub fn with_steps(mut self, tools: impl IntoIterator<Item = (&'static str, Arc<dyn StepTool>)>) -> Self {
+        self.step
+            .extend(tools.into_iter().map(|(key, tool)| (key.to_owned(), tool)));
+        self
+    }
+
     /// The tool `key`.
     pub fn get(&self, key: &str) -> Option<Arc<dyn Tool>> {
         self.tools.get(key).cloned()

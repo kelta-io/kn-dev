@@ -97,6 +97,7 @@ kelta records update <collection> <id> --set <field>=<value> --output json
 kelta records delete <collection> <id> --yes
 kelta config <type> apply -f <file> --dry-run
 kelta flow-runs start <flow> --set <key>=<value> --wait
+kelta reports run <report> --param <key>=<value> --output json
 kelta api GET '/api/<collection>?page[size]=5'
 ```
 

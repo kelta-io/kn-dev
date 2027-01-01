@@ -575,7 +575,7 @@ function ReferenceValue({ id, condition, field, onChange }: ValueProps): ReactNo
   );
 }
 
-function RecordName({ target, id }: { readonly target: string; readonly id: string }): ReactNode {
+export function RecordName({ target, id }: { readonly target: string; readonly id: string }): ReactNode {
   const schema = useCollectionDefinition(target, { enabled: target !== '' });
   const record = useRecord(target, id, { enabled: target !== '' });
   return <span>{record.data === undefined ? id : displayValue(record.data.record, schema.data)}</span>;

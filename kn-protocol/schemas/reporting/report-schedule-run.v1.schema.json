@@ -210,6 +210,7 @@
           "required": [
             "slot",
             "test",
+            "flow",
             "status",
             "reason",
             "recipients",
@@ -227,6 +228,14 @@
             },
             "test": {
               "type": "boolean"
+            },
+            "flow": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 100,
+              "description": "The name of the flow that sent it (kn-dev spec p11/07 R17); `null` for a schedule's run and a test. `schedule` is then `null`."
             },
             "status": {
               "enum": [

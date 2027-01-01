@@ -71,6 +71,15 @@ extension RendererCopy {
     }
 }
 
+/// A view inside another one (kn-dev spec p11/07 R1): a session of its own, which whoever opened it
+/// resizes and closes.
+@MainActor
+public struct NestedView {
+    let session: RenderSession
+    let resize: @MainActor (_ sizeClass: String) -> Void
+    let close: @MainActor () -> Void
+}
+
 /// One open view, as its node views see it.
 @MainActor
 public struct RenderSession {
@@ -85,6 +94,8 @@ public struct RenderSession {
     /// Copies the page's own web address, without its query (kn-dev spec p11/02 R40); nil where the
     /// page has none.
     let copyLink: (@MainActor () -> Void)?
+    /// Opens a target a model names as a session inside this one; nil where there is no runtime.
+    let nest: (@MainActor (JSONValue) -> NestedView?)?
 
     public init(
         store: TreeStore,
@@ -93,6 +104,7 @@ public struct RenderSession {
         openHref: @escaping @MainActor (String) -> Void = { _ in },
         openWindow: (@MainActor (JSONValue) -> Void)? = nil,
         copyLink: (@MainActor () -> Void)? = nil,
+        nest: (@MainActor (JSONValue) -> NestedView?)? = nil,
         send: @escaping @MainActor (String, String, JSONValue?) -> Void
     ) {
         self.store = store
@@ -101,6 +113,7 @@ public struct RenderSession {
         self.openHref = openHref
         self.openWindow = openWindow
         self.copyLink = copyLink
+        self.nest = nest
         self.send = send
     }
 

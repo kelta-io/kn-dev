@@ -102,7 +102,7 @@
               "type": "object",
               "required": ["reportPage"],
               "additionalProperties": false,
-              "description": "A saved report (kn-dev spec p11/02 R34): the core reads `GET /api/reports/{id}` and opens what it serves as `page` as a local definition under the view name `report`: one `kn.report-page` node whose slot `parameters` holds an input per parameter and whose slot `children` holds the report's own layout, the one place the source kind `report` is admitted. Then one `POST /api/report-runs` fills every block. No render read and no watch; `view.name` and `contentHash` stay null. A `404` is the root's `VIEW_NOT_FOUND`; any other failure is a retryable `VIEW_UNAVAILABLE`. `query` is the page's query: the chosen values are its members `p.<key>` (R29), and a target that carries one writes a change back as a `routeQuery` effect. `draft` (kn-dev spec p11/03 R41) is one of the caller's drafts: the core reads `GET /api/report-drafts/{id}`, draws its `page` and runs its `definition` with `POST /api/report-previews`. `given` (R6) is a page the host already has, with the id of its saved report or its definition: nothing is read before the run.",
+              "description": "A saved report (kn-dev spec p11/02 R34): the core reads `GET /api/reports/{id}` and opens what it serves as `page` as a local definition under the view name `report`: one `kn.report-page` node whose slot `parameters` holds an input per parameter and whose slot `children` holds the report's own layout, the one place the source kind `report` is admitted. Then one `POST /api/report-runs` fills every block. No render read and no watch; `view.name` and `contentHash` stay null. A `404` is the root's `VIEW_NOT_FOUND`; any other failure is a retryable `VIEW_UNAVAILABLE`. `query` is the page's query: the chosen values are its members `p.<key>` (R29), and a target that carries one writes a change back as a `routeQuery` effect. `draft` (kn-dev spec p11/03 R41) is one of the caller's drafts: the core reads `GET /api/report-drafts/{id}`, draws its `page` and runs its `definition` with `POST /api/report-previews`. `given` (R6) is a page the host already has, with the id of its saved report or its definition: nothing is read before the run. `embed` (kn-dev spec p11/07 R1) is a report on another page, as the models of `kn.report`, `kn.record-reports` and `kn.home-reports` give it: the core reads the report and sends one run, and no options, latest run, files, subscriptions or summary. Of all such sessions two run at a time (R4). It has no address, and a `403` is a `404` too.",
               "properties": {
                 "reportPage": {
                   "oneOf": [
@@ -126,6 +126,12 @@
                           }
                         }
                       }
+                    },
+                    {
+                      "type": "object",
+                      "required": ["embed"],
+                      "additionalProperties": false,
+                      "properties": { "embed": { "$ref": "#/$defs/embed" } }
                     }
                   ]
                 },
@@ -290,6 +296,20 @@
       "additionalProperties": false,
       "description": "A `GET /api/ui/manifest` answer installed (R36).",
       "properties": { "kind": { "const": "manifest" }, "document": { "type": "object" } }
+    },
+    "embed": {
+      "type": "object",
+      "required": ["id", "parameters"],
+      "additionalProperties": false,
+      "description": "A report on another page (kn-dev spec p11/07 R1).",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "parameters": { "type": "object", "description": "Values by key, in the form a run takes. One the report does not take is a run that failed, never an unfiltered report." },
+        "blocks": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Which nodes of the report's layout to draw, by id; all when left out." },
+        "compact": { "type": "boolean", "default": false, "description": "A card: the first run of `kn.stat` and the first `kn.chart`, or the first five rows of the first table when there is neither (R9)." },
+        "inputs": { "type": "boolean", "default": false, "description": "Draws an input for every parameter `parameters` does not name (R8)." },
+        "maxAgeSeconds": { "type": "integer", "minimum": 1, "description": "How old a kept result may be (R5); none asks for a new run." }
+      }
     },
     "messageTexts": {
       "type": "object",

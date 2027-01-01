@@ -4,7 +4,14 @@ import { I18nProvider, type Messages, Toaster, uiMessages } from '@kn/ui';
 import { type RenderResult, render } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { type Mock, vi } from 'vitest';
-import type { BlocksDensity, BlocksNavigation, BlocksRealtime, ClientSettings, RecordAction } from '../context.tsx';
+import type {
+  BlocksDensity,
+  BlocksEditing,
+  BlocksNavigation,
+  BlocksRealtime,
+  ClientSettings,
+  RecordAction,
+} from '../context.tsx';
 import type { Files } from '../files.ts';
 import { blocksMessages } from '../messages.ts';
 import type { ModuleRouteRef } from '../module-route-button/redirect.ts';
@@ -36,6 +43,8 @@ export function renderBlock(
     readonly files?: Files;
     /** The host's density port; default none. */
     readonly density?: BlocksDensity;
+    /** Kept drafts and the question before leaving them; default none. */
+    readonly editing?: BlocksEditing;
     /** More messages over the blocks' own (data copy a host loads). */
     readonly messages?: Messages;
     /** The page's query parameters. */
@@ -69,6 +78,7 @@ export function renderBlock(
         moduleRoutes={options.moduleRoutes}
         files={options.files}
         density={options.density}
+        editing={options.editing}
       >
         {options.tab === undefined ? ui : <RecordPageProvider tab={options.tab}>{ui}</RecordPageProvider>}
       </FakeBlocks>

@@ -410,6 +410,29 @@ run once after the last, and a failure is the first error's `Record.*` name with
   with a dynamic value (`"amount.$"`) still names its field; a dynamic member is checked when the
   step runs. A literal that names no collection is the reference walker's `400 reference`.
 
+## Report tools (kn-dev spec p11/07 R15–R18)
+
+`reports/report_tools.rs`. Both act as the run's person, at the run's node and in their time zone, on a report **of the
+workspace**, by name. They write no row into the person's history.
+
+- **`report.run`** `{report, parameters?, datasets?}` answers `{ranAt, datasets: {<key>: {status, total, groups, more,
+  previousTotal, hidden}}}`. A number is a JSON number and an amount `{amount, currency, number}`, so a Choice can
+  compare them: `{"variable": "$.figures.datasets.late.total.count", "operator": "gt", "value": 0}`. At most
+  `reports.flow.max-groups` groups per data set, 64 KB in all. A list of records is `status: notReturned`. A data set
+  the person may not read, one that is too large and one that ran out of time are errors, never a part of an answer. The
+  figures stay in the flow's run.
+- **`report.send`** `{report, recipients, parameters?, data?, channels?, attach?, summary?}` begins one run of the report
+  deliveries in the step's commit, so a retried step sends once, and answers `{run}`. It never says who got it. `data:
+  own` (default) gives each person their own figures; `copy` sends the run's person's, who needs `SEND_REPORT_COPIES`
+  and must be the flow's `runAs`.
+- A literal `report` is a reference: the save checks it, and the report cannot be deleted, renamed or taken back while a
+  flow names it. Both need flow access `read` on each collection whose fields the report reads, at the save and at every
+  run. A group by a reference to a collection flows may not read (`users` is one) has its id and no name, as with
+  `record.query`.
+- Errors: `Report.NotFound`, `Report.Forbidden`, `Report.Invalid`, `Report.ParametersInvalid`, `Report.TooLarge`,
+  `Report.TimedOut`, `Report.Busy` (retried by default), `Report.LimitReached` (`reports.flow.max-sends-per-day`), and
+  `Record.ActorUnavailable` for a run with no person.
+
 ## Org node tools (kn-dev spec p9/12 R20, R21)
 
 Four step tools act on the org tree: `org-node.provision`, `org-node.suspend`, `org-node.resume`

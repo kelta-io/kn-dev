@@ -448,6 +448,37 @@ function pageAddress(): string {
   return url.href;
 }
 
+/** Under an embedded report (kn-dev spec p11/07 R2, R4): when it was built, what was hidden, and its own page. */
+function EmbedLine({ embed }: { readonly embed: NonNullable<RenderModelReportPage['embed']> }): ReactNode {
+  const { updated, lines, open } = embed;
+  if (updated === null && lines.length === 0 && open === null) return null;
+  return (
+    <div
+      data-testid="kn-report-embed-line"
+      className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-muted-fg text-xs"
+    >
+      <span className="flex min-w-0 flex-wrap gap-x-3">
+        {updated === null ? null : <span>{updated}</span>}
+        {lines.map((line) => (
+          <span key={line}>{line}</span>
+        ))}
+      </span>
+      {open === null ? null : (
+        <RouteLink
+          testId="kn-report-embed-open"
+          className="text-primary underline-offset-2 hover:underline"
+          aria-label={open.name}
+          route={open.link.route}
+          params={open.link.params}
+          query={open.link.query}
+        >
+          {open.label}
+        </RouteLink>
+      )}
+    </div>
+  );
+}
+
 /** `kn.report-page`, the root of a saved report's page. */
 export function ReportPageNode({ model, slots, dispatch }: ViewComponentProps<RenderModelReportPage>): ReactNode {
   const t = useT();
@@ -455,6 +486,38 @@ export function ReportPageNode({ model, slots, dispatch }: ViewComponentProps<Re
   const choices = useContext(ReportChoicesContext);
   if (model === undefined || model === null) {
     return <Skeleton testId="kn-report-loading" className="h-48 w-full" />;
+  }
+  const embed = model.embed ?? null;
+  const body = (
+    <div
+      data-testid="kn-report-body"
+      className={cn(
+        // Stats stand side by side, two across in a narrow page; every other block has the whole width.
+        'grid gap-4 [&>*:not([data-component="kn.stat"])>*]:col-span-full [&>*>*]:min-w-0',
+        model.compact ? 'grid-cols-2' : 'grid-cols-[repeat(auto-fit,minmax(14rem,1fr))]',
+      )}
+    >
+      {slots.children}
+    </div>
+  );
+  if (embed !== null) {
+    // Part of another page: what is around it names it, and it announces nothing when it arrives.
+    return (
+      <div
+        data-testid="kn-report-page"
+        data-busy={model.busy}
+        aria-busy={model.busy}
+        className="flex min-w-0 flex-col gap-3"
+      >
+        <Parameters model={model} dispatch={dispatch} />
+        {model.notices.map((notice) => (
+          <NoticeBar key={notice.key} notice={notice} dispatch={dispatch} />
+        ))}
+        {embed.status === 'failed' ? null : body}
+        <EmbedLine embed={embed} />
+        {model.drill === null ? null : <DrillDrawer drill={model.drill} compact={model.compact} dispatch={dispatch} />}
+      </div>
+    );
   }
   const copy = (): void => {
     const done = navigator.clipboard?.writeText(pageAddress()) ?? Promise.reject(new Error('no clipboard'));
@@ -471,16 +534,7 @@ export function ReportPageNode({ model, slots, dispatch }: ViewComponentProps<Re
       {choices ? <Parameters model={model} dispatch={dispatch} /> : null}
       {summary === null ? null : <Summary summary={summary} dispatch={dispatch} />}
       {(draft?.empty ?? null) === null ? (
-        <div
-          data-testid="kn-report-body"
-          className={cn(
-            // Stats stand side by side, two across in a narrow page; every other block has the whole width.
-            'grid gap-4 [&>*:not([data-component="kn.stat"])>*]:col-span-full [&>*>*]:min-w-0',
-            model.compact ? 'grid-cols-2' : 'grid-cols-[repeat(auto-fit,minmax(14rem,1fr))]',
-          )}
-        >
-          {slots.children}
-        </div>
+        body
       ) : (
         <p
           data-testid="kn-report-draft-empty"

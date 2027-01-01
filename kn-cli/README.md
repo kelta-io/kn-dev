@@ -216,8 +216,8 @@ users`, `kelta records update users <id> --set status=INACTIVE`.
 
 ## Lists
 
-Every command that lists (`records list`, `records search`, `flow-runs list`, `tokens list`,
-`quotas list`, `tenants list`, `audit …`, `users sign-ins`) reads one page; text ends with `more
+Every command that lists (`records list`, `records search`, `flow-runs list`, `reports list`,
+`tokens list`, `quotas list`, `tenants list`, `audit …`, `users sign-ins`) reads one page; text ends with `more
 rows: use --all` when there are more. `--all` follows the server's next links until the end, up to
 `--max` rows (default 10000, at most 100000): it stops there with a warning and exits 0.
 `--size <n>` asks for a page size; the server caps it. With `--output json`, one page is printed as
@@ -241,6 +241,36 @@ doubling to 5 s) until the run is final or `--timeout` seconds pass (default 300
 exits 1 with `FLOW_RUN_FAILED`, a cancelled one with `FLOW_RUN_CANCELLED`, a timeout with
 `WAIT_TIMEOUT`, and Ctrl-C with `WAIT_INTERRUPTED`; each names the run, which goes on. A flow's
 definition is `kelta config flows …`.
+
+## Reports
+
+```bash
+kelta reports list --folder sales --mine
+kelta reports run pipeline
+kelta reports run pipeline --param period=last-month --param region=north --dataset won --output json
+kelta reports export pipeline --format pdf --out pipeline.pdf
+kelta reports check pipeline.json
+```
+
+A report is an id or a name: your own report of that name, else the workspace's, else one shared
+with you. When two people share one of that name with you, the command exits 2 and lists their ids.
+Each command acts as you: a figure counts only the records you can open.
+
+- `list` shows title, name, whose it is, folder and when you last ran it. `--folder` takes a
+  folder's name or id.
+- `run` prints a table per data set, or with `--output json` the result (kn-protocol
+  `report-result.v1`). `--param <key>=<value>` is typed by the report: a date range is a preset
+  (`last-month`) or `<from>..<to>`, whose end is not in it; `null` is no value; a parameter that
+  takes several values repeats. Days are those of this machine's time zone. A data set that did not
+  run is said on stderr; the exit code is 1 when none ran.
+- `export` needs the permission to download reports as files. It asks for the file, polls (1 s,
+  doubling to 5 s) until it is made or `--timeout` seconds pass (default 300; `WAIT_TIMEOUT`), and
+  writes it as it arrives to a new `0600` file; an existing path is `FILE_EXISTS`, and a download
+  that fails leaves no file. `csv` holds one data set: name it with `--dataset` when there are
+  several.
+- `check` takes a file with a report definition, or an item with a `definition`, and prints a line
+  per problem: severity, JSON pointer (`-` is the whole definition), code and message. It exits 1
+  when one is an error, 0 when there are only warnings. It needs the permission to create reports.
 
 ## Users, tokens, quotas, tenants and audit
 

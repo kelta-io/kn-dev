@@ -332,6 +332,17 @@ export function BulkJob({ model, dispatch }: { readonly model: Model; readonly d
   );
 }
 
+/** Starts a report of what the list shows (kn-dev spec p11/07 R12); the core decides when it is offered. */
+export function ReportButton({ model, dispatch }: { readonly model: Model; readonly dispatch: Dispatch }): ReactNode {
+  if (model.report === undefined) return null;
+  return (
+    <Button variant="secondary" size="sm" testId="report-on-list" onClick={() => dispatch('report')}>
+      <Icon name="file-chart-column" />
+      {model.report.label}
+    </Button>
+  );
+}
+
 /** The toolbar's Export menu: the view or the selected rows, as CSV or JSON (R26). Absent without `export`. */
 export function ExportMenu({ model, dispatch }: { readonly model: Model; readonly dispatch: Dispatch }): ReactNode {
   const menu = model.export;

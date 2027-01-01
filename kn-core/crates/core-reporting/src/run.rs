@@ -163,8 +163,14 @@ pub fn admits<E>(
     }
 }
 
+/// The values a run of `sound` with `given` uses, as its result names them: defaults included, and a
+/// date range with its ends (kn-dev spec p11/07 R5).
+pub fn values(sound: &Sound, given: &Map<String, Value>, facts: &Facts) -> Result<Value, Vec<ParameterProblem>> {
+    Ok(used(sound, &params::chosen(&sound.parameters, given)?, facts))
+}
+
 /// The places of the datasets `asked` names, every one for `None`.
-fn printed<E>(sound: &Sound, asked: Option<&[String]>) -> Result<BTreeSet<usize>, RunError<E>> {
+pub(crate) fn printed<E>(sound: &Sound, asked: Option<&[String]>) -> Result<BTreeSet<usize>, RunError<E>> {
     let Some(keys) = asked else {
         return Ok((0..sound.datasets.len()).collect());
     };

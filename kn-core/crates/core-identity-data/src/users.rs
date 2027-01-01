@@ -578,12 +578,14 @@ async fn delete_receipts(tx: &mut Tx<'_, '_>, user: Uuid) -> Result<(), WriteErr
     Ok(())
 }
 
-const DELETE_REPORT_TEXTS: [&str; 9] = [
+const DELETE_REPORT_TEXTS: [&str; 10] = [
     "DELETE FROM report_draft WHERE tenant_id = $1 AND user_id = $2",
     "DELETE FROM report_summary WHERE tenant_id = $1 AND user_id = $2",
     "DELETE FROM report_file WHERE tenant_id = $1 AND user_id = $2",
     // What they sent goes with its runs; what others sent them keeps only that it did.
     "DELETE FROM report_schedule WHERE tenant_id = $1 AND owner_id = $2",
+    // A test's, and what a flow sent as them (kn-dev spec p11/07 R17), hang on no schedule.
+    "DELETE FROM report_schedule_run WHERE tenant_id = $1 AND owner_id = $2",
     "DELETE FROM report_schedule_gone WHERE tenant_id = $1 AND owner_id = $2",
     "DELETE FROM report_schedule_recipient WHERE tenant_id = $1 AND user_id = $2",
     "DELETE FROM report_delivery_part p WHERE p.tenant_id = $1 AND EXISTS \
@@ -593,7 +595,7 @@ const DELETE_REPORT_TEXTS: [&str; 9] = [
 ];
 
 /// Deletes `user`'s drafts, summaries, files and schedules of reports (kn-dev specs p11/03 R27, R37;
-/// p11/05 R15; p11/06 R33).
+/// p11/05 R15; p11/06 R33), and what flows sent as them.
 async fn delete_report_texts(tx: &mut Tx<'_, '_>, user: Uuid) -> Result<(), WriteError> {
     let Some(tenant) = tx.tenant() else {
         return Ok(());

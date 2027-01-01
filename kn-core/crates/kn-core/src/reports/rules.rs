@@ -169,6 +169,18 @@ pub(crate) fn slug(title: &str) -> String {
     }
 }
 
+/// Kn-dev spec p11/07 R19: a name with a dot is under a module's id, and only that module's own
+/// install writes one.
+fn foreign(context: &HookContext<'_>, name: &str) -> Option<FieldError> {
+    let (prefix, _) = name.split_once('.')?;
+    let module = context
+        .pipeline
+        .apply()
+        .and_then(core_metadata::apply::ApplyContext::module);
+    let detail = "A name with a dot is a module's own, and its install writes it";
+    (module != Some(prefix)).then(|| FieldError::new("name", "pattern", detail))
+}
+
 /// `name`, else the first `name-2`, `name-3`, … that is not in `taken`.
 pub(crate) fn free(name: &str, taken: &[String]) -> String {
     let used = |name: &str| taken.iter().any(|taken| taken == name);
@@ -231,7 +243,7 @@ impl DefaultsHook for Rules {
 impl ValidatorHook for Rules {
     fn validate<'a>(
         &'a self,
-        _context: HookContext<'a>,
+        context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
         before: Option<&'a Record>,
         after: &'a Record,
@@ -240,6 +252,10 @@ impl ValidatorHook for Rules {
             let changed = |field: &str| before.is_none_or(|before| before.get(field) != after.get(field));
             let owner = id_of(after, "ownerId");
             let mut errors = Vec::new();
+            // A person who takes a module's report over keeps its name, and gives it back under another.
+            if changed("name") || (changed("ownerId") && owner.is_none()) {
+                errors.extend(text(after, "name").and_then(|name| foreign(&context, name)));
+            }
             match text(after, "name") {
                 None => errors.push(FieldError::new("name", "required", "A report has a name")),
                 Some(name) if changed("name") || changed("ownerId") => {
@@ -370,12 +386,19 @@ fn fits(parents: &BTreeMap<Uuid, Option<Uuid>>, folder: Option<Uuid>, parent: Op
 impl ValidatorHook for Folders {
     fn validate<'a>(
         &'a self,
-        _context: HookContext<'a>,
+        context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
         before: Option<&'a Record>,
         after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
         async move {
+            let named = before
+                .is_none()
+                .then(|| foreign(&context, text(after, "name").unwrap_or_default()))
+                .flatten();
+            if let Some(error) = named {
+                return Ok(vec![error]);
+            }
             let parent = id_of(after, "parent");
             if parent.is_none() || before.is_some_and(|before| before.get("parent") == after.get("parent")) {
                 return Ok(Vec::new());

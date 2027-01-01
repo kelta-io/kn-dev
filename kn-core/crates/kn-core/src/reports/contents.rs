@@ -22,6 +22,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
+use super::facts::{Cost, Counted};
 use super::rules::REPORTS;
 use super::{Ready, bound, broken, facts, internal, no_report, refused};
 use crate::metric_definitions::{Asks, Decides};
@@ -269,6 +270,8 @@ pub(super) struct Read {
     pub(super) hash: String,
     /// What a summary is made from, for the rules given.
     pub(super) gathered: Option<Gathered>,
+    /// What its statements cost.
+    pub(super) cost: Cost,
 }
 
 /// What a file says about its report beside the figures.
@@ -366,6 +369,7 @@ pub(super) struct Ran {
     pub(super) result: Arc<Value>,
     pub(super) hash: String,
     pub(super) gathered: Option<Gathered>,
+    pub(super) cost: Cost,
 }
 
 /// Runs the datasets of `choice` of what is `ready`, and reads what stands around them. The
@@ -396,6 +400,7 @@ pub(super) async fn read(
         contents,
         hash: ran.hash,
         gathered: ran.gathered,
+        cost: ran.cost,
     })
 }
 
@@ -435,8 +440,10 @@ pub(super) async fn read_all(mut ready: Ready<'_, RecordGate>, named: Named, run
         run.beside == Some(key.as_str()) || run.parts.iter().any(|part| part.choice.datasets.contains(key))
     };
     let asked: Vec<String> = sound.keys().into_iter().filter(wanted).collect();
-    let ran = core_reporting::noting(sound, run.given, Some(&asked), &facts, &mut session, run.rules);
+    let mut reads = Counted::new(&mut session);
+    let ran = core_reporting::noting(sound, run.given, Some(&asked), &facts, &mut reads, run.rules);
     let (ran, gathered) = ran.await.map_err(refused)?;
+    let cost = reads.cost;
     if ran.timed_out {
         return Err(Problem::TimedOut.into());
     }
@@ -526,6 +533,7 @@ pub(super) async fn read_all(mut ready: Ready<'_, RecordGate>, named: Named, run
     };
     let parts = run.parts.iter().map(of).collect();
     Ok(Ran {
+        cost,
         parts,
         result,
         hash,

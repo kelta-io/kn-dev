@@ -32,10 +32,14 @@ use crate::io::{Io, REQUEST_TIMEOUT_MS, Reply};
 use crate::json::{object, str_of};
 use crate::models::entry_form;
 use crate::models::record_actions::{self, SelectionAction};
-use crate::models::record_list::{collection_of, error_of, phase, records_of};
+use crate::models::record_list::{
+    self, collection_of, error_of, limit_of, phase, records_of, views_on,
+};
+use crate::models::{record_list_views, report_page};
+use crate::report_from_list::report_from_list;
 
 /// The events this module takes.
-const EVENTS: [&str; 15] = [
+const EVENTS: [&str; 16] = [
     "select",
     "selectRange",
     "selectPage",
@@ -51,6 +55,7 @@ const EVENTS: [&str; 15] = [
     "downloadResults",
     "runForReal",
     "export",
+    "report",
 ];
 
 /// The job's create, read, cancel, results and title reads, and its poll timer: the list's block
@@ -390,6 +395,7 @@ pub(crate) fn event(
     };
     match name {
         "export" => export(controller, io, env, node, props, &collection, payload),
+        "report" => report(controller, io, env, node, props, &collection),
         "select" | "selectRange" | "selectPage" | "selectAllMatching" | "clearSelection" => {
             selection_event(controller, io, env, node, props, &collection, name, payload);
         }
@@ -1348,6 +1354,44 @@ fn export(
     }
 }
 
+// ---- Report on this list (kn-dev spec p11/07 R12, R13) ----
+
+/// Whether the list offers it: a reader who builds reports here, on a list of their own records.
+fn may_report(controller: &Controller, env: &Env<'_>, schema: &Value) -> bool {
+    report_page::builds(controller, env)
+        && !controller.preview()
+        && schema["systemCollection"] != Value::Bool(true)
+}
+
+fn report(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    collection: &str,
+) {
+    let Some(schema) = controller.schema_of(collection).cloned() else {
+        return;
+    };
+    if limit_of(props).is_some() || !may_report(controller, env, &schema) {
+        return;
+    }
+    let listed = if views_on(env, props) {
+        record_list_views::listed(controller, env, node, props)
+    } else {
+        record_list::listed(controller, io, env, node, props, &schema)
+    };
+    let Some(mut listed) = listed else {
+        return;
+    };
+    let sel = load(controller, node);
+    listed.picked = !sel.filter && !sel.ids.is_empty();
+    let types = controller.known_field_types();
+    let (definition, left_out) = report_from_list(&listed, &schema, &types, env);
+    io.report_build(definition, left_out);
+}
+
 // ---- the model ----
 
 /// The rows' `selected` and `title` (R6, R7) when the list draws a selection column.
@@ -1392,6 +1436,9 @@ pub(crate) fn extend_model(
     if may_export(env, collection) && phase(controller, node) == "ready" {
         model["export"] = export_model(controller, env, node, collection);
     }
+    if phase(controller, node) == "ready" && may_report(controller, env, schema) {
+        model["report"] = object([("label", text("blocks.list.report"))]);
+    }
     if table && drawn(controller, env, props, collection) {
         let (selection, bar) = selection_model(controller, env, node, collection, schema);
         model["selection"] = selection;
@@ -1412,7 +1459,6 @@ pub(crate) fn extend_model(
         }
         _ => {}
     }
-    let _ = text;
 }
 
 fn selection_model(

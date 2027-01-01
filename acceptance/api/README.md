@@ -121,6 +121,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/reports/files.spec.ts` | `core.reports.files`, `analytics.reports` |
 | `tests/reports/schedules.spec.ts` | `core.reports.schedules`, `core.reports.alerts` |
 | `tests/reports/copies.spec.ts` | `core.reports.copies` |
+| `tests/reports/places.spec.ts` | `core.reports.embedded`, `core.reports.setup` |
 | `tests/views/agent-views.spec.ts` | `mcp.view-app` |
 | `tests/export.spec.ts` | `dataops.data-export` |
 | `tests/record-entries/entries.spec.ts` | `files.notes`, `shell.activity-timeline` |
@@ -762,6 +763,7 @@ rules. Kelta Next only; written with the spec, before the slice is built.
 | `tests/reports/versions.spec.ts` | Playwright `request` spec: `› P11.04 report versions` (`forSlice('p11/04')`, 4 cases; `MEMBER_TOKEN` for one) | [p11/04](../../specs/p11/04-builder.md) R2, R6, R7, R8 (a caller that is not the person is kn-core's `authz_it::report_ai`) |
 | `tests/reports/files.spec.ts` | Playwright `request` spec: `› P11.05 report files` (`forSlice('p11/05')`, 7 cases; `MEMBER_TOKEN` for some, `PLATFORM_TOKEN` and the stand-in model for the summary) | [p11/05](../../specs/p11/05-paper-and-files.md) R8, R12–R19, R30 (the connected app and a deleted file are kn-core's `authz_it::reports::files`) |
 | `tests/reports/schedules.spec.ts` | Playwright `request` spec: `› P11.06 report schedules` (`forSlice('p11/06')`, 6 cases; `MEMBER_TOKEN`) | [p11/06](../../specs/p11/06-delivery.md) R1–R3, R6, R7, R13, R28, R29, R32 (the clock, a budget and a failure are kn-core's `authz_it::reports::schedules`) |
+| `tests/reports/places.spec.ts` | Playwright `request` spec: `› P11.07 reports in other places` (`forSlice('p11/07')`, 6 cases; `MEMBER_TOKEN`) | [p11/07](../../specs/p11/07-everywhere.md) R2, R5, R7, R22, R25, R26 |
 | `tests/reports/copies.spec.ts` | Playwright `request` spec: `› P11.06 copies of a report` (`forSlice('p11/06')`, 4 cases; `MEMBER_TOKEN`, whom it moves to a profile of its own and back) | p11/06 R21–R25 |
 | `tests/views/agent-views.spec.ts` | Playwright `request` spec: `› P8.10 agent views` (one user collection and `acc.<prefix>-…` views) | R1, R2, R6, R7, R8, R18's API case, K4, K5 (the delegated cases are `platform-modules`' `mcp-saved-views.spec.ts`; R4, R5 are kn-core's `authz_it::agent_views`) |
 | `tests/export.spec.ts` | Playwright `request` spec: `› P8.26 export` (`forSlice('p8/26')`, 4 cases; written, not yet run on a stack) | R20–R23, R25 (CSV and JSON, Accept, parameters, formula cells, the cap, the audit event) |

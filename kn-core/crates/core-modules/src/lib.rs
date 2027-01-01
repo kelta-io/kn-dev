@@ -45,6 +45,7 @@ pub mod metrics;
 pub mod module_settings;
 pub mod native;
 pub mod package;
+pub mod package_reports;
 pub mod plan;
 pub mod ports;
 pub mod principals;

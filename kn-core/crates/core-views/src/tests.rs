@@ -4,7 +4,7 @@ use core_formula::ValueType;
 use serde_json::{Value, json};
 
 use crate::{
-    Area, Catalog, CollectionField, Descriptor, Diagnostic, Input, Limits, Metric, ModuleRoute, Severity,
+    Area, Catalog, CollectionField, Descriptor, Diagnostic, Input, Limits, Metric, ModuleRoute, Reported, Severity,
     is_record_page, metric_sources, module_route_sources, record_collections, validate,
 };
 
@@ -48,6 +48,18 @@ impl Catalog for Fixture {
     fn metric(&self, name: &str) -> Option<Metric> {
         (name == "open-tickets").then(|| Metric {
             dimensions: Some(vec!["status".to_owned(), "team".to_owned()]),
+        })
+    }
+    /// One report, `revenue`, with the parameter `region` (kn-dev spec p11/07 R2).
+    fn report(&self, name: &str) -> Option<Reported> {
+        let parameters: &[&str] = match name {
+            "revenue" => &["region"],
+            // The corpus's own.
+            "sales" => &["period", "account"],
+            _ => return None,
+        };
+        Some(Reported {
+            parameters: Some(parameters.iter().map(|&each| each.to_owned()).collect()),
         })
     }
     /// `collections.name`, and the corpus's `tickets` (kn-dev spec p2/43 R11).
@@ -2986,4 +2998,57 @@ fn list_paths_are_checked() {
             );
         }
     }
+}
+
+/// Kn-dev spec p11/07 R1, R2: a page names a report of the workspace and parameters it has, and no
+/// report puts one on its own page.
+#[test]
+fn a_report_on_a_page_is_checked() {
+    let mut catalog = paths_fixture();
+    let descriptor = json!({
+        "key": "kn.report", "version": "1.0.0", "category": "data", "placements": ["view"],
+        "renderers": ["web"], "surface": "runtime", "slots": [], "events": [],
+        "propsSchema": {"type": "object", "required": ["report"], "additionalProperties": false, "properties": {
+            "report": {"type": "string", "minLength": 1, "maxLength": 100},
+            "parameters": {"type": "object", "additionalProperties": {"x-kn-bindable": true}}
+        }}
+    });
+    catalog
+        .components
+        .insert("kn.report".to_owned(), Descriptor::from_record(&descriptor).unwrap());
+    let said = |props: Value, published: bool, own: bool| {
+        let definition = page(node("r", "kn.report", props, json!({})));
+        let report = run_layout(&definition, &catalog, published, Area::App, Limits::default(), &[], own);
+        let found = report.diagnostics.into_iter();
+        found
+            .map(|item| format!("{:?} {} {}", item.severity, item.code, item.pointer))
+            .collect::<Vec<_>>()
+    };
+    let none = Vec::<String>::new();
+    assert_eq!(
+        said(
+            json!({"report": "revenue", "parameters": {"region": "north"}}),
+            true,
+            false
+        ),
+        none
+    );
+    let gone = "VIEW_SOURCE_UNRESOLVED /nodes/0/props/report";
+    assert_eq!(
+        said(json!({"report": "mine"}), false, false),
+        [format!("Warning {gone}")]
+    );
+    assert_eq!(said(json!({"report": "mine"}), true, false), [format!("Error {gone}")]);
+    assert_eq!(
+        said(json!({"report": "revenue", "parameters": {"a/b": 1}}), false, false),
+        ["Error VIEW_PROP_INVALID /nodes/0/props/parameters/a~1b"]
+    );
+    assert!(
+        said(json!({"report": {"$route": "x"}}), true, false)
+            .contains(&"Error VIEW_PROP_INVALID /nodes/0/props/report".to_owned())
+    );
+    assert_eq!(
+        said(json!({"report": "revenue"}), true, true),
+        ["Error VIEW_COMPONENT_PLACEMENT /nodes/0/type"]
+    );
 }

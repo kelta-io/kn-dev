@@ -97,10 +97,13 @@ enum ReportTarget {
     Draft(String),
     /// `{page, id | definition, parameters?}`: a page the host was given (R7).
     Given(Value),
+    /// A saved report on another page (kn-dev spec p11/07 R1): `{id, parameters, blocks?,
+    /// compact?, inputs?, maxAgeSeconds?}`.
+    Embed(Value),
 }
 
 impl ReportTarget {
-    /// `{id}`, `{draft}` or `{given}`.
+    /// `{id}`, `{draft}`, `{embed}` or `{given}`.
     fn of(target: &Value) -> Option<Self> {
         let named = |name: &str| {
             str_of(target, name)
@@ -112,6 +115,12 @@ impl ReportTarget {
         }
         if let Some(draft) = named("draft") {
             return Some(Self::Draft(draft));
+        }
+        if let Some(embed) = target
+            .get("embed")
+            .filter(|embed| str_of(embed, "id").is_some_and(|id| !id.is_empty()))
+        {
+            return Some(Self::Embed(embed.clone()));
         }
         target
             .get("given")
@@ -861,8 +870,15 @@ impl UiCore {
     fn read_report_page(&mut self, index: usize) {
         let session = &mut self.sessions[index];
         let path = match &session.report_page {
-            Some(ReportTarget::Saved(id)) => crate::models::report_page::report_path(id),
+            Some(ReportTarget::Saved(id)) => {
+                // What a report takes may be changed from its own page (kn-dev spec p11/07 R7).
+                self.io.kept_reports.clear();
+                crate::models::report_page::report_path(id)
+            }
             Some(ReportTarget::Draft(id)) => crate::models::report_draft::draft_path(id),
+            Some(ReportTarget::Embed(embed)) => {
+                crate::models::report_page::report_path(str_of(embed, "id").unwrap_or_default())
+            }
             Some(ReportTarget::Given(given)) => {
                 let given = given.clone();
                 self.open_report(index, |catalog, env| {
@@ -1006,6 +1022,38 @@ impl UiCore {
         opened
     }
 
+    /// Sends the runs of reports on other pages, [`AT_ONCE`] at a time over every session, the one
+    /// that waited longest first (kn-dev spec p11/07 R4). A closed session holds no place. True
+    /// when it sent one.
+    fn embeds_sent(&mut self) -> bool {
+        use crate::models::report_block::{AT_ONCE, running, send, turn};
+        let controllers = || self.sessions.iter().filter_map(|it| it.controller.as_ref());
+        if controllers().filter(|it| running(it)).count() >= AT_ONCE {
+            return false;
+        }
+        let next = controllers()
+            .filter_map(|it| Some((turn(it)?, it.id)))
+            .min();
+        let Some((_, id)) = next else {
+            return false;
+        };
+        let shared = Shared {
+            catalog: &self.catalog,
+            manifest: &self.manifest,
+            context: &self.context,
+            time_zone: &self.time_zone,
+            week_start: self.week_start,
+            now: &self.now,
+            locale: &*self.locale,
+            cells: &self.cells,
+        };
+        if let Some(controller) = controller_of(&mut self.sessions, id) {
+            let held = controller.held();
+            send(controller, &mut self.io, &shared.env_for(&held));
+        }
+        true
+    }
+
     /// A `recordPage` target's read (ops/ui-ledger R23): `GET /api/collection-definitions/{name}`
     /// with its guard timer, as any read.
     fn read_record_page(&mut self, index: usize) {
@@ -1058,10 +1106,15 @@ impl UiCore {
                 self.open_draft(index, &resource);
                 return;
             }
-            self.sessions[index].phase = if reply.error_status() == Some(404) {
-                Phase::NotFound
-            } else {
-                Phase::Error
+            // On another page a report the reader may not open is one that is not there.
+            let embedded = matches!(
+                self.sessions[index].report_page,
+                Some(ReportTarget::Embed(_))
+            );
+            self.sessions[index].phase = match reply.error_status() {
+                Some(404) => Phase::NotFound,
+                Some(403) if embedded => Phase::NotFound,
+                _ => Phase::Error,
             };
             return;
         };
@@ -1069,6 +1122,13 @@ impl UiCore {
         match &self.sessions[index].report_page {
             Some(ReportTarget::Draft(_)) => {
                 self.open_draft(index, resource);
+                return;
+            }
+            Some(ReportTarget::Embed(embed)) => {
+                let embed = embed.clone();
+                self.open_report(index, |catalog, env| {
+                    crate::report::embedded(resource, &embed, catalog, env)
+                });
                 return;
             }
             Some(_) => {
@@ -1822,6 +1882,7 @@ impl UiCore {
             self.halt(index, false);
         }
         self.sessions.clear();
+        self.io.kept_reports.clear();
         self.io.push(object([("kind", Value::from("signedOut"))]));
     }
 
@@ -2221,7 +2282,7 @@ impl UiCore {
     fn settle(&mut self) {
         for _ in 0..200 {
             self.settle_jobs();
-            if self.drafts_ended() {
+            if self.drafts_ended() || self.embeds_sent() {
                 continue;
             }
             let refused = std::mem::take(&mut self.io.refused);

@@ -182,6 +182,7 @@ export const subscriptionOf = (id: string, change: Partial<Subscription['attribu
     attributes: {
       reportTitle: 'Stock by venue',
       senderName: 'Ben Ortiz',
+      flow: null,
       cron: '0 7 1 * *',
       timeZone: 'UTC',
       conditional: false,

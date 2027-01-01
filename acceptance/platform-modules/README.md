@@ -41,6 +41,7 @@ gate's `cases:` count changes. `../gate/env.sh kn-platform-modules` gives every 
 | `tests/mcp-config.spec.ts` | [p5/15](../../specs/p5/15-mcp-config-tools.md) §6: kn-mcp's configuration tools as the caller: config types and items, plan and apply, the delegated engine's refusals and approvals, tenant isolation, export, seed records and the configuration docs (22 cases); and `› P8.09 metrics through the config tools` ([p8/09](../../specs/p8/09-metrics.md) R5, `forSlice('p8/09')`): `plan_config` shows `METRIC_INVALID` with pointers (1 case) |
 | `tests/cli.spec.ts` | [p5/19](../../specs/p5/19-kn-cli-foundation.md) §6: sign-in, profiles, the credential store, refresh, sign-out, the `api` command, the served binaries and self-update (32 cases) |
 | `tests/cli-commands.spec.ts` | [p5/21](../../specs/p5/21-cli-records-flows-admin.md) §6: the record commands generated from collection definitions, flow runs, tokens, users, quotas, audit, platform commands and the shared refusals (21 cases) |
+| `tests/cli-reports.spec.ts` | [p11/07](../../specs/p11/07-everywhere.md) §6: `kelta reports list`, `run`, `export` and `check` through the served binary, and the exit codes (2 cases) |
 | `tests/config-items.spec.ts` | [p5/20](../../specs/p5/20-cli-config-commands.md) §6: the plan/apply engine's items form and merge deletes (17 cases) |
 | `tests/cli-config.spec.ts` | [p5/20](../../specs/p5/20-cli-config-commands.md) §6: `kelta config <type> list\|get\|schema\|apply\|delete` through the served binary (15 cases) |
 | `tests/cli-agent.spec.ts` | [p5/22](../../specs/p5/22-cli-agent-ergonomics.md) §6: `manifest`, `docs`, `mcp serve`, `mcp install` and `sdk types` through the served binary (20 cases); and [p8/41](../../specs/p8/41-mcp-small-tool-list.md) R29's `mcp serve --admin` (1 case) |
@@ -270,6 +271,7 @@ reads this table as `kn-dev:acceptance/platform-modules/<test>`.
 | `tests/cli-approve.spec.ts` | `mcp.operation-plans` |
 | `tests/mcp-config.spec.ts` | `mcp.admin-schema-tools`, `mcp.admin-ui-tools`, `mcp.admin-flow-tools`, `mcp.admin-package-tools` |
 | `tests/cli-commands.spec.ts` | `cli.record-commands`, `cli.flow-commands`, `cli.admin-commands` |
+| `tests/cli-reports.spec.ts` | `cli.reports` |
 | `tests/config-items.spec.ts` | `cli.schema-commands`, `cli.ui-commands` |
 | `tests/cli-config.spec.ts` | `cli.schema-commands`, `cli.ui-commands` |
 | `tests/cli-agent.spec.ts` | `cli.agent-ergonomics` |

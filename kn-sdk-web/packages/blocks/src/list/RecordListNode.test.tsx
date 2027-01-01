@@ -216,4 +216,10 @@ describe('RecordListNode', () => {
     expect(screen.queryByRole('grid')).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
+
+  it('offers a report of the list where the core does', async () => {
+    const dispatch = draw(model({ report: { label: 'Report on this list' } } as Partial<RenderModelRecordList>));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Report on this list' }));
+    expect(dispatch).toHaveBeenLastCalledWith('report');
+  });
 });

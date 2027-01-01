@@ -641,9 +641,11 @@ details! {
         domains: Vec<String>,
         records: bool,
     }
-    /// `report.copy-sent` (kn-dev spec p11/06 R24): one run of a copy.
+    /// `report.copy-sent` (kn-dev spec p11/06 R24): one run of a copy, a schedule's or a flow's
+    /// (kn-dev spec p11/07 R17).
     "report.copy-sent" => ReportCopySent {
-        schedule: Uuid,
+        schedule: Option<Uuid>,
+        flow: Option<String>,
         run: Uuid,
         people: u64,
         addresses: u64,

@@ -48,6 +48,8 @@ export const shellMessages = {
   'shell.palette.source.pages': 'Pages',
   'shell.palette.source.menu': 'Menu',
   'shell.palette.source.favorites': 'Favorites',
+  'shell.palette.reports': 'Reports',
+  'shell.palette.reportsFailed': 'Reports could not be searched.',
   'shell.palette.searchFailed': 'Records could not be searched. Try again.',
   'shell.palette.allResults': 'All results for “{text}”',
   'shell.search.title': 'Search',

@@ -1441,6 +1441,39 @@
       ]
     ]
   ],
+  "keys/kn.home-reports.json": [
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
+    [],
+    [
+      [
+        "/api/gates",
+        [
+          [
+            "filter[name][eq]",
+            "x"
+          ],
+          [
+            "page[number]",
+            "1"
+          ],
+          [
+            "page[size]",
+            "20"
+          ],
+          [
+            "fields[gates]",
+            "name"
+          ]
+        ]
+      ]
+    ]
+  ],
   "keys/kn.html-document.json": [
     [],
     [
@@ -2269,6 +2302,39 @@
       ]
     ]
   ],
+  "keys/kn.record-reports.json": [
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
+    [],
+    [
+      [
+        "/api/gates",
+        [
+          [
+            "filter[name][eq]",
+            "x"
+          ],
+          [
+            "page[number]",
+            "1"
+          ],
+          [
+            "page[size]",
+            "20"
+          ],
+          [
+            "fields[gates]",
+            "name"
+          ]
+        ]
+      ]
+    ]
+  ],
   "keys/kn.record-section.json": [
     [],
     [
@@ -2402,6 +2468,39 @@
     ]
   ],
   "keys/kn.report-page.json": [
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
+    [],
+    [
+      [
+        "/api/gates",
+        [
+          [
+            "filter[name][eq]",
+            "x"
+          ],
+          [
+            "page[number]",
+            "1"
+          ],
+          [
+            "page[size]",
+            "20"
+          ],
+          [
+            "fields[gates]",
+            "name"
+          ]
+        ]
+      ]
+    ]
+  ],
+  "keys/kn.report.json": [
     [],
     [
       [
@@ -3890,6 +3989,95 @@
           [
             "page[size]",
             "2"
+          ]
+        ]
+      ]
+    ],
+    [],
+    []
+  ],
+  "models/kn.home-reports.json": [
+    [
+      [
+        "/api/me/setting-values",
+        [
+          [
+            "filter[key]",
+            "ui.home.reports"
+          ]
+        ]
+      ]
+    ],
+    [
+      [
+        "/api/reports",
+        [
+          [
+            "filter[id][in]",
+            "rpt1,gone,b"
+          ],
+          [
+            "fields[reports]",
+            "displayName"
+          ],
+          [
+            "page[size]",
+            "3"
+          ]
+        ]
+      ]
+    ],
+    [],
+    [
+      [
+        "/api/me/setting-values",
+        [
+          [
+            "filter[key]",
+            "ui.home.reports"
+          ]
+        ]
+      ]
+    ],
+    [],
+    [],
+    [],
+    [
+      [
+        "/api/reports",
+        [
+          [
+            "sort",
+            "displayName"
+          ],
+          [
+            "page[size]",
+            "50"
+          ]
+        ]
+      ]
+    ],
+    [],
+    [
+      [
+        "/api/me/setting-values",
+        [
+          [
+            "filter[key]",
+            "ui.home.reports"
+          ]
+        ]
+      ]
+    ],
+    [],
+    [],
+    [
+      [
+        "/api/me/setting-values",
+        [
+          [
+            "filter[key]",
+            "ui.home.reports"
           ]
         ]
       ]
@@ -7802,6 +7990,49 @@
       ]
     ]
   ],
+  "models/kn.record-list.report.json": [
+    [
+      [
+        "/api/collection-definitions/deals",
+        []
+      ],
+      [
+        "/api/field-types",
+        [
+          [
+            "sort",
+            "key"
+          ]
+        ]
+      ]
+    ],
+    [],
+    [
+      [
+        "/api/deals",
+        [
+          [
+            "page[number]",
+            "1"
+          ]
+        ]
+      ]
+    ],
+    [],
+    [
+      [
+        "/api/deals",
+        [
+          [
+            "page[number]",
+            "1"
+          ]
+        ]
+      ]
+    ],
+    [],
+    []
+  ],
   "models/kn.record-list.route-query.json": [
     [
       [
@@ -9199,6 +9430,68 @@
     ],
     []
   ],
+  "models/kn.record-reports.json": [
+    [
+      [
+        "/api/collection-definitions/items",
+        []
+      ]
+    ],
+    [
+      [
+        "/api/field-types",
+        [
+          [
+            "sort",
+            "key"
+          ]
+        ]
+      ]
+    ],
+    [
+      [
+        "/api/items/r1",
+        []
+      ]
+    ],
+    [
+      [
+        "/api/me/setting-values",
+        [
+          [
+            "filter[key]",
+            "ui.recent"
+          ]
+        ]
+      ],
+      [
+        "/api/reports",
+        [
+          [
+            "filter[forCollection]",
+            "items"
+          ],
+          [
+            "sort",
+            "displayName"
+          ],
+          [
+            "page[size]",
+            "200"
+          ]
+        ]
+      ]
+    ],
+    [],
+    [
+      [
+        "/api/report-options",
+        []
+      ]
+    ],
+    [],
+    []
+  ],
   "models/kn.related-list.edit.json": [
     [],
     [
@@ -10082,6 +10375,16 @@
     [],
     []
   ],
+  "models/kn.report-page.card.json": [
+    [
+      [
+        "/api/reports/rpt1",
+        []
+      ]
+    ],
+    [],
+    []
+  ],
   "models/kn.report-page.compact.json": [
     [
       [
@@ -10191,6 +10494,18 @@
     [
       [
         "/api/report-drafts/d1",
+        []
+      ]
+    ],
+    [],
+    [],
+    [],
+    []
+  ],
+  "models/kn.report-page.embed.json": [
+    [
+      [
+        "/api/reports/rpt1",
         []
       ]
     ],
@@ -10443,6 +10758,32 @@
     [],
     [],
     [],
+    []
+  ],
+  "models/kn.report.json": [
+    [
+      [
+        "/api/reports",
+        [
+          [
+            "filter[name][in]",
+            "costs,gone,sales"
+          ],
+          [
+            "filter[ownerId][isnull]",
+            "true"
+          ],
+          [
+            "fields[reports]",
+            "name,displayName"
+          ],
+          [
+            "page[size]",
+            "3"
+          ]
+        ]
+      ]
+    ],
     []
   ],
   "models/kn.scan-input.json": [

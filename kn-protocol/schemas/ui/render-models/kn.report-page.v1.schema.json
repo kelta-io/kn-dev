@@ -79,6 +79,7 @@
               "delete",
               "edit",
               "schedule",
+              "addToHome",
               "stopGetting"
             ]
           },
@@ -280,6 +281,9 @@
         }
       ],
       "description": "The conversation of a draft report; `null` on a saved one."
+    },
+    "embed": {
+      "$ref": "#/$defs/embed"
     }
   },
   "$defs": {
@@ -1616,6 +1620,69 @@
               }
             }
           }
+        }
+      }
+    },
+    "embed": {
+      "type": "object",
+      "description": "A report on another page (kn-dev spec p11/07 R1, R3): draw no head and no menu, only the notices, the inputs there are, the blocks, and a line under them.",
+      "required": [
+        "status",
+        "updated",
+        "lines",
+        "open"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "loading",
+            "ready",
+            "failed"
+          ],
+          "description": "`failed`: no figures; a notice says so, with Try again."
+        },
+        "updated": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "When what is shown was built."
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What was hidden or left out, each once."
+        },
+        "open": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "label",
+                "name",
+                "link"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The link's accessible name."
+                },
+                "link": {
+                  "$ref": "#/$defs/link"
+                }
+              }
+            }
+          ]
         }
       }
     }

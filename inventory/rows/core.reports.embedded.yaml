@@ -1,0 +1,18 @@
+id: core.reports.embedded
+name: "A report on a record, on Home and on any page"
+area: core
+decision: change
+decisionSource: reviewed
+why: "Kelta Next only: figures are read where the work is, each reader with their own (Craig, 2026-12-30; specs/p11/07-everywhere.md)"
+target: { repo: kn-core, phase: 11 }
+status: complete
+owns: []
+docs:
+  - "kn-dev:kn-core/docs/runbooks/reports.md"
+  - "kn-dev:kn-ui-core/CLAUDE.md"
+tests:
+  - "kn-dev:acceptance/api/tests/reports/places.spec.ts"
+  - "kn-dev:acceptance/ui-runtime/tests/report-places.spec.ts"
+  - "kn-dev:acceptance/ui-runtime/tests/workspace-home.spec.ts"
+notes: |
+  built: slice p11/07 (security slice): `kn.report` (a report, one block of it, or its figures), the Reports tab of a record page, `kn.home-reports`, a report from a list, a value saved as a metric, reports in the search dialog, the same on iPhone, iPad and Mac; `maxAgeSeconds` on `report-runs` and `reports.reuse.max-seconds`, one person's own figures for a few minutes.

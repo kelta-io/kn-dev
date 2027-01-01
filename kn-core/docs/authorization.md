@@ -886,6 +886,22 @@ editable}`. `reports` is the first. No code names `reports` to decide access.
     `reports.copies.allowed-domains` at each message.
   - No seeded profile holds `SEND_REPORT_COPIES`. `MANAGE_REPORTS` stops any schedule
     (`/api/admin/report-schedule-registrations`) and can neither start nor read one.
+- **A figure from a few minutes ago** (kn-dev spec p11/07 R5, `reports/reuse.rs`): only for the person it was made
+  for, and only while the fingerprint of their access is the one worked out now, in the snapshot of the request. The
+  key (values, day, zone, language, limits) says that it is the same question and decides nothing about access. For
+  one who acts for the person nothing is kept and nothing is reused. An erasure counts up `report_result_epoch`, so a
+  run that read before it keeps nothing.
+- **Reports in flows** (p11/07 R15–R18, `reports/report_tools.rs`, `reports/schedules/flow_sends.rs`): both tools act
+  as the run's person at its node, over workspace reports, and need flow access `read` on every collection whose fields
+  the report reads. `report.run`'s figures stay in the flow's run for whoever may read that. `report.send` tells the
+  flow the run's id and nothing else, now or later. A run someone started through an assistant or app sends nothing.
+  A copy needs `SEND_REPORT_COPIES` of the run's person and a flow that names them as `runAs`: saving such a flow already
+  takes a superset of their access (`run_as`), so nobody mails another person's figures by starting a flow.
+- **Reports in packages** (p11/07 R19, `reports/packaged.rs`): written with no owner, as the person who installs, who
+  needs `PUBLISH_REPORTS`, to remove one too. A definition is checked as them. A dotted name is written by that
+  module's own install alone (`reports/rules.rs`).
+- **`GET /api/admin/report-usage`** (`MANAGE_REPORTS`, the root): runs, failures and times by report. Never who ran
+  it or with which values, and no count of people below three.
 - **`GET /api/admin/report-registrations`** (`MANAGE_REPORTS`, the root) says that every report exists,
   with its name and owner and no content. `GET /api/report-grantees` (`SHARE_REPORTS`) finds active
   people, profiles and nodes by name; below the root only people in the directory of the caller's

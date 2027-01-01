@@ -34,6 +34,7 @@ core.platform-credentials administration
 core.profiles administration
 core.quotas administration
 core.recovery userInterface
+core.reporting administration
 core.resources dataModel
 core.routes userInterface
 core.sandboxes environments

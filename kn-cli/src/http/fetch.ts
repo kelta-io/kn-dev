@@ -7,6 +7,8 @@ import { CliError } from '../errors.ts';
 import type { Runtime } from '../runtime.ts';
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
+/** The most a download may take, however steadily it arrives. */
+export const DOWNLOAD_TIMEOUT_MS = 600_000;
 
 /** The request was sent and its answer did not arrive (timeout, dropped connection). */
 export class LostAnswer extends Error {
@@ -27,6 +29,14 @@ export interface SendOptions {
   timeoutMs?: number;
   /** Aborts the exchange early (a cancelled MCP request, kn-dev spec p5/22 C9): a `LostAnswer`. */
   signal?: AbortSignal;
+}
+
+function refuseRedirect(url: URL | string, status: number): void {
+  if (status < 300 || status >= 400) return;
+  throw new CliError(
+    'REDIRECT_REFUSED',
+    `${new URL(url.toString()).origin} answered a redirect (${status}); redirects are not followed`,
+  );
 }
 
 /**
@@ -54,12 +64,7 @@ export async function exchange(rt: Pick<Runtime, 'fetch'>, url: URL | string, op
     } catch (error) {
       throw new LostAnswer(error instanceof Error ? error.message : String(error));
     }
-    if (response.status >= 300 && response.status < 400) {
-      throw new CliError(
-        'REDIRECT_REFUSED',
-        `${new URL(url.toString()).origin} answered a redirect (${response.status}); redirects are not followed`,
-      );
-    }
+    refuseRedirect(url, response.status);
     const decoded = (): string => new TextDecoder().decode(body);
     return { status: response.status, headers: response.headers, body, text: decoded };
   } finally {
@@ -68,16 +73,92 @@ export async function exchange(rt: Pick<Runtime, 'fetch'>, url: URL | string, op
   }
 }
 
-/** `exchange`, with a lost answer reported as `NETWORK_ERROR`. */
-export async function request(rt: Pick<Runtime, 'fetch'>, url: URL | string, options: SendOptions): Promise<Exchange> {
+/**
+ * Sends one request and hands a `2xx` body to `write` as it arrives, so a file is never held whole
+ * (kn-dev spec p11/07 R21); the returned body is then empty. Any other answer is read whole, as
+ * `exchange` does, and `write` is not called. `timeoutMs` bounds the wait for the answer and for
+ * each next piece, `DOWNLOAD_TIMEOUT_MS` the whole. What `write` throws is thrown as it is.
+ */
+export async function download(
+  rt: Pick<Runtime, 'fetch'>,
+  url: URL | string,
+  options: SendOptions,
+  write: (chunk: Uint8Array) => void,
+): Promise<Exchange> {
+  const controller = new AbortController();
+  // A body that has started to arrive need not notice the abort: every wait races it.
+  const aborted = new Promise<never>((_, reject) => {
+    controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
+  });
+  aborted.catch(() => {});
+  const stop = (why: string) => (): void => controller.abort(new LostAnswer(why));
+  const onAbort = stop('the download was stopped');
+  const idleMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const whole = setTimeout(stop('the download took too long'), DOWNLOAD_TIMEOUT_MS);
+  const next = async <T>(wait: Promise<T>): Promise<T> => {
+    const idle = setTimeout(stop('the answer stopped arriving'), idleMs);
+    try {
+      return await Promise.race([wait, aborted]);
+    } catch (error) {
+      if (error instanceof LostAnswer) throw error;
+      throw new LostAnswer(error instanceof Error ? error.message : String(error));
+    } finally {
+      clearTimeout(idle);
+    }
+  };
+  if (options.signal?.aborted === true) onAbort();
+  options.signal?.addEventListener('abort', onAbort, { once: true });
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let done = false;
   try {
-    return await exchange(rt, url, options);
+    const response = await next(
+      rt.fetch(url.toString(), {
+        method: options.method,
+        headers: options.headers ?? {},
+        ...(options.body === undefined ? {} : { body: options.body }),
+        redirect: 'manual',
+        signal: controller.signal,
+      }),
+    );
+    refuseRedirect(url, response.status);
+    let body: Uint8Array = new Uint8Array();
+    if (!response.ok) body = new Uint8Array(await next(response.arrayBuffer()));
+    else {
+      reader = response.body?.getReader();
+      while (reader !== undefined) {
+        const piece = await next(reader.read());
+        if (piece.done) break;
+        write(piece.value);
+      }
+    }
+    done = true;
+    return { status: response.status, headers: response.headers, body, text: () => new TextDecoder().decode(body) };
+  } finally {
+    clearTimeout(whole);
+    options.signal?.removeEventListener('abort', onAbort);
+    if (!done) {
+      // The connection is closed, not read to its end.
+      reader?.cancel().catch(() => {});
+      controller.abort();
+    }
+  }
+}
+
+/** `send`, with a lost answer reported as `NETWORK_ERROR`. */
+export async function reported(url: URL | string, send: () => Promise<Exchange>): Promise<Exchange> {
+  try {
+    return await send();
   } catch (error) {
     if (error instanceof LostAnswer) {
       throw new CliError('NETWORK_ERROR', `${new URL(url.toString()).origin}: ${error.message}`);
     }
     throw error;
   }
+}
+
+/** `exchange`, with a lost answer reported as `NETWORK_ERROR`. */
+export async function request(rt: Pick<Runtime, 'fetch'>, url: URL | string, options: SendOptions): Promise<Exchange> {
+  return reported(url, () => exchange(rt, url, options));
 }
 
 /** Parses an answer as JSON, or fails `INVALID_RESPONSE`. */

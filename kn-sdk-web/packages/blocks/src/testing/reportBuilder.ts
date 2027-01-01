@@ -310,6 +310,7 @@ export function fakePort(change: Partial<BuilderPort> = {}): BuilderPort {
     mayAsk: async () => true,
     ask: async (question) => ({ id: 'rpd_1', status: 'running', question }),
     stop: async () => undefined,
+    createMetric: async () => undefined,
     draft: async (id) => ({ id, status: 'completed', question: 'By month', title: 'By month', definition: START }),
     ...change,
   };

@@ -11559,6 +11559,88 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Moves through the cards, their menus and Add a report.",
+                "keys": "Tab"
+              },
+              {
+                "action": "Closes the open menu or list.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "A labelled section; each card is a region named by its report. After a move the focus stays on the card, and its new place is said politely.",
+            "pattern": "list"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "HomeReports"
+          },
+          "description": "The reports a person put on their Home, each a card with its first figures and chart: the person's own `ui.home.reports` setting, so they follow the person to every device. A card can be opened, refreshed, moved and removed, and reports can be added from a searchable list.",
+          "displayName": "Your reports",
+          "events": [],
+          "icon": "layout-dashboard",
+          "key": "kn.home-reports",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "renderers": [
+            "web",
+            "apple"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "Opens the list of reports to add.",
+                "id": "kn-home-reports-add"
+              },
+              {
+                "description": "Says what a move, an add or a removal did.",
+                "id": "kn-home-reports-announce"
+              },
+              {
+                "description": "One report: data-key its key.",
+                "id": "kn-home-reports-card"
+              },
+              {
+                "description": "A card whose report the person can no longer open.",
+                "id": "kn-home-reports-gone"
+              },
+              {
+                "description": "One report of the list.",
+                "id": "kn-home-reports-item"
+              },
+              {
+                "description": "Opens a card's menu.",
+                "id": "kn-home-reports-menu"
+              },
+              {
+                "description": "One entry of that menu.",
+                "id": "kn-home-reports-menu-{key}"
+              },
+              {
+                "description": "The list of reports to add.",
+                "id": "kn-home-reports-picker"
+              },
+              {
+                "description": "Its search field.",
+                "id": "kn-home-reports-search"
+              }
+            ],
+            "root": "kn-home-reports"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "On Load images, loads the blocked remote images.",
                 "keys": "Enter, Space"
               }
@@ -18664,6 +18746,10 @@
                 "id": "publish-view-button"
               },
               {
+                "description": "With `CREATE_REPORTS`, where the host has a report builder: starts a report of this list.",
+                "id": "report-on-list"
+              },
+              {
                 "description": "A row; a click opens the detail route.",
                 "id": "row-{index}"
               },
@@ -18738,7 +18824,7 @@
             ],
             "root": "record-list"
           },
-          "version": "1.16.0"
+          "version": "1.17.0"
         },
         {
           "a11y": {
@@ -18973,6 +19059,68 @@
             "root": "kn-record-pager"
           },
           "version": "1.1.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the report's inputs and blocks, the other reports and the question.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "The report is a region named by it; the others are a labelled list of links. The tab arrives without an announcement.",
+            "pattern": "none"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "RecordReports"
+          },
+          "description": "The reports that take a record of this collection: one of them already filtered to this record, with its inputs, and the others as links. Where asking is switched on, a question about this kind of record. Shows nothing, and its tab is not there, while the reader has no such report. Must be inside a record detail.",
+          "displayName": "Record reports",
+          "events": [],
+          "icon": "file-chart-column",
+          "key": "kn.record-reports",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "renderers": [
+            "web",
+            "apple"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "One of them.",
+                "id": "kn-record-reports-link"
+              },
+              {
+                "description": "The other reports.",
+                "id": "kn-record-reports-more"
+              },
+              {
+                "description": "The question input and its note.",
+                "id": "kn-report-ask"
+              },
+              {
+                "description": "The question.",
+                "id": "kn-report-ask-input"
+              },
+              {
+                "description": "Sends the question.",
+                "id": "kn-report-ask-submit"
+              }
+            ],
+            "root": "kn-record-reports"
+          },
+          "version": "1.0.0"
         },
         {
           "a11y": {
@@ -19789,6 +19937,113 @@
             "root": "related-record"
           },
           "version": "1.1.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through its blocks, then to Open.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A region named by the report, with the name as an h2 heading. A failed run is an alert.",
+            "pattern": "region"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "Report"
+          },
+          "description": "A workspace report drawn on this page: its name, its blocks and when it was built, filtered by values the page gives it. Each reader sees only the records they may open. A reader who may not open the report, or a page without the value a parameter asks for, shows nothing.",
+          "displayName": "Report",
+          "events": [],
+          "icon": "file-chart-column",
+          "key": "kn.report",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "blocks": {
+                "description": "The ids of the nodes of the report's layout to show. Default: all of them.",
+                "items": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 30,
+                "minItems": 1,
+                "title": "Blocks",
+                "type": "array",
+                "uniqueItems": true,
+                "x-kn-order": 2
+              },
+              "compact": {
+                "default": false,
+                "description": "Only its first figures and its first chart, or the first rows of its first table.",
+                "title": "Compact",
+                "type": "boolean",
+                "x-kn-order": 3
+              },
+              "parameters": {
+                "additionalProperties": {
+                  "description": "A value.",
+                  "x-kn-bindable": true
+                },
+                "description": "The values of its parameters, by key, in the form a run takes them: a literal, or `{\"$route\": name}` for a parameter of one value. One left out keeps its default.",
+                "title": "Parameters",
+                "type": "object",
+                "x-kn-order": 1
+              },
+              "report": {
+                "description": "The name of a workspace report.",
+                "maxLength": 100,
+                "minLength": 1,
+                "title": "Report",
+                "type": "string",
+                "x-kn-order": 0,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "reports"
+                }
+              }
+            },
+            "required": [
+              "report"
+            ],
+            "type": "object"
+          },
+          "renderers": [
+            "web",
+            "apple"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "When it was built, what was hidden, and Open.",
+                "id": "kn-report-embed-line"
+              },
+              {
+                "description": "The placeholder before the report is read.",
+                "id": "kn-report-embed-loading"
+              },
+              {
+                "description": "The link to the report's own page.",
+                "id": "kn-report-embed-open"
+              },
+              {
+                "description": "A run that failed, with Try again.",
+                "id": "kn-report-notice"
+              }
+            ],
+            "root": "kn-report"
+          },
+          "version": "1.0.0"
         },
         {
           "a11y": {
@@ -20617,6 +20872,123 @@
               }
             ],
             "root": "kn-report-schedule-runs"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the boxes, the switches, the limits, Save and the period.",
+                "keys": "Tab"
+              },
+              {
+                "action": "Ticks a box or turns a switch.",
+                "keys": "Space"
+              }
+            ],
+            "notes": "Each box is named by its profile and permission; an error is tied to its control; what Save did is announced in a status region; each table scrolls in its own frame.",
+            "pattern": "form"
+          },
+          "authorPermission": "CUSTOMIZE_APPLICATION",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "A table of profiles against the five report permissions, the switches for what a model is sent, the limits with the most each may be, the outside domains of report copies, and the slowest reports of the last 7 or 30 days. Each control writes the permission row or setting value that exists, with its own permission; Save writes the changed ones one after another, keeps what was saved and shows a refusal at its control. A built-in profile's boxes are off. A part the person may not read says so in its place; the slowest reports and the links need MANAGE_REPORTS.",
+          "displayName": "Reporting",
+          "events": [],
+          "icon": "chart-column",
+          "key": "kn.reporting-setup",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "profileRoute": {
+                "description": "The route a profile's name opens, with the profile's id as its id parameter.",
+                "title": "Profile page",
+                "type": "string",
+                "x-kn-order": 0,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "reportsRoute": {
+                "description": "The route of the link to all reports.",
+                "title": "All reports",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "schedulesRoute": {
+                "description": "The route of the link to all schedules.",
+                "title": "All schedules",
+                "type": "string",
+                "x-kn-order": 2,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              }
+            },
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "authoring",
+          "testIds": {
+            "parts": [
+              {
+                "description": "Who can do what.",
+                "id": "reporting-access"
+              },
+              {
+                "description": "The profiles against the five permissions.",
+                "id": "reporting-access-table"
+              },
+              {
+                "description": "What a model is sent.",
+                "id": "reporting-ai"
+              },
+              {
+                "description": "The limits and the outside domains.",
+                "id": "reporting-limits"
+              },
+              {
+                "description": "Asks before personal data may be sent to the model.",
+                "id": "reporting-personal-dialog"
+              },
+              {
+                "description": "Writes the changed controls one after another.",
+                "id": "reporting-save"
+              },
+              {
+                "description": "The slowest reports.",
+                "id": "reporting-usage"
+              },
+              {
+                "description": "Nobody ran a report in the period.",
+                "id": "reporting-usage-empty"
+              },
+              {
+                "description": "The slowest reports, slowest first.",
+                "id": "reporting-usage-table"
+              }
+            ],
+            "root": "reporting"
           },
           "version": "1.0.0"
         },
@@ -36411,7 +36783,7 @@
         },
         {
           "audit": true,
-          "category": "record",
+          "category": "report",
           "description": "A file of a saved report was made for its person to take away (kn-dev spec p11/05 R19). The target is the report; the actor is the person. Details carry the format, the number of data sets and rows and whether rows of records were in it: never a title, a value or a chosen value.",
           "detailsSchema": {
             "additionalProperties": false,
@@ -36459,7 +36831,7 @@
         },
         {
           "audit": true,
-          "category": "record",
+          "category": "report",
           "description": "Someone confirmed a schedule that sends figures from their own access to others (kn-dev spec p11/06 R22 to R24), new or changed. The target is the report; the actor is its owner. Details count whom it names and give the domains of outside addresses: never a title, a name, an address, a value or a figure.",
           "detailsSchema": {
             "additionalProperties": false,
@@ -36523,8 +36895,8 @@
         },
         {
           "audit": true,
-          "category": "record",
-          "description": "A run began to send a copy of its owner's figures (kn-dev spec p11/06 R24). The target is the report; the actor is the owner. Details count its recipients and say whether rows of records are in a file of it: never a title, a name, an address, a value or a figure.",
+          "category": "report",
+          "description": "A run began to send a copy of its owner's figures (kn-dev spec p11/06 R24). The target is the report; the actor is the owner. Details count its recipients and say whether rows of records are in a file of it: never a title, a name, an address, a value or a figure. A flow's has no `schedule` and names the `flow` (kn-dev spec p11/07 R17).",
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
@@ -36544,6 +36916,13 @@
                 "maxItems": 200,
                 "type": "array"
               },
+              "flow": {
+                "maxLength": 100,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "people": {
                 "minimum": 0,
                 "type": "integer"
@@ -36558,12 +36937,16 @@
               },
               "schedule": {
                 "format": "uuid",
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "x-kn-internal-id": true
               }
             },
             "required": [
               "schedule",
+              "flow",
               "run",
               "people",
               "addresses",
@@ -36588,7 +36971,7 @@
         },
         {
           "audit": true,
-          "category": "record",
+          "category": "report",
           "description": "A run began whose messages take files of a report with them, for recipients who may export it (kn-dev spec p11/06 R13, R24). One entry per run, written before anyone's figures are read, so it says nothing about them. The target is the report; the actor is the schedule's owner.",
           "detailsSchema": {
             "additionalProperties": false,
@@ -36642,7 +37025,7 @@
         },
         {
           "audit": true,
-          "category": "record",
+          "category": "report",
           "description": "A schedule of a report failed so many times in a row that it was paused (kn-dev spec p11/06 R15). Only the owner's own message and copies count; nothing here tells about another person's figures. The target is the report; the account is the owner.",
           "detailsSchema": {
             "additionalProperties": false,
@@ -46172,7 +46555,7 @@
         },
         {
           "audit": true,
-          "category": "record",
+          "category": "report",
           "description": "A report was shared with a person, a profile or an org node, or a share changed (kn-dev spec p11/02 R20). The target is the reports row, with no name; details hold who and how.",
           "detailsSchema": {
             "additionalProperties": false,
@@ -46222,7 +46605,7 @@
         },
         {
           "audit": true,
-          "category": "record",
+          "category": "report",
           "description": "A share of a report was removed (kn-dev spec p11/02 R20). The target is the reports row, with no name.",
           "detailsSchema": {
             "additionalProperties": false,
@@ -46261,7 +46644,7 @@
         },
         {
           "audit": true,
-          "category": "record",
+          "category": "report",
           "description": "A report now belongs to the workspace, and everyone in it can open it (kn-dev spec p11/02 R14, R20). `removedShares` counts the shares that went.",
           "detailsSchema": {
             "additionalProperties": false,
@@ -46291,7 +46674,7 @@
         },
         {
           "audit": true,
-          "category": "record",
+          "category": "report",
           "description": "A report has a new owner (kn-dev spec p11/02 R14, R20). `from` is null for a report that belonged to the workspace.",
           "detailsSchema": {
             "additionalProperties": false,
@@ -46331,7 +46714,7 @@
         },
         {
           "audit": true,
-          "category": "record",
+          "category": "report",
           "description": "A report was deleted by someone who does not own it (kn-dev spec p11/02 R20): a workspace report by a publisher, or a person's when they were anonymized.",
           "detailsSchema": {
             "additionalProperties": false,
@@ -52183,6 +52566,25 @@
             "ref": "core.quotas"
           },
           "title": "Quotas"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Who may do what with reports, AI and limits",
+          "enabled": true,
+          "icon": "chart-column",
+          "name": "core.reporting",
+          "path": "/reporting",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 55,
+          "target": {
+            "kind": "view",
+            "ref": "core.reporting"
+          },
+          "title": "Reporting"
         },
         {
           "area": "setup",
@@ -62690,6 +63092,396 @@
           "text": "The condition cannot be checked on your figures, so a scheduled run would send nothing."
         },
         {
+          "area": "setup",
+          "key": "core.reporting.access.builtIn",
+          "locale": "en",
+          "text": "Built-in profiles cannot be changed here. Copy the profile to change what it may do: open it by its name."
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.access.copies",
+          "locale": "en",
+          "text": "Send copies"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.access.create",
+          "locale": "en",
+          "text": "Create"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.access.denied",
+          "locale": "en",
+          "text": "You may not see which profiles hold these permissions."
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.access.export",
+          "locale": "en",
+          "text": "Export"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.access.never",
+          "locale": "en",
+          "text": "Nobody can report on records or fields they cannot open, whatever is ticked here."
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.access.profile",
+          "locale": "en",
+          "text": "Profile"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.access.publish",
+          "locale": "en",
+          "text": "Publish to everyone"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.access.share",
+          "locale": "en",
+          "text": "Share with people"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.access.title",
+          "locale": "en",
+          "text": "Who can do what"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.ai.confirm",
+          "locale": "en",
+          "text": "Turn off"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.ai.confirmDescription",
+          "locale": "en",
+          "text": "Questions and summaries may then send personal and sensitive fields, and the names of people, to the model. It takes effect when you save."
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.ai.confirmTitle",
+          "locale": "en",
+          "text": "Send personal data to the model?"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.ai.drafts",
+          "locale": "en",
+          "text": "Ask for a report in words"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.ai.draftsSent",
+          "locale": "en",
+          "text": "Sends the question and the names of the fields the person may open to the model, never a record or a figure."
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.ai.keep",
+          "locale": "en",
+          "text": "Keep it on"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.ai.personal",
+          "locale": "en",
+          "text": "Leave out personal data"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.ai.personalSent",
+          "locale": "en",
+          "text": "Keeps personal and sensitive fields, and the names of people, out of what is sent to the model."
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.ai.summaries",
+          "locale": "en",
+          "text": "Summaries of reports"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.ai.summariesSent",
+          "locale": "en",
+          "text": "Sends the totals and the largest groups of a report to the model, never a record."
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.ai.title",
+          "locale": "en",
+          "text": "AI"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.allReports",
+          "locale": "en",
+          "text": "All reports"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.allSchedules",
+          "locale": "en",
+          "text": "All schedules"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.description",
+          "locale": "en",
+          "text": "Who may do what with reports, what a model is sent, and the limits."
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.domains.help",
+          "locale": "en",
+          "text": "Copies of reports may go to addresses outside the workspace only at these domains. Write one on each line, such as example.com. Leave it empty to allow none."
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.domains.invalid",
+          "locale": "en",
+          "text": "Not a domain: {domains}"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.domains.title",
+          "locale": "en",
+          "text": "Outside domains"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.domains.tooMany",
+          "locale": "en",
+          "text": "Enter at most {max} domains."
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.limits.background",
+          "locale": "en",
+          "text": "Longest background run, in seconds"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.limits.most",
+          "locale": "en",
+          "text": "At most {max}."
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.limits.pages",
+          "locale": "en",
+          "text": "Pages in a PDF"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.limits.range",
+          "locale": "en",
+          "text": "Enter a whole number from {min} to {max}."
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.limits.retention",
+          "locale": "en",
+          "text": "Days to keep past runs"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.limits.rows",
+          "locale": "en",
+          "text": "Rows in an export"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.limits.title",
+          "locale": "en",
+          "text": "Limits"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.linksDenied",
+          "locale": "en",
+          "text": "You may not see the lists of all reports and all schedules."
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.loadFailed",
+          "locale": "en",
+          "text": "This could not be read"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.locked",
+          "locale": "en",
+          "text": "You can see this but not change all of it: you do not have the permission."
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.notSaved",
+          "locale": "en",
+          "text": {
+            "one": "{count} change was not saved. See what is marked above.",
+            "other": "{count} changes were not saved. See what is marked above."
+          }
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.save",
+          "locale": "en",
+          "text": "Save"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.saveFailed",
+          "locale": "en",
+          "text": "This was not saved. Try again."
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.saved",
+          "locale": "en",
+          "text": "Saved"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.settingsDenied",
+          "locale": "en",
+          "text": "You may not see these settings."
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.title",
+          "locale": "en",
+          "text": "Reporting"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.unsaved",
+          "locale": "en",
+          "text": "Your changes to this page are not saved."
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.usage.counts",
+          "locale": "en",
+          "text": "Counts what people ran themselves, live and in the background. Messages, previews and flows are not counted."
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.usage.database",
+          "locale": "en",
+          "text": "Typical time in the database"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.usage.days",
+          "locale": "en",
+          "text": {
+            "one": "Last {count} day",
+            "other": "Last {count} days"
+          }
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.usage.denied",
+          "locale": "en",
+          "text": "You may not see how reports are used."
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.usage.empty",
+          "locale": "en",
+          "text": "Nobody ran a report in this period."
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.usage.failures",
+          "locale": "en",
+          "text": "Failures"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.usage.few",
+          "locale": "en",
+          "text": "fewer than 3"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.usage.longest",
+          "locale": "en",
+          "text": "Longest time"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.usage.median",
+          "locale": "en",
+          "text": "Typical time"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.usage.month",
+          "locale": "en",
+          "text": "Slowest in the last 30 days"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.usage.owner",
+          "locale": "en",
+          "text": "Owner"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.usage.people",
+          "locale": "en",
+          "text": "People"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.usage.period",
+          "locale": "en",
+          "text": "Period"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.usage.report",
+          "locale": "en",
+          "text": "Report"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.usage.rowsRead",
+          "locale": "en",
+          "text": "Typical rows read"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.usage.runs",
+          "locale": "en",
+          "text": "Runs"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.usage.unknown",
+          "locale": "en",
+          "text": "Not known"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.usage.week",
+          "locale": "en",
+          "text": "Slowest this week"
+        },
+        {
+          "area": "setup",
+          "key": "core.reporting.usage.workspace",
+          "locale": "en",
+          "text": "Everyone"
+        },
+        {
           "area": "app",
           "key": "core.reports.library.all",
           "locale": "en",
@@ -71674,6 +72466,11 @@
                           "value": "platform"
                         },
                         {
+                          "filterValue": "report",
+                          "label": "report",
+                          "value": "report"
+                        },
+                        {
                           "filterValue": "audit",
                           "label": "audit",
                           "value": "audit"
@@ -72976,6 +73773,36 @@
           "description": "What the search index holds for each collection, and reindexing.",
           "displayName": "Search settings",
           "name": "core.search-settings",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "reporting",
+                "kind": "component",
+                "props": {
+                  "profileRoute": "core.profiles.detail",
+                  "reportsRoute": "core.app.reports",
+                  "schedulesRoute": "core.app.report-schedules"
+                },
+                "slots": {},
+                "type": "kn.reporting-setup"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Who may do what with reports, what a model is sent, the limits and the slowest reports (kn-dev spec p11/07 R24, R25).",
+          "displayName": "Reporting",
+          "name": "core.reporting",
           "published": true,
           "systemView": true
         },
@@ -79826,6 +80653,15 @@
                       },
                       "slots": {},
                       "type": "kn.page-header"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "home-reports",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {},
+                      "type": "kn.home-reports"
                     },
                     {
                       "componentVersion": "1.13.0",
@@ -90675,6 +91511,300 @@
           "timeoutSeconds": 30
         },
         {
+          "category": "reports",
+          "description": "Runs a report of the workspace as the run's user, in their time zone, and answers its figures (kn-dev spec p11/07 R15). The figures are what that user may see, and they stay in this flow's run, for whoever may read its steps. Needs flow access on every collection whose fields the report reads.",
+          "displayName": "Run a report",
+          "errors": [
+            "Report.NotFound",
+            "Report.Forbidden",
+            "Report.Invalid",
+            "Report.ParametersInvalid",
+            "Report.TooLarge",
+            "Report.TimedOut",
+            "Report.Busy",
+            "Record.ActorUnavailable"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "datasets": {
+                "description": "The keys of the datasets to answer; all when left out.",
+                "items": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "parameters": {
+                "description": "The report's values by key, each in the form a run of the report takes. One left out has the report's own start.",
+                "maxProperties": 20,
+                "type": "object"
+              },
+              "report": {
+                "description": "The name of a report of the workspace. A literal is a reference of the flow (`x-kn-ref`): the save checks `flowAccess` on every collection whose fields the report reads (`422 FLOW_PARAMETERS_INVALID`), and the report cannot be deleted, renamed or taken out of the workspace while a flow names it (`409 IN_USE`). Every run checks them again (`Report.Forbidden`).",
+                "maxLength": 100,
+                "minLength": 1,
+                "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)?$",
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "reports"
+                }
+              }
+            },
+            "required": [
+              "report"
+            ],
+            "type": "object"
+          },
+          "key": "report.run",
+          "kind": "core",
+          "maxTimeoutSeconds": 30,
+          "outputSchema": {
+            "additionalProperties": false,
+            "description": "The figures, as the run's user may see them. They stay in the flow's run like any step's output.",
+            "properties": {
+              "datasets": {
+                "additionalProperties": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "groups": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "keys": {
+                            "description": "What the group is of, by key.",
+                            "type": "object"
+                          },
+                          "labels": {
+                            "description": "The names of it, by key. A related record of a collection flows may not read has none.",
+                            "type": "object"
+                          },
+                          "previous": {
+                            "description": "The values of the time before, of a dataset that compares.",
+                            "type": "object"
+                          },
+                          "values": {
+                            "description": "The values by key. A number is a JSON number, an amount of money `{amount, currency, number}`, a date a text; what the run's user may not read is `{\"state\": \"noAccess\"}`.",
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "keys",
+                          "labels",
+                          "values"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "hidden": {
+                      "description": "How many rows, columns and values the run's user may not read.",
+                      "type": "object"
+                    },
+                    "more": {
+                      "description": "There are more groups than these.",
+                      "type": "boolean"
+                    },
+                    "previousTotal": {
+                      "description": "The total of the time before, of a dataset that compares.",
+                      "type": "object"
+                    },
+                    "status": {
+                      "description": "`notReturned`: a dataset that lists records, which is never answered here.",
+                      "enum": [
+                        "ok",
+                        "notReturned"
+                      ],
+                      "type": "string"
+                    },
+                    "total": {
+                      "description": "The values over everything the dataset counts, by key, whether or not the report prints a total. The values by key. A number is a JSON number, an amount of money `{amount, currency, number}`, a date a text; what the run's user may not read is `{\"state\": \"noAccess\"}`.",
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                "description": "The datasets by key.",
+                "type": "object"
+              },
+              "ranAt": {
+                "description": "When it ran, in RFC 3339.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "ranAt",
+              "datasets"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "retry": [
+            {
+              "backoffRate": 1.5,
+              "errorEquals": [
+                "Report.Busy"
+              ],
+              "intervalSeconds": 5,
+              "maxRetries": 10
+            }
+          ],
+          "since": "p11/07",
+          "timeoutSeconds": 30
+        },
+        {
+          "category": "reports",
+          "description": "Sends a report of the workspace to people of the workspace in one run of the report deliveries (kn-dev spec p11/07 R17), which begins when the step commits, so a retried or resumed step sends once. The report runs afterwards, however long it takes. The flow never learns who got it or how it ended; the run's user can read that with the run's id. Needs Share Reports for others than that user.",
+          "displayName": "Send a report",
+          "errors": [
+            "Report.NotFound",
+            "Report.Forbidden",
+            "Report.Invalid",
+            "Report.ParametersInvalid",
+            "Report.LimitReached",
+            "Report.TimedOut",
+            "Report.Busy",
+            "Record.ActorUnavailable"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "attach": {
+                "description": "The files with the mail. Default: none.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "dataset": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "format": {
+                      "enum": [
+                        "pdf",
+                        "xlsx",
+                        "csv"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "format"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 3,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "channels": {
+                "description": "Default: email and in-app.",
+                "items": {
+                  "enum": [
+                    "email",
+                    "in-app",
+                    "push"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 3,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "data": {
+                "description": "Default: own. `own`: each gets the figures they may see themself. `copy`: all get the figures of the run's user, who needs Send Report Copies and must be the user the flow names in `runAs`; otherwise `Report.Forbidden`.",
+                "enum": [
+                  "own",
+                  "copy"
+                ],
+                "type": "string"
+              },
+              "parameters": {
+                "description": "The report's values by key, each in the form a run of the report takes. One left out has the report's own start.",
+                "maxProperties": 20,
+                "type": "object"
+              },
+              "recipients": {
+                "description": "The ids of the users who get it, at most `reports.schedules.max-recipients`.",
+                "items": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 1000,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "report": {
+                "description": "The name of a report of the workspace. A literal is a reference of the flow (`x-kn-ref`): the save checks `flowAccess` on every collection whose fields the report reads (`422 FLOW_PARAMETERS_INVALID`), and the report cannot be deleted, renamed or taken out of the workspace while a flow names it (`409 IN_USE`). Every run checks them again (`Report.Forbidden`).",
+                "maxLength": 100,
+                "minLength": 1,
+                "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)?$",
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "reports"
+                }
+              },
+              "summary": {
+                "description": "Whether the message has a few words a model wrote of the figures. With `own`, only the run's user gets them. Default: no.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "report",
+              "recipients"
+            ],
+            "type": "object"
+          },
+          "key": "report.send",
+          "kind": "core",
+          "maxTimeoutSeconds": 30,
+          "outputSchema": {
+            "additionalProperties": false,
+            "description": "The run that sends it.",
+            "properties": {
+              "run": {
+                "description": "The id of the `report-schedule-runs` row, which the run's user can read.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "run"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "retry": [
+            {
+              "backoffRate": 1.5,
+              "errorEquals": [
+                "Report.Busy"
+              ],
+              "intervalSeconds": 5,
+              "maxRetries": 10
+            }
+          ],
+          "since": "p11/07",
+          "timeoutSeconds": 30
+        },
+        {
           "category": "org-tree",
           "description": "Provisions a node from a template, as the run's identity at the run's node, with the checks of POST /api/org-node-provisions (kn-dev spec p9/12 R7-R15, R20). The node, its values and its seeds commit with the step, so a retried or resumed step never makes a second one.",
           "displayName": "Provision an org node",
@@ -98180,7 +99310,7 @@
           "validation": {
             "maxLength": 100,
             "minLength": 1,
-            "pattern": "^[a-z][a-z0-9_-]*$"
+            "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)?$"
           }
         },
         {
@@ -98232,6 +99362,7 @@
       "listOmit": [
         "definition"
       ],
+      "moduleWrite": "user",
       "name": "reports",
       "naturalKey": [
         "name"
@@ -98272,7 +99403,7 @@
           "validation": {
             "maxLength": 100,
             "minLength": 1,
-            "pattern": "^[a-z][a-z0-9_-]*$"
+            "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)?$"
           }
         },
         {
@@ -98306,6 +99437,7 @@
       "immutableFields": [
         "name"
       ],
+      "moduleWrite": "user",
       "name": "report-folders",
       "naturalKey": [
         "name"
@@ -98495,6 +99627,20 @@
           "name": "durationMs",
           "systemMaintained": true,
           "type": "INTEGER"
+        },
+        {
+          "column": "database_ms",
+          "description": "How long the database took of it.",
+          "name": "databaseMs",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "column": "rows_read",
+          "description": "How many rows the database answered.",
+          "name": "rowsRead",
+          "systemMaintained": true,
+          "type": "LONG"
         },
         {
           "description": "Each data set's key and how it ended.",
@@ -99895,6 +101041,63 @@
           "label": "Figures of reports in mail",
           "schema": {
             "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "limits",
+          "default": 900,
+          "description": "A page that shows a report may ask for a result the same person got before, at most this many seconds old; 0 runs every time (kn-dev spec p11/07 R5). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.reuse.max-seconds",
+          "label": "Longest time a report result is used again",
+          "schema": {
+            "maximum": 86400,
+            "minimum": 0,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "limits",
+          "default": 200,
+          "description": "The groups of one data set that the flow tool report.run answers (kn-dev spec p11/07 R15). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.flow.max-groups",
+          "label": "Groups a flow reads of a report",
+          "schema": {
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "limits",
+          "default": 500,
+          "description": "The runs of report.send in the workspace in 24 hours, apart from people's schedules (kn-dev spec p11/07 R17). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.flow.max-sends-per-day",
+          "label": "Reports flows send per day",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
           }
         },
         {
@@ -101778,6 +102981,61 @@
             "type": "array",
             "uniqueItems": true
           }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "ui",
+          "default": 6,
+          "description": "The reports a person puts on their Home that it draws; the rest stay stored (kn-dev spec p11/07 R9). A tenant or tier value may only lower the inherited one.",
+          "exposure": "client",
+          "key": "ui.home.max-reports",
+          "label": "Reports on Home",
+          "schema": {
+            "maximum": 20,
+            "minimum": 0,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "user"
+          ],
+          "category": "ui",
+          "default": [],
+          "description": "The reports a person put on their Home, in their order, each with the values it runs with (kn-dev spec p11/07 R9): {report: <id>, parameters}. The block kn.home-reports reads and writes it. It follows the person to every device.",
+          "exposure": "client",
+          "key": "ui.home.reports",
+          "label": "Reports on Home",
+          "schema": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "parameters": {
+                  "maxProperties": 20,
+                  "type": "object"
+                },
+                "report": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "report",
+                "parameters"
+              ],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "userEditable": true
         },
         {
           "allowedScopes": [

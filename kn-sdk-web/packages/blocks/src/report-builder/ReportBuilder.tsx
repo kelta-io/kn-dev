@@ -14,6 +14,7 @@ import { AskPanel, useAsk } from './AskPanel.tsx';
 import { BuilderProvider, useBuilder, useBuilderT, useStore } from './context.tsx';
 import { DataScreen } from './DataScreen.tsx';
 import { Header } from './Header.tsx';
+import { HANDED_QUERY, takeHanded } from './handover.ts';
 import { LayoutScreen } from './LayoutScreen.tsx';
 import { PdfScreen } from './PdfScreen.tsx';
 import { type BuilderPort, builderPort } from './port.ts';
@@ -52,6 +53,7 @@ function useOpened(report: string | undefined, given: BuilderPort | undefined): 
   const depth = settings['reports.max-path-depth'];
   // The store holds what the person wrote: only another report makes another one.
   const first = useRef({ drafts, userId, depth });
+  const handedOver = useRef<Report | null | undefined>(undefined);
   useEffect(() => {
     const port = given ?? builderPort(api, zone);
     const taken = handed !== null && handed.id === report ? handed.store : null;
@@ -71,7 +73,14 @@ function useOpened(report: string | undefined, given: BuilderPort | undefined): 
         },
       });
     setOpened({ store, port });
-    if (taken === null) void begin(store, port, report, (name) => latest.current.navigation.query?.(name) ?? null);
+    if (taken === null) {
+      const query = (name: string): string | null => latest.current.navigation.query?.(name) ?? null;
+      // Read once, and kept for an effect that runs again: the tab no longer has it.
+      if (handedOver.current === undefined && report === undefined && query('from') === HANDED_QUERY.from) {
+        handedOver.current = takeHanded(first.current.drafts, first.current.userId ?? '');
+      }
+      void begin(store, port, report, query, report === undefined ? (handedOver.current ?? null) : null);
+    }
     return () => {
       if (handed?.store !== store) store.close();
     };
@@ -85,10 +94,12 @@ async function begin(
   port: BuilderPort,
   report: string | undefined,
   query: (name: string) => string | null,
+  begun: Report | null,
 ): Promise<void> {
   const [draft, collection, metric] = [query('draft'), query('collection'), query('metric')];
   if (report !== undefined) await store.open(report);
-  if (draft !== null) await store.takeDraft(draft);
+  if (begun !== null) store.begin({ title: '', description: null, definition: begun });
+  else if (draft !== null) await store.takeDraft(draft);
   else if (report === undefined && (collection !== null || metric !== null)) {
     await store.startFrom(async (signal) => {
       const named =

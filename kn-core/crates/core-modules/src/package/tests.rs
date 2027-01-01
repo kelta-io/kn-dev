@@ -565,3 +565,30 @@ fn validation_rules_have_module_write() {
         )]
     );
 }
+
+/// Kn-dev spec p11/07 R19: a package's reports and folders are written as the consenting admin,
+/// each under the module's own prefix.
+#[test]
+fn reports_are_package_rows_under_the_module() {
+    use core_model::ModuleWrite;
+    let types = core_types();
+    let named = |names: &[&str]| -> Value { names.iter().map(|name| json!({"name": name})).collect() };
+    for kind in ["reports", "report-folders"] {
+        assert_eq!(
+            types.collection(kind).unwrap().spec.module_write,
+            Some(ModuleWrite::User),
+            "{kind}"
+        );
+        let file = crate::package::TreeFile {
+            path: format!("records/{kind}.json"),
+            content:
+                json!({"collection": kind, "records": named(&["acc-plans.sales", "sales", "acc-other.sales", "acc-plans."])})
+                    .to_string(),
+        };
+        let items = crate::plan::items(&[file], "acc-plans", &types);
+        let kept: Vec<&str> = items.items.keys().map(|node| node.key.as_str()).collect();
+        assert_eq!(kept, ["acc-plans.sales"], "{kind}");
+        let codes: Vec<&str> = items.blockers.iter().map(|finding| finding.code).collect();
+        assert_eq!(codes, ["MODULE_NAME_NOT_ALLOWED"; 3], "{kind}");
+    }
+}

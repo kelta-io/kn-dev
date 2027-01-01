@@ -392,7 +392,23 @@ pub(crate) fn default_record_view(
         ));
     }
 
-    let tabs = nodes.related_tabs(&related);
+    let mut tabs = nodes.related_tabs(&related);
+    // Kn-dev spec p11/07 R6: the record's reports, a tab once there is one.
+    if schema["systemCollection"] != Value::Bool(true)
+        && catalog.contains_key(crate::models::record_reports::KEY)
+    {
+        let reports = nodes.leaf(
+            "record-reports",
+            crate::models::record_reports::KEY,
+            json!({}),
+        );
+        tabs.push(nodes.node(
+            "reports",
+            "kn.record-section",
+            json!({"columns": 1}),
+            slot("children", vec![reports]),
+        ));
+    }
 
     let mut slots = slot("header", header);
     if body == Body::Fields {

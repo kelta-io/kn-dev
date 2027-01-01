@@ -14,6 +14,10 @@ use crate::{Limits, Report, Severity, child, forbidden, graph, is_name, record, 
 
 /// The nodes of a report's page alone (kn-dev spec p11/02 R37, R41): they read its one run.
 const REPORT_NODES: [&str; 2] = ["kn.pivot", "kn.report-page"];
+/// The nodes that put a report on another page, so never on a report's own (kn-dev spec p11/07 R1).
+const REPORT_PLACES: [&str; 3] = [REPORT, "kn.record-reports", "kn.home-reports"];
+/// The block that names a report of the workspace.
+const REPORT: &str = "kn.report";
 const INVALID: &str = "VIEW_INVALID";
 
 /// `ui-views.area`. Any stored value but exactly `app` or `portal` reads as [`Area::Setup`].
@@ -802,6 +806,61 @@ fn check_metric(name: &str, members: &Map<String, Value>, at: &str, walk: &mut W
     }
 }
 
+/// Kn-dev spec p11/07 R2: a `kn.report` names a report of the workspace, never somebody's own, and
+/// parameters it has. Its name is a literal, so that the graph holds the report for the page.
+fn check_report_block(props: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
+    let Some(named) = props.get("report") else {
+        return;
+    };
+    let Some(name) = named.as_str() else {
+        walk.report.error(
+            "VIEW_PROP_INVALID",
+            child(at, "report"),
+            "A report block names its report, not a binding",
+        );
+        return;
+    };
+    let Some(report) = walk.input.catalog.report(name) else {
+        walk.reference(
+            "VIEW_SOURCE_UNRESOLVED",
+            &child(at, "report"),
+            "The workspace has no such report",
+        );
+        return;
+    };
+    let (Some(has), Some(given)) = (report.parameters, props.get("parameters").and_then(Value::as_object)) else {
+        return;
+    };
+    for key in given.keys().filter(|key| !has.contains(key)) {
+        walk.report.error(
+            "VIEW_PROP_INVALID",
+            child(&child(at, "parameters"), key),
+            "The report has no such parameter",
+        );
+    }
+}
+
+/// The reports `definition`'s `kn.report` nodes name, each with the pointer of its name, in the
+/// order of the page (kn-dev spec p11/07 R2).
+pub fn report_blocks(definition: &Value) -> Vec<(String, &str)> {
+    fn walk<'a>(nodes: Option<&'a Value>, at: &str, out: &mut Vec<(String, &'a str)>) {
+        for (index, node) in nodes.and_then(Value::as_array).into_iter().flatten().enumerate() {
+            let at = child(at, &index.to_string());
+            if node.get("type").and_then(Value::as_str) == Some(REPORT)
+                && let Some(name) = node.pointer("/props/report").and_then(Value::as_str)
+            {
+                out.push((child(&child(&at, "props"), "report"), name));
+            }
+            for (slot, children) in node.get("slots").and_then(Value::as_object).into_iter().flatten() {
+                walk(Some(children), &child(&child(&at, "slots"), slot), out);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(definition.get("nodes"), "/nodes", &mut found);
+    found
+}
+
 /// The metrics `definition`'s `metric` sources name, each once and sorted: what a caller's
 /// catalog is asked about (kn-dev spec p8/09 R18).
 pub fn metric_sources(definition: &Value) -> Vec<&str> {
@@ -1122,7 +1181,12 @@ fn check_component(members: &Map<String, Value>, at: &str, depth: u64, walk: &mu
         );
         return;
     };
-    let elsewhere = REPORT_NODES.contains(&key) && !walk.input.report_layout;
+    let own = if walk.input.report_layout {
+        &REPORT_PLACES[..]
+    } else {
+        &REPORT_NODES[..]
+    };
+    let elsewhere = own.contains(&key);
     if elsewhere || !descriptor.placements.iter().any(|placement| placement == "view") {
         walk.report.error(
             "VIEW_COMPONENT_PLACEMENT",
@@ -1422,6 +1486,9 @@ fn component_rules(descriptor: &Descriptor, props: Option<&Value>, at: &str, wal
     }
     if VALUE_INPUTS.contains(&descriptor.key.as_str()) {
         value_input_rules(&descriptor.key, props, at, walk);
+    }
+    if descriptor.key == REPORT {
+        check_report_block(props, at, walk);
     }
     if descriptor.key == "kn.text"
         && let Some(Err(_)) = props.get("content").map(kn_rich_text::check)

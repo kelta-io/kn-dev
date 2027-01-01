@@ -12,6 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::body::Bytes;
+use core_query::grammar::Condition;
 use futures::future::BoxFuture;
 use kn_config::Secret;
 use kn_db::TenantTx;
@@ -23,6 +24,15 @@ use crate::records::ReadDecision;
 
 /// The computed attributes of some records, by id.
 pub type Computed = BTreeMap<Uuid, Map<String, Value>>;
+
+/// What an extension's own filters keep of a list, and what they say of each record kept.
+#[derive(Default)]
+pub struct Kept {
+    /// Beside the list's own filters.
+    pub conditions: Vec<Condition>,
+    /// By record: what the list adds to its attributes.
+    pub attributes: Computed,
+}
 
 /// One collection's extension.
 pub trait RecordExtension: Send + Sync + 'static {
@@ -49,6 +59,23 @@ pub trait RecordExtension: Send + Sync + 'static {
         _reader: &'a dyn Reader,
     ) -> BoxFuture<'a, Result<Computed, ApiError>> {
         self.computed(tx, ids)
+    }
+
+    /// The filters of its list this extension answers itself, by the name in `filter[<name>]`
+    /// (kn-dev spec p11/07 R7, R22). None of them is a field, so no other query takes one.
+    fn list_filters(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// What the values `given` of [`Self::list_filters`] keep of the list, for `reader`. The list's
+    /// own scope holds beside it.
+    fn listed<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx<'_>,
+        _given: &'a [(&'static str, String)],
+        _reader: &'a dyn Reader,
+    ) -> BoxFuture<'a, Result<Kept, ApiError>> {
+        Box::pin(async { Ok(Kept::default()) })
     }
 
     /// Checks a create or an update as `writer`, before it is stored, and answers what the
@@ -251,6 +278,29 @@ pub fn take(bytes: &Bytes, names: &[&str]) -> (Bytes, BTreeMap<String, Secret<Va
     }
 }
 
+/// The values of the filters a collection answers itself, by name.
+pub type OwnFilters = Vec<(&'static str, String)>;
+
+/// The params without the filters `names`, and the values of those, the last of each.
+pub fn split(params: &[(String, String)], names: &'static [&'static str]) -> (Vec<(String, String)>, OwnFilters) {
+    let named = |key: &str| {
+        let name = key.strip_prefix("filter[")?.strip_suffix(']')?;
+        let name = name.strip_suffix("][eq").unwrap_or(name);
+        names.iter().copied().find(|known| *known == name)
+    };
+    let mut given: BTreeMap<&'static str, String> = BTreeMap::new();
+    let mut rest = Vec::new();
+    for (key, value) in params {
+        match named(key) {
+            Some(name) => {
+                given.insert(name, value.clone());
+            }
+            None => rest.push((key.clone(), value.clone())),
+        }
+    }
+    (rest, given.into_iter().collect())
+}
+
 /// Adds `computed` to the `attributes` of each resource in `resources` whose id it holds.
 pub fn decorate<'v>(resources: impl IntoIterator<Item = &'v mut Value>, computed: &Computed) {
     for resource in resources {
@@ -306,6 +356,21 @@ mod tests {
             taken.get("secret").map(|s| s.expose().clone()),
             Some(json!({"token": "canary"}))
         );
+    }
+
+    #[test]
+    fn split_takes_its_own_filters_alone() {
+        let param = |key: &str, value: &str| (key.to_owned(), value.to_owned());
+        let params = [
+            param("filter[q]", "a"),
+            param("filter[name]", "b"),
+            param("sort", "name"),
+            param("filter[q][eq]", "c"),
+            param("filter[q][contains]", "d"),
+        ];
+        let (rest, given) = split(&params, &["q"]);
+        assert_eq!(given, [("q", "c".to_owned())]);
+        assert_eq!(rest, [params[1].clone(), params[2].clone(), params[4].clone()]);
     }
 
     #[test]

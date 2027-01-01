@@ -19,6 +19,7 @@ pub(crate) mod favorites;
 pub(crate) mod form_summary;
 #[cfg(test)]
 pub(crate) mod home_harness;
+pub(crate) mod home_reports;
 pub(crate) mod html_document;
 pub(crate) mod image;
 pub(crate) mod inbox;
@@ -49,11 +50,13 @@ pub(crate) mod record_list_views;
 pub(crate) mod record_move;
 pub(crate) mod record_page;
 pub(crate) mod record_pager;
+pub(crate) mod record_reports;
 pub(crate) mod record_values;
 pub(crate) mod record_when;
 pub(crate) mod record_write;
 pub(crate) mod related_record;
 pub(crate) mod report_ask;
+pub(crate) mod report_block;
 pub(crate) mod report_changed;
 pub(crate) mod report_draft;
 pub(crate) mod report_drill;
@@ -101,6 +104,7 @@ pub(crate) mod tests {
         "add",
         "addPoint",
         "applyCustom",
+        "ask",
         "back",
         "calendar",
         "calendarDay",
@@ -138,6 +142,7 @@ pub(crate) mod tests {
         "key",
         "loadMore",
         "locate",
+        "menu",
         "more",
         "move",
         "next",
@@ -148,6 +153,7 @@ pub(crate) mod tests {
         "peekClose",
         "pick",
         "publish",
+        "question",
         "relatedPage",
         "release",
         "reload",

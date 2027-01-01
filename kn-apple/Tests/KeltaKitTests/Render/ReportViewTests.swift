@@ -439,5 +439,65 @@ final class Sent {
         #expect(snapshot.find("kn-report-drill-figure") == nil, "\(snapshot)")
         #expect(snapshot.flattened.contains { $0.label == "Acme" }, "\(snapshot)")
     }
+
+    // Reports in other places (kn-dev spec p11/07 R1, R3, R6-R8, R23).
+
+    private static let target: JSONValue = ["reportPage": ["embed": ["id": "r1", "parameters": [:]]]]
+
+    @Test func aReportOnAPageHasItsHeadingAndTheWayToIt() throws {
+        let nest = Nest(Nest.report("Not the heading")), sent = Sent()
+        var followed: [JSONValue] = []
+        let node = try Nest.node("kn.report", ["status": "ready", "title": "Sales this month", "target": Self.target, "errorText": nil, "retryLabel": nil])
+        let view = ReportNode(node: node, session: nest.session(sent))
+        let snapshot = AccessibilitySnapshot.of(view)
+        #expect(nest.opened == [Self.target])
+        #expect(snapshot.flattened.contains { $0.label == "Sales this month" && $0.traits.contains(.header) }, "\(snapshot)")
+        #expect(snapshot.find("kn-report-title") == nil && snapshot.find("kn-report-more") == nil)
+        #expect(snapshot.flattened.contains { $0.label == "2 rows are hidden" })
+        #expect(snapshot.find("kn-report-open")?.label == "Open report: Sales")
+        let report = try #require(nest.open(Self.target)?.session.store.node("report-page"))
+        let foot = ReportFoot(embed: report.model?["embed"] ?? .null, session: nest.session(sent) { followed.append($0) })
+        #expect(Pressing.press("kn-report-open", in: foot))
+        #expect(followed == [["route": "core.app.report", "params": ["id": "r1"]]])
+        #expect(sent.events.isEmpty)
+    }
+
+    @Test func aReportTheReaderCannotOpenLeavesNothing() throws {
+        let node = try Nest.node("kn.report", ["status": "ready", "title": "Sales", "target": Self.target, "errorText": nil, "retryLabel": nil])
+        let snapshot = AccessibilitySnapshot.of(ReportNode(node: node, session: Nest(Nest.gone).session(Sent())))
+        #expect(!snapshot.flattened.contains { $0.label == "Sales" }, "\(snapshot)")
+        let hidden = try Nest.node("kn.report", ["status": "hidden"])
+        #expect(AccessibilitySnapshot.of(ReportNode(node: hidden, session: Nest(Nest.gone).session(Sent()))).find("kn-report-embedded") == nil)
+    }
+
+    @Test func aReportThatDidNotOpenIsTriedAgain() throws {
+        let nest = Nest(Nest.failed)
+        let node = try Nest.node("kn.report", ["status": "ready", "title": "Sales", "target": Self.target, "errorText": nil, "retryLabel": nil])
+        let view = ReportNode(node: node, session: nest.session(Sent()))
+        #expect(AccessibilitySnapshot.of(view).find("kn-report-embedded-error") != nil)
+        let sent = Sent()
+        let failed = try Nest.node("kn.report", ["status": "error", "title": "", "target": nil, "errorText": "Could not load", "retryLabel": "Try again"])
+        #expect(Pressing.press("kn-report-place-retry", in: ReportNode(node: failed, session: nest.session(sent))))
+        #expect(sent.events == [["node": "place", "name": "$retry", "payload": nil]])
+    }
+
+    @Test func aRecordsReportsOpenOnceWithTheOthersAndTheQuestion() throws {
+        let nest = Nest(Nest.report("Sales")), sent = Sent()
+        var followed: [JSONValue] = []
+        let link: JSONValue = ["route": "core.app.report", "params": ["id": "r2"], "query": ["p.account": "a1"]]
+        let node = try Nest.node("kn.record-reports", [
+            "status": "ready", "title": "Sales", "target": Self.target, "moreTitle": "More reports",
+            "more": [["key": "r2", "label": "Open orders", "owner": "Ada", "link": link]],
+            "ask": ["label": "Ask for a report", "value": "", "status": "waiting", "submit": "Ask", "maxLength": 2000, "note": [], "error": nil],
+        ])
+        let view = RecordReportsNode(node: node, session: nest.session(sent) { followed.append($0) })
+        let snapshot = AccessibilitySnapshot.of(view)
+        #expect(nest.opened == [Self.target])
+        #expect(sent.events == [["node": "place", "name": "open", "payload": nil]])
+        #expect(snapshot.find("kn-record-report") != nil, "\(snapshot)")
+        #expect(snapshot.find("kn-report-ask-input")?.label == "Ask for a report")
+        #expect(Pressing.press("kn-record-reports-more", in: view))
+        #expect(followed == [link])
+    }
 }
 #endif

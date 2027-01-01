@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-usage.v1.schema.json",
+  "title": "Report usage v1 (kn-dev spec p11/07 R26)",
+  "description": "What the reports people ran themselves cost, slowest first. Never who ran one or with which values, and never a delivery or a flow's answer.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument"
+    }
+  ],
+  "required": [
+    "jsonapi",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "jsonapi": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": "1.1"
+        }
+      },
+      "required": [
+        "version"
+      ]
+    },
+    "data": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "type",
+          "id",
+          "attributes"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "report-usage"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The id of the report."
+          },
+          "attributes": {
+            "type": "object",
+            "required": [
+              "name",
+              "displayName",
+              "ownerName",
+              "runs",
+              "people",
+              "failures",
+              "medianMs",
+              "longestMs",
+              "databaseMs",
+              "rowsRead"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "ownerName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "`null` on a workspace report, and for a former member."
+              },
+              "runs": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "How often it ran, now or in the background. A run that is not over is none."
+              },
+              "people": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 3,
+                "description": "How many people ran it; `null` when they are fewer than three, since a count would say who."
+              },
+              "failures": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "How many of its runs failed or ran out of time."
+              },
+              "medianMs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "Half of its runs took no longer."
+              },
+              "longestMs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "Its longest run."
+              },
+              "databaseMs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "Half of its runs asked no more of the database."
+              },
+              "rowsRead": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "Half of its runs read no more rows."
+              }
+            }
+          },
+          "links": {
+            "type": "object"
+          },
+          "meta": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "links": {
+      "type": "object"
+    },
+    "meta": {
+      "type": "object"
+    }
+  }
+}

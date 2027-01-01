@@ -60,6 +60,7 @@ import { relatedRecordDescriptor } from './related-record.ts';
 import { reportAskDescriptor } from './report-ask.ts';
 import { reportBuilderDescriptor } from './report-builder.ts';
 import { reportPageDescriptor } from './report-page.ts';
+import { homeReportsDescriptor, recordReportsDescriptor, reportDescriptor } from './report-places.ts';
 import {
   reportScheduleDescriptor,
   reportScheduleListDescriptor,
@@ -111,6 +112,7 @@ export {
   fieldValueDescriptor,
   filterBuilderDescriptor,
   formulaEditorDescriptor,
+  homeReportsDescriptor,
   htmlDocumentDescriptor,
   iconPickerDescriptor,
   imageDescriptor,
@@ -138,11 +140,13 @@ export {
   recordListDescriptor,
   recordPageProviderDescriptor,
   recordPagerDescriptor,
+  recordReportsDescriptor,
   recordSectionDescriptor,
   relatedListDescriptor,
   relatedRecordDescriptor,
   reportAskDescriptor,
   reportBuilderDescriptor,
+  reportDescriptor,
   reportPageDescriptor,
   reportScheduleDescriptor,
   reportScheduleListDescriptor,
@@ -193,6 +197,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   recordHeaderDescriptor,
   recordListDescriptor,
   recordPageProviderDescriptor,
+  recordReportsDescriptor,
   recordSectionDescriptor,
   relatedListDescriptor,
   routeLinkDescriptor,
@@ -210,6 +215,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   dataTableDescriptor,
   intervalTreeDescriptor,
   uploadButtonDescriptor,
+  homeReportsDescriptor,
   htmlDocumentDescriptor,
   propertyListDescriptor,
   chartDescriptor,
@@ -249,6 +255,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   mediaReviewDescriptor,
   orgNodeUsageDescriptor,
   pivotDescriptor,
+  reportDescriptor,
   reportAskDescriptor,
   reportBuilderDescriptor,
   reportPageDescriptor,

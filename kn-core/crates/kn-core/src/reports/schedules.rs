@@ -9,6 +9,7 @@
 //!   a run (who may still send it, whom it reaches, a copy's one reading), then one delivery after
 //!   the other ([`sending`]), each read as the one who gets it ([`reading`]).
 //! - [`settling`]: what became of the messages, and a schedule that keeps failing (R11, R15).
+//! - [`flow_sends`]: the run a flow begins (kn-dev spec p11/07 R17).
 //! - [`files`]: what kn-notify fetches for a mail, and the one-click stop (R19).
 //! - [`runs`], [`subscriptions`], [`admin`]: what the owner, a recipient and whoever looks after the
 //!   workspace's reports see of it.
@@ -20,6 +21,7 @@ mod api;
 pub(crate) mod clock;
 mod copies;
 mod files;
+pub(super) mod flow_sends;
 pub(super) mod form;
 mod metrics;
 pub(crate) mod notices;
@@ -31,6 +33,7 @@ mod sending;
 pub(crate) mod settling;
 mod store;
 mod subscriptions;
+pub(super) mod terms;
 pub(crate) mod turns;
 
 use axum::extract::FromRef;

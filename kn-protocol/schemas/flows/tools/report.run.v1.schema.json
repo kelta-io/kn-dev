@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/tools/report.run.v1.schema.json",
+  "title": "report.run v1",
+  "description": "The core tool `report.run`. Runs a report of the workspace as the run's user, in their time zone, and answers its figures (kn-dev spec p11/07 R15). The figures are what that user may see, and they stay in this flow's run, for whoever may read its steps. Needs flow access on every collection whose fields the report reads. `$defs/input` is its catalog entry's `inputSchema`, `$defs/output` its `outputSchema`.",
+  "$defs": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "report"
+      ],
+      "properties": {
+        "report": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)?$",
+          "description": "The name of a report of the workspace. A literal is a reference of the flow (`x-kn-ref`): the save checks `flowAccess` on every collection whose fields the report reads (`422 FLOW_PARAMETERS_INVALID`), and the report cannot be deleted, renamed or taken out of the workspace while a flow names it (`409 IN_USE`). Every run checks them again (`Report.Forbidden`).",
+          "x-kn-ref": {
+            "type": "reports",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict"
+          }
+        },
+        "parameters": {
+          "type": "object",
+          "maxProperties": 20,
+          "description": "The report's values by key, each in the form a run of the report takes. One left out has the report's own start."
+        },
+        "datasets": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "description": "The keys of the datasets to answer; all when left out."
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ranAt",
+        "datasets"
+      ],
+      "description": "The figures, as the run's user may see them. They stay in the flow's run like any step's output.",
+      "properties": {
+        "ranAt": {
+          "type": "string",
+          "description": "When it ran, in RFC 3339."
+        },
+        "datasets": {
+          "type": "object",
+          "description": "The datasets by key.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "notReturned"
+                ],
+                "description": "`notReturned`: a dataset that lists records, which is never answered here."
+              },
+              "total": {
+                "type": "object",
+                "description": "The values over everything the dataset counts, by key, whether or not the report prints a total. The values by key. A number is a JSON number, an amount of money `{amount, currency, number}`, a date a text; what the run's user may not read is `{\"state\": \"noAccess\"}`."
+              },
+              "previousTotal": {
+                "type": "object",
+                "description": "The total of the time before, of a dataset that compares."
+              },
+              "groups": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "keys",
+                    "labels",
+                    "values"
+                  ],
+                  "properties": {
+                    "keys": {
+                      "type": "object",
+                      "description": "What the group is of, by key."
+                    },
+                    "labels": {
+                      "type": "object",
+                      "description": "The names of it, by key. A related record of a collection flows may not read has none."
+                    },
+                    "values": {
+                      "type": "object",
+                      "description": "The values by key. A number is a JSON number, an amount of money `{amount, currency, number}`, a date a text; what the run's user may not read is `{\"state\": \"noAccess\"}`."
+                    },
+                    "previous": {
+                      "type": "object",
+                      "description": "The values of the time before, of a dataset that compares."
+                    }
+                  }
+                }
+              },
+              "more": {
+                "type": "boolean",
+                "description": "There are more groups than these."
+              },
+              "hidden": {
+                "type": "object",
+                "description": "How many rows, columns and values the run's user may not read."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

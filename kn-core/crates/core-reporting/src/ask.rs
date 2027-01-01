@@ -239,7 +239,7 @@ fn has_placeholder(value: &Value) -> bool {
 }
 
 /// The fields a definition names, each with the collection its path starts at.
-fn names(definition: &Value) -> Vec<(String, String)> {
+pub fn names(definition: &Value) -> Vec<(String, String)> {
     fn walk(value: &Value, collection: &str, out: &mut Vec<(String, String)>) {
         match value {
             Value::Object(map) => {
@@ -415,6 +415,53 @@ pub struct Question<'a> {
     pub locale: &'a str,
     /// The workspace's own words, `reports.ai.instructions`.
     pub instructions: &'a str,
+    /// The collection one of whose records it is about (kn-dev spec p11/07 R8).
+    pub about: Option<&'a str>,
+}
+
+impl Question<'_> {
+    /// The question as it is sent. What it is about is asked for in the question's own words, so the
+    /// packaged prompts stay as they were scored: they add a parameter when one is asked for.
+    fn words(&self) -> String {
+        match self.about {
+            None => self.text.to_owned(),
+            Some(about) => format!(
+                "{}\n\n(Asked on the page of one record of the collection \"{about}\". Make the first parameter a \
+                 required \"reference\" to \"{about}\", and keep every dataset to that record with a condition \
+                 that uses this parameter.)",
+                self.text
+            ),
+        }
+    }
+}
+
+/// Whether every record `filter` lets through is the one chosen for the parameter `key`: one of
+/// several ways in, or "is not", is not enough.
+fn keeps_to(filter: &Value, key: &str) -> bool {
+    (filter["op"] == "eq" && filter["value"]["param"] == key)
+        || filter["all"]
+            .as_array()
+            .is_some_and(|parts| parts.iter().any(|part| keeps_to(part, key)))
+}
+
+/// What a repair is asked with, when `definition` does not begin with a choice of one record of
+/// `about`, or a dataset does not use it: on that record's page it would show everyone's figures.
+pub fn off_topic(definition: &Value, about: &str) -> Option<String> {
+    let first = &definition["parameters"][0];
+    let fits = first["type"] == "reference" && first["collection"] == about && first["required"] == true;
+    let chosen = first["key"].as_str().filter(|_| fits);
+    // A blend has no records of its own: the datasets it is made of are asked.
+    let uses = |dataset: &Value, key: &str| dataset["kind"] == "blend" || keeps_to(&dataset["filter"], key);
+    let datasets = definition["datasets"].as_array().map(Vec::as_slice).unwrap_or_default();
+    if chosen.is_some_and(|key| datasets.iter().all(|dataset| uses(dataset, key))) {
+        return None;
+    }
+    Some(format!(
+        "The report is for the page of one record of \"{about}\". Its first parameter must be {{\"type\": \"reference\", \
+         \"collection\": \"{about}\", \"required\": true, …}}, and each dataset needs a condition whose value is \
+         {{\"param\": \"<its key>\"}}, on the field that leads to that record (\"id\" in \"{about}\" itself). Answer \
+         again with the whole JSON object, corrected."
+    ))
 }
 
 /// `value` as JSON with its names in order. A build that keeps the order of insertion (the feature
@@ -434,7 +481,7 @@ pub fn variables(question: Question<'_>, sources: &[Value], sent: &Sent, facts: 
     let starts = jiff::civil::Weekday::from_monday_one_offset(clock.week_start).unwrap_or(jiff::civil::Weekday::Monday);
     let starts = format!("{starts:?}").to_lowercase();
     json!({
-        "question": quoted(json!(question.text)),
+        "question": quoted(json!(question.words())),
         "earlier": quoted(json!(question.earlier)),
         "today": quoted(json!({
             "date": now.date().to_string(),

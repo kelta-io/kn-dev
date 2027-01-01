@@ -158,6 +158,7 @@ pub(crate) fn blend(blend: &Blend, outcomes: &[Option<Outcome>], facts: &Facts) 
         limited: live().any(|table| table.limited),
         left_out: live().any(|table| table.left_out),
         covers_all: live().any(|table| table.covers_all) && live().all(|table| table.totals.rows),
+        more: live().any(|table| table.more),
         compared,
         currencies: BTreeMap::new(),
         source: None,

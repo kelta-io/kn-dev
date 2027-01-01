@@ -484,7 +484,7 @@ export type CoreInput = (CoreInputOpen | CoreInputAnswer | CoreInputEvent | Core
  *
  * Source: `schemas/ui/core-effect.v1.schema.json`.
  */
-export type CoreEffect = (CoreEffectHttp | CoreEffectUpload | CoreEffectCancel | CoreEffectTimer | CoreEffectNavigate | CoreEffectOpenExternal | CoreEffectRouteQuery | CoreEffectToast | CoreEffectConfirm | CoreEffectFocus | CoreEffectInert | CoreEffectRecordAction | CoreEffectFiles | CoreEffectDevice | CoreEffectInk | CoreEffectRealtimeSend | CoreEffectThemeApply | CoreEffectSignedOut);
+export type CoreEffect = (CoreEffectHttp | CoreEffectUpload | CoreEffectCancel | CoreEffectTimer | CoreEffectNavigate | CoreEffectOpenExternal | CoreEffectRouteQuery | CoreEffectReportBuild | CoreEffectToast | CoreEffectConfirm | CoreEffectFocus | CoreEffectInert | CoreEffectRecordAction | CoreEffectFiles | CoreEffectDevice | CoreEffectInk | CoreEffectRealtimeSend | CoreEffectThemeApply | CoreEffectSignedOut);
 
 /**
  * CLI manifest v1
@@ -1600,6 +1600,10 @@ export type ReportDraftRequest = {
       definition?: Record<string, unknown>;
       /** An IANA zone. Default: the caller's own, then `UTC`. */
       timeZone?: string;
+      /** The question is asked on a record's page (kn-dev spec p11/07 R8): the report begins with a choice of one record of this collection, which a report can start from. Which record is not sent. Only for a new report: with `report`, `definition` or `previous` it is refused. */
+      about?: {
+        collection: string;
+      };
     };
     relationships?: {
       /** The saved report to change: one the caller may open and see all of. At most one of `report`, `definition` and `previous`. */
@@ -2153,10 +2157,12 @@ export type ReportSubscriptionList = {
       /** `null` when it is a copy of a report the caller cannot open. */
       reportTitle: string | null;
       senderName: string | null;
-      /** A 5-field cron expression or @hourly, @daily, @weekly, @monthly, @yearly. */
-      cron: string;
-      /** The IANA zone the cron is read in. */
-      timeZone: string;
+      /** The name of the flow that sends it; `null` for a schedule. */
+      flow: string | null;
+      /** A 5-field cron expression or @hourly, @daily, @weekly, @monthly, @yearly. `null` for a flow, which sends when it runs. */
+      cron: string | null;
+      /** The IANA zone the cron is read in. `null` for a flow. */
+      timeZone: string | null;
       /** It comes only when something is so. */
       conditional: boolean;
       copy: boolean;
@@ -3250,6 +3256,35 @@ export type RenderModelFavorites = {
 };
 
 /**
+ * kn.home-reports render model v1
+ *
+ * The `model` of a `kn.home-reports` node (kn-dev spec p11/07 R9, R10): the reader's own reports on Home, from their setting `ui.home.reports`, titled by one read. Events: `menu {key, action}` (a card, an item), `add`, `search {text}`, `choose {key}` and `close`.
+ *
+ * Source: `schemas/ui/render-models/kn.home-reports.v1.schema.json`.
+ */
+export type RenderModelHomeReports = {
+  /** `hidden`: draw nothing. */
+  status: "loading" | "ready" | "hidden" | "error";
+  title?: string;
+  cards?: RenderModelHomeReportsCard[];
+  /** The button; none in a read-only session. */
+  add?: (null | {
+    label: string;
+    /** Why it is off. */
+    disabled: string | null;
+  });
+  /** The open list of reports to add. */
+  picker?: (null | RenderModelHomeReportsPicker);
+  /** A change that was not saved. */
+  problem?: string | null;
+  /** What a change did, for a live region; empty when nothing is new. */
+  said?: string;
+  errorText?: string;
+  /** The button's text; it sends `$retry`. */
+  retryLabel?: string;
+};
+
+/**
  * kn.html-document render model v1
  *
  * The `model` of a `kn.html-document` node (kn-dev spec p4/16 G8, p2/46 R25, R44): `document` is the whole frame document the core built (its CSP, no referrer, the fixed style, the server's sanitized HTML), shown as given in a frame that can do nothing (the web's `sandbox=""`; a native content-only web view, scripts and network off). `blockedImages` counts the parked remote images; the renderer offers Load images (`blocks.htmlDocument.*`) while `imagesLoaded` is false and sends `loadImages`.
@@ -4302,6 +4337,10 @@ export type RenderModelRecordList = {
       reason: string;
     });
   };
+  /** **Report on this list** beside Export (kn-dev spec p11/07 R12), for a reader who builds reports on this host; `report` makes the core emit `report.build`. Not on a system collection's list, a limited one, a preview, a read-only session or a compact page. */
+  report?: {
+    label: string;
+  };
   /** Views mode only: what the list shows. `busy`, `unavailable` (a missing view or a filter that cannot be sent), `modeEmpty` (the mode needs a field the collection lacks), `error`, `empty`, `table` (with `groups` and their totals when grouped), `split` (kn-dev spec p8/36: the list beside its record; `open {key}` chooses, `groups` as the table's), `kanban` (`moveCard {key, lane}`), `gallery`, `calendar` (`calendarStep {by}`, `calendarToday`, `calendarDay {day}`). */
   body?: ({
     kind: "busy";
@@ -4452,6 +4491,34 @@ export type RenderModelRecordPager = {
 };
 
 /**
+ * kn.record-reports render model v1
+ *
+ * The `model` of a `kn.record-reports` node (kn-dev spec p11/07 R6–R8): the reports about the record of the enclosing `kn.record-detail`. `hidden` until the collection's reports are read, and when there is none. `target` opens the one this reader ran last, with its inputs and already narrowed to this record. Events: `open` once, when the block is first drawn (the core then reads whether Ask is on), `question {value}` and `ask`.
+ *
+ * Source: `schemas/ui/render-models/kn.record-reports.v1.schema.json`.
+ */
+export type RenderModelRecordReports = {
+  status: "hidden" | "ready";
+  title?: string;
+  /** The target the renderer opens a nested session with, when the block comes near the screen (`core-input.v1` `reportPage.embed`). */
+  target?: {
+    reportPage: {
+      embed: CoreInputEmbed;
+    };
+  };
+  moreTitle?: string;
+  /** The other reports; each opens on its own page with the record in its address. */
+  more?: ({
+    key: string;
+    label: string;
+    owner: string | null;
+    link: (null | RenderModelReportPageLink);
+  })[];
+  /** The question about this collection; the model is told the collection, never which record. */
+  ask?: (null | RenderModelReportPageAsk);
+};
+
+/**
  * kn.record-section render model v1
  *
  * The `model` of a `kn.record-section` node (kn-dev spec p2/34 R4, R9): `columns` (1–4, default 2) and `shows`, false when no child would show (the renderer draws nothing). In the detail's `tabs` slot it is the tab named `tab` (its node id). Elsewhere `collapsed` is the caller's choice in `ui.layout.collapsed` under `<view>/<node>`, else the prop; a titled section has `toggleLabel` and the renderer sends `toggle`; the core opens it, without storing that, when a form focuses a refused field in it (R5a). A section of sections in the detail's `tabs` slot is a group (the detail lists it in `relatedGroups`): a collapsible section (`collapsed`, `toggle`) whose shown child sections are its `groupTabs`, `groupTab` the shown one (`groupTab {name}`); each child is the tab named `tab`.
@@ -4541,7 +4608,7 @@ export type RenderModelReportPage = {
   menuLabel: string;
   /** Only what this caller may do, in order. */
   actions: ({
-    key: "save" | "saveChanges" | "saveAsNew" | "refresh" | "share" | "copy" | "email" | "rename" | "move" | "publish" | "takeBack" | "delete" | "edit" | "schedule" | "stopGetting";
+    key: "save" | "saveChanges" | "saveAsNew" | "refresh" | "share" | "copy" | "email" | "rename" | "move" | "publish" | "takeBack" | "delete" | "edit" | "schedule" | "addToHome" | "stopGetting";
     label: string;
     place: "bar" | "menu";
     /** Where the action goes (kn-dev spec p11/04 R1, R5: `edit` opens the report builder; kn-dev spec p11/06 R27: `schedule` opens its schedules): the renderer follows it, and sends nothing. */
@@ -4586,6 +4653,30 @@ export type RenderModelReportPage = {
   ask?: (null | RenderModelReportPageAsk);
   /** The conversation of a draft report; `null` on a saved one. */
   draft?: (null | RenderModelReportPageDraft);
+  embed?: RenderModelReportPageEmbed;
+};
+
+/**
+ * kn.report render model v1
+ *
+ * The `model` of a `kn.report` node (kn-dev spec p11/07 R1, R3): which report to draw, with which values. The report itself is a session of its own, opened with `target`. `status`: `loading` while the reports of the page's blocks are found, in one read; `ready`; `hidden` (no such report for this reader, a `$route` value the page does not have, or a portal page); `error` (`$retry` reads again).
+ *
+ * Source: `schemas/ui/render-models/kn.report.v1.schema.json`.
+ */
+export type RenderModelReport = {
+  /** `hidden`: draw nothing (a `kn.section` of only hidden blocks is not drawn). */
+  status: "loading" | "ready" | "hidden" | "error";
+  /** The report's name: the heading, and the region's name. */
+  title?: string;
+  /** The target the renderer opens a nested session with, when the block comes near the screen (`core-input.v1` `reportPage.embed`). */
+  target?: {
+    reportPage: {
+      embed: CoreInputEmbed;
+    };
+  };
+  errorText?: string;
+  /** The button's text; it sends `$retry`. */
+  retryLabel?: string;
 };
 
 /**
@@ -6471,6 +6562,8 @@ export type CoreInputOpen = {
         /** The reader's first choices, by key. */
         parameters?: Record<string, unknown>;
       } & (unknown | unknown);
+    } | {
+      embed: CoreInputEmbed;
     });
     params?: CoreInputParams;
     query?: CoreInputQuery;
@@ -6592,6 +6685,25 @@ export type CoreInputContext = {
 export type CoreInputManifest = {
   kind: "manifest";
   document: Record<string, unknown>;
+};
+
+/**
+ * A report on another page (kn-dev spec p11/07 R1).
+ *
+ * Source: `schemas/ui/core-input.v1.schema.json#/$defs/embed`.
+ */
+export type CoreInputEmbed = {
+  id: string;
+  /** Values by key, in the form a run takes. One the report does not take is a run that failed, never an unfiltered report. */
+  parameters: Record<string, unknown>;
+  /** Which nodes of the report's layout to draw, by id; all when left out. */
+  blocks?: string[];
+  /** A card: the first run of `kn.stat` and the first `kn.chart`, or the first five rows of the first table when there is neither (R9). */
+  compact?: boolean;
+  /** Draws an input for every parameter `parameters` does not name (R8). */
+  inputs?: boolean;
+  /** How old a kept result may be (R5); none asks for a new run. */
+  maxAgeSeconds?: number;
 };
 
 /**
@@ -6731,6 +6843,19 @@ export type CoreEffectRouteQuery = {
   query: { [key: string]: string };
   /** Kn-dev spec p8/28 R13. `replace` (default) is the list's. A drawer's effect carries only `panel` and `panelValue` in `query` (`push` on open, `pop` on close): the host changes those two parameters and keeps every other one. `push` goes through the host's router with a mark in the entry's state; `pop` goes back when the current entry is marked, else replaces. `parameters` is a report page's (kn-dev spec p11/02 R29): `query` holds every chosen value as `p.<key>`; the host drops each `p.` parameter it has, sets these and pushes one entry, so Back restores the values before. Apple handles `parameters` and ignores the others. */
   history?: "replace" | "push" | "pop" | "parameters";
+};
+
+/**
+ * A list handed to the report builder (kn-dev spec p11/07 R12, R13): a new report no one has saved. Emitted only for a host with the capability `report-builder`. The host says `leftOut` before the builder opens, keeps the definition until the builder has read it, once, and never replaces an unsaved report without asking.
+ *
+ * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/reportBuild`.
+ */
+export type CoreEffectReportBuild = {
+  kind: "report.build";
+  /** A `reporting/report.v1` definition. */
+  definition: Record<string, unknown>;
+  /** What of the list the report does not hold, a line each, already written. */
+  leftOut: string[];
 };
 
 /**
@@ -8995,7 +9120,7 @@ export type TenantModulePlanRequest = {
 };
 
 /**
- * One blocker or warning (C5, Annex D); its code is in `errors.yaml` `findings`, or `codes` for `QUOTA_EXCEEDED` and `REFERENCE_UNRESOLVED`. A finding about the manifest has `pointer` into it (`/permissions/objects/0/collection`). A finding about a package row has `meta.type`, `meta.key` and `meta.file` (the package path, `records/fields.json`); a conflict adds `meta.owner` (`core`, `bundle:<name>`, `module:<id>`). Blocker codes: `CONSENT_EXCEEDS_CALLER` (`meta.grant`; caller-bound, C9: outside the digest), `PERMISSION_UNKNOWN`, `PERMISSION_NOT_GRANTABLE` (`meta.reason` `catalog` or `system-write`, with `meta.collections`; kn-dev spec p5/01's `delegated` under `/permissions/delegated`), `SYSTEM_COLLECTION_WRITE`, `COLLECTION_UNKNOWN`, `FIELD_UNKNOWN`, `PACKAGE_TYPE_NOT_ALLOWED`, `MODULE_PACKAGE_CONFLICT`, `MODULE_PERMISSION_NOT_ALLOWED`, `MODULE_CAPABILITY_UNSUPPORTED`, `PORT_UNAVAILABLE`, `MODULE_DOWNGRADE_NOT_ALLOWED`, `MODULE_PORT_IN_USE` (`meta.dependants`), `QUOTA_EXCEEDED`, `REFERENCE_UNRESOLVED` and spec p4/11's `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH`, `WASM_IMPORT_NOT_ALLOWED`, `WASM_CAPABILITY_LIMIT`, `WASM_DECLARATION_INVALID`. Warning codes: `ADOPTED`, `KEPT_TENANT_EDIT` (`meta.pointers`, the item's pointers that differ), `KEPT_TENANT_DELETE`, `ORPHANED`, `CREDENTIAL_MISSING`, `PORT_UNAVAILABLE` (an optional port), and kn-dev spec p5/01's `DELEGATED_UNUSED`. Kn-dev spec p4/04 adds the blockers `MODULE_TOOL_MISSING`, `MODULE_TOOL_UNDECLARED`, `MODULE_TOOL_INVALID`, `MODULE_JOB_TYPE_MISSING`, `MODULE_JOB_TYPE_UNDECLARED`, `MODULE_JOB_TYPE_INVALID`, `MODULE_SCHEDULE_NOT_OWN`, `MODULE_SETTINGS_INVALID`, `MODULE_SETTING_VALUE_INVALID` (`meta.key`), `MODULE_CREDENTIAL_TYPE_INVALID` and `CREDENTIAL_TYPE_UNKNOWN`, and the warning `CREDENTIAL_UNBOUND`. Kn-dev spec p4/05 adds the blockers `EVENT_TYPE_UNKNOWN`, `EVENT_TYPE_NOT_SUBSCRIBABLE` (both at `/subscriptions/<n>/eventTypes/<m>`), `SUBSCRIPTION_NOT_READABLE` and `COLLECTION_UNKNOWN` at `/subscriptions/<n>/collections/<m>`, `SUBSCRIPTION_NOT_PERMITTED`, `MODULE_SUBSCRIPTION_INVALID` (`meta.member`), `MODULE_EVENT_TYPE_INVALID` (`meta.file`, `meta.key`, `meta.member`) and `EVENT_TYPE_IN_USE` (`meta.key`, `meta.flows`), and lifts `MODULE_CAPABILITY_UNSUPPORTED` for `subscriptions`. Kn-dev spec p4/07 builds `MODULE_PORT_IN_USE` (C5: an uninstall or an upgrade, `meta.dependants` `{tenantModule, moduleId, port, version}`), adds `MODULE_TEMPLATE_KEY_NOT_OWN` (C29: `meta.file`, `meta.key`) and lifts `MODULE_CAPABILITY_UNSUPPORTED` for `provides`. Kn-dev spec p4/13 adds the blocker `ENTITLEMENTS_WRITER_CONFLICT` (C3: a consent that writes `user-entitlements` while another install of the tenant, enabled or disabled, holds such a grant; `pointer` `/permissions/objects/<n>`, `meta.writer` the other install's module id). Kn-dev spec p5/01 C22 adds the warnings `PRINCIPAL_UNUSED` (a `principal` route with an empty `permissions`; `pointer` `/permissions`) and `PRINCIPAL_PLATFORM_REACH` (a `principal` route, `tree: self` and a grant on a collection the package does not own; `pointer` `/permissions/objects/<n>`, `meta.collections`). Later slices add their codes.
+ * One blocker or warning (C5, Annex D); its code is in `errors.yaml` `findings`, or `codes` for `QUOTA_EXCEEDED` and `REFERENCE_UNRESOLVED`. A finding about the manifest has `pointer` into it (`/permissions/objects/0/collection`). A finding about a package row has `meta.type`, `meta.key` and `meta.file` (the package path, `records/fields.json`); a conflict adds `meta.owner` (`core`, `bundle:<name>`, `module:<id>`). Blocker codes: `CONSENT_EXCEEDS_CALLER` (`meta.grant`; caller-bound, C9: outside the digest), `PERMISSION_UNKNOWN`, `PERMISSION_NOT_GRANTABLE` (`meta.reason` `catalog` or `system-write`, with `meta.collections`; kn-dev spec p5/01's `delegated` under `/permissions/delegated`), `SYSTEM_COLLECTION_WRITE`, `COLLECTION_UNKNOWN`, `FIELD_UNKNOWN`, `PACKAGE_TYPE_NOT_ALLOWED`, `MODULE_PACKAGE_CONFLICT`, `MODULE_PERMISSION_NOT_ALLOWED`, `MODULE_CAPABILITY_UNSUPPORTED`, `PORT_UNAVAILABLE`, `MODULE_DOWNGRADE_NOT_ALLOWED`, `MODULE_PORT_IN_USE` (`meta.dependants`), `QUOTA_EXCEEDED`, `REFERENCE_UNRESOLVED` and spec p4/11's `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH`, `WASM_IMPORT_NOT_ALLOWED`, `WASM_CAPABILITY_LIMIT`, `WASM_DECLARATION_INVALID`. Warning codes: `ADOPTED`, `KEPT_TENANT_EDIT` (`meta.pointers`, the item's pointers that differ), `KEPT_TENANT_DELETE`, `ORPHANED`, `CREDENTIAL_MISSING`, `PORT_UNAVAILABLE` (an optional port), and kn-dev spec p5/01's `DELEGATED_UNUSED`. Kn-dev spec p4/04 adds the blockers `MODULE_TOOL_MISSING`, `MODULE_TOOL_UNDECLARED`, `MODULE_TOOL_INVALID`, `MODULE_JOB_TYPE_MISSING`, `MODULE_JOB_TYPE_UNDECLARED`, `MODULE_JOB_TYPE_INVALID`, `MODULE_SCHEDULE_NOT_OWN`, `MODULE_SETTINGS_INVALID`, `MODULE_SETTING_VALUE_INVALID` (`meta.key`), `MODULE_CREDENTIAL_TYPE_INVALID` and `CREDENTIAL_TYPE_UNKNOWN`, and the warning `CREDENTIAL_UNBOUND`. Kn-dev spec p4/05 adds the blockers `EVENT_TYPE_UNKNOWN`, `EVENT_TYPE_NOT_SUBSCRIBABLE` (both at `/subscriptions/<n>/eventTypes/<m>`), `SUBSCRIPTION_NOT_READABLE` and `COLLECTION_UNKNOWN` at `/subscriptions/<n>/collections/<m>`, `SUBSCRIPTION_NOT_PERMITTED`, `MODULE_SUBSCRIPTION_INVALID` (`meta.member`), `MODULE_EVENT_TYPE_INVALID` (`meta.file`, `meta.key`, `meta.member`) and `EVENT_TYPE_IN_USE` (`meta.key`, `meta.flows`), and lifts `MODULE_CAPABILITY_UNSUPPORTED` for `subscriptions`. Kn-dev spec p4/07 builds `MODULE_PORT_IN_USE` (C5: an uninstall or an upgrade, `meta.dependants` `{tenantModule, moduleId, port, version}`), adds `MODULE_TEMPLATE_KEY_NOT_OWN` (C29: `meta.file`, `meta.key`) and lifts `MODULE_CAPABILITY_UNSUPPORTED` for `provides`. Kn-dev spec p4/13 adds the blocker `ENTITLEMENTS_WRITER_CONFLICT` (C3: a consent that writes `user-entitlements` while another install of the tenant, enabled or disabled, holds such a grant; `pointer` `/permissions/objects/<n>`, `meta.writer` the other install's module id). Kn-dev spec p5/01 C22 adds the warnings `PRINCIPAL_UNUSED` (a `principal` route with an empty `permissions`; `pointer` `/permissions`) and `PRINCIPAL_PLATFORM_REACH` (a `principal` route, `tree: self` and a grant on a collection the package does not own; `pointer` `/permissions/objects/<n>`, `meta.collections`). Later slices add their codes. Kn-dev spec p11/07 adds the blocker `MODULE_REPORT_INVALID` (`meta.type`, `meta.key`, `meta.file`, `meta.problems`; caller-bound) and the warning `REPORT_SCHEDULES_REMOVED` (`meta.schedules`).
  *
  * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/finding`.
  */
@@ -10674,6 +10799,8 @@ export type ReportScheduleRunRequestRun = {
     /** The time it was due; `null` for a test and for Send now. */
     slot: string | null;
     test: boolean;
+    /** The name of the flow that sent it (kn-dev spec p11/07 R17); `null` for a schedule's run and a test. `schedule` is then `null`. */
+    flow: string | null;
     /** About the owner's own message, or a copy. Of other people's own figures it says nothing: a run that has only those is `done` at once (R13). */
     status: "running" | "done" | "failed" | "skipped";
     reason: "overlap" | "nonWorkingDay" | "calendarUndefined" | "reportChanged" | "parametersInvalid" | "conditionInvalid" | "tooManyRecipients" | "limitReached" | "paused" | null;
@@ -11706,6 +11833,44 @@ export type RenderModelFavoritesItem = {
   link: RenderModelFavoritesLink;
 };
 
+/** Source: `schemas/ui/render-models/kn.home-reports.v1.schema.json#/$defs/card`. */
+export type RenderModelHomeReportsCard = {
+  /** The entry: one report with one set of values. */
+  key: string;
+  /** The reader can no longer open it; unshared and deleted look the same. */
+  gone: boolean;
+  title: string;
+  target: (null | {
+    reportPage: {
+      embed: CoreInputEmbed;
+    };
+  });
+  /** Grows with each Refresh: a session of another generation is opened anew. */
+  generation: number;
+  menuLabel: string;
+  menu: ({
+    key: "open" | "refresh" | "moveUp" | "moveDown" | "remove";
+    label: string;
+    link?: RenderModelReportPageLink;
+  })[];
+};
+
+/** Source: `schemas/ui/render-models/kn.home-reports.v1.schema.json#/$defs/picker`. */
+export type RenderModelHomeReportsPicker = {
+  title: string;
+  /** The search input's label. */
+  label: string;
+  text: string;
+  status: "loading" | "ready" | "error";
+  /** Why there is nothing to choose. */
+  message: string | null;
+  items: ({
+    key: string;
+    label: string;
+    owner: string | null;
+  })[];
+};
+
 /**
  * A destination as `{route, params}` (R44): a route the manifest lists.
  *
@@ -12693,6 +12858,26 @@ export type RenderModelReportPageDownload = {
       reason: string;
     };
   }[];
+};
+
+/**
+ * A report on another page (kn-dev spec p11/07 R1, R3): draw no head and no menu, only the notices, the inputs there are, the blocks, and a line under them.
+ *
+ * Source: `schemas/ui/render-models/kn.report-page.v1.schema.json#/$defs/embed`.
+ */
+export type RenderModelReportPageEmbed = {
+  /** `failed`: no figures; a notice says so, with Try again. */
+  status: "loading" | "ready" | "failed";
+  /** When what is shown was built. */
+  updated: string | null;
+  /** What was hidden or left out, each once. */
+  lines: string[];
+  open: (null | {
+    label: string;
+    /** The link's accessible name. */
+    name: string;
+    link: RenderModelReportPageLink;
+  });
 };
 
 /**

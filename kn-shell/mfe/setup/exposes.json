@@ -156,6 +156,11 @@
     "entry": "src/blocks/index.ts",
     "export": "quotasBlock"
   },
+  "kn.reporting-setup": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "reportingSetupBlock"
+  },
   "kn.tenants": {
     "kind": "block",
     "entry": "src/blocks/index.ts",

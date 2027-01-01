@@ -629,7 +629,7 @@
         }
       ],
       "surface": "runtime",
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "a11y": {
@@ -1168,6 +1168,11 @@
                               "place": "bar"
                             },
                             {
+                              "key": "addToHome",
+                              "label": "blocks.report.action.addToHome",
+                              "place": "menu"
+                            },
+                            {
                               "key": "rename",
                               "label": "blocks.report.action.rename",
                               "place": "menu"
@@ -1502,7 +1507,7 @@
                         },
                         "status": "ready",
                         "testId": "view-node-report-page",
-                        "version": "1.1.0"
+                        "version": "1.2.0"
                       }
                     ]
                   },

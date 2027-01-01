@@ -294,6 +294,12 @@ mod tests {
             false,
         ),
         ("reports.deliveries.figures-in-mail", r#"true"#, "P T N", "admin", false),
+        // Kn-dev spec p11/07 R5, R9, R15, R17.
+        ("reports.reuse.max-seconds", r#"900"#, "P T N", "admin", false),
+        ("reports.flow.max-groups", r#"200"#, "P T N", "admin", false),
+        ("reports.flow.max-sends-per-day", r#"500"#, "P T N", "admin", false),
+        ("ui.home.max-reports", r#"6"#, "P T N", "client", false),
+        ("ui.home.reports", r#"[]"#, "U", "client", false),
         ("reports.copies.allowed-domains", r#"[]"#, "P N", "admin", false),
         ("calendar.week-start", r#"1"#, "P T N", "client", false),
         // Kn-dev spec p10/08 C10: retention, erasure and legal hold.
@@ -1937,6 +1943,10 @@ mod tests {
                 "at-most-inherited",
             ),
             ("reports.schedules.max-tests-per-hour", 0, 100, 10, "at-most-inherited"),
+            ("reports.reuse.max-seconds", 0, 86_400, 900, "at-most-inherited"),
+            ("reports.flow.max-groups", 1, 2000, 200, "at-most-inherited"),
+            ("reports.flow.max-sends-per-day", 0, 10_000, 500, "at-most-inherited"),
+            ("ui.home.max-reports", 0, 20, 6, "at-most-inherited"),
             ("reports.deliveries.max-at-once", 1, 10, 1, "at-most-inherited"),
             (
                 "reports.deliveries.max-delay-minutes",

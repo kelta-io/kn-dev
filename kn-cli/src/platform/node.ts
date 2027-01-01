@@ -171,6 +171,7 @@ export function nodeRuntime(keychain: Keychain): Runtime {
     keychain,
     process: processPort(),
     now: () => Date.now(),
+    timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone || null,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     random: (bytes) => new Uint8Array(randomBytes(bytes)),
   };

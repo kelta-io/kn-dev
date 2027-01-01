@@ -25,6 +25,7 @@ use kn_settings::Settings;
 use serde_json::{Map, Value, json};
 
 use super::{AGGREGATE, KEYS, QUERY};
+use crate::reports::report_tools;
 
 /// The validator's name on `flows`.
 pub const NAME: &str = "record-tool-literals";
@@ -150,7 +151,7 @@ fn literal(key: &str) -> &str {
     key.strip_suffix(".$").unwrap_or(key)
 }
 
-pub(super) fn problem(pointer: String, message: String) -> FieldError {
+pub(crate) fn problem(pointer: String, message: String) -> FieldError {
     FieldError {
         field: Some(pointer),
         code: Some(PARAMETERS_INVALID.to_owned()),
@@ -262,6 +263,7 @@ impl ValidatorHook for Literals {
             };
             let mut tasks = Vec::new();
             let mut documents = Vec::new();
+            let mut reports = Vec::new();
             let mut walked = 0_u64;
             core_flows::each_task(definition, &mut |at, tool, state| {
                 walked += 1;
@@ -273,6 +275,12 @@ impl ValidatorHook for Literals {
                         .and_then(Value::as_str)
                 {
                     documents.push((at.to_owned(), tool.to_owned(), template.to_owned()));
+                }
+                // Kn-dev spec p11/07 R16: and so do those a literal report reads.
+                if (tool == report_tools::RUN || tool == report_tools::SEND)
+                    && let Some(report) = state.pointer("/parameters/report").and_then(Value::as_str)
+                {
+                    reports.push((at.to_owned(), report.to_owned()));
                 }
                 if KEYS.contains(&tool)
                     && let Some(parameters) = state.get("parameters").and_then(Value::as_object)
@@ -286,7 +294,7 @@ impl ValidatorHook for Literals {
                     ));
                 }
             });
-            if (tasks.is_empty() && documents.is_empty()) || walked > self.max_states(tx).await? {
+            if (tasks.is_empty() && documents.is_empty() && reports.is_empty()) || walked > self.max_states(tx).await? {
                 return Ok(Vec::new());
             }
             let mut targets: BTreeMap<String, Option<Target>> = BTreeMap::new();
@@ -298,6 +306,9 @@ impl ValidatorHook for Literals {
                 } else {
                     super::documents::literal_template(&context, tx, &at, &template).await?
                 });
+            }
+            for (at, report) in reports {
+                found.extend(report_tools::literal_report(&context, tx, &at, &report).await?);
             }
             for (at, tool, collection, parameters) in tasks {
                 if !targets.contains_key(&collection) {
@@ -341,6 +352,7 @@ impl ValidatorHook for Literals {
                 // Kn-dev spec p6/12 C29: reviewed, no read of `document-templates`. The save reads
                 // a literal template as config to find its collections; its refusal names only
                 // the task's pointer and a collection's name, which the reads above already need.
+                // Kn-dev spec p11/07 R16: the same for `reports` and `metrics`.
                 reads
             })
             .collect()

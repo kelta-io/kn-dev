@@ -365,17 +365,19 @@ export interface RootFailure {
 }
 
 function RootView({
+  loading,
   notFound,
   refused,
   failed,
 }: {
+  readonly loading?: ReactNode;
   readonly notFound?: ReactNode;
   readonly refused?: ReactNode;
   readonly failed?: ((failure: RootFailure) => ReactNode) | undefined;
 }): ReactNode {
   const { dispatch } = useSession();
   const root = useNode('$root');
-  if (root === undefined || root.status === 'pending') return <ViewLoading />;
+  if (root === undefined || root.status === 'pending') return loading ?? <ViewLoading />;
   if (root.status === 'error') {
     if (failed !== undefined) {
       return failed({ code: root.error?.code, retryable: root.error?.retryable === true });
@@ -414,6 +416,8 @@ export interface CoreViewProps {
   readonly options?: OpenOptions | undefined;
   /** The compiled table plus what a host compiles in (the shell's blocks, a setup bundle's). */
   readonly registry?: ViewRegistry | undefined;
+  /** Shown before the view paints, for a view that is a part of a page; default a page's skeleton. */
+  readonly loading?: ReactNode;
   /** Shown in place of a view the caller cannot open; default the not-found page. */
   readonly notFound?: ReactNode;
   /** Shown under the default not-found page and the unavailable page (the shell's safe-mode link). */
@@ -446,6 +450,7 @@ export function CoreView({
   target,
   options,
   registry,
+  loading,
   notFound,
   refused,
   onInert,
@@ -511,11 +516,11 @@ export function CoreView({
     [opened, registry, runtime],
   );
   // The core is still compiling (R57), or the session opens with the next commit.
-  if (session === null) return <ViewLoading />;
+  if (session === null) return loading ?? <ViewLoading />;
   return (
     <SessionContext.Provider value={session}>
       <ChildNodeContext.Provider value={NodeView}>
-        <RootView notFound={notFound} refused={refused} failed={failed} />
+        <RootView loading={loading} notFound={notFound} refused={refused} failed={failed} />
       </ChildNodeContext.Provider>
     </SessionContext.Provider>
   );

@@ -184,8 +184,9 @@ pub const CLAIMS: &[(&str, &[&str])] = &[
 ];
 
 /// Attributes of an operation's body that no assistant sends, so its tool does not name them: kn-dev
-/// spec p11/03 R30, a report's summary is for the page, and core refuses a delegated caller's.
-const NOT_FOR_AGENTS: &[(&str, &[&str])] = &[(crate::reports::RUN, &["summary"])];
+/// spec p11/03 R30, a report's summary is for the page, and core refuses a delegated caller's; kn-dev
+/// spec p11/07 R5, nothing is kept or reused for an assistant.
+const NOT_FOR_AGENTS: &[(&str, &[&str])] = &[(crate::reports::RUN, &["summary", "maxAgeSeconds"])];
 
 /// Whether a hand-written tool serves `operation_id` (C6).
 pub fn claimed(operation_id: &str) -> bool {

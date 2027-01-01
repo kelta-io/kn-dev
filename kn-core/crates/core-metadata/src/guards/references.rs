@@ -659,7 +659,11 @@ impl ReferenceGuard {
                 .map(|p| p.join(separator)),
             None => None,
         };
-        let renamed = old_key.is_some() && old_key != key;
+        // A shared row that becomes somebody's own (kn-dev spec p11/07 R2) is gone for whatever names
+        // it, as one that is renamed is.
+        let taken = before.is_some_and(|before| !crate::personal::is_personal(collection, before))
+            && crate::personal::is_personal(collection, after);
+        let renamed = old_key.is_some() && (old_key != key || taken);
         // A reset's batch judged G5 for this item against the graph the batch leaves (spec p2/41
         // R21), so the write does not read the whole tenant again.
         let judged = key

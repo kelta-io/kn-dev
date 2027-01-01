@@ -1341,6 +1341,63 @@
       "exposure": "admin"
     },
     {
+      "key": "reports.reuse.max-seconds",
+      "label": "Longest time a report result is used again",
+      "description": "A page that shows a report may ask for a result the same person got before, at most this many seconds old; 0 runs every time (kn-dev spec p11/07 R5). A tenant or tier value may only lower the inherited one.",
+      "category": "limits",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 86400,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 900,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.flow.max-groups",
+      "label": "Groups a flow reads of a report",
+      "description": "The groups of one data set that the flow tool report.run answers (kn-dev spec p11/07 R15). A tenant or tier value may only lower the inherited one.",
+      "category": "limits",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.flow.max-sends-per-day",
+      "label": "Reports flows send per day",
+      "description": "The runs of report.send in the workspace in 24 hours, apart from people's schedules (kn-dev spec p11/07 R17). A tenant or tier value may only lower the inherited one.",
+      "category": "limits",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 10000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "reports.copies.allowed-domains",
       "label": "Domains reports may be copied to",
       "description": "The mail domains outside the workspace a copy of a report may go to (kn-dev spec p11/06 R25). Exact matches, no wildcards; empty: none. Taking one off holds from the next message on.",
@@ -3221,6 +3278,61 @@
         "org-node"
       ],
       "exposure": "admin"
+    },
+    {
+      "key": "ui.home.max-reports",
+      "label": "Reports on Home",
+      "description": "The reports a person puts on their Home that it draws; the rest stay stored (kn-dev spec p11/07 R9). A tenant or tier value may only lower the inherited one.",
+      "category": "ui",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 20,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 6,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.home.reports",
+      "label": "Reports on Home",
+      "description": "The reports a person put on their Home, in their order, each with the values it runs with (kn-dev spec p11/07 R9): {report: <id>, parameters}. The block kn.home-reports reads and writes it. It follows the person to every device.",
+      "category": "ui",
+      "schema": {
+        "type": "array",
+        "maxItems": 20,
+        "uniqueItems": true,
+        "items": {
+          "type": "object",
+          "required": [
+            "report",
+            "parameters"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "report": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "parameters": {
+              "type": "object",
+              "maxProperties": 20
+            }
+          }
+        }
+      },
+      "default": [],
+      "allowedScopes": [
+        "user"
+      ],
+      "exposure": "client",
+      "userEditable": true
     },
     {
       "key": "ui.home.choices",

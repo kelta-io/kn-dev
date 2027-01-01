@@ -187,6 +187,7 @@ fn drafted(
         earlier: &earlier,
         locale: &locale,
         instructions: &instructions,
+        about: None,
     };
     let sent = match question.get("definition") {
         None => Sent::default(),

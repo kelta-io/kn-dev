@@ -3315,7 +3315,7 @@ Reports · table `report` · core package · kind `config` · tenancy `tenant` �
 | `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
-| `name` | `STRING` | `name` | ≤ 100 chars, pattern `^[a-z][a-z0-9_-]*$` | Unique among its owner's reports, or among the workspace's. Left out, it is made from the title. |
+| `name` | `STRING` | `name` | ≤ 100 chars, pattern `^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)?$` | Unique among its owner's reports, or among the workspace's. Left out, it is made from the title. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 255 chars | The title. |
 | `description` | `STRING` | `description` | ≤ 2000 chars | What the report answers. |
 | `folder` | `LOOKUP` → `report-folders` | `folder_id` |  | The folder it is sorted into. A folder gives no access. |
@@ -3336,7 +3336,7 @@ Immutable: `name`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
-| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9_-]*$` | The natural key. Immutable. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)?$` | The natural key. Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The folder's name on screen. |
 | `parent` | `LOOKUP` → `report-folders` | `parent_id` |  | The folder it is in. A folder with folders in it cannot be deleted. |
 | `sortOrder` | `INTEGER` | `sort_order` | required, default `0` | Its place among its siblings. |
@@ -3382,6 +3382,8 @@ Report runs · table `report_run` · core package · kind `log` · tenancy `tena
 | `parameters` | `JSON` | `parameters` | required, system-maintained | The values it ran with, by parameter key. |
 | `startedAt` | `DATETIME` | `started_at` | system-maintained | When it began. |
 | `durationMs` | `INTEGER` | `duration_ms` | system-maintained | How long it took. |
+| `databaseMs` | `INTEGER` | `database_ms` | system-maintained | How long the database took of it. |
+| `rowsRead` | `LONG` | `rows_read` | system-maintained | How many rows the database answered. |
 | `datasets` | `JSON` | `datasets` | required, system-maintained | Each data set's key and how it ended. |
 | `definitionHash` | `STRING` | `definition_hash` | required, system-maintained, ≤ 64 chars | The SHA-256 of the definition it ran. |
 | `resultUntil` | `DATETIME` | `result_until` | system-maintained | A background run: until when its result is kept. |

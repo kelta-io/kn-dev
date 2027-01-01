@@ -1836,6 +1836,7 @@ fn report_tools_are_small() {
             "{tool}"
         );
         assert!(definition.get("properties").is_none(), "{definition}");
+        assert!(!tool.to_string().contains("maxAgeSeconds"), "{tool}");
         // A schedule's `summary` says whether the person's message has one: the agent never reads it.
         assert!(
             tool["name"] == "draft_create_report_schedule"

@@ -83,10 +83,20 @@ public struct CoreScreen: View {
     private func rendered(_ view: OpenView) -> RenderSession {
         RenderSession(
             store: view.store, copy: copy, follow: runtime.follow, openHref: runtime.openHref, openWindow: openRouteWindow,
-            copyLink: copyLink
+            copyLink: copyLink, nest: nest
         ) { node, name, payload in
             try? view.dispatch(node: node, name: name, payload: payload)
         }
+    }
+
+    /// A report on this page (kn-dev spec p11/07 R1): its session ends with the block that draws it.
+    private func nest(_ target: JSONValue) -> NestedView? {
+        guard let view = try? runtime.open(target: target, sizeClass: size.core) else { return nil }
+        return NestedView(
+            session: rendered(view),
+            resize: { try? view.session.resize(sizeClass: $0) },
+            close: { runtime.close(view) }
+        )
     }
 
     /// Back, Forward or a link (kn-dev spec p11/02 R29): the running page takes the entry's values.

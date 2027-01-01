@@ -1,11 +1,14 @@
 /** The builder as a whole, over the shared core and a server that says yes (kn-dev spec p11/04). */
 import type { CoreRuntime } from '@kn/ui-core';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderBlock } from '../testing/render.tsx';
 import { fakePort, START } from '../testing/reportBuilder.ts';
 import { ReportCore } from '../testing/reportCore.tsx';
 import { loadTestReportCore } from '../testing/testCore.ts';
+import { draftKey, keepDraft } from './draft.ts';
+import { HANDED_QUERY, handReport, takeHanded } from './handover.ts';
 import type { BuilderPort } from './port.ts';
 import { ReportBuilder } from './ReportBuilder.tsx';
 
@@ -110,5 +113,61 @@ describe('a new report', () => {
     fireEvent.click(screen.getByTestId('kn-report-builder-naming-save'));
     await waitFor(() => expect(create).toHaveBeenCalled());
     expect(create.mock.calls[0]?.[0]).toMatchObject({ title: 'Mine', definition: { datasets: START.datasets } });
+  });
+});
+
+const Leaving = () => null;
+
+describe('a report begun from a list (kn-dev spec p11/07 R12)', () => {
+  function tab() {
+    const kept = new Map<string, string>();
+    return {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => void kept.set(key, value),
+      removeItem: (key: string) => void kept.delete(key),
+    };
+  }
+  const begun = { ...START, datasets: START.datasets.map((one) => ({ ...one, rows: [] })) };
+  const unsaved = { written: { title: 'Mine', description: null, definition: START }, base: null, etag: null };
+
+  function build(drafts: ReturnType<typeof tab>, query: Readonly<Record<string, string>> = HANDED_QUERY) {
+    renderBlock(
+      <StrictMode>
+        <ReportCore runtime={runtime}>
+          <ReportBuilder port={fakePort()} />
+        </ReportCore>
+      </StrictMode>,
+      { query, userId: 'u1', editing: { drafts, Leaving } },
+    );
+  }
+
+  it('is taken up once, as a new report', async () => {
+    const drafts = tab();
+    handReport(drafts, 'u1', begun);
+    build(drafts);
+    expect(await screen.findByTestId('kn-report-builder')).toBeTruthy();
+    expect(chips('rows')).toHaveLength(0);
+    expect(takeHanded(drafts, 'u1')).toBeNull();
+    expect(screen.queryByTestId('kn-report-builder-resume')).toBeNull();
+  });
+
+  it('keeps an unsaved report until the person says to replace it', async () => {
+    const drafts = tab();
+    keepDraft(drafts, draftKey(null, 'u1'), unsaved);
+    handReport(drafts, 'u1', begun);
+    build(drafts);
+    const resume = await screen.findByTestId('kn-report-builder-resume');
+    expect(drafts.getItem(draftKey(null, 'u1'))).not.toBeNull();
+    fireEvent.click(within(resume).getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(screen.getByTestId('kn-report-builder-title')).toHaveValue('Mine'));
+    expect(chips('rows')).toHaveLength(1);
+  });
+
+  it('is left alone by an address that does not ask for it', async () => {
+    const drafts = tab();
+    handReport(drafts, 'u1', begun);
+    build(drafts, {});
+    expect(await screen.findByTestId('kn-report-builder-start')).toBeTruthy();
+    expect(takeHanded(drafts, 'u1')).not.toBeNull();
   });
 });

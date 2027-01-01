@@ -4,7 +4,7 @@
 // answer to a short one is the rule. A failure stays an error (the query's `isError`), never an
 // empty list.
 import type { RouteParams as BlockRouteParams } from '@kn/blocks';
-import { type SearchHit, search } from '@kn/sdk';
+import { type JsonApiResource, type SearchHit, search } from '@kn/sdk';
 import { recordKeys, useApi } from '@kn/sdk/react';
 import { type UseQueryResult, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
@@ -22,6 +22,33 @@ export function useRecordSearch(text: string, enabled = true): UseQueryResult<re
   return useQuery({
     queryKey: [...recordKeys.all(client.slug), 'search', wanted],
     queryFn: ({ signal }) => search(client, wanted, { signal }),
+    enabled: enabled && wanted !== '',
+    staleTime: 10_000,
+  });
+}
+
+/** A report's own page (kn-dev spec p11/02 R34). */
+export const REPORT_ROUTE = 'core.app.report';
+/** The most reports the palette offers (kn-dev spec p11/07 R22). */
+const REPORTS = 5;
+
+/** The reports the caller may open whose title or description has `text`, whatever its case. */
+export function useReportSearch(
+  text: string,
+  enabled = true,
+): UseQueryResult<readonly { id: string; label: string }[]> {
+  const client = useApi();
+  const wanted = text.trim();
+  return useQuery({
+    queryKey: [...recordKeys.all(client.slug), 'reports', 'search', wanted],
+    queryFn: async ({ signal }) => {
+      const query = { 'filter[q]': wanted, 'fields[reports]': 'displayName', 'page[size]': String(REPORTS) };
+      const { data } = await client.get<{ readonly data: readonly JsonApiResource[] }>('/api/reports', {
+        query,
+        signal,
+      });
+      return (data?.data ?? []).map(({ id, attributes }) => ({ id, label: String(attributes.displayName) }));
+    },
     enabled: enabled && wanted !== '',
     staleTime: 10_000,
   });

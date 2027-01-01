@@ -16,6 +16,7 @@ use serde_json::{Map, Value};
 use sqlx::types::Json;
 use uuid::Uuid;
 
+use super::facts::Cost;
 use super::runs::{Finished, ended, fingerprint, finish, status_of};
 use super::{Definition, Records, measured, ready, rules, zone_of};
 use crate::calculations::acting::{Unavailable, acting};
@@ -76,6 +77,7 @@ struct Done {
     fingerprint: Vec<u8>,
     sealed: Vec<u8>,
     keep_hours: i32,
+    cost: Cost,
 }
 
 fn payload(job: &Job) -> Option<Uuid> {
@@ -191,7 +193,8 @@ impl RunHandler {
         let report = Definition::Saved(run.report_id);
         let mut ready = ready(records, identity, run.user_id, &view, report, zone, rules::RUNS).await?;
         let fingerprint = fingerprint(&mut ready, assignment).await?;
-        let Finished { ran, hash, .. } = finish(ready, &run.parameters, asked.datasets.as_deref(), ends, None).await?;
+        let Finished { ran, hash, cost, .. } =
+            finish(ready, &run.parameters, asked.datasets.as_deref(), ends, None).await?;
         let sealer = Sealer::of(records.engine(), tenant)?;
         let sealed = sealer
             .sealed(REPORT_RESULT, run.id, ran.result.to_string().as_bytes())
@@ -203,6 +206,7 @@ impl RunHandler {
             fingerprint,
             sealed,
             keep_hours: i32::try_from(view.u64_or(KEEP_HOURS, 24)).unwrap_or(i32::MAX),
+            cost,
         })
     }
 }
@@ -213,7 +217,7 @@ async fn store(tx: &mut TenantTx<'_>, id: Uuid, done: Done) -> Result<(), sqlx::
     let ended = sqlx::query(
         "UPDATE report_run SET status = $3, datasets = $4, definition_hash = $5, request = NULL, updated_at = now(), \
          duration_ms = least(extract(epoch FROM now() - started_at) * 1000, 2147483647)::int, \
-         result_until = now() + make_interval(hours => $6) \
+         result_until = now() + make_interval(hours => $6), database_ms = $7, rows_read = $8 \
          WHERE tenant_id = $1 AND id = $2 AND status = 'running'",
     )
     .bind(tenant)
@@ -222,6 +226,8 @@ async fn store(tx: &mut TenantTx<'_>, id: Uuid, done: Done) -> Result<(), sqlx::
     .bind(Json(done.datasets))
     .bind(done.hash)
     .bind(done.keep_hours)
+    .bind(done.cost.database_ms())
+    .bind(done.cost.rows_read())
     .execute(tx.conn())
     .await?;
     if ended.rows_affected() == 1 {

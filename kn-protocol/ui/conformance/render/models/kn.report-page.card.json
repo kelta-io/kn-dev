@@ -1,0 +1,1846 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "figure"
+      },
+      "bundle": null,
+      "events": [
+        "select"
+      ],
+      "key": "kn.chart",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "drill": {
+            "default": false,
+            "type": "boolean"
+          },
+          "height": {
+            "default": "md",
+            "enum": [
+              "sm",
+              "md",
+              "lg"
+            ],
+            "type": "string"
+          },
+          "kind": {
+            "default": "bar",
+            "enum": [
+              "bar",
+              "line",
+              "area",
+              "share",
+              "scatter"
+            ],
+            "type": "string"
+          },
+          "maxPoints": {
+            "default": 500,
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxSeries": {
+            "default": 8,
+            "maximum": 12,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "measures": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "format": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accounting": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "age": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "currency": {
+                      "pattern": "^[A-Z]{3}$",
+                      "type": "string",
+                      "x-kn-bindable": true
+                    },
+                    "currencyDisplay": {
+                      "enum": [
+                        "symbol",
+                        "narrowSymbol",
+                        "code",
+                        "name"
+                      ],
+                      "type": "string"
+                    },
+                    "dateForm": {
+                      "enum": [
+                        "medium",
+                        "full",
+                        "time",
+                        "monthDay",
+                        "monthYear",
+                        "year",
+                        "weekday"
+                      ],
+                      "type": "string"
+                    },
+                    "digits": {
+                      "maximum": 6,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "grouping": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "kind": {
+                      "enum": [
+                        "number",
+                        "integer",
+                        "percent",
+                        "duration",
+                        "bytes",
+                        "currency",
+                        "unit",
+                        "datetime",
+                        "date",
+                        "text"
+                      ],
+                      "type": "string"
+                    },
+                    "minDigits": {
+                      "maximum": 6,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "notation": {
+                      "enum": [
+                        "standard",
+                        "compact"
+                      ],
+                      "type": "string"
+                    },
+                    "scale": {
+                      "default": "fraction",
+                      "enum": [
+                        "fraction",
+                        "points"
+                      ],
+                      "type": "string"
+                    },
+                    "signDisplay": {
+                      "enum": [
+                        "auto",
+                        "always",
+                        "exceptZero",
+                        "negative"
+                      ],
+                      "type": "string"
+                    },
+                    "unit": {
+                      "maxLength": 40,
+                      "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                      "type": "string"
+                    },
+                    "unitDisplay": {
+                      "enum": [
+                        "short",
+                        "narrow",
+                        "long"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "type": "object",
+                  "x-kn-value-format": true
+                },
+                "label": {
+                  "maxLength": 200,
+                  "type": "string",
+                  "x-kn-bindable": true
+                },
+                "value": {
+                  "items": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ]
+                  },
+                  "maxItems": 16,
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ],
+              "type": "object"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": "array"
+          },
+          "nulls": {
+            "default": "gap",
+            "enum": [
+              "gap",
+              "zero"
+            ],
+            "type": "string"
+          },
+          "orientation": {
+            "default": "vertical",
+            "enum": [
+              "vertical",
+              "horizontal"
+            ],
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "enum": [
+                  "average"
+                ]
+              }
+            ]
+          },
+          "referenceLabel": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "rows": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "selectState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          },
+          "seriesBy": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "seriesLabel": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "source": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-source": true
+          },
+          "stacked": {
+            "default": false,
+            "enum": [
+              false,
+              true,
+              "percent"
+            ]
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "x": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "xLabel": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "xOrder": {
+            "default": "source",
+            "enum": [
+              "source",
+              "options"
+            ],
+            "type": "string"
+          },
+          "xType": {
+            "default": "category",
+            "enum": [
+              "category",
+              "time"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "source",
+          "rows",
+          "x",
+          "measures"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.4.0"
+    },
+    {
+      "a11y": {
+        "pattern": "region"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.report-page",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "draft": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "id": {
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        },
+        {
+          "multiple": true,
+          "name": "parameters"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.2.0"
+    },
+    {
+      "a11y": {
+        "pattern": "region"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.stat",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "caption": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "compare": {
+            "maxLength": 100,
+            "type": [
+              "number",
+              "string",
+              "null"
+            ],
+            "x-kn-bindable": true
+          },
+          "compareLabel": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "delta": {
+            "default": "percent",
+            "enum": [
+              "percent",
+              "absolute"
+            ],
+            "type": "string"
+          },
+          "format": {
+            "additionalProperties": false,
+            "properties": {
+              "accounting": {
+                "default": false,
+                "type": "boolean"
+              },
+              "age": {
+                "default": true,
+                "type": "boolean"
+              },
+              "currency": {
+                "pattern": "^[A-Z]{3}$",
+                "type": "string",
+                "x-kn-bindable": true
+              },
+              "currencyDisplay": {
+                "enum": [
+                  "symbol",
+                  "narrowSymbol",
+                  "code",
+                  "name"
+                ],
+                "type": "string"
+              },
+              "dateForm": {
+                "enum": [
+                  "medium",
+                  "full",
+                  "time",
+                  "monthDay",
+                  "monthYear",
+                  "year",
+                  "weekday"
+                ],
+                "type": "string"
+              },
+              "digits": {
+                "maximum": 6,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "grouping": {
+                "default": true,
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "number",
+                  "integer",
+                  "percent",
+                  "duration",
+                  "bytes",
+                  "currency",
+                  "unit",
+                  "datetime",
+                  "date",
+                  "text"
+                ],
+                "type": "string"
+              },
+              "minDigits": {
+                "maximum": 6,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "notation": {
+                "enum": [
+                  "standard",
+                  "compact"
+                ],
+                "type": "string"
+              },
+              "scale": {
+                "default": "fraction",
+                "enum": [
+                  "fraction",
+                  "points"
+                ],
+                "type": "string"
+              },
+              "signDisplay": {
+                "enum": [
+                  "auto",
+                  "always",
+                  "exceptZero",
+                  "negative"
+                ],
+                "type": "string"
+              },
+              "unit": {
+                "maxLength": 40,
+                "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                "type": "string"
+              },
+              "unitDisplay": {
+                "enum": [
+                  "short",
+                  "narrow",
+                  "long"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object",
+            "x-kn-value-format": true
+          },
+          "goodDirection": {
+            "default": "up",
+            "enum": [
+              "up",
+              "down",
+              "none"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string",
+              "x-kn-bindable": true
+            },
+            "type": "object"
+          },
+          "route": {
+            "type": "string"
+          },
+          "value": {
+            "maxLength": 100,
+            "type": [
+              "number",
+              "string",
+              "null"
+            ],
+            "x-kn-bindable": true
+          },
+          "variant": {
+            "default": "tile",
+            "enum": [
+              "tile",
+              "plain"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple",
+        "watch"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.5.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "A report on Home (kn-dev spec p11/07 R5, R9): the first figures and the first chart of its page, and when they were built.",
+  "manifest": {
+    "messages": {},
+    "principal": {
+      "id": "u1",
+      "permissions": {
+        "objectPermissions": {},
+        "systemPermissions": {}
+      }
+    },
+    "routes": [
+      {
+        "area": "app",
+        "name": "core.app.report",
+        "path": "/app/reports/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            },
+            "id": {
+              "$route": "id"
+            }
+          },
+          "ref": "kn.report-page"
+        }
+      },
+      {
+        "area": "app",
+        "name": "core.app.report-draft",
+        "path": "/app/report-drafts/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "draft": {
+              "$route": "id"
+            }
+          },
+          "ref": "kn.report-page"
+        }
+      },
+      {
+        "area": "app",
+        "name": "core.app.reports",
+        "path": "/app/reports",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            },
+            "id": {
+              "$route": "id"
+            }
+          },
+          "ref": "x"
+        }
+      },
+      {
+        "area": "app",
+        "name": "core.app.records",
+        "path": "/app/o/:collection",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            },
+            "id": {
+              "$route": "id"
+            }
+          },
+          "ref": "kn.record-list"
+        }
+      },
+      {
+        "area": "app",
+        "name": "core.app.record",
+        "path": "/app/o/:collection/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            },
+            "id": {
+              "$route": "id"
+            }
+          },
+          "ref": "kn.record-detail"
+        }
+      }
+    ],
+    "settings": {}
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e1",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/reports/rpt1",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e2",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "reportPage": {
+            "embed": {
+              "compact": true,
+              "id": "rpt1",
+              "maxAgeSeconds": 900,
+              "parameters": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "maxAgeSeconds": 900,
+                  "mode": "live",
+                  "timeZone": "Europe/Berlin"
+                },
+                "relationships": {
+                  "report": {
+                    "data": {
+                      "id": "rpt1",
+                      "type": "reports"
+                    }
+                  }
+                },
+                "type": "report-runs"
+              }
+            },
+            "headers": {
+              "Accept": "application/vnd.api+json",
+              "Content-Type": "application/vnd.api+json"
+            },
+            "id": "e4",
+            "kind": "http",
+            "method": "POST",
+            "path": "/api/report-runs",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e5",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "region",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "report-page",
+                        "key": "kn.report-page",
+                        "kind": "component",
+                        "model": {
+                          "actions": [],
+                          "ask": null,
+                          "audience": "blocks.report.audience.private",
+                          "built": null,
+                          "busy": true,
+                          "compact": false,
+                          "description": "Every open deal.",
+                          "dialog": null,
+                          "draft": null,
+                          "drill": null,
+                          "embed": {
+                            "lines": [],
+                            "open": {
+                              "label": "blocks.report.open",
+                              "link": {
+                                "params": {
+                                  "id": "rpt1"
+                                },
+                                "route": "core.app.report"
+                              },
+                              "name": "blocks.report.embed.open"
+                            },
+                            "status": "loading",
+                            "updated": null
+                          },
+                          "menuLabel": "blocks.report.more",
+                          "notices": [],
+                          "parameters": {
+                            "closeLabel": "blocks.report.done",
+                            "items": [],
+                            "label": "blocks.report.parameters",
+                            "open": false
+                          },
+                          "share": null,
+                          "summary": null,
+                          "title": "Sales by region"
+                        },
+                        "props": {},
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "role": "region",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "tile",
+                              "key": "kn.stat",
+                              "kind": "component",
+                              "props": {},
+                              "slots": {},
+                              "status": "pending",
+                              "testId": "view-node-tile",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Amount by region",
+                                "role": "figure",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "trend",
+                              "key": "kn.chart",
+                              "kind": "component",
+                              "model": {
+                                "data": "pending"
+                              },
+                              "props": {
+                                "measures": [
+                                  {
+                                    "label": "Amount",
+                                    "value": [
+                                      "amount"
+                                    ]
+                                  }
+                                ],
+                                "rows": [
+                                  "rows"
+                                ],
+                                "source": "sales",
+                                "title": "Amount by region",
+                                "x": [
+                                  "region",
+                                  "value"
+                                ],
+                                "xLabel": [
+                                  "region",
+                                  "label"
+                                ]
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-trend",
+                              "version": "1.0.0"
+                            }
+                          ],
+                          "parameters": []
+                        },
+                        "status": "ready",
+                        "testId": "view-node-report-page",
+                        "version": "1.2.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e1",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "definition": {
+                  "schemaVersion": 1
+                },
+                "description": "Every open deal.",
+                "displayName": "Sales by region",
+                "name": "sales",
+                "ownerId": "u1",
+                "ownerName": "Ada",
+                "page": {
+                  "actions": [
+                    "edit",
+                    "rename",
+                    "move",
+                    "share",
+                    "publish",
+                    "copy",
+                    "delete"
+                  ],
+                  "datasets": [
+                    {
+                      "drill": true,
+                      "key": "sales",
+                      "kind": "groups",
+                      "source": "deals",
+                      "status": "ok",
+                      "title": "Sales"
+                    }
+                  ],
+                  "layout": {
+                    "actions": {},
+                    "nodes": [
+                      {
+                        "componentVersion": "1.0.0",
+                        "events": {},
+                        "id": "tile",
+                        "kind": "component",
+                        "props": {
+                          "compare": {
+                            "$source": "sales",
+                            "path": [
+                              "total",
+                              "previous",
+                              "amount"
+                            ]
+                          },
+                          "format": {
+                            "kind": "integer"
+                          },
+                          "label": "Amount",
+                          "value": {
+                            "$source": "sales",
+                            "path": [
+                              "total",
+                              "amount"
+                            ]
+                          }
+                        },
+                        "slots": {},
+                        "type": "kn.stat"
+                      },
+                      {
+                        "componentVersion": "1.0.0",
+                        "events": {},
+                        "id": "trend",
+                        "kind": "component",
+                        "props": {
+                          "measures": [
+                            {
+                              "label": "Amount",
+                              "value": [
+                                "amount"
+                              ]
+                            }
+                          ],
+                          "rows": [
+                            "rows"
+                          ],
+                          "source": "sales",
+                          "title": "Amount by region",
+                          "x": [
+                            "region",
+                            "value"
+                          ],
+                          "xLabel": [
+                            "region",
+                            "label"
+                          ]
+                        },
+                        "slots": {},
+                        "type": "kn.chart"
+                      },
+                      {
+                        "componentVersion": "1.0.0",
+                        "events": {},
+                        "id": "cross",
+                        "kind": "component",
+                        "props": {
+                          "source": "sales"
+                        },
+                        "slots": {},
+                        "type": "kn.pivot"
+                      }
+                    ],
+                    "schemaVersion": 1,
+                    "sources": {
+                      "sales": {
+                        "dataset": "sales",
+                        "kind": "report"
+                      }
+                    },
+                    "state": {}
+                  },
+                  "parameters": [
+                    {
+                      "default": {
+                        "preset": "this-month"
+                      },
+                      "key": "period",
+                      "label": "Period",
+                      "multiple": false,
+                      "required": true,
+                      "type": "dateRange"
+                    },
+                    {
+                      "default": null,
+                      "key": "stage",
+                      "label": "Stage",
+                      "multiple": false,
+                      "options": [
+                        {
+                          "label": "Open",
+                          "value": "open"
+                        },
+                        {
+                          "label": "Won",
+                          "value": "won"
+                        }
+                      ],
+                      "required": false,
+                      "type": "choice"
+                    },
+                    {
+                      "default": null,
+                      "key": "above",
+                      "label": "Above",
+                      "multiple": false,
+                      "required": false,
+                      "type": "number"
+                    }
+                  ],
+                  "title": "Sales by region"
+                },
+                "visibility": "private"
+              },
+              "id": "rpt1",
+              "relationships": {
+                "folder": {
+                  "data": null
+                }
+              },
+              "type": "reports"
+            }
+          },
+          "headers": {},
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "afterMs": 60000,
+            "id": "e6",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "report-page",
+                "op": "replace",
+                "path": "/model/built",
+                "value": "blocks.report.built.now"
+              },
+              {
+                "id": "report-page",
+                "op": "replace",
+                "path": "/model/busy",
+                "value": false
+              },
+              {
+                "id": "report-page",
+                "op": "add",
+                "path": "/model/embed/lines/-",
+                "value": "blocks.report.hidden.columns"
+              },
+              {
+                "id": "report-page",
+                "op": "add",
+                "path": "/model/embed/lines/-",
+                "value": "blocks.report.note.comparison"
+              },
+              {
+                "id": "report-page",
+                "op": "replace",
+                "path": "/model/embed/status",
+                "value": "ready"
+              },
+              {
+                "id": "report-page",
+                "op": "replace",
+                "path": "/model/embed/updated",
+                "value": "blocks.report.embed.updated"
+              },
+              {
+                "id": "tile",
+                "op": "add",
+                "path": "/a11y/label",
+                "value": "Amount"
+              },
+              {
+                "id": "tile",
+                "op": "add",
+                "path": "/model",
+                "value": {
+                  "compare": "value",
+                  "delta": {
+                    "absolute": "36",
+                    "absoluteText": "+⟦integer:36⟧",
+                    "percentText": "90.0",
+                    "ratio": "0.9",
+                    "shown": "percent",
+                    "tone": "positive",
+                    "trend": "up"
+                  },
+                  "value": {
+                    "raw": 76,
+                    "readable": true,
+                    "text": "⟦integer:76⟧"
+                  }
+                }
+              },
+              {
+                "id": "tile",
+                "op": "add",
+                "path": "/props/format",
+                "value": {
+                  "kind": "integer"
+                }
+              },
+              {
+                "id": "tile",
+                "op": "add",
+                "path": "/props/label",
+                "value": "Amount"
+              },
+              {
+                "id": "tile",
+                "op": "add",
+                "path": "/props/value",
+                "value": 76
+              },
+              {
+                "id": "tile",
+                "op": "replace",
+                "path": "/status",
+                "value": "ready"
+              },
+              {
+                "id": "trend",
+                "op": "replace",
+                "path": "/model/data",
+                "value": "ready"
+              },
+              {
+                "id": "trend",
+                "op": "add",
+                "path": "/model/empty",
+                "value": false
+              },
+              {
+                "id": "trend",
+                "op": "add",
+                "path": "/model/hidden",
+                "value": []
+              },
+              {
+                "id": "trend",
+                "op": "add",
+                "path": "/model/kind",
+                "value": "bar"
+              },
+              {
+                "id": "trend",
+                "op": "add",
+                "path": "/model/series",
+                "value": [
+                  {
+                    "empty": false,
+                    "format": {
+                      "kind": "integer"
+                    },
+                    "id": "m0",
+                    "label": "Amount",
+                    "measure": 0,
+                    "raw": [
+                      10,
+                      40
+                    ],
+                    "texts": [
+                      "⟦integer:10⟧",
+                      "⟦integer:40⟧"
+                    ],
+                    "values": [
+                      10,
+                      40
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "trend",
+                "op": "add",
+                "path": "/model/stacked",
+                "value": false
+              },
+              {
+                "id": "trend",
+                "op": "add",
+                "path": "/model/summary",
+                "value": {
+                  "first": {
+                    "empty": false,
+                    "key": "North",
+                    "label": "North",
+                    "time": null
+                  },
+                  "kind": "bar",
+                  "last": {
+                    "empty": false,
+                    "key": "South",
+                    "label": "South",
+                    "time": null
+                  },
+                  "pointCount": 2,
+                  "series": [
+                    "Amount"
+                  ]
+                }
+              },
+              {
+                "id": "trend",
+                "op": "add",
+                "path": "/model/truncated",
+                "value": null
+              },
+              {
+                "id": "trend",
+                "op": "add",
+                "path": "/model/xAxis",
+                "value": {
+                  "bucket": null,
+                  "labels": [
+                    "North",
+                    "South"
+                  ],
+                  "steps": [
+                    [
+                      0,
+                      1
+                    ]
+                  ]
+                }
+              },
+              {
+                "id": "trend",
+                "op": "add",
+                "path": "/model/xValues",
+                "value": [
+                  {
+                    "empty": false,
+                    "key": "North",
+                    "label": "North",
+                    "text": "North",
+                    "time": null
+                  },
+                  {
+                    "empty": false,
+                    "key": "South",
+                    "label": "South",
+                    "text": "South",
+                    "time": null
+                  }
+                ]
+              },
+              {
+                "id": "trend",
+                "op": "add",
+                "path": "/model/yScales",
+                "value": [
+                  {
+                    "count": 2,
+                    "max": 40,
+                    "min": 0,
+                    "ticks": [
+                      {
+                        "label": "⟦integer:0⟧",
+                        "value": 0
+                      },
+                      {
+                        "label": "⟦integer:20⟧",
+                        "value": 20
+                      },
+                      {
+                        "label": "⟦integer:40⟧",
+                        "value": 40
+                      }
+                    ]
+                  },
+                  {
+                    "count": 3,
+                    "max": 40,
+                    "min": 0,
+                    "ticks": [
+                      {
+                        "label": "⟦integer:0⟧",
+                        "value": 0
+                      },
+                      {
+                        "label": "⟦integer:20⟧",
+                        "value": 20
+                      },
+                      {
+                        "label": "⟦integer:40⟧",
+                        "value": 40
+                      }
+                    ]
+                  },
+                  {
+                    "count": 4,
+                    "max": 40,
+                    "min": 0,
+                    "ticks": [
+                      {
+                        "label": "⟦integer:0⟧",
+                        "value": 0
+                      },
+                      {
+                        "label": "⟦integer:10⟧",
+                        "value": 10
+                      },
+                      {
+                        "label": "⟦integer:20⟧",
+                        "value": 20
+                      },
+                      {
+                        "label": "⟦integer:30⟧",
+                        "value": 30
+                      },
+                      {
+                        "label": "⟦integer:40⟧",
+                        "value": 40
+                      }
+                    ]
+                  },
+                  {
+                    "count": 5,
+                    "max": 40,
+                    "min": 0,
+                    "ticks": [
+                      {
+                        "label": "⟦integer:0⟧",
+                        "value": 0
+                      },
+                      {
+                        "label": "⟦integer:10⟧",
+                        "value": 10
+                      },
+                      {
+                        "label": "⟦integer:20⟧",
+                        "value": 20
+                      },
+                      {
+                        "label": "⟦integer:30⟧",
+                        "value": 30
+                      },
+                      {
+                        "label": "⟦integer:40⟧",
+                        "value": 40
+                      }
+                    ]
+                  },
+                  {
+                    "count": 6,
+                    "max": 40,
+                    "min": 0,
+                    "ticks": [
+                      {
+                        "label": "⟦integer:0⟧",
+                        "value": 0
+                      },
+                      {
+                        "label": "⟦integer:10⟧",
+                        "value": 10
+                      },
+                      {
+                        "label": "⟦integer:20⟧",
+                        "value": 20
+                      },
+                      {
+                        "label": "⟦integer:30⟧",
+                        "value": 30
+                      },
+                      {
+                        "label": "⟦integer:40⟧",
+                        "value": 40
+                      }
+                    ]
+                  },
+                  {
+                    "count": 7,
+                    "max": 40,
+                    "min": 0,
+                    "ticks": [
+                      {
+                        "label": "⟦integer:0⟧",
+                        "value": 0
+                      },
+                      {
+                        "label": "⟦integer:10⟧",
+                        "value": 10
+                      },
+                      {
+                        "label": "⟦integer:20⟧",
+                        "value": 20
+                      },
+                      {
+                        "label": "⟦integer:30⟧",
+                        "value": 30
+                      },
+                      {
+                        "label": "⟦integer:40⟧",
+                        "value": 40
+                      }
+                    ]
+                  },
+                  {
+                    "count": 8,
+                    "max": 40,
+                    "min": 0,
+                    "ticks": [
+                      {
+                        "label": "⟦integer:0⟧",
+                        "value": 0
+                      },
+                      {
+                        "label": "⟦integer:5⟧",
+                        "value": 5
+                      },
+                      {
+                        "label": "⟦integer:10⟧",
+                        "value": 10
+                      },
+                      {
+                        "label": "⟦integer:15⟧",
+                        "value": 15
+                      },
+                      {
+                        "label": "⟦integer:20⟧",
+                        "value": 20
+                      },
+                      {
+                        "label": "⟦integer:25⟧",
+                        "value": 25
+                      },
+                      {
+                        "label": "⟦integer:30⟧",
+                        "value": 30
+                      },
+                      {
+                        "label": "⟦integer:35⟧",
+                        "value": 35
+                      },
+                      {
+                        "label": "⟦integer:40⟧",
+                        "value": 40
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "mode": "live",
+                "status": "completed"
+              },
+              "id": "run1",
+              "relationships": {
+                "result": {
+                  "data": {
+                    "id": "run1",
+                    "type": "report-results"
+                  }
+                }
+              },
+              "type": "report-runs"
+            },
+            "included": [
+              {
+                "attributes": {
+                  "datasets": [
+                    {
+                      "cells": [
+                        [
+                          [
+                            {
+                              "previous": 8,
+                              "value": 10
+                            }
+                          ],
+                          [
+                            {
+                              "previous": 5,
+                              "value": 5
+                            }
+                          ],
+                          [
+                            {
+                              "previous": 13,
+                              "value": 15
+                            }
+                          ]
+                        ],
+                        [
+                          [
+                            {
+                              "previous": 25,
+                              "value": 20
+                            }
+                          ],
+                          null,
+                          [
+                            {
+                              "previous": 25,
+                              "value": 20
+                            }
+                          ]
+                        ],
+                        [
+                          [
+                            {
+                              "previous": 33,
+                              "value": 30
+                            }
+                          ],
+                          [
+                            {
+                              "previous": 5,
+                              "value": 5
+                            }
+                          ],
+                          [
+                            {
+                              "previous": 38,
+                              "value": 35
+                            }
+                          ]
+                        ],
+                        [
+                          [
+                            {
+                              "previous": 0,
+                              "value": 40
+                            }
+                          ],
+                          [
+                            {
+                              "previous": 2,
+                              "value": 1
+                            }
+                          ],
+                          [
+                            {
+                              "previous": 2,
+                              "value": 41
+                            }
+                          ]
+                        ],
+                        [
+                          [
+                            {
+                              "previous": 0,
+                              "value": 40
+                            }
+                          ],
+                          [
+                            {
+                              "previous": 2,
+                              "value": 1
+                            }
+                          ],
+                          [
+                            {
+                              "previous": 2,
+                              "value": 41
+                            }
+                          ]
+                        ],
+                        [
+                          [
+                            {
+                              "previous": 33,
+                              "value": 70
+                            }
+                          ],
+                          [
+                            {
+                              "previous": 7,
+                              "value": 6
+                            }
+                          ],
+                          [
+                            {
+                              "previous": 40,
+                              "value": 76
+                            }
+                          ]
+                        ]
+                      ],
+                      "columnKeys": [
+                        {
+                          "key": "stage",
+                          "label": "Stage",
+                          "type": "text"
+                        }
+                      ],
+                      "columns": [
+                        {
+                          "keys": [
+                            {
+                              "label": "Open",
+                              "value": "open"
+                            }
+                          ],
+                          "kind": "group"
+                        },
+                        {
+                          "keys": [
+                            {
+                              "label": "Won",
+                              "value": "won"
+                            }
+                          ],
+                          "kind": "group"
+                        },
+                        {
+                          "keys": [],
+                          "kind": "total"
+                        }
+                      ],
+                      "hidden": {
+                        "columns": 1,
+                        "rows": 0,
+                        "values": 0
+                      },
+                      "key": "sales",
+                      "kind": "groups",
+                      "notes": [
+                        "COMPARISON_LEFT_OUT"
+                      ],
+                      "rowKeys": [
+                        {
+                          "key": "region",
+                          "label": "Region",
+                          "type": "text"
+                        },
+                        {
+                          "key": "city",
+                          "label": "City",
+                          "type": "text"
+                        }
+                      ],
+                      "rows": [
+                        {
+                          "keys": [
+                            {
+                              "value": "North"
+                            },
+                            {
+                              "value": "Kiel"
+                            }
+                          ],
+                          "kind": "group"
+                        },
+                        {
+                          "keys": [
+                            {
+                              "value": "North"
+                            },
+                            {
+                              "value": "Bremen"
+                            }
+                          ],
+                          "kind": "group"
+                        },
+                        {
+                          "keys": [
+                            {
+                              "value": "North"
+                            }
+                          ],
+                          "kind": "subtotal"
+                        },
+                        {
+                          "keys": [
+                            {
+                              "value": "South"
+                            },
+                            {
+                              "value": "Ulm"
+                            }
+                          ],
+                          "kind": "group"
+                        },
+                        {
+                          "keys": [
+                            {
+                              "value": "South"
+                            }
+                          ],
+                          "kind": "subtotal"
+                        },
+                        {
+                          "keys": [],
+                          "kind": "total"
+                        }
+                      ],
+                      "status": "ok",
+                      "title": "Sales",
+                      "values": [
+                        {
+                          "format": {
+                            "kind": "integer"
+                          },
+                          "key": "amount",
+                          "label": "Amount",
+                          "type": "number"
+                        }
+                      ]
+                    }
+                  ],
+                  "parameters": {
+                    "above": null,
+                    "period": {
+                      "preset": "this-month"
+                    },
+                    "stage": null
+                  },
+                  "ranAt": "2026-03-31T12:00:00Z",
+                  "timeZone": "Europe/Berlin"
+                },
+                "id": "run1",
+                "type": "report-results"
+              }
+            ]
+          },
+          "headers": {},
+          "status": 201
+        }
+      }
+    }
+  ]
+}

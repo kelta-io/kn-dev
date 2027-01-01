@@ -387,6 +387,9 @@ the inherited value. Read from the caller's view at each request.
 | `reports.deliveries.max-delay-minutes` | 120 | 5–1440 | how long a message may wait for the hourly limit (kn-notify's `notify.reports.max-sends-per-hour`) before it is `late` |
 | `reports.deliveries.max-tenant-bytes` | 1073741824 | 1 MiB–100 GiB | the files that wait for their mail; past it the next message waits |
 | `reports.deliveries.figures-in-mail` | `true` | a boolean | off: a schedule's mail is a title and a button, without files; a tenant sets its own |
+| `reports.reuse.max-seconds` | 900 | 0–86400 | how old a person's own figures may be where a page asks for ready ones (blocks, Home); `0`: always run (kn-dev spec p11/07 R5) |
+| `reports.flow.max-groups` | 200 | 1–2000 | the groups of one data set `report.run` answers a flow with |
+| `reports.flow.max-sends-per-day` | 500 | 0–10000 | the runs all flows of a workspace begin with `report.send` in 24 hours, apart from people's schedules |
 | `reports.copies.allowed-domains` | `[]` | 100 domains | the outside mail domains a copy may go to, exact matches; empty: none. A tenant sets its own, and it is read again before each message |
 
 `reports.ai.*` (kn-dev spec p11/03 R15–R17; read by kn-core `reports::ai::Ai::of` before every call to a
@@ -408,6 +411,12 @@ bounds at platform, tier and tenant (`at-most-inherited`).
 | `reports.ai.max-catalog-bytes` | 65536 | 4096–524288 | what the fields sent with a question may take; more has the collections chosen first |
 | `reports.ai.max-facts` | 120 | 1–500 | the figures a summary is told |
 | `reports.ai.retention-hours` | 24 | 1–168 | how long a question with its answer, and a summary, are kept sealed |
+
+## Reports on Home (kn-dev spec p11/07 R9)
+
+`ui.home.max-reports` (6, 0–20, `client`) is how many cards Home draws and lets a person add. `ui.home.reports`
+(user only, `client`, `userEditable`, default `[]`) holds them: `{report: <id>, parameters}`, 20 at most. kn-core
+checks the shape and reads nothing from it.
 
 ## The `ui.layout.collapsed` user setting (kn-dev spec ops/ui-portability R20)
 

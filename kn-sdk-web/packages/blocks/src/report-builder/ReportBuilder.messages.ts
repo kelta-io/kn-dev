@@ -152,6 +152,58 @@ export const reportBuilderMessages: Messages = {
   'blocks.reportBuilder.measure.percentile': 'Percentile',
   'blocks.reportBuilder.measure.window': 'Groups to average over',
   'blocks.reportBuilder.measure.only': 'Count only some records',
+  'blocks.reportBuilder.metric.save': 'Save as metric',
+  'blocks.reportBuilder.metric.hint':
+    'Everyone in the workspace can then use this number, and it means the same each time.',
+  'blocks.reportBuilder.metric.name': 'Name',
+  'blocks.reportBuilder.metric.nameHint': "What the metric is found by. It can't be changed later.",
+  'blocks.reportBuilder.metric.nameWrong': 'Use small letters, digits, - and _, and begin with a letter.',
+  'blocks.reportBuilder.metric.taken': 'Another metric has this name. Choose a different one.',
+  'blocks.reportBuilder.metric.failed': "The metric wasn't saved. Try again.",
+  'blocks.reportBuilder.metric.measure': 'What it measures',
+  'blocks.reportBuilder.metric.of': '{how}: {name}',
+  'blocks.reportBuilder.metric.dividedBy': 'divided by',
+  'blocks.reportBuilder.metric.filter': 'Filter',
+  'blocks.reportBuilder.metric.noFilter': 'All records',
+  'blocks.reportBuilder.metric.between': '{first} to {last}',
+  'blocks.reportBuilder.metric.date': 'Date field',
+  'blocks.reportBuilder.metric.noDate': 'None, so it has no period',
+  'blocks.reportBuilder.metric.period': 'The period stays in the report: the metric can be read for any period.',
+  'blocks.reportBuilder.metric.dimensions': 'Can be split by',
+  'blocks.reportBuilder.metric.noDimensions': 'Nothing',
+  'blocks.reportBuilder.metric.saved': 'Metric saved',
+  'blocks.reportBuilder.metric.savedHint':
+    'Use “{name}” here too? The report then follows the metric when someone changes it.',
+  'blocks.reportBuilder.metric.use': 'Use the metric',
+  'blocks.reportBuilder.metric.keep': 'Keep as it is',
+  'blocks.reportBuilder.metric.used': 'The report now uses the metric {name}',
+  'blocks.reportBuilder.metric.no.blend': 'A metric is about one collection, and this data set combines several.',
+  'blocks.reportBuilder.metric.no.metric': 'This already comes from a metric.',
+  'blocks.reportBuilder.metric.no.function':
+    'A metric can be a number of records, a total, an average, a lowest or a highest value.',
+  'blocks.reportBuilder.metric.no.formula': "A metric can't hold a calculation, only one value divided by another.",
+  'blocks.reportBuilder.metric.no.path': "A metric can't measure a field of a related record.",
+  'blocks.reportBuilder.metric.no.money': "A metric can't measure an amount of money, because currencies may differ.",
+  'blocks.reportBuilder.metric.no.field': "A metric can't measure this field.",
+  'blocks.reportBuilder.metric.no.problems': 'Fix the problems of this data set first.',
+  'blocks.reportBuilder.metric.no.filterAny': "A metric's filter can't say “any of these”.",
+  'blocks.reportBuilder.metric.no.filterPath':
+    "A metric's filter only takes whole fields of its own collection, not a part of one or a related record's.",
+  'blocks.reportBuilder.metric.no.filterDate':
+    "The filter has a date that moves with the day, and a metric's can't. Remove it, or choose fixed dates.",
+  'blocks.reportBuilder.metric.no.filterReader':
+    "The filter depends on who is reading, and a metric's can't. Remove that condition.",
+  'blocks.reportBuilder.metric.no.filterAsked':
+    "The filter asks the reader, and a metric's can't. Stop asking, or remove that condition.",
+  'blocks.reportBuilder.metric.no.filterPeriods':
+    'The filter has two periods, and a metric has one date. Remove one of them.',
+  'blocks.reportBuilder.metric.no.filterZone':
+    "The filter has a day on a field with a time, which begins at another moment in each time zone. A metric can't hold that.",
+  'blocks.reportBuilder.metric.no.filterOperator': "The filter compares a field in a way a metric can't.",
+  'blocks.reportBuilder.metric.no.filterValue': "The filter has a value a metric can't hold.",
+  'blocks.reportBuilder.metric.no.filterTwice':
+    "The filters compare one field twice in the same way, and a metric's can do that once.",
+  'blocks.reportBuilder.metric.no.filterMany': 'The filter uses more than 20 fields, and a metric has room for 20.',
   'blocks.reportBuilder.fn.count': 'Number of records',
   'blocks.reportBuilder.fn.sum': 'Total',
   'blocks.reportBuilder.fn.avg': 'Average',

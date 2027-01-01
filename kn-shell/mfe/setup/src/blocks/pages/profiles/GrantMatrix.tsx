@@ -78,7 +78,7 @@ export function failureOf(error: unknown, fallback: string): string {
   return pointer === undefined ? detail : `${detail} (${pointer})`;
 }
 
-function useAll(collection: string, query: QueryPair[], enabled = true) {
+export function useAll(collection: string, query: QueryPair[], enabled = true) {
   const client = useApi();
   const key: QueryKey = [
     ...recordKeys.collection(client.slug, collection),

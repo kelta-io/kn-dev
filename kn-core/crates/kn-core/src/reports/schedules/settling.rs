@@ -116,6 +116,7 @@ async fn forget_parts(tx: &mut TenantTx<'_>, run: Uuid, ids: &[Uuid]) -> Result<
 #[derive(sqlx::FromRow)]
 struct Counted {
     schedule_id: Option<Uuid>,
+    flow: Option<String>,
     report_id: Uuid,
     owner_id: Uuid,
     data: String,
@@ -132,7 +133,8 @@ struct Counted {
     silent: bool,
 }
 
-const COUNTED: &str = "SELECT r.schedule_id, r.report_id, r.owner_id, r.data, r.status, d.sent, d.people, d.addresses, \
+const COUNTED: &str = "SELECT r.schedule_id, \
+     (SELECT f.flow FROM report_flow_sender f WHERE f.tenant_id = r.tenant_id AND f.id = r.sender_id) AS flow, r.report_id, r.owner_id, r.data, r.status, d.sent, d.people, d.addresses, \
      d.channels, d.records, \
      CASE WHEN r.data = 'copy' THEN d.sent = 0 AND d.broken ELSE d.own_broken END AS broken, \
      CASE WHEN r.data = 'copy' THEN d.sent = 0 ELSE NOT d.own_sent END AS silent \
@@ -157,12 +159,6 @@ async fn conclude(documents: &Documents, tx: &mut TenantTx<'_>, run: Uuid) -> Re
         .fetch_optional(tx.conn())
         .await?;
     let Some(counted) = counted else { return Ok(Vec::new()) };
-    let Some(schedule) = counted.schedule_id else {
-        if counted.broken {
-            fail(tx, run).await?;
-        }
-        return Ok(Vec::new());
-    };
     let mut pending = Vec::new();
     let is_copy = counted.data == "copy";
     if is_copy && counted.sent > 0 {
@@ -175,7 +171,8 @@ async fn conclude(documents: &Documents, tx: &mut TenantTx<'_>, run: Uuid) -> Re
         .fetch_all(tx.conn())
         .await?;
         let details = json!({
-            "schedule": schedule,
+            "schedule": counted.schedule_id,
+            "flow": counted.flow,
             "run": run,
             "people": counted.people,
             "addresses": counted.addresses,
@@ -195,6 +192,12 @@ async fn conclude(documents: &Documents, tx: &mut TenantTx<'_>, run: Uuid) -> Re
         pending.push(event.await?);
     }
     let did_not_open = counted.status == "failed";
+    let Some(schedule) = counted.schedule_id else {
+        if counted.broken {
+            fail(tx, run).await?;
+        }
+        return Ok(pending);
+    };
     if !(counted.broken || did_not_open) {
         if !counted.silent {
             sqlx::query("UPDATE report_schedule SET failures = 0 WHERE tenant_id = $1 AND id = $2 AND failures > 0")

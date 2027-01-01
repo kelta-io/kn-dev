@@ -1,0 +1,245 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.home-reports.v1.schema.json",
+  "title": "kn.home-reports render model v1",
+  "description": "The `model` of a `kn.home-reports` node (kn-dev spec p11/07 R9, R10): the reader's own reports on Home, from their setting `ui.home.reports`, titled by one read. Events: `menu {key, action}` (a card, an item), `add`, `search {text}`, `choose {key}` and `close`.",
+  "type": "object",
+  "required": [
+    "status"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "card": {
+      "type": "object",
+      "required": [
+        "key",
+        "gone",
+        "title",
+        "target",
+        "generation",
+        "menuLabel",
+        "menu"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "The entry: one report with one set of values."
+        },
+        "gone": {
+          "type": "boolean",
+          "description": "The reader can no longer open it; unshared and deleted look the same."
+        },
+        "title": {
+          "type": "string"
+        },
+        "target": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "description": "The target the renderer opens a nested session with, when the block comes near the screen (`core-input.v1` `reportPage.embed`).",
+              "required": [
+                "reportPage"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "reportPage": {
+                  "type": "object",
+                  "required": [
+                    "embed"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "embed": {
+                      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/core-input.v1.schema.json#/$defs/embed"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Grows with each Refresh: a session of another generation is opened anew."
+        },
+        "menuLabel": {
+          "type": "string"
+        },
+        "menu": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "label"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "enum": [
+                  "open",
+                  "refresh",
+                  "moveUp",
+                  "moveDown",
+                  "remove"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "link": {
+                "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.report-page.v1.schema.json#/$defs/link"
+              }
+            }
+          }
+        }
+      }
+    },
+    "picker": {
+      "type": "object",
+      "required": [
+        "title",
+        "label",
+        "text",
+        "status",
+        "message",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "description": "The search input's label."
+        },
+        "text": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "loading",
+            "ready",
+            "error"
+          ]
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why there is nothing to choose."
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "label",
+              "owner"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "owner": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "properties": {
+    "status": {
+      "enum": [
+        "loading",
+        "ready",
+        "hidden",
+        "error"
+      ],
+      "description": "`hidden`: draw nothing."
+    },
+    "title": {
+      "type": "string"
+    },
+    "cards": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/card"
+      }
+    },
+    "add": {
+      "description": "The button; none in a read-only session.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "label",
+            "disabled"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "disabled": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Why it is off."
+            }
+          }
+        }
+      ]
+    },
+    "picker": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/picker"
+        }
+      ],
+      "description": "The open list of reports to add."
+    },
+    "problem": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "A change that was not saved."
+    },
+    "said": {
+      "type": "string",
+      "description": "What a change did, for a live region; empty when nothing is new."
+    },
+    "errorText": {
+      "type": "string"
+    },
+    "retryLabel": {
+      "type": "string",
+      "description": "The button's text; it sends `$retry`."
+    }
+  }
+}

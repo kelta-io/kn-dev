@@ -366,6 +366,24 @@ fn a_view_depends_on_the_components_it_places() {
     assert!(view_edges(&node("ui-routes", "core.collections.new"), item.as_object().unwrap()).is_empty());
 }
 
+/// Kn-dev spec p11/07 R2: a view's `kn.report` is an edge to its report at any depth, so the report
+/// stays while the page names it.
+#[test]
+fn a_view_depends_on_the_reports_its_blocks_name() {
+    let item = json!({"name": "tenant.home", "definition": {"schemaVersion": 1, "nodes": [
+        {"kind": "component", "id": "a", "type": "kn.section", "slots": {"children": [
+            {"kind": "component", "id": "b", "type": "kn.report", "props": {"report": "revenue"}, "slots": {}},
+            {"kind": "component", "id": "c", "type": "kn.report", "props": {"report": {"$state": "x"}}, "slots": {}}
+        ]}}
+    ]}});
+    let edges = view_edges(&node("ui-views", "tenant.home"), item.as_object().unwrap());
+    let reports: Vec<&Edge> = edges.iter().filter(|edge| edge.to.kind == "reports").collect();
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0].to.key, "revenue");
+    assert_eq!(reports[0].path, "/definition/nodes/0/slots/children/0/props/report");
+    assert!(reports[0].by_key && reports[0].on_delete == OnDelete::Restrict);
+}
+
 /// Kn-dev spec p8/09 R18: a view's `metric` source is an edge to its metric beside a
 /// `flow.launch`'s flow, so deleting the metric is `409 IN_USE`; other sources add none.
 #[test]

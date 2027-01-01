@@ -81,6 +81,8 @@ import Testing
                             || node.model?["shown"]?.bool == false
                             // A related record the caller may not read, or with no record, draws nothing.
                             || (node.key == "kn.related-record" && ["hidden", "noRecord"].contains(node.model?["status"]?.string))
+                            // A report the reader may not open leaves no trace (kn-dev spec p11/07 R3).
+                            || (["kn.report", "kn.record-reports", "kn.home-reports"].contains(node.key) && node.model?["status"]?.string == "hidden")
                             || (node.key == "kn.record-section" && node.model?["shows"]?.bool == false)
                             // A closed disclosure is one element on macOS, its trigger.
                             || (node.key == "kn.accordion-item" && node.model?["open"]?.bool == false

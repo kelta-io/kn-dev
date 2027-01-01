@@ -12,7 +12,7 @@ import { apiUrl } from '@kn/sdk';
 import type { Connection } from '../auth/session.ts';
 import { ApiFailure, CliError, errorObjectsOf } from '../errors.ts';
 import type { Runtime } from '../runtime.ts';
-import { type Exchange, request } from './fetch.ts';
+import { download, type Exchange, reported, request, type SendOptions } from './fetch.ts';
 import type { Verbose } from './verbose.ts';
 
 export const JSON_API = 'application/vnd.api+json';
@@ -38,12 +38,12 @@ export function urlOf(connection: Connection, path: string, query = ''): URL {
   return url;
 }
 
-/** Sends `req` with the connection's token; a `401` refreshes once and resends once. */
-export async function sendApi(
-  rt: Pick<Runtime, 'fetch'>,
+/** Sends `req` with the connection's token through `send`; a `401` refreshes once and resends once. */
+async function authorized(
   connection: Connection,
   log: Verbose,
   req: ApiRequest,
+  send: (url: URL, options: SendOptions) => Promise<Exchange>,
 ): Promise<Exchange> {
   const url = urlOf(connection, req.path, req.query);
   const once = async (): Promise<Exchange> => {
@@ -53,7 +53,7 @@ export async function sendApi(
     }
     headers.Authorization = `Bearer ${await connection.token()}`;
     log.request(req.method, url.toString(), headers);
-    const answer = await request(rt, url, {
+    const answer = await send(url, {
       method: req.method,
       headers,
       ...(req.body === undefined ? {} : { body: req.body }),
@@ -65,6 +65,37 @@ export async function sendApi(
   if (first.status !== 401) return first;
   if (!(await connection.refreshAfterUnauthorized())) return first;
   return once();
+}
+
+/** Sends `req` and reads the whole answer. */
+export async function sendApi(
+  rt: Pick<Runtime, 'fetch'>,
+  connection: Connection,
+  log: Verbose,
+  req: ApiRequest,
+): Promise<Exchange> {
+  return authorized(connection, log, req, (url, options) => request(rt, url, options));
+}
+
+/**
+ * A `GET` whose `2xx` body goes to `write` as it arrives (kn-dev spec p11/07 R21); any other answer
+ * throws as its error document. `signal` stops it.
+ */
+export async function downloadApi(
+  rt: Pick<Runtime, 'fetch'>,
+  connection: Connection,
+  log: Verbose,
+  req: { path: string; accept: string; signal?: AbortSignal },
+  write: (chunk: Uint8Array) => void,
+): Promise<void> {
+  const signal = req.signal === undefined ? {} : { signal: req.signal };
+  const answer = await authorized(
+    connection,
+    log,
+    { method: 'GET', path: req.path, headers: { Accept: req.accept } },
+    (url, options) => reported(url, () => download(rt, url, { ...options, ...signal }, write)),
+  );
+  if (answer.status < 200 || answer.status >= 300) throw failureOf(answer);
 }
 
 /** The error document of a failed answer. */

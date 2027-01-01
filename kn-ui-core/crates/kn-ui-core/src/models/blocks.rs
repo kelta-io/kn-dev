@@ -8,11 +8,11 @@ use serde_json::{Map, Value};
 use crate::controller::{Controller, Env};
 use crate::io::{Io, Reply};
 use crate::models::{
-    activity, defined_values, draft_grid, favorites, image, inbox, interval_tree, layout, map,
-    menu_tree, module_route_button, org_node_usage, pivot, record_composer, record_detail,
-    record_form, record_input, record_links, record_list, record_page, record_pager,
-    related_record, report_ask, report_page, row_actions, signature, split_view, stage_path,
-    timeline, tree_block, upload_button, value_input, wizard,
+    activity, defined_values, draft_grid, favorites, home_reports, image, inbox, interval_tree,
+    layout, map, menu_tree, module_route_button, org_node_usage, pivot, record_composer,
+    record_detail, record_form, record_input, record_links, record_list, record_page, record_pager,
+    record_reports, related_record, report_ask, report_block, report_page, row_actions, signature,
+    split_view, stage_path, timeline, tree_block, upload_button, value_input, wizard,
 };
 
 /// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
@@ -67,6 +67,10 @@ pub(crate) fn has_reads(key: &str) -> bool {
             // Kn-dev spec p11/02: a saved report's page, and its pivots.
             | report_page::KEY
             | pivot::KEY
+            // Kn-dev spec p11/07: a report on another page.
+            | report_block::KEY
+            | record_reports::KEY
+            | home_reports::KEY
             // Kn-dev spec p11/03 R40: the library's question.
             | report_ask::KEY
             // Kn-dev spec p8/27: the home page's recents, favorites and inbox.
@@ -121,6 +125,9 @@ pub(crate) fn block_model(
         org_node_usage::KEY => org_node_usage::model(controller, node, props, env),
         report_page::KEY => report_page::model(controller, node, env),
         report_ask::KEY => report_ask::model(controller, node, env),
+        report_block::KEY => report_block::model(controller, node, props, env),
+        record_reports::KEY => record_reports::model(controller, node, env),
+        home_reports::KEY => home_reports::model(controller, node, env),
         pivot::KEY => pivot::model(controller, node, props, env),
         key if record_links::is_key(key) => record_links::model(controller, node, key, env),
         inbox::KEY => inbox::model(controller, node, props, env),
@@ -152,6 +159,8 @@ pub(crate) fn restarts(key: &str) -> bool {
             | record_links::RECENT
             | record_links::FAVORITES
             | inbox::KEY
+            | report_block::KEY
+            | home_reports::KEY
     )
 }
 
@@ -216,6 +225,8 @@ pub(crate) fn start(
         org_node_usage::KEY => org_node_usage::start(controller, io, env, node, props),
         report_page::KEY => report_page::start(controller, io, env, node),
         report_ask::KEY => report_ask::start(controller, io, node),
+        report_block::KEY => report_block::start(controller, io, node),
+        home_reports::KEY => home_reports::start(controller, io, node),
         "kn.timeline" => activity::start(controller, io, env, node),
         record_composer::KEY => record_composer::start(controller, io, env, node, props),
         related_record::KEY => related_record::start(controller, io, env, node, props),
@@ -266,6 +277,8 @@ pub(crate) fn answered(
         org_node_usage::KEY => org_node_usage::answered(controller, io, node, step, reply),
         report_page::KEY => report_page::answered(controller, io, env, node, step, reply),
         report_ask::KEY => report_ask::block_answered(controller, io, env, node, step, reply),
+        record_reports::KEY => record_reports::answered(controller, io, env, node, step, reply),
+        home_reports::KEY => home_reports::answered(controller, io, env, node, step, reply),
         "kn.timeline" => activity::answered(controller, io, env, node, step, reply),
         record_composer::KEY => {
             record_composer::answered(controller, io, env, node, step, reply);
@@ -349,6 +362,7 @@ pub(crate) fn fired(
         }
         image::KEY => image::fired(controller, io, node, step),
         report_page::KEY => report_page::fired(controller, io, env, node, step),
+        home_reports::KEY => home_reports::fired(controller, io, node),
         _ => {}
     }
 }
@@ -493,6 +507,8 @@ pub(crate) fn event(
         record_pager::KEY => record_pager::event(controller, io, env, node, props, name),
         report_page::KEY => report_page::event(controller, io, env, node, name, payload),
         report_ask::KEY => report_ask::event(controller, io, env, node, name, payload),
+        record_reports::KEY => record_reports::event(controller, io, env, node, name, payload),
+        home_reports::KEY => home_reports::event(controller, io, env, node, name, payload),
         pivot::KEY => pivot::event(controller, io, env, node, props, name, payload),
         org_node_usage::KEY => {
             org_node_usage::event(controller, io, env, node, props, name, payload)

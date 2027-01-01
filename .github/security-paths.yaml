@@ -1506,6 +1506,9 @@ paths:
   - path: /kn-core/crates/kn-core/migrations/0453_report_schedules.sql
     spec: p11/06
     reason: "the tenant policies of schedules, deliveries, their sealed files and who stopped one (R8-R13, R19, R33)"
+  - path: /kn-core/crates/kn-core/migrations/0454_report_places.sql
+    spec: p11/07
+    reason: "the tenant policies of who sends for a flow, and what a kept result is asked by (R5, R17, R26)"
   - path: /kn-core/crates/core-reporting/src/condition.rs
     spec: p11/06
     reason: "when a schedule sends: what cannot be judged on a reader's own figures never does (R7, R13)"

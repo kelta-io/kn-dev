@@ -26,3 +26,23 @@ it('a check has no time zone: it is made in the one of its caller', async () => 
     '/api/report-drafts': { question: 'By stage', definition: REPORT, timeZone: 'Europe/Paris' },
   });
 });
+
+it('a metric is a row of `metrics`', async () => {
+  const sent: unknown[] = [];
+  const post = async (...call: unknown[]) => {
+    sent.push(call);
+    return { data: { data: { id: '1', attributes: {} } } };
+  };
+  const metric = {
+    name: 'orders',
+    displayName: 'Orders',
+    collection: 'orders',
+    measure: { kind: 'count' },
+    dimensions: [],
+    goodDirection: 'up',
+    defaultRange: 'this-month',
+    active: true,
+  } as const;
+  await builderPort({ post } as unknown as ApiClient, 'UTC').createMetric(metric);
+  expect(sent).toEqual([['/api/metrics', { data: { type: 'metrics', attributes: metric } }]]);
+});

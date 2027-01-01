@@ -47,6 +47,7 @@ import { ThemeEditor } from './pages/themes/ThemeEditor.tsx';
 import { CollectionBasics } from './pages/wizard/CollectionBasics.tsx';
 import { CollectionReview } from './pages/wizard/CollectionReview.tsx';
 import { Wizard, WizardStep } from './pages/wizard/Wizard.tsx';
+import { Reporting } from './reporting/Reporting.tsx';
 import { RouteTargetBlock } from './routes/RouteTarget.tsx';
 import { SetupTabs } from './routes/SetupTabs.tsx';
 import { Sandboxes } from './sandboxes/Sandboxes.tsx';
@@ -122,3 +123,6 @@ export const moduleHeaderBlock = defineBlock('kn.module-header', ModuleHeader);
 export const moduleContentsBlock = defineBlock('kn.module-contents', ModuleContents);
 export const moduleSettingsBlock = defineBlock('kn.module-settings', ModuleSettings);
 export const moduleResourcesBlock = defineBlock('kn.module-resources', ModuleResources);
+
+// Kn-dev spec p11/07 R24: the Reporting page.
+export const reportingSetupBlock = defineBlock('kn.reporting-setup', Reporting);

@@ -3843,7 +3843,7 @@ findings:
     kinds: [blocker]
     detail: "The module asks for access the consenting admin does not have"
     since: p4/03
-    description: "A grant the applying (or planning) caller does not hold: a system permission, an object action, a field the caller cannot read that is not `HIDDEN` for the principal, or a field the caller cannot write that is writable for the principal (kn-dev spec p4/03 C9). `meta.grant` names it. Permissions and collections the install owns are exempt. It depends on the caller, so it is not in the plan digest; the apply checks it again for its own caller."
+    description: "A grant the applying (or planning) caller does not hold: a system permission, an object action, a field the caller cannot read that is not `HIDDEN` for the principal, or a field the caller cannot write that is writable for the principal (kn-dev spec p4/03 C9). `meta.grant` names it. Permissions and collections the install owns are exempt. It depends on the caller, so it is not in the plan digest; the apply checks it again for its own caller. Without a `pointer`, `meta.grant.system` is `PUBLISH_REPORTS`, which a package with reports needs of whoever installs or removes it (kn-dev spec p11/07 R19)."
   - code: ENTITLEMENTS_WRITER_CONFLICT
     kinds: [blocker]
     detail: "Another module already writes the tenant's entitlements"
@@ -3987,6 +3987,16 @@ findings:
     detail: "Validation rule '<key>' names <collection>, which this package does not create"
     since: p6/01
     description: "A packaged `validation-rules` row whose `collectionId` is not a collection the same package creates (kn-dev spec p6/01 C9): a module never adds a rule to core's, another module's or the tenant's collection. `meta.type`, `meta.key`, `meta.file` and `meta.collection`."
+  - code: MODULE_REPORT_INVALID
+    kinds: [blocker]
+    detail: "The report <name> does not fit: <what is wrong>"
+    since: p11/07
+    description: "A packaged report that does not fit the workspace, checked as the person who installs it (kn-dev spec p11/07 R19): a collection or a field that is not there or that they may not read, or a definition with an error. Of a report on a collection the same package brings or changes, only the collections and fields are looked for. `meta.key`, `meta.file` and `meta.problems` (`{detail}`, with `pointer` and `code` when the report's own check found it). It depends on the caller, so it is not in the plan digest."
+  - code: REPORT_SCHEDULES_REMOVED
+    kinds: [warning]
+    detail: "<n> schedules of the reports this removes are deleted with them"
+    since: p11/07
+    description: "An upgrade or an uninstall that removes a packaged report removes people's schedules of it as well (kn-dev spec p11/07 R19). `meta.schedules` is how many."
   - code: API_ORIGIN_NOT_ALLOWED
     kinds: [warning]
     detail: "The tenant API's CORS does not allow this origin"

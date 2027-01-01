@@ -773,6 +773,18 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/admin/report-usage",
+      "method": "GET",
+      "operationId": "listReportUsage",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/admin/sandboxes",
       "method": "GET",
       "operationId": "listSandboxes",

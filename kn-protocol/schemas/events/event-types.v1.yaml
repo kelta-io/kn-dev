@@ -1664,7 +1664,7 @@ eventTypes:
   - eventType: report.shared
     displayName: "Report shared"
     description: "A report was shared with a person, a profile or an org node, or a share changed (kn-dev spec p11/02 R20). The target is the reports row, with no name; details hold who and how."
-    category: record
+    category: report
     payload: audit-event.v1.schema.json
     subject: kn.audit.<tenantId>.report.shared
     stream: KN_AUDIT
@@ -1679,7 +1679,7 @@ eventTypes:
   - eventType: report.unshared
     displayName: "Report share removed"
     description: "A share of a report was removed (kn-dev spec p11/02 R20). The target is the reports row, with no name."
-    category: record
+    category: report
     payload: audit-event.v1.schema.json
     subject: kn.audit.<tenantId>.report.unshared
     stream: KN_AUDIT
@@ -1694,7 +1694,7 @@ eventTypes:
   - eventType: report.published
     displayName: "Report published"
     description: "A report now belongs to the workspace, and everyone in it can open it (kn-dev spec p11/02 R14, R20). `removedShares` counts the shares that went."
-    category: record
+    category: report
     payload: audit-event.v1.schema.json
     subject: kn.audit.<tenantId>.report.published
     stream: KN_AUDIT
@@ -1709,7 +1709,7 @@ eventTypes:
   - eventType: report.transferred
     displayName: "Report transferred"
     description: "A report has a new owner (kn-dev spec p11/02 R14, R20). `from` is null for a report that belonged to the workspace."
-    category: record
+    category: report
     payload: audit-event.v1.schema.json
     subject: kn.audit.<tenantId>.report.transferred
     stream: KN_AUDIT
@@ -1724,7 +1724,7 @@ eventTypes:
   - eventType: report.deleted
     displayName: "Report deleted"
     description: "A report was deleted by someone who does not own it (kn-dev spec p11/02 R20): a workspace report by a publisher, or a person's when they were anonymized."
-    category: record
+    category: report
     payload: audit-event.v1.schema.json
     subject: kn.audit.<tenantId>.report.deleted
     stream: KN_AUDIT
@@ -2354,7 +2354,7 @@ eventTypes:
   - eventType: report.exported
     displayName: "Report exported"
     description: "A file of a saved report was made for its person to take away (kn-dev spec p11/05 R19). The target is the report; the actor is the person. Details carry the format, the number of data sets and rows and whether rows of records were in it: never a title, a value or a chosen value."
-    category: record
+    category: report
     payload: audit-event.v1.schema.json
     subject: kn.audit.<tenantId>.report.exported
     stream: KN_AUDIT
@@ -2369,7 +2369,7 @@ eventTypes:
   - eventType: report.copy-scheduled
     displayName: "Report copy scheduled"
     description: "Someone confirmed a schedule that sends figures from their own access to others (kn-dev spec p11/06 R22 to R24), new or changed. The target is the report; the actor is its owner. Details count whom it names and give the domains of outside addresses: never a title, a name, an address, a value or a figure."
-    category: record
+    category: report
     payload: audit-event.v1.schema.json
     subject: kn.audit.<tenantId>.report.copy-scheduled
     stream: KN_AUDIT
@@ -2383,8 +2383,8 @@ eventTypes:
     examples: [examples/audit.report.copy-scheduled.json]
   - eventType: report.copy-sent
     displayName: "Report copy sent"
-    description: "A run began to send a copy of its owner's figures (kn-dev spec p11/06 R24). The target is the report; the actor is the owner. Details count its recipients and say whether rows of records are in a file of it: never a title, a name, an address, a value or a figure."
-    category: record
+    description: "A run began to send a copy of its owner's figures (kn-dev spec p11/06 R24). The target is the report; the actor is the owner. Details count its recipients and say whether rows of records are in a file of it: never a title, a name, an address, a value or a figure. A flow's has no `schedule` and names the `flow` (kn-dev spec p11/07 R17)."
+    category: report
     payload: audit-event.v1.schema.json
     subject: kn.audit.<tenantId>.report.copy-sent
     stream: KN_AUDIT
@@ -2393,13 +2393,13 @@ eventTypes:
     audit: true
     severity: info
     lane: ordinary
-    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["schedule", "run", "people", "addresses", "channels", "domains", "records"], "properties": {"schedule": {"type": "string", "format": "uuid", "x-kn-internal-id": true}, "run": {"type": "string", "format": "uuid", "x-kn-internal-id": true}, "people": {"type": "integer", "minimum": 0}, "addresses": {"type": "integer", "minimum": 0}, "channels": {"type": "integer", "minimum": 0}, "domains": {"type": "array", "maxItems": 200, "items": {"type": "string", "maxLength": 253}}, "records": {"type": "boolean"}}}
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["schedule", "flow", "run", "people", "addresses", "channels", "domains", "records"], "properties": {"schedule": {"type": ["string", "null"], "format": "uuid", "x-kn-internal-id": true}, "flow": {"type": ["string", "null"], "maxLength": 100}, "run": {"type": "string", "format": "uuid", "x-kn-internal-id": true}, "people": {"type": "integer", "minimum": 0}, "addresses": {"type": "integer", "minimum": 0}, "channels": {"type": "integer", "minimum": 0}, "domains": {"type": "array", "maxItems": 200, "items": {"type": "string", "maxLength": 253}}, "records": {"type": "boolean"}}}
     since: p11/06
     examples: [examples/audit.report.copy-sent.json]
   - eventType: report.files-scheduled
     displayName: "Report files scheduled"
     description: "A run began whose messages take files of a report with them, for recipients who may export it (kn-dev spec p11/06 R13, R24). One entry per run, written before anyone's figures are read, so it says nothing about them. The target is the report; the actor is the schedule's owner."
-    category: record
+    category: report
     payload: audit-event.v1.schema.json
     subject: kn.audit.<tenantId>.report.files-scheduled
     stream: KN_AUDIT
@@ -2414,7 +2414,7 @@ eventTypes:
   - eventType: report.delivery-failed
     displayName: "Report delivery failed"
     description: "A schedule of a report failed so many times in a row that it was paused (kn-dev spec p11/06 R15). Only the owner's own message and copies count; nothing here tells about another person's figures. The target is the report; the account is the owner."
-    category: record
+    category: report
     payload: audit-event.v1.schema.json
     subject: kn.audit.<tenantId>.report.delivery-failed
     stream: KN_AUDIT

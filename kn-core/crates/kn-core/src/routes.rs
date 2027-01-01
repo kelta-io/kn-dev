@@ -322,7 +322,10 @@ impl FromRef<CoreState> for CoreRealtime {
     }
 }
 
-fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
+fn table(
+    routes: Routes<CoreState>,
+    report_runs: std::sync::Arc<crate::reports::concurrency::Runs>,
+) -> Routes<CoreState> {
     let routes = core_settings::internal::add(routes);
     let routes = core_settings::internal::add_quota_usage(routes);
     let routes = crate::admission::routes::add(routes);
@@ -357,10 +360,9 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     // Kn-dev spec p8/09 R7, R9, R15: the metric catalog, results and drivers.
     let routes = crate::metric_definitions::add::<CoreState, RecordGate>(routes);
     // Kn-dev spec p11/01 R19, R24: a report's check and its run.
-    let runs = std::sync::Arc::<crate::reports::concurrency::Runs>::default();
-    let routes = crate::reports::add::<CoreState, RecordGate>(routes, runs.clone());
+    let routes = crate::reports::add::<CoreState, RecordGate>(routes, report_runs.clone());
     // Kn-dev spec p11/02 → Routes: runs and their results, drills, transfers, grantees, registrations.
-    let routes = crate::reports::add_saved(routes, runs);
+    let routes = crate::reports::add_saved(routes, report_runs);
     // Kn-dev spec p9/12 R35, R37: an offboarding's export files and its erasure.
     let routes = crate::org_lifecycle::add(routes);
     // Kn-dev spec p10/19 R27, R34, R36: the audit chain's verifications, exports and public keys.
@@ -408,13 +410,20 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
 /// The route layers, innermost first: the plan gate (kn-dev spec p8/06 D10), the per-tenant
 /// concurrency limit, then the tree gate (kn-dev spec p9/04 R14), last so it is the outermost: a
 /// request it refuses takes no concurrency slot, reserves no plan and runs no extractor.
-pub fn routes(state: CoreState, settings: kn_settings::Settings, auth: core_authz::caller::Authenticator) -> Routes {
+///
+/// `report_runs` counts the report runs of this process, the flow tool's too (kn-dev spec p11/07 R15).
+pub fn routes(
+    state: CoreState,
+    settings: kn_settings::Settings,
+    auth: core_authz::caller::Authenticator,
+    report_runs: std::sync::Arc<crate::reports::concurrency::Runs>,
+) -> Routes {
     // Kn-dev spec p8/06 R8, R12 (D10): the plan gate, over every route the table registers.
     let plans = state.operation_plans.clone();
     let tree_gate = core_authz::tree_gate::TreeGate::new(&auth, settings.clone());
     let concurrency = crate::concurrency::Concurrency::new(auth, settings.clone());
     let not_allowed_settings = settings.clone();
-    table(Routes::new())
+    table(Routes::new(), report_runs)
         .route_layer(axum::middleware::from_fn_with_state(
             plans,
             crate::operation_plans::consume::layer,
@@ -437,7 +446,7 @@ pub fn routes(state: CoreState, settings: kn_settings::Settings, auth: core_auth
 
 /// Every route [`routes`] registers.
 pub fn route_table() -> Vec<RouteEntry> {
-    table(Routes::new()).table().to_vec()
+    table(Routes::new(), std::sync::Arc::default()).table().to_vec()
 }
 
 #[cfg(test)]
@@ -461,7 +470,7 @@ mod tests {
     /// p4/02 C6), whose shape RFC 7517 mandates.
     #[test]
     fn api_routes_have_a_policy() {
-        if let Err(offending) = check_api_routes_have_a_policy(&super::table(Routes::new()), &[]) {
+        if let Err(offending) = check_api_routes_have_a_policy(&super::table(Routes::new(), Default::default()), &[]) {
             let offending: Vec<_> = offending
                 .into_iter()
                 .filter(|e| e.path != crate::module_signing::JWKS_PATH)

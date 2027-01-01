@@ -14,7 +14,8 @@ use super::super::{Definition, Records, ready, zone_of};
 use super::form::{Data, Recipient, What, domain};
 use super::reading::{self, Reader};
 use super::recipients::{self, Owner, Reached, Report, Who};
-use super::store::{self, Schedule};
+use super::store;
+use super::terms;
 use super::turns::{DeliverHandler, Ended, Failed, Run, ended};
 use super::{MAX_RECIPIENTS, RUNS, api, copies, domains, is_portal, notices};
 use crate::calculations::acting::{Unavailable, acting_at};
@@ -138,19 +139,6 @@ impl Run {
     }
 }
 
-/// Whether a run of `schedule` may not go on: because it is paused, though one its owner started
-/// themself goes while it is only they who paused it (R29), or because it now sends something else.
-pub(super) fn is_off(run: &Run, schedule: &Schedule) -> bool {
-    if !run.is_of(schedule) {
-        return true;
-    }
-    match schedule.paused_reason.as_deref() {
-        None => false,
-        Some("byOwner") => run.timed,
-        Some(_) => true,
-    }
-}
-
 /// Ends the run of `job` at its start, as `stop` says.
 async fn stopped(h: &DeliverHandler, job: &Job, view: &View, run: &Run, stop: Stop) -> Result<(), Failed> {
     let mut tx = h.begin(job).await?;
@@ -206,29 +194,25 @@ pub(super) async fn pause(tx: &mut TenantTx<'_>, schedule: Uuid, why: &'static s
 pub(super) async fn open(h: &DeliverHandler, job: &Job, view: &View, run: &Run) -> Result<(), Failed> {
     let records = &h.documents.records;
     let tenant = job.tenant.id();
-    let (schedule, recipients) = {
+    let terms = {
         let mut tx = h.begin(job).await?;
-        match run.schedule_id {
-            Some(id) => (store::any(&mut tx, id).await?, store::recipients(&mut tx, id).await?),
-            None => (None, vec![Recipient::User(run.owner_id)]),
+        terms::of(&mut tx, run).await?
+    };
+    let terms = match terms {
+        Ok(terms) => terms,
+        Err(off) => {
+            off.paused()?;
+            return stopped(h, job, view, run, Stop::Skip("paused")).await;
         }
     };
-    if schedule.as_ref().is_some_and(|schedule| is_off(run, schedule)) {
-        return stopped(h, job, view, run, Stop::Skip("paused")).await;
-    }
-    let what = match (&schedule, &run.request) {
-        (Some(schedule), _) => schedule.what(),
-        (None, Some(request)) => request.0.clone(),
-        (None, None) => return Err(Failed::For("broken")),
-    };
-    let agreed = schedule.as_ref().and_then(|schedule| schedule.confirmed.as_deref());
-    let terms = (run.data(), &what, agreed);
-    let rights = rights(records, tenant, view, run.owner(), run.report_id, terms, &recipients).await?;
+    let what = &terms.what;
+    let named = &terms.recipients;
+    let rights = rights(records, tenant, view, run.owner(), run.report_id, terms.asked(), named).await?;
     let rights = match rights {
         Ok(rights) => rights,
         Err(stop) => return stopped(h, job, view, run, stop).await,
     };
-    let named = rights.nameable(recipients);
+    let named = rights.nameable(terms.recipients.clone());
     let most = view.u64_or(MAX_RECIPIENTS, 200);
     let mut rows = Vec::new();
     {
@@ -240,7 +224,7 @@ pub(super) async fn open(h: &DeliverHandler, job: &Job, view: &View, run: &Run) 
         }
         let allowed = domains(view);
         for one in reached {
-            let known = recipients::known(records, &mut tx, &one, schedule.as_ref(), rights.report, &what.channels);
+            let known = recipients::known(records, &mut tx, &one, &terms, rights.report);
             let known = known.await?;
             let over = match (&one.who, known.reason) {
                 (Who::Chat(_), _) if !rights.posts(run) => Some(Ended::not_sent("noAccess")),
@@ -282,7 +266,7 @@ pub(super) async fn open(h: &DeliverHandler, job: &Job, view: &View, run: &Run) 
             view,
             report: run.report_id,
             who: run.owner(),
-            what: &what,
+            what,
             id: run.id,
             bare: false,
             summary: what.summary,
@@ -298,7 +282,7 @@ pub(super) async fn open(h: &DeliverHandler, job: &Job, view: &View, run: &Run) 
         let found = reading::read(&reader).await?;
         copy = Some(match found {
             Err(reason) => Err(Ended::not_sent(reason)),
-            Ok(found) => match reading::decides(h, job, schedule.as_ref(), &what, run.owner_id, &found).await? {
+            Ok(found) => match reading::decides(h, job, terms.schedule(), what, run.owner_id, &found).await? {
                 Err(reason) => Err(Ended::not_sent(reason)),
                 Ok(basis) => Ok((reading::made(&reader, found, false).await?, basis)),
             },

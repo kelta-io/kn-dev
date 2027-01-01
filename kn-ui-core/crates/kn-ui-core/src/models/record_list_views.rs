@@ -27,8 +27,9 @@ use crate::io::{Io, REQUEST_TIMEOUT_MS, Reply};
 use crate::json::{object, str_of};
 use crate::models::own_setting::{self, Outcome};
 use crate::models::record_list::{
-    Allowed, Shown, allowed, collection_of, deleting_model, error_of, link, link_params, local_map,
-    merge, pagination_model, read_reference_targets, references, route_name, row_models, search_of,
+    Allowed, Shown, add_condition, allowed, collection_of, deleting_model, error_of,
+    fixed_conditions, link, link_params, local_map, merge, pagination_model,
+    read_reference_targets, references, route_name, row_models, search_of, searched,
 };
 use crate::models::record_move;
 use crate::query::{
@@ -36,6 +37,7 @@ use crate::query::{
     criteria_of, effective_state, filter_pairs, next_sort, parse_sort, parse_url, state_key,
     write_url,
 };
+use crate::report_from_list::Listed;
 
 const SHARED: &str = "/api/list-views";
 const PERSONAL: &str = "/api/me/list-views";
@@ -939,6 +941,50 @@ pub(crate) fn restore_url(
     url: Map<String, Value>,
 ) {
     store_url(controller, io, node, url);
+}
+
+/// What the list shows, for a report on it (kn-dev spec p11/07 R12): `None` for a view that cannot
+/// be read.
+pub(crate) fn listed(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+) -> Option<Listed> {
+    let (_, schema, types) = schema_and_types(controller, props)?;
+    let eff = effective(controller, env, node, props, &schema, &types);
+    if eff.unavailable || !eff.views_ready {
+        return None;
+    }
+    let mut conditions = fixed_conditions(controller, props)?;
+    for condition in eff.state["filters"].as_array().into_iter().flatten() {
+        let (field, op) = (str_of(condition, "field")?, str_of(condition, "op")?);
+        add_condition(&mut conditions, field, op, condition["value"].clone());
+    }
+    Some(Listed {
+        month: eff.mode == "calendar",
+        conditions,
+        columns: eff
+            .shown
+            .iter()
+            .map(|field| (name_of(field).to_owned(), field.clone()))
+            .collect(),
+        // A board's lanes are its groups.
+        group: eff.group.or_else(|| {
+            let lanes = eff.mode_field.filter(|_| eff.mode == "kanban")?;
+            Some(name_of(&lanes).to_owned())
+        }),
+        sort: eff
+            .sort
+            .iter()
+            .filter_map(|level| {
+                let field = str_of(level, "field")?.to_owned();
+                Some((field, level["direction"] == "desc"))
+            })
+            .collect(),
+        search: searched(controller, node),
+        picked: false,
+    })
 }
 
 /// The reads of what the list shows: the page, the group or lane totals, or the month.
@@ -3384,6 +3430,10 @@ pub(crate) fn model(
     crate::models::list_selection::extend_model(
         controller, env, node, props, schema, table, &mut model,
     );
+    // No report on a view that cannot be read (kn-dev spec p11/07 R13).
+    if let Some(model) = model.as_object_mut().filter(|_| eff.unavailable) {
+        model.remove("report");
+    }
     model
 }
 

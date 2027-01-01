@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/home-reports.v1.schema.json",
+  "title": "ui.home.reports value v1",
+  "description": "The value of the own setting `ui.home.reports` (kn-dev spec p11/07 R9): a person's reports on Home, in their order. The same report may stand there twice with other values, never with the same. How many Home draws and adds is the setting `ui.home.max-reports`.",
+  "type": "array",
+  "maxItems": 20,
+  "uniqueItems": true,
+  "items": {
+    "type": "object",
+    "required": [
+      "report",
+      "parameters"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "report": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "The report's id."
+      },
+      "parameters": {
+        "type": "object",
+        "maxProperties": 50,
+        "description": "The chosen values that differ from the report's own, by key, in the form a run takes."
+      }
+    }
+  }
+}

@@ -594,6 +594,74 @@ async fn equal_facts_make_one_call(pool: PgPoolOptions, connect: PgConnectOption
     assert_eq!(w.f.api.seen().len(), 2);
 }
 
+/// Kn-dev spec p11/07 R8: a question on a record's page names the collection, and a report that does
+/// not begin with that record is sent back. Nobody is told which record it was.
+#[sqlx::test(migrations = false)]
+async fn a_question_about_a_record(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = World::new(pool, connect, &[]).await;
+    let ask = async |about: Value, more: Value| {
+        let mut attributes = json!({"question": QUESTION, "about": about});
+        attributes
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        w.call(Method::POST, DRAFTS, Some(create_body(DRAFTS, attributes)))
+            .await
+    };
+    for (about, more) in [
+        (json!({"collection": "no_such_things"}), json!({})),
+        (json!({"collection": "users"}), json!({})),
+        (json!({"collection": JOBS, "record": "x"}), json!({})),
+        (json!({"collection": JOBS}), json!({"definition": by_region()})),
+    ] {
+        let (status, body) = ask(about, more).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(
+            body["errors"][0]["source"]["pointer"], "/data/attributes/about",
+            "{body}"
+        );
+    }
+    let mut own = by_region();
+    own["parameters"] =
+        json!([{"key": "job", "type": "reference", "collection": JOBS, "required": true, "label": "Job"}]);
+    own["datasets"][0]["filter"] = json!({"all": [{"field": "id", "op": "eq", "value": {"param": "job"}}]});
+    // A report of everyone's records is asked for again, and then refused.
+    w.answers(drafted());
+    let (status, body) = ask(json!({"collection": JOBS}), json!({})).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let ended = w.ended(&format!("{DRAFTS}/{}", resource_id(&body))).await;
+    assert_ne!(ended["status"], "completed", "{ended}");
+    assert_eq!(ended["definition"], Value::Null, "{ended}");
+    let seen = w.f.api.seen();
+    assert!(seen.len() > 1, "it was not asked again");
+    assert!(seen[0].body.contains(JOBS), "{}", seen[0].body);
+    w.answers(said(
+        &json!({"title": "This job", "definition": own, "assumptions": [], "questions": [], "suggestions": []}),
+    ));
+    let (status, body) = ask(json!({"collection": JOBS}), json!({})).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let ended = w.ended(&format!("{DRAFTS}/{}", resource_id(&body))).await;
+    assert_eq!(ended["status"], "completed", "{ended}");
+    assert_eq!(ended["definition"]["parameters"][0]["collection"], JOBS, "{ended}");
+
+    // A report that came with a question: the answer to it is about the same record still.
+    w.answers(said(
+        &json!({"title": "This job", "definition": own, "assumptions": [], "questions": [{"question": "Open ones only?", "answers": ["Yes", "All of them"]}], "suggestions": []}),
+    ));
+    let (status, body) = ask(json!({"collection": JOBS}), json!({})).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let first = resource_id(&body);
+    let ended = w.ended(&format!("{DRAFTS}/{first}")).await;
+    assert_eq!(ended["status"], "needsAnswer", "{ended}");
+    w.answers(drafted());
+    let mut next = create_body(DRAFTS, json!({"question": "Yes"}));
+    next["data"]["relationships"] = json!({"previous": {"data": {"type": DRAFTS, "id": first}}});
+    let (status, body) = w.call(Method::POST, DRAFTS, Some(next)).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let ended = w.ended(&format!("{DRAFTS}/{}", resource_id(&body))).await;
+    assert_ne!(ended["status"], "completed", "everyone's figures: {ended}");
+}
+
 /// R19, R30: only the person themself asks, stops and reads: not an assistant, nor staff as them.
 #[sqlx::test(migrations = false)]
 async fn a_stand_in_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {

@@ -40,6 +40,8 @@ impl AsRef<Slots> for Row {
 /// A run to write.
 pub(super) struct New<'a> {
     pub(super) schedule: Option<Uuid>,
+    /// The flow it is of (kn-dev spec p11/07 R17).
+    pub(super) sender: Option<Uuid>,
     pub(super) report: Uuid,
     pub(super) owner: Uuid,
     pub(super) node: Uuid,
@@ -49,7 +51,7 @@ pub(super) struct New<'a> {
     pub(super) data: &'a str,
     /// What the owner of a copy has agreed to (R23).
     pub(super) agreed: Option<&'a [u8]>,
-    /// What the form of a test holds (R28).
+    /// What the form of a test holds (R28), or what a flow sends.
     pub(super) request: Option<Value>,
 }
 
@@ -58,9 +60,9 @@ pub(super) async fn begin(tx: &mut TenantTx<'_>, new: &New<'_>, skipped: Option<
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO report_schedule_run (id, tenant_id, schedule_id, report_id, owner_id, node_id, assignment_id, \
-         slot, test, status, reason, conditional, data, request, agreed, going) \
+         slot, test, status, reason, conditional, data, request, agreed, going, sender_id) \
          VALUES ($2, $1, $3, $4, $5, $6, $7, timestamptz 'epoch' + $8::bigint * interval '1 microsecond', $9, \
-         CASE WHEN $10::text IS NULL THEN 'running' ELSE 'skipped' END, $10, $11, $12, $13, $14, $10::text IS NULL)",
+         CASE WHEN $10::text IS NULL THEN 'running' ELSE 'skipped' END, $10, $11, $12, $13, $14, $10::text IS NULL, $15)",
     )
     .bind(tx.tenant().as_uuid())
     .bind(id)
@@ -70,22 +72,23 @@ pub(super) async fn begin(tx: &mut TenantTx<'_>, new: &New<'_>, skipped: Option<
     .bind(new.node)
     .bind(new.assignment)
     .bind(new.slot.map(Timestamp::as_microsecond))
-    .bind(new.request.is_some())
+    .bind(new.schedule.is_none() && new.sender.is_none())
     .bind(skipped)
     .bind(new.conditional)
     .bind(new.data)
     .bind(new.request.as_ref().map(Json))
     .bind(new.agreed)
+    .bind(new.sender)
     .execute(tx.conn())
     .await?;
     Ok(id)
 }
 
-/// Whether `owner` has had as many runs in a day as they may (R32). Tests are not counted.
+/// Whether `owner` has had as many runs in a day as they may (R32). Tests and flows are not counted.
 pub(super) async fn over_limit(tx: &mut TenantTx<'_>, owner: Uuid, view: &View) -> Result<bool, sqlx::Error> {
     let most = i64::try_from(view.u64_or(MAX_RUNS, 200)).unwrap_or(i64::MAX);
     let used: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM report_schedule_run WHERE tenant_id = $1 AND owner_id = $2 AND NOT test \
+        "SELECT count(*) FROM report_schedule_run WHERE tenant_id = $1 AND owner_id = $2 AND schedule_id IS NOT NULL \
          AND status <> 'skipped' AND created_at > now() - interval '1 day'",
     )
     .bind(tx.tenant().as_uuid())
@@ -99,6 +102,7 @@ impl Row {
     fn opening(&self, slot: Timestamp) -> New<'_> {
         New {
             schedule: Some(self.slots.id),
+            sender: None,
             report: self.report_id,
             owner: self.owner_id,
             node: self.node_id,

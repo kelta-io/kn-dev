@@ -28,6 +28,7 @@ import {
   shownAs,
   showTotal,
 } from './model.ts';
+import { SaveAsMetric } from './SaveMetric.tsx';
 import {
   type CardField,
   type Dataset,
@@ -174,6 +175,7 @@ function ChipSettings({ dataset, place, onCalculate }: ChipProps): ReactNode {
       {place.shelf === 'values' && isGroups(dataset) && isFunction(entry as Value) ? (
         <OwnFilter dataset={dataset} value={entry as FunctionValue} set={set} />
       ) : null}
+      {place.shelf === 'values' ? <SaveAsMetric value={entry.key} label={name} /> : null}
       <Button
         size="sm"
         variant="ghost"

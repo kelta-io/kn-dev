@@ -1497,6 +1497,300 @@
       "since": "p6/12"
     },
     {
+      "key": "report.run",
+      "displayName": "Run a report",
+      "category": "reports",
+      "description": "Runs a report of the workspace as the run's user, in their time zone, and answers its figures (kn-dev spec p11/07 R15). The figures are what that user may see, and they stay in this flow's run, for whoever may read its steps. Needs flow access on every collection whose fields the report reads.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "report"
+        ],
+        "properties": {
+          "report": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)?$",
+            "description": "The name of a report of the workspace. A literal is a reference of the flow (`x-kn-ref`): the save checks `flowAccess` on every collection whose fields the report reads (`422 FLOW_PARAMETERS_INVALID`), and the report cannot be deleted, renamed or taken out of the workspace while a flow names it (`409 IN_USE`). Every run checks them again (`Report.Forbidden`).",
+            "x-kn-ref": {
+              "type": "reports",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict"
+            }
+          },
+          "parameters": {
+            "type": "object",
+            "maxProperties": 20,
+            "description": "The report's values by key, each in the form a run of the report takes. One left out has the report's own start."
+          },
+          "datasets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "description": "The keys of the datasets to answer; all when left out."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ranAt",
+          "datasets"
+        ],
+        "description": "The figures, as the run's user may see them. They stay in the flow's run like any step's output.",
+        "properties": {
+          "ranAt": {
+            "type": "string",
+            "description": "When it ran, in RFC 3339."
+          },
+          "datasets": {
+            "type": "object",
+            "description": "The datasets by key.",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "status"
+              ],
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "notReturned"
+                  ],
+                  "description": "`notReturned`: a dataset that lists records, which is never answered here."
+                },
+                "total": {
+                  "type": "object",
+                  "description": "The values over everything the dataset counts, by key, whether or not the report prints a total. The values by key. A number is a JSON number, an amount of money `{amount, currency, number}`, a date a text; what the run's user may not read is `{\"state\": \"noAccess\"}`."
+                },
+                "previousTotal": {
+                  "type": "object",
+                  "description": "The total of the time before, of a dataset that compares."
+                },
+                "groups": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "keys",
+                      "labels",
+                      "values"
+                    ],
+                    "properties": {
+                      "keys": {
+                        "type": "object",
+                        "description": "What the group is of, by key."
+                      },
+                      "labels": {
+                        "type": "object",
+                        "description": "The names of it, by key. A related record of a collection flows may not read has none."
+                      },
+                      "values": {
+                        "type": "object",
+                        "description": "The values by key. A number is a JSON number, an amount of money `{amount, currency, number}`, a date a text; what the run's user may not read is `{\"state\": \"noAccess\"}`."
+                      },
+                      "previous": {
+                        "type": "object",
+                        "description": "The values of the time before, of a dataset that compares."
+                      }
+                    }
+                  }
+                },
+                "more": {
+                  "type": "boolean",
+                  "description": "There are more groups than these."
+                },
+                "hidden": {
+                  "type": "object",
+                  "description": "How many rows, columns and values the run's user may not read."
+                }
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        "Report.NotFound",
+        "Report.Forbidden",
+        "Report.Invalid",
+        "Report.ParametersInvalid",
+        "Report.TooLarge",
+        "Report.TimedOut",
+        "Report.Busy",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 30,
+      "retry": [
+        {
+          "errorEquals": [
+            "Report.Busy"
+          ],
+          "maxRetries": 10,
+          "intervalSeconds": 5,
+          "backoffRate": 1.5
+        }
+      ],
+      "idempotent": true,
+      "since": "p11/07"
+    },
+    {
+      "key": "report.send",
+      "displayName": "Send a report",
+      "category": "reports",
+      "description": "Sends a report of the workspace to people of the workspace in one run of the report deliveries (kn-dev spec p11/07 R17), which begins when the step commits, so a retried or resumed step sends once. The report runs afterwards, however long it takes. The flow never learns who got it or how it ended; the run's user can read that with the run's id. Needs Share Reports for others than that user.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "report",
+          "recipients"
+        ],
+        "properties": {
+          "report": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)?$",
+            "description": "The name of a report of the workspace. A literal is a reference of the flow (`x-kn-ref`): the save checks `flowAccess` on every collection whose fields the report reads (`422 FLOW_PARAMETERS_INVALID`), and the report cannot be deleted, renamed or taken out of the workspace while a flow names it (`409 IN_USE`). Every run checks them again (`Report.Forbidden`).",
+            "x-kn-ref": {
+              "type": "reports",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict"
+            }
+          },
+          "parameters": {
+            "type": "object",
+            "maxProperties": 20,
+            "description": "The report's values by key, each in the form a run of the report takes. One left out has the report's own start."
+          },
+          "recipients": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "description": "The ids of the users who get it, at most `reports.schedules.max-recipients`."
+          },
+          "data": {
+            "type": "string",
+            "enum": [
+              "own",
+              "copy"
+            ],
+            "description": "Default: own. `own`: each gets the figures they may see themself. `copy`: all get the figures of the run's user, who needs Send Report Copies and must be the user the flow names in `runAs`; otherwise `Report.Forbidden`."
+          },
+          "channels": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 3,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "email",
+                "in-app",
+                "push"
+              ]
+            },
+            "description": "Default: email and in-app."
+          },
+          "attach": {
+            "type": "array",
+            "maxItems": 3,
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "format"
+              ],
+              "properties": {
+                "format": {
+                  "type": "string",
+                  "enum": [
+                    "pdf",
+                    "xlsx",
+                    "csv"
+                  ]
+                },
+                "dataset": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              }
+            },
+            "description": "The files with the mail. Default: none."
+          },
+          "summary": {
+            "type": "boolean",
+            "description": "Whether the message has a few words a model wrote of the figures. With `own`, only the run's user gets them. Default: no."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "run"
+        ],
+        "description": "The run that sends it.",
+        "properties": {
+          "run": {
+            "type": "string",
+            "description": "The id of the `report-schedule-runs` row, which the run's user can read."
+          }
+        }
+      },
+      "errors": [
+        "Report.NotFound",
+        "Report.Forbidden",
+        "Report.Invalid",
+        "Report.ParametersInvalid",
+        "Report.LimitReached",
+        "Report.TimedOut",
+        "Report.Busy",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 30,
+      "retry": [
+        {
+          "errorEquals": [
+            "Report.Busy"
+          ],
+          "maxRetries": 10,
+          "intervalSeconds": 5,
+          "backoffRate": 1.5
+        }
+      ],
+      "idempotent": true,
+      "since": "p11/07"
+    },
+    {
       "key": "org-node.provision",
       "displayName": "Provision an org node",
       "category": "org-tree",

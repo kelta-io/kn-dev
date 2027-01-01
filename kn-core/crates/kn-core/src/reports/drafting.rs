@@ -99,6 +99,8 @@ struct Checks<'a> {
     picks: bool,
     zone: (String, jiff::tz::TimeZone),
     sent: &'a Sent,
+    /// The collection one of whose records the question is about.
+    about: Option<&'a str>,
     summaries: bool,
     /// What the last answer asked.
     questions: Vec<Value>,
@@ -123,6 +125,9 @@ impl Checks<'_> {
         let Some(definition) = answer.definition else {
             return Ok(Ok(made));
         };
+        if let Some(problem) = self.about.and_then(|about| ask::off_topic(&definition, about)) {
+            return Ok(Err(problem));
+        }
         let records = &self.handler.records;
         let mut session = session(records, self.identity.clone(), self.user, self.view.clone(), DRAFTS).await?;
         let mut asks = session.asks();
@@ -348,12 +353,14 @@ impl DraftHandler {
         let (cards, known) = sources::catalog(&mut session.asks(), &view, zone.clone(), leave_out).await?;
         drop(session);
         let catalog = Catalog::new(cards);
-        let present = content.base.as_ref().map(ask::collections).unwrap_or_default();
+        let mut present = content.base.as_ref().map(ask::collections).unwrap_or_default();
+        present.extend(content.about.clone());
         let question = Question {
             text: &content.question,
             earlier: &content.earlier,
             locale: &locale,
             instructions: &settings.instructions,
+            about: content.about.as_deref(),
         };
 
         let mut checks = Checks {
@@ -367,6 +374,7 @@ impl DraftHandler {
             picks: false,
             zone,
             sent: &sent,
+            about: content.about.as_deref(),
             summaries: settings.on(Kind::Summary),
             questions: Vec::new(),
             made: None,
@@ -401,6 +409,7 @@ impl DraftHandler {
             earlier: &content.earlier,
             locale: &locale,
             instructions: &settings.instructions,
+            about: content.about.as_deref(),
         };
         let variables = ask::variables(question, &cards, &sent, &known);
         let answer = self

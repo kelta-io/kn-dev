@@ -442,6 +442,7 @@ reads this table as `kn-dev:acceptance/modules/<test>`.
 | `tests/module-routes.spec.ts` | `core.modules.invocation` |
 | `tests/invocation.spec.ts` | `core.modules.invocation` |
 | `tests/module-events.spec.ts` | `core.modules.event-delivery` |
+| `tests/module-reports.spec.ts` | `core.reports.packages` |
 | `tests/ports.spec.ts` | `notify.internal-email`, `notify.email-alert-action` |
 | `tests/modules-pages.spec.ts` | `core.modules.registry` |
 | `tests/billing.spec.ts` | `billing.plans-checkout`, `billing.stripe-webhook` |
