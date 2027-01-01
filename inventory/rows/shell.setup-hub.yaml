@@ -1,0 +1,39 @@
+id: shell.setup-hub
+name: Setup hub
+area: shell
+decision: change
+decisionSource: reviewed
+why: hardcoded `CATEGORIES` → setup hub + command palette generated from `ui-routes`
+  (area setup) + `ui-setup-categories`
+target:
+  repo: kn-shell
+  phase: 1
+status: complete
+owns:
+- ui-route:/:tenantSlug/setup
+- ui-setup-entry:*
+- '!ui-setup-entry:integration:/telehealth-settings'
+docs: []
+tests:
+- e2e:admin/setup/setup-home.spec.ts › *
+- kn-acc:ui/tests/admin/setup/setup-home.spec.ts
+- kn-dev:acceptance/ui/tests/shell/setup-hub.spec.ts
+- kn-dev:acceptance/ui/tests/admin/setup-forms.spec.ts
+- kn-dev:acceptance/ui/tests/admin/setup-links.spec.ts
+notes: 'finding: 8 setup routes have no hub entry (ai-settings, dashboards, email-settings,
+  map-settings, reports, system-health, tenant-dashboard, setup itself).
+
+  Slice p1/11 built 2026-11-01 (kelta-io/kn-sdk-web#1–#4, tagged `v0.1.0`; kelta-io/kn-shell#1
+  and #2 merged, #3 and #4 open; kn-core#22 and #24, `v0.15.0` and `v0.16.0`; kn-protocol#16
+  and #18; kn-acceptance#19, #23 and #24): the setup hub generated from route rows
+  with a `setupCategory` (no hand-kept list; the package check refuses an unlisted
+  setup route without a hub entry). Black-box: kn-acceptance `kn/ui/` (not yet run:
+  it needs `kn` on kn-core `v0.16.0` or later, running the edge).
+
+  Menus and menu groups: slice p2/22 (the `setup` row of `ui-menus` drives the sidebar).
+
+  slice p8/36 PR 1 (spec specs/p8/36-workbench.md B): setup draws the app''s frame;
+  the seeded home is columns of links with no counts or group tabs; fields are edited
+  beside their list and reordered.
+
+  '

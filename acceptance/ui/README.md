@@ -122,6 +122,9 @@ form, so it is an entry too.
 | `tests/admin/rollup-auto-number-fields.spec.ts` | `core.formula.rollup-summary`, `core.formula.auto-number` |
 | `tests/admin/generated-config-editors.spec.ts` | `core.audit.setup-audit-trail` | @p2-19 |
 | `tests/admin/record-policy-setup.spec.ts` | `core.metadata.seal-rules`, `core.metadata.lifecycles` | @p2-47, @p10-01 |
+| `tests/admin/setup-forms.spec.ts` | `shell.setup-hub`, `core.audit.setup-audit-trail`, `core.metadata.fields` | @p8-43 |
+| `tests/admin/setup-words.spec.ts` | `core.audit.setup-audit-trail` | @p8-43 |
+| `tests/admin/setup-links.spec.ts` | `shell.setup-hub`, `core.calendars.data` | @p8-43 |
 | `tests/admin/generated-admin-workflows.spec.ts` | `core.audit.setup-audit-trail` | @p2-19 |
 | `tests/end-user/search.spec.ts` | `core.search.full-text` |
 | `tests/admin/search-settings.spec.ts` | `core.search.search-settings` |

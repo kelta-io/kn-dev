@@ -1,0 +1,38 @@
+id: core.calendars.data
+name: Calendars and cutoffs (data)
+area: core.calendars
+decision: change
+decisionSource: reviewed
+why: 'Kelta Next only (2026-12-15): slice p10/20'
+target:
+  repo: kn-core
+  phase: 10
+status: complete
+owns:
+- system-collection:calendars
+- system-collection:calendar-rules
+- system-collection:calendar-days
+- system-collection:period-schedules
+- system-collection:cutoff-rules
+- table:calendar
+- table:calendar_rule
+- table:calendar_day
+- table:period_schedule
+- table:cutoff_rule
+docs:
+- kn-dev:specs/p10/20-calendar-and-cutoffs.md
+tests:
+- kn-core:records_it::calendars::calendar_rules_answer_at_the_field
+- kn-core:records_it::calendars::concurrent_parent_writes_cannot_close_a_loop
+- kn-core:records_it::calendars::overlapping_rules_answer_409
+- kn-core:records_it::calendars::a_calendar_in_use_is_not_deleted
+- kn-core:records_it::calendars::migration_range_key_names_are_the_computed_ones
+- kn-core:core_settings::seed::tests::calendar_settings_and_quotas
+- kn-dev:acceptance/automation/tests/calendars.spec.ts
+- kn-dev:acceptance/ui/tests/admin/setup-links.spec.ts
+notes: 'Slice p10/20 part 1 built 2026-12-16: five tenant system collections (`treeScope`
+  is `root-write`, a node reads and only the root writes), the range keys of p2/48
+  on a packaged collection, hooks in `core-calendars`, `MANAGE_CALENDARS`, settings
+  and quotas, migration `0260_calendars.sql`.
+
+  '
