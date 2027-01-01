@@ -24,7 +24,7 @@ use crate::models::record_list::{link, link_with_query};
 use crate::models::report_ask::Sent;
 use crate::models::{
     record_input, report_ask, report_changed, report_draft, report_drill, report_files,
-    report_share, report_summary,
+    report_sent, report_share, report_summary,
 };
 use crate::report::{Kind, Origin, PREFIX, Param, ReportState};
 
@@ -57,6 +57,8 @@ const LIBRARY_ROUTE: &str = "core.app.reports";
 /// The report builder's two addresses (kn-dev spec p11/04 R1).
 pub(crate) const NEW_ROUTE: &str = "core.app.report-new";
 pub(crate) const EDIT_ROUTE: &str = "core.app.report-edit";
+/// Where a report is scheduled (kn-dev spec p11/06 R27).
+const SCHEDULE_ROUTE: &str = "core.app.report-schedule";
 
 // ---- requests ----
 
@@ -799,6 +801,10 @@ fn options_answered(
         .map(|body| body["data"]["attributes"].clone())
         .filter(Value::is_object)
         .unwrap_or_else(empty_object);
+    if options["delivery"].is_object() {
+        let id = report_id(controller);
+        report_sent::start(controller, io, node, &id);
+    }
     if let Some(report) = controller.report.as_mut() {
         report.options = Some(options);
     }
@@ -906,6 +912,9 @@ pub(crate) fn answered(
                 }
                 None => failed(controller, io, env, "blocks.report.notice.copyFailed"),
             }
+        }
+        step if step.starts_with("sent") => {
+            report_sent::answered(controller, io, env, node, step, reply);
         }
         step if step.starts_with("file") => {
             report_files::answered(controller, io, env, node, step, reply);
@@ -1034,6 +1043,11 @@ fn action(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str, k
         run_with_summary(controller, io, env);
         return;
     }
+    if key == "stopGetting" {
+        notice(controller, io, "action", None, None);
+        report_sent::stop(controller, io, node);
+        return;
+    }
     if !allowed(report, key, env) {
         return;
     }
@@ -1116,6 +1130,32 @@ fn edit_item(controller: &Controller, report: &ReportState, env: &Env<'_>) -> Op
             (
                 "label",
                 Value::from(message(env, &format!("blocks.report.action.{label}"), &[])),
+            ),
+            ("place", Value::from("bar")),
+            ("link", link),
+        ])
+    })
+}
+
+/// The way to sending this report at set times (kn-dev spec p11/06 R27), with the values the page
+/// shows: a screen of the web.
+fn schedule_item(controller: &Controller, report: &ReportState, env: &Env<'_>) -> Option<Value> {
+    let may = report
+        .options
+        .as_ref()
+        .is_some_and(|options| options["delivery"]["schedules"] == true);
+    if report.origin != Origin::Saved || env.read_only || !may || !env.offers("report-schedules") {
+        return None;
+    }
+    let params = Map::from_iter([("id".to_owned(), Value::from(report.id.as_str()))]);
+    let query = query_of(controller, &wanted(controller, env).unwrap_or_default());
+    let link = link_with_query(env, Some(SCHEDULE_ROUTE), params, query);
+    link.is_object().then(|| {
+        object([
+            ("key", Value::from("schedule")),
+            (
+                "label",
+                Value::from(message(env, "blocks.report.action.schedule", &[])),
             ),
             ("place", Value::from("bar")),
             ("link", link),
@@ -1729,6 +1769,23 @@ pub(crate) fn model(controller: &Controller, node: &str, env: &Env<'_>) -> Value
             .count();
         actions.insert(at, edit);
     }
+    if let Some(schedule) = schedule_item(controller, report, env) {
+        let at = actions
+            .iter()
+            .position(|action| str_of(action, "place") == Some("menu"))
+            .unwrap_or(actions.len());
+        actions.insert(at, schedule);
+    }
+    if report.origin == Origin::Saved && !env.read_only && report_sent::stops(controller, node) {
+        actions.push(object([
+            ("key", Value::from("stopGetting")),
+            (
+                "label",
+                Value::from(message(env, "blocks.report.action.stopGetting", &[])),
+            ),
+            ("place", Value::from("menu")),
+        ]));
+    }
     let items: Vec<Value> = report
         .params
         .iter()
@@ -1767,7 +1824,13 @@ pub(crate) fn model(controller: &Controller, node: &str, env: &Env<'_>) -> Value
                 .map_or_else(|| Value::from(""), Value::from),
         ),
         ("description", own("description")),
-        ("audience", Value::from(audience(report, env))),
+        (
+            "audience",
+            Value::from(match report_sent::text(controller, node, env) {
+                Some(sent) => format!("{} · {sent}", audience(report, env)),
+                None => audience(report, env),
+            }),
+        ),
         ("built", built(report, env)),
         ("busy", Value::Bool(busy)),
         ("compact", Value::Bool(controller.compact)),

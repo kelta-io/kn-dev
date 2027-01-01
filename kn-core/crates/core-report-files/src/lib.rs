@@ -6,6 +6,7 @@ mod chart;
 mod csv;
 mod data;
 mod locale;
+mod message;
 mod name;
 mod page;
 mod paper;
@@ -14,7 +15,9 @@ mod xlsx;
 
 pub use csv::csv;
 pub use kn_ui_core::ReportWords;
+pub use kn_ui_core::report_address_text as address_text;
 pub use locale::Glyphs;
+pub use message::Figure;
 pub use name::file_name;
 pub use page::{Given, Page, Summary, say};
 pub use paper::Sheet;

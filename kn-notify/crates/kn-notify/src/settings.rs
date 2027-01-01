@@ -271,6 +271,11 @@ impl Values {
     pub fn module_hourly_limit(&self) -> u64 {
         self.capped("notify.modules.max-sends-per-hour")
     }
+    /// Hourly cap on deliveries of reports (kn-dev spec p11/06 R25), one per person or address; zero
+    /// stops them. They use no other cap of the kind, and nothing else uses this one.
+    pub fn reports_hourly_limit(&self) -> u64 {
+        self.capped("notify.reports.max-sends-per-hour")
+    }
     /// The issuer of core's module calls, `{platform.public-base-url}/api/modules` (kn-dev spec
     /// p4/07 C18), or `None` while the base URL is unset.
     pub fn module_call_issuer(&self) -> Option<String> {
@@ -771,8 +776,9 @@ mod tests {
         // p8/02 R52's four push ones.
         // Plus p10/13's channel, quiet-hours, sms, inbox, deliveries, destinations, fcm,
         // idempotency and provider settings.
-        // Plus p6/14's browser push time to live, and p11/05's two of attached files.
-        assert_eq!(definitions.len(), 85);
+        // Plus p6/14's browser push time to live, p11/05's two of attached files and p11/06's
+        // hourly cap of report deliveries.
+        assert_eq!(definitions.len(), 86);
         assert!(
             definitions.iter().all(
                 |definition| definition.owner == OWNER && definition.key.starts_with("notify.")

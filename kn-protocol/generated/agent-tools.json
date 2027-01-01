@@ -7154,6 +7154,102 @@
       "successMediaType": "application/vnd.api+json"
     },
     {
+      "name": "create_report_schedule",
+      "operationId": "createReportSchedule",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-schedules",
+      "file": "openapi/core/reports.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "Drafts sending you or others a report on a schedule; you approve it in Kelta.",
+        "gate": "none",
+        "toolset": "reports",
+        "about": "Drafts a schedule that sends a saved report by mail and inbox; nothing is sent until the user approves it in Kelta. Default: to the user alone, own figures. Others need the permission Share reports, and each gets their own figures. condition sends it only when a figure crosses a line. cron has 5 fields, read in timeZone."
+      },
+      "summary": "Send a saved report on a schedule (kn-dev spec p11/06 R1 to R7, R21, R25, R26).",
+      "description": "Needs that the caller can open the report; portal users may not. Naming anyone but oneself needs\n`SHARE_REPORTS` and follows the limits of `shareReport` (400 `reportShareGrantee`, `reportShareEveryone`).\nSomeone who cannot open the report is 409 `REPORT_RECIPIENT_CANNOT_OPEN` with `meta.recipients`, to\nwhoever keeps the report alone. `data: copy` needs `SEND_REPORT_COPIES`, `EXPORT_REPORTS` and\n`confirmed`, else 409 `REPORT_COPY_UNCONFIRMED`; an address outside `reports.copies.allowed-domains` is\n400 `reportCopyDomain`. Two times closer than `reports.schedules.min-interval-minutes` are\n400 `reportScheduleTooOften`; a condition or a chosen value that does not fit the report is\n400 `reportScheduleCondition` or `reportParameter`. Past `reports.schedules.max-per-user`,\n409 `QUOTA_EXCEEDED`. A request made for someone is 403: an assistant drafts a plan.",
+      "parameters": [],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "schemas/reporting/report-schedule.v1.schema.json#"
+        }
+      },
+      "success": 201,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "change_report_schedule",
+      "operationId": "changeReportSchedule",
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/report-schedules/{id}",
+      "file": "openapi/core/reports.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "Drafts a change of one of your report schedules; you approve it in Kelta. In no toolset, so no tool of its own.",
+        "gate": "none"
+      },
+      "summary": "Change, pause or resume a schedule (kn-dev spec p11/06 R16, R23).",
+      "description": "The same checks as `createReportSchedule`, for what is given. `active: true` resumes it and sets its\nnext time; one an administrator stopped is 409 `REPORT_SCHEDULE_STOPPED`. Any change of a copy, or of\nthe report under it, needs `confirmed` again. A change starts the state of its condition afresh.",
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        }
+      ],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "schemas/reporting/report-schedule.v1.schema.json#/$defs/patch"
+        }
+      },
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "delete_report_schedule",
+      "operationId": "deleteReportSchedule",
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/report-schedules/{id}",
+      "file": "openapi/core/reports.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "Drafts the removal of one of your report schedules; you approve it in Kelta. In no toolset, so no tool of its own.",
+        "gate": "none"
+      },
+      "summary": "Delete a schedule (kn-dev spec p11/06 R19).",
+      "description": "Its runs go with it. What people stopped stays stopped for a later schedule of this report.",
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        }
+      ],
+      "body": null,
+      "success": 204,
+      "successMediaType": null
+    },
+    {
       "name": "share_report",
       "operationId": "shareReport",
       "server": "/{tenantSlug}",
@@ -18170,6 +18266,82 @@
         }
       }
     },
+    "schemas/jsonapi/document.schema.json#/$defs/collectionDocument": {
+      "description": "A document whose primary data is an array of resources. A paged collection has `links` `self`, `first`, `last`, `prev`, `next` (`prev`/`next` `null` at the ends, each repeating every other parameter of the request) and `meta.page` (`pageMeta`, or `keysetPageMeta` for a keyset-paged one); an unpaged one `links.self` only.",
+      "type": "object",
+      "required": [
+        "jsonapi",
+        "data",
+        "links"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "$ref": "schemas/jsonapi/document.schema.json#/$defs/jsonapi"
+        },
+        "data": {
+          "type": "array",
+          "items": {
+            "$ref": "schemas/jsonapi/document.schema.json#/$defs/resource"
+          }
+        },
+        "included": {
+          "type": "array",
+          "items": {
+            "$ref": "schemas/jsonapi/document.schema.json#/$defs/resource"
+          }
+        },
+        "links": {
+          "allOf": [
+            {
+              "$ref": "schemas/jsonapi/document.schema.json#/$defs/links"
+            },
+            {
+              "required": [
+                "self"
+              ],
+              "propertyNames": {
+                "enum": [
+                  "self",
+                  "first",
+                  "last",
+                  "prev",
+                  "next"
+                ]
+              },
+              "dependentRequired": {
+                "first": [
+                  "last",
+                  "prev",
+                  "next"
+                ]
+              }
+            }
+          ]
+        },
+        "meta": {
+          "allOf": [
+            {
+              "$ref": "schemas/jsonapi/document.schema.json#/$defs/meta"
+            },
+            {
+              "properties": {
+                "page": {
+                  "oneOf": [
+                    {
+                      "$ref": "schemas/jsonapi/document.schema.json#/$defs/pageMeta"
+                    },
+                    {
+                      "$ref": "schemas/jsonapi/document.schema.json#/$defs/keysetPageMeta"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
     "schemas/jsonapi/document.schema.json#/$defs/fieldName": {
       "description": "An attribute or relationship name: a member name other than `type` and `id`.",
       "allOf": [
@@ -18199,6 +18371,34 @@
         }
       }
     },
+    "schemas/jsonapi/document.schema.json#/$defs/keysetPageMeta": {
+      "description": "A keyset-paged collection's `meta.page` (a live position, no count: the setup audit trail, kn-dev spec p2/19 R7): `size` the page size served; `requestedSize` and `clamped` only when `page[size]` was above the maximum. Its links still hold `first`, `last`, `prev` and `next`.",
+      "type": "object",
+      "required": [
+        "size"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "size": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "requestedSize": {
+          "type": "integer"
+        },
+        "clamped": {
+          "const": true
+        }
+      },
+      "dependentRequired": {
+        "clamped": [
+          "requestedSize"
+        ],
+        "requestedSize": [
+          "clamped"
+        ]
+      }
+    },
     "schemas/jsonapi/document.schema.json#/$defs/link": {
       "description": "A path-absolute URI reference with the tenant slug (`/acme/api/accounts?page%5Bnumber%5D=2`), or `null` where the spec allows it (`prev`, `next` at the ends).",
       "type": [
@@ -18226,6 +18426,49 @@
       "type": "object",
       "propertyNames": {
         "$ref": "schemas/jsonapi/document.schema.json#/$defs/memberName"
+      }
+    },
+    "schemas/jsonapi/document.schema.json#/$defs/pageMeta": {
+      "description": "A paged collection's `meta.page` (spec p2/40 D5): `number` from 1, `size` the page size served, `total` the matching resources, `totalPages` = ceil(total / size), 0 when empty. `requestedSize` and `clamped` only when `page[size]` was above the maximum.",
+      "type": "object",
+      "required": [
+        "number",
+        "size",
+        "total",
+        "totalPages"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalPages": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "requestedSize": {
+          "type": "integer"
+        },
+        "clamped": {
+          "const": true
+        }
+      },
+      "dependentRequired": {
+        "clamped": [
+          "requestedSize"
+        ],
+        "requestedSize": [
+          "clamped"
+        ]
       }
     },
     "schemas/jsonapi/document.schema.json#/$defs/relationship": {
@@ -23964,7 +24207,8 @@
                   "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/datum"
                 },
                 "label": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "In the caller's language. A date or a period (`bucket`) has none: a client writes its `value` by the column's unit."
                 },
                 "to": {
                   "type": [
@@ -24424,7 +24668,8 @@
               "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/datum"
             },
             "label": {
-              "type": "string"
+              "type": "string",
+              "description": "In the caller's language. A date or a period (`bucket`) has none: a client writes its `value` by the column's unit."
             },
             "to": {
               "type": [
@@ -25570,6 +25815,1727 @@
                 }
               },
               "description": "The summary being written for this run, or one that already says it (kn-dev spec p11/03 R37). Absent: there is none."
+            }
+          }
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    },
+    "schemas/reporting/report-schedule.v1.schema.json#": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-schedule.v1.schema.json",
+      "title": "Report schedule v1 (kn-dev spec p11/06 R1 to R7, R21, R23)",
+      "description": "When, for whom, how and on which condition a saved report is sent. It belongs to the person who made it, and nobody else reads it.",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes",
+            "relationships"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "report-schedules"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "cron",
+                "timeZone"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 200,
+                  "description": "What its owner calls it. Default: the report's title."
+                },
+                "cron": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "description": "A 5-field cron expression or @hourly, @daily, @weekly, @monthly, @yearly."
+                },
+                "timeZone": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "The IANA zone the cron is read in."
+                },
+                "calendar": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 63,
+                  "description": "The key of a calendar, for working days."
+                },
+                "onNonWorkingDay": {
+                  "enum": [
+                    "run",
+                    "skip",
+                    "next",
+                    "previous"
+                  ],
+                  "description": "What happens on a day off of `calendar`. Default `run`."
+                },
+                "parameters": {
+                  "type": "object",
+                  "description": "The chosen values, by the key of a parameter; the defaults for the rest."
+                },
+                "condition": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "schemas/reporting/report-schedule.v1.schema.json#/$defs/condition"
+                    }
+                  ]
+                },
+                "channels": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 3,
+                  "uniqueItems": true,
+                  "items": {
+                    "enum": [
+                      "email",
+                      "in-app",
+                      "push"
+                    ]
+                  },
+                  "description": "How it arrives. Each person's own choices win."
+                },
+                "attach": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "format"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "format": {
+                        "enum": [
+                          "pdf",
+                          "xlsx",
+                          "csv"
+                        ]
+                      },
+                      "dataset": {
+                        "type": "string",
+                        "pattern": "^[a-z][A-Za-z0-9_]{0,39}$",
+                        "description": "`csv` only, needed when the report has more than one data set."
+                      }
+                    }
+                  },
+                  "description": "Files that go with the mail, each format once. They follow the recipient's permissions; for a copy, the owner's."
+                },
+                "summary": {
+                  "type": "boolean",
+                  "description": "Also a few sentences about the figures, when the report has them and the workspace uses AI. Default true."
+                },
+                "data": {
+                  "enum": [
+                    "own",
+                    "copy"
+                  ],
+                  "description": "`own` (default): everyone gets their own figures. `copy`: everyone gets the owner's. Needs `SEND_REPORT_COPIES`, `EXPORT_REPORTS` and `confirmed`."
+                },
+                "recipients": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 200,
+                  "items": {
+                    "$ref": "schemas/reporting/report-schedule.v1.schema.json#/$defs/recipient"
+                  },
+                  "description": "Default: the caller alone. Anyone else needs `SHARE_REPORTS`."
+                },
+                "active": {
+                  "type": "boolean",
+                  "description": "Default true. Pausing and resuming are this."
+                },
+                "confirmed": {
+                  "const": true,
+                  "description": "A copy only: the person knows that people who may not open their records see figures from them, and agrees to it as it now stands."
+                }
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "required": [
+                "report"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "report": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "reports"
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      }
+                    }
+                  },
+                  "description": "The saved report. It cannot be changed afterwards."
+                }
+              }
+            }
+          }
+        },
+        "jsonapi": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          }
+        }
+      },
+      "$defs": {
+        "recipient": {
+          "description": "One of whom it goes to. `address` only with `data: copy`, at a domain the workspace allows.",
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "user"
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "profile"
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              },
+              "description": "Everyone working in an assignment with this profile, looked up at each run."
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "node"
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "includeBelow": {
+                  "type": "boolean",
+                  "description": "Also everyone working below it. Default false."
+                }
+              },
+              "description": "Everyone but portal users working at this org node, looked up at each run."
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "address"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "address"
+                },
+                "address": {
+                  "type": "string",
+                  "format": "email",
+                  "maxLength": 254
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "target"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "chat"
+                },
+                "target": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63
+                }
+              },
+              "description": "A chat channel an administrator set up, by its name. With own figures it gets the title and a button."
+            }
+          ]
+        },
+        "named": {
+          "description": "One of whom it goes to, with the name to show.",
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "id",
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "user"
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "`null` for a former member, or one the owner cannot read."
+                },
+                "stopped": {
+                  "type": "boolean",
+                  "description": "They stopped it. Only they can start it again."
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "id",
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "profile"
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "`null` for a former member, or one the owner cannot read."
+                }
+              },
+              "description": "Everyone working in an assignment with this profile, looked up at each run."
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "id",
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "node"
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "includeBelow": {
+                  "type": "boolean",
+                  "description": "Also everyone working below it. Default false."
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "`null` for a former member, or one the owner cannot read."
+                }
+              },
+              "description": "Everyone but portal users working at this org node, looked up at each run."
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "address",
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "address"
+                },
+                "address": {
+                  "type": "string",
+                  "format": "email",
+                  "maxLength": 254
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "`null` for a former member, or one the owner cannot read."
+                },
+                "stopped": {
+                  "type": "boolean",
+                  "description": "They stopped it, for good: nobody signed in can start it again for them."
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "target",
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "chat"
+                },
+                "target": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "`null` for a former member, or one the owner cannot read."
+                }
+              },
+              "description": "A chat channel an administrator set up, by its name. With own figures it gets the title and a button."
+            }
+          ]
+        },
+        "condition": {
+          "type": "object",
+          "required": [
+            "dataset",
+            "is"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "dataset": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+            },
+            "value": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9_]{0,39}$",
+              "description": "The value judged. Not with `notEmpty`."
+            },
+            "of": {
+              "enum": [
+                "total",
+                "anyGroup"
+              ],
+              "description": "The printed total, or any one group. Not with `notEmpty`."
+            },
+            "is": {
+              "enum": [
+                "above",
+                "below",
+                "risesBy",
+                "fallsBy",
+                "notEmpty"
+              ],
+              "description": "`risesBy` and `fallsBy`: by at least this share of the previous period, so the data set needs `compare`."
+            },
+            "amount": {
+              "type": "string",
+              "pattern": "^-?[0-9]{1,20}(\\.[0-9]{1,10})?$",
+              "description": "An exact decimal; for `risesBy` and `fallsBy` a share: `0.1` is a tenth."
+            },
+            "repeat": {
+              "enum": [
+                "always",
+                "onChange"
+              ],
+              "description": "`onChange`: once when it starts to hold, and again only after it has stopped. Default: `onChange` when the schedule runs more than once a day, else `always`."
+            }
+          },
+          "description": "Send only when this holds, judged on the figures of whoever gets the report (kn-dev spec p11/06 R7)."
+        },
+        "schedule": {
+          "type": "object",
+          "required": [
+            "type",
+            "id",
+            "attributes",
+            "relationships"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "report-schedules"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "name",
+                "cron",
+                "timeZone",
+                "calendar",
+                "onNonWorkingDay",
+                "parameters",
+                "condition",
+                "channels",
+                "attach",
+                "summary",
+                "data",
+                "recipients",
+                "active",
+                "pausedReason",
+                "nextRunAt",
+                "lastRunAt",
+                "lastResult",
+                "reportTitle",
+                "createdAt",
+                "updatedAt"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 200,
+                  "description": "What its owner calls it. Default: the report's title."
+                },
+                "cron": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "description": "A 5-field cron expression or @hourly, @daily, @weekly, @monthly, @yearly."
+                },
+                "timeZone": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "The IANA zone the cron is read in."
+                },
+                "calendar": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 63,
+                  "description": "The key of a calendar, for working days."
+                },
+                "onNonWorkingDay": {
+                  "enum": [
+                    "run",
+                    "skip",
+                    "next",
+                    "previous"
+                  ],
+                  "description": "What happens on a day off of `calendar`. Default `run`."
+                },
+                "parameters": {
+                  "type": "object",
+                  "description": "The chosen values, by the key of a parameter; the defaults for the rest."
+                },
+                "condition": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "schemas/reporting/report-schedule.v1.schema.json#/$defs/condition"
+                    }
+                  ]
+                },
+                "channels": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 3,
+                  "uniqueItems": true,
+                  "items": {
+                    "enum": [
+                      "email",
+                      "in-app",
+                      "push"
+                    ]
+                  },
+                  "description": "How it arrives. Each person's own choices win."
+                },
+                "attach": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "format"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "format": {
+                        "enum": [
+                          "pdf",
+                          "xlsx",
+                          "csv"
+                        ]
+                      },
+                      "dataset": {
+                        "type": "string",
+                        "pattern": "^[a-z][A-Za-z0-9_]{0,39}$",
+                        "description": "`csv` only, needed when the report has more than one data set."
+                      }
+                    }
+                  },
+                  "description": "Files that go with the mail, each format once. They follow the recipient's permissions; for a copy, the owner's."
+                },
+                "summary": {
+                  "type": "boolean",
+                  "description": "Also a few sentences about the figures, when the report has them and the workspace uses AI. Default true."
+                },
+                "data": {
+                  "enum": [
+                    "own",
+                    "copy"
+                  ],
+                  "description": "`own` (default): everyone gets their own figures. `copy`: everyone gets the owner's. Needs `SEND_REPORT_COPIES`, `EXPORT_REPORTS` and `confirmed`."
+                },
+                "recipients": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "schemas/reporting/report-schedule.v1.schema.json#/$defs/named"
+                  }
+                },
+                "active": {
+                  "type": "boolean"
+                },
+                "pausedReason": {
+                  "enum": [
+                    "byOwner",
+                    "failing",
+                    "ownerLeft",
+                    "noAccess",
+                    "noPermission",
+                    "copyChanged",
+                    "stoppedByAdmin",
+                    null
+                  ],
+                  "description": "Why it does not run; `null` while it does."
+                },
+                "nextRunAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "lastRunAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "lastResult": {
+                  "enum": [
+                    "running",
+                    "done",
+                    "failed",
+                    "skipped",
+                    null
+                  ],
+                  "description": "How its last run ended, as `report-schedule-run.v1` has it: it never says what happened to another person's own figures."
+                },
+                "reportTitle": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "updatedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "required": [
+                "report"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "report": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "reports"
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "links": {
+              "type": "object"
+            },
+            "meta": {
+              "type": "object"
+            }
+          }
+        },
+        "patch": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "type": "object",
+              "required": [
+                "type",
+                "id",
+                "attributes"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "report-schedules"
+                },
+                "attributes": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 200,
+                      "description": "What its owner calls it. Default: the report's title."
+                    },
+                    "cron": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "description": "A 5-field cron expression or @hourly, @daily, @weekly, @monthly, @yearly."
+                    },
+                    "timeZone": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "description": "The IANA zone the cron is read in."
+                    },
+                    "calendar": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 63,
+                      "description": "The key of a calendar, for working days."
+                    },
+                    "onNonWorkingDay": {
+                      "enum": [
+                        "run",
+                        "skip",
+                        "next",
+                        "previous"
+                      ],
+                      "description": "What happens on a day off of `calendar`. Default `run`."
+                    },
+                    "parameters": {
+                      "type": "object",
+                      "description": "The chosen values, by the key of a parameter; the defaults for the rest."
+                    },
+                    "condition": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "$ref": "schemas/reporting/report-schedule.v1.schema.json#/$defs/condition"
+                        }
+                      ]
+                    },
+                    "channels": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 3,
+                      "uniqueItems": true,
+                      "items": {
+                        "enum": [
+                          "email",
+                          "in-app",
+                          "push"
+                        ]
+                      },
+                      "description": "How it arrives. Each person's own choices win."
+                    },
+                    "attach": {
+                      "type": "array",
+                      "maxItems": 3,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "format"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "format": {
+                            "enum": [
+                              "pdf",
+                              "xlsx",
+                              "csv"
+                            ]
+                          },
+                          "dataset": {
+                            "type": "string",
+                            "pattern": "^[a-z][A-Za-z0-9_]{0,39}$",
+                            "description": "`csv` only, needed when the report has more than one data set."
+                          }
+                        }
+                      },
+                      "description": "Files that go with the mail, each format once. They follow the recipient's permissions; for a copy, the owner's."
+                    },
+                    "summary": {
+                      "type": "boolean",
+                      "description": "Also a few sentences about the figures, when the report has them and the workspace uses AI. Default true."
+                    },
+                    "data": {
+                      "enum": [
+                        "own",
+                        "copy"
+                      ],
+                      "description": "`own` (default): everyone gets their own figures. `copy`: everyone gets the owner's. Needs `SEND_REPORT_COPIES`, `EXPORT_REPORTS` and `confirmed`."
+                    },
+                    "recipients": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 200,
+                      "items": {
+                        "$ref": "schemas/reporting/report-schedule.v1.schema.json#/$defs/recipient"
+                      },
+                      "description": "Default: the caller alone. Anyone else needs `SHARE_REPORTS`."
+                    },
+                    "active": {
+                      "type": "boolean",
+                      "description": "Default true. Pausing and resuming are this."
+                    },
+                    "confirmed": {
+                      "const": true,
+                      "description": "A copy only: the person knows that people who may not open their records see figures from them, and agrees to it as it now stands."
+                    }
+                  },
+                  "minProperties": 1,
+                  "description": "What is given replaces what was there; `recipients` as a whole."
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              }
+            },
+            "jsonapi": {
+              "type": "object",
+              "required": [
+                "version"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "version": {
+                  "const": "1.1"
+                }
+              }
+            }
+          }
+        },
+        "response": {
+          "type": "object",
+          "allOf": [
+            {
+              "$ref": "schemas/jsonapi/document.schema.json#/$defs/resourceDocument"
+            }
+          ],
+          "required": [
+            "jsonapi",
+            "data"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "jsonapi": {
+              "type": "object",
+              "required": [
+                "version"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "version": {
+                  "const": "1.1"
+                }
+              }
+            },
+            "data": {
+              "$ref": "schemas/reporting/report-schedule.v1.schema.json#/$defs/schedule"
+            },
+            "links": {
+              "type": "object"
+            },
+            "meta": {
+              "type": "object"
+            }
+          }
+        },
+        "list": {
+          "type": "object",
+          "allOf": [
+            {
+              "$ref": "schemas/jsonapi/document.schema.json#/$defs/collectionDocument"
+            }
+          ],
+          "required": [
+            "jsonapi",
+            "data"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "jsonapi": {
+              "type": "object",
+              "required": [
+                "version"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "version": {
+                  "const": "1.1"
+                }
+              }
+            },
+            "data": {
+              "type": "array",
+              "items": {
+                "$ref": "schemas/reporting/report-schedule.v1.schema.json#/$defs/schedule"
+              }
+            },
+            "links": {
+              "type": "object"
+            },
+            "meta": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    },
+    "schemas/reporting/report-schedule.v1.schema.json#/$defs/condition": {
+      "type": "object",
+      "required": [
+        "dataset",
+        "is"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "dataset": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+        },
+        "value": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9_]{0,39}$",
+          "description": "The value judged. Not with `notEmpty`."
+        },
+        "of": {
+          "enum": [
+            "total",
+            "anyGroup"
+          ],
+          "description": "The printed total, or any one group. Not with `notEmpty`."
+        },
+        "is": {
+          "enum": [
+            "above",
+            "below",
+            "risesBy",
+            "fallsBy",
+            "notEmpty"
+          ],
+          "description": "`risesBy` and `fallsBy`: by at least this share of the previous period, so the data set needs `compare`."
+        },
+        "amount": {
+          "type": "string",
+          "pattern": "^-?[0-9]{1,20}(\\.[0-9]{1,10})?$",
+          "description": "An exact decimal; for `risesBy` and `fallsBy` a share: `0.1` is a tenth."
+        },
+        "repeat": {
+          "enum": [
+            "always",
+            "onChange"
+          ],
+          "description": "`onChange`: once when it starts to hold, and again only after it has stopped. Default: `onChange` when the schedule runs more than once a day, else `always`."
+        }
+      },
+      "description": "Send only when this holds, judged on the figures of whoever gets the report (kn-dev spec p11/06 R7)."
+    },
+    "schemas/reporting/report-schedule.v1.schema.json#/$defs/named": {
+      "description": "One of whom it goes to, with the name to show.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "id",
+            "name"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "user"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "`null` for a former member, or one the owner cannot read."
+            },
+            "stopped": {
+              "type": "boolean",
+              "description": "They stopped it. Only they can start it again."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "id",
+            "name"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "profile"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "`null` for a former member, or one the owner cannot read."
+            }
+          },
+          "description": "Everyone working in an assignment with this profile, looked up at each run."
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "id",
+            "name"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "node"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "includeBelow": {
+              "type": "boolean",
+              "description": "Also everyone working below it. Default false."
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "`null` for a former member, or one the owner cannot read."
+            }
+          },
+          "description": "Everyone but portal users working at this org node, looked up at each run."
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "address",
+            "name"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "address"
+            },
+            "address": {
+              "type": "string",
+              "format": "email",
+              "maxLength": 254
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "`null` for a former member, or one the owner cannot read."
+            },
+            "stopped": {
+              "type": "boolean",
+              "description": "They stopped it, for good: nobody signed in can start it again for them."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "target",
+            "name"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "chat"
+            },
+            "target": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 63
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "`null` for a former member, or one the owner cannot read."
+            }
+          },
+          "description": "A chat channel an administrator set up, by its name. With own figures it gets the title and a button."
+        }
+      ]
+    },
+    "schemas/reporting/report-schedule.v1.schema.json#/$defs/patch": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "report-schedules"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 200,
+                  "description": "What its owner calls it. Default: the report's title."
+                },
+                "cron": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "description": "A 5-field cron expression or @hourly, @daily, @weekly, @monthly, @yearly."
+                },
+                "timeZone": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "The IANA zone the cron is read in."
+                },
+                "calendar": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 63,
+                  "description": "The key of a calendar, for working days."
+                },
+                "onNonWorkingDay": {
+                  "enum": [
+                    "run",
+                    "skip",
+                    "next",
+                    "previous"
+                  ],
+                  "description": "What happens on a day off of `calendar`. Default `run`."
+                },
+                "parameters": {
+                  "type": "object",
+                  "description": "The chosen values, by the key of a parameter; the defaults for the rest."
+                },
+                "condition": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "schemas/reporting/report-schedule.v1.schema.json#/$defs/condition"
+                    }
+                  ]
+                },
+                "channels": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 3,
+                  "uniqueItems": true,
+                  "items": {
+                    "enum": [
+                      "email",
+                      "in-app",
+                      "push"
+                    ]
+                  },
+                  "description": "How it arrives. Each person's own choices win."
+                },
+                "attach": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "format"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "format": {
+                        "enum": [
+                          "pdf",
+                          "xlsx",
+                          "csv"
+                        ]
+                      },
+                      "dataset": {
+                        "type": "string",
+                        "pattern": "^[a-z][A-Za-z0-9_]{0,39}$",
+                        "description": "`csv` only, needed when the report has more than one data set."
+                      }
+                    }
+                  },
+                  "description": "Files that go with the mail, each format once. They follow the recipient's permissions; for a copy, the owner's."
+                },
+                "summary": {
+                  "type": "boolean",
+                  "description": "Also a few sentences about the figures, when the report has them and the workspace uses AI. Default true."
+                },
+                "data": {
+                  "enum": [
+                    "own",
+                    "copy"
+                  ],
+                  "description": "`own` (default): everyone gets their own figures. `copy`: everyone gets the owner's. Needs `SEND_REPORT_COPIES`, `EXPORT_REPORTS` and `confirmed`."
+                },
+                "recipients": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 200,
+                  "items": {
+                    "$ref": "schemas/reporting/report-schedule.v1.schema.json#/$defs/recipient"
+                  },
+                  "description": "Default: the caller alone. Anyone else needs `SHARE_REPORTS`."
+                },
+                "active": {
+                  "type": "boolean",
+                  "description": "Default true. Pausing and resuming are this."
+                },
+                "confirmed": {
+                  "const": true,
+                  "description": "A copy only: the person knows that people who may not open their records see figures from them, and agrees to it as it now stands."
+                }
+              },
+              "minProperties": 1,
+              "description": "What is given replaces what was there; `recipients` as a whole."
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        },
+        "jsonapi": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          }
+        }
+      }
+    },
+    "schemas/reporting/report-schedule.v1.schema.json#/$defs/recipient": {
+      "description": "One of whom it goes to. `address` only with `data: copy`, at a domain the workspace allows.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "user"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "profile"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          "description": "Everyone working in an assignment with this profile, looked up at each run."
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "node"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "includeBelow": {
+              "type": "boolean",
+              "description": "Also everyone working below it. Default false."
+            }
+          },
+          "description": "Everyone but portal users working at this org node, looked up at each run."
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "address"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "address"
+            },
+            "address": {
+              "type": "string",
+              "format": "email",
+              "maxLength": 254
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "target"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "chat"
+            },
+            "target": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 63
+            }
+          },
+          "description": "A chat channel an administrator set up, by its name. With own figures it gets the title and a button."
+        }
+      ]
+    },
+    "schemas/reporting/report-schedule.v1.schema.json#/$defs/schedule": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes",
+        "relationships"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "report-schedules"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "attributes": {
+          "type": "object",
+          "required": [
+            "name",
+            "cron",
+            "timeZone",
+            "calendar",
+            "onNonWorkingDay",
+            "parameters",
+            "condition",
+            "channels",
+            "attach",
+            "summary",
+            "data",
+            "recipients",
+            "active",
+            "pausedReason",
+            "nextRunAt",
+            "lastRunAt",
+            "lastResult",
+            "reportTitle",
+            "createdAt",
+            "updatedAt"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200,
+              "description": "What its owner calls it. Default: the report's title."
+            },
+            "cron": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "A 5-field cron expression or @hourly, @daily, @weekly, @monthly, @yearly."
+            },
+            "timeZone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "The IANA zone the cron is read in."
+            },
+            "calendar": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 63,
+              "description": "The key of a calendar, for working days."
+            },
+            "onNonWorkingDay": {
+              "enum": [
+                "run",
+                "skip",
+                "next",
+                "previous"
+              ],
+              "description": "What happens on a day off of `calendar`. Default `run`."
+            },
+            "parameters": {
+              "type": "object",
+              "description": "The chosen values, by the key of a parameter; the defaults for the rest."
+            },
+            "condition": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "schemas/reporting/report-schedule.v1.schema.json#/$defs/condition"
+                }
+              ]
+            },
+            "channels": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 3,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "email",
+                  "in-app",
+                  "push"
+                ]
+              },
+              "description": "How it arrives. Each person's own choices win."
+            },
+            "attach": {
+              "type": "array",
+              "maxItems": 3,
+              "uniqueItems": true,
+              "items": {
+                "type": "object",
+                "required": [
+                  "format"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "format": {
+                    "enum": [
+                      "pdf",
+                      "xlsx",
+                      "csv"
+                    ]
+                  },
+                  "dataset": {
+                    "type": "string",
+                    "pattern": "^[a-z][A-Za-z0-9_]{0,39}$",
+                    "description": "`csv` only, needed when the report has more than one data set."
+                  }
+                }
+              },
+              "description": "Files that go with the mail, each format once. They follow the recipient's permissions; for a copy, the owner's."
+            },
+            "summary": {
+              "type": "boolean",
+              "description": "Also a few sentences about the figures, when the report has them and the workspace uses AI. Default true."
+            },
+            "data": {
+              "enum": [
+                "own",
+                "copy"
+              ],
+              "description": "`own` (default): everyone gets their own figures. `copy`: everyone gets the owner's. Needs `SEND_REPORT_COPIES`, `EXPORT_REPORTS` and `confirmed`."
+            },
+            "recipients": {
+              "type": "array",
+              "items": {
+                "$ref": "schemas/reporting/report-schedule.v1.schema.json#/$defs/named"
+              }
+            },
+            "active": {
+              "type": "boolean"
+            },
+            "pausedReason": {
+              "enum": [
+                "byOwner",
+                "failing",
+                "ownerLeft",
+                "noAccess",
+                "noPermission",
+                "copyChanged",
+                "stoppedByAdmin",
+                null
+              ],
+              "description": "Why it does not run; `null` while it does."
+            },
+            "nextRunAt": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            },
+            "lastRunAt": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            },
+            "lastResult": {
+              "enum": [
+                "running",
+                "done",
+                "failed",
+                "skipped",
+                null
+              ],
+              "description": "How its last run ended, as `report-schedule-run.v1` has it: it never says what happened to another person's own figures."
+            },
+            "reportTitle": {
+              "type": "string"
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "updatedAt": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        },
+        "relationships": {
+          "type": "object",
+          "required": [
+            "report"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "report": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "reports"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  }
+                }
+              }
             }
           }
         },

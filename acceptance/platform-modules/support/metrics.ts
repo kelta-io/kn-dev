@@ -13,6 +13,10 @@
  *
  * Environment: support/api.ts's and support/observability.ts's (PLATFORM_*), nothing else.
  */
+import { randomBytes } from 'node:crypto';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+
 import { expect, type APIRequestContext } from '@playwright/test';
 
 import { call, resourceOf, resourcesOf, show, until, type ApiResult, type Client, type Resource } from './api';
@@ -101,4 +105,39 @@ export async function waitForEndpoint(
 export function totalRequests(result: ApiResult): number {
   expect(result.status, show(result)).toBe(200);
   return resourcesOf(result).reduce((sum, row) => sum + Number(row.attributes.requests ?? 0), 0);
+}
+
+/**
+ * Opens `client`'s realtime socket (`<base>/ws/realtime`, spec p2/02: the token is a subprotocol
+ * entry), holds it `holdMs` and drops it. Resolves with the handshake's status: `101`, or the refusal's.
+ */
+export function openSocket(client: Client, holdMs: number): Promise<number> {
+  const url = new URL(`${client.base}/ws/realtime`);
+  const open = url.protocol === 'https:' ? httpsRequest : httpRequest;
+  return new Promise((resolve, reject) => {
+    const outgoing = open(url, {
+      headers: {
+        Connection: 'Upgrade',
+        Upgrade: 'websocket',
+        'Sec-WebSocket-Version': '13',
+        'Sec-WebSocket-Key': randomBytes(16).toString('base64'),
+        'Sec-WebSocket-Protocol': `kn.realtime.v1, kn.bearer.${client.token ?? ''}`,
+      },
+      timeout: 30_000,
+    });
+    outgoing.on('upgrade', (incoming, socket) => {
+      socket.on('error', () => undefined);
+      setTimeout(() => {
+        socket.destroy();
+        resolve(incoming.statusCode ?? 0);
+      }, holdMs);
+    });
+    outgoing.on('response', (incoming) => {
+      incoming.resume();
+      resolve(incoming.statusCode ?? 0);
+    });
+    outgoing.on('timeout', () => outgoing.destroy(new Error('openSocket: no answer in 30 s')));
+    outgoing.on('error', reject);
+    outgoing.end();
+  });
 }

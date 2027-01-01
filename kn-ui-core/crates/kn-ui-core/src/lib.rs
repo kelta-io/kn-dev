@@ -92,4 +92,5 @@ impl ReportWords<'_> {
 }
 
 pub use record_view::Body as RecordViewBody;
+pub use report::address_text as report_address_text;
 pub use view_template::Kind as ViewTemplateKind;

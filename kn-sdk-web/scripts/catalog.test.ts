@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { mediaReviewMessages } from '../packages/blocks/src/MediaReview.messages.ts';
 import { blocksMessages } from '../packages/blocks/src/messages.ts';
 import { reportBuilderMessages } from '../packages/blocks/src/report-builder/ReportBuilder.messages.ts';
+import { reportScheduleMessages } from '../packages/blocks/src/report-schedule/ReportSchedule.messages.ts';
 import { uiMessages } from '../packages/ui/src/messages.ts';
 import {
   CATALOGS,
@@ -26,7 +27,13 @@ describe('the components’ messages', () => {
   it('hold every key of both packages, a plural as its forms', () => {
     const messages = JSON.parse(messagesJson()) as Record<string, unknown>;
     expect(Object.keys(messages).sort()).toEqual(
-      Object.keys({ ...uiMessages, ...blocksMessages, ...mediaReviewMessages, ...reportBuilderMessages }).sort(),
+      Object.keys({
+        ...uiMessages,
+        ...blocksMessages,
+        ...mediaReviewMessages,
+        ...reportBuilderMessages,
+        ...reportScheduleMessages,
+      }).sort(),
     );
     expect(messages['blocks.detail.edit']).toBe(blocksMessages['blocks.detail.edit']);
     expect(messages['blocks.list.groupCount']).toEqual({ one: '{count} record', other: '{count} records' });

@@ -510,6 +510,30 @@
       }
     },
     {
+      "key": "notify.stop.confirm",
+      "locale": "en",
+      "name": "Stop a report page: confirm",
+      "subject": "Stop getting this report",
+      "html": "<p>Confirm that you no longer want this report. Only this report stops. Other mail from {{ tenant.name }} still reaches you.</p>",
+      "variables": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "notify.stop.done",
+      "locale": "en",
+      "name": "Stop a report page: done",
+      "subject": "You will not get this report any more",
+      "html": "<p>This report has stopped for you. Other mail from {{ tenant.name }} still reaches you.</p>",
+      "variables": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
       "key": "notify.destination_code",
       "locale": "en",
       "name": "Destination verification code",
@@ -606,6 +630,179 @@
         "required": [
           "report",
           "attached"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "report.delivery",
+      "locale": "en",
+      "name": "Report delivery",
+      "category": "reports",
+      "subject": "{% if copyOf|default(false) %}A copy of a report{% else %}Your scheduled report{% endif %}",
+      "text": "{% if test|default(false) %}This is a test.\n\n{% endif %}{% if copyOf|default(false) %}A copy of {{ copyOf.name }}'s report, sent to {{ copyOf.people }} {% if copyOf.people == 1 %}person{% else %}people{% endif %}.\n\n{% endif %}{{ report }}\n{% if because|default(false) %}\n{{ because }}\n{% endif %}{% if figures|default(false) %}\n{% for figure in figures|default([]) %}{{ figure.label }}: {{ figure.value }}{% if figure.change|default(false) %} ({{ figure.change }}){% endif %}\n{% endfor %}{% endif %}{% if summary|default(false) %}\n{{ summary }}\n{% endif %}{% if files|default(false) %}\n{% if files == 1 %}A file is attached.{% else %}{{ files }} files are attached.{% endif %}\n{% endif %}{% if tooLarge|default(false) %}\nA file was too large to send. {% if address|default(false) %}Open the report to get it.{% elif ask|default(false) %}Ask {{ ask }} for it.{% else %}Ask the person who sends you this report for it.{% endif %}\n{% endif %}{% if address|default(false) %}\nOpen the report: {{ address }}\n{% endif %}\n{% if copyOf|default(false) %}The figures are from {{ copyOf.name }}'s records in {{ tenant.name }}{% if place|default(false) %}, for {{ place }}{% endif %}.{% else %}It shows what you can see in {{ tenant.name }}{% if place|default(false) %}, for {{ place }}{% endif %}.{% endif %}\n{% if stopUrl|default(false) %}\nStop getting this report: {{ stopUrl }}\n{% endif %}",
+      "html": "<!doctype html><html><body style=\"font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;line-height:1.45\">{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}{% if test|default(false) %}<p><strong>This is a test.</strong></p>{% endif %}{% if copyOf|default(false) %}<p style=\"color:#555555;font-size:14px\">A copy of {{ copyOf.name }}'s report, sent to {{ copyOf.people }} {% if copyOf.people == 1 %}person{% else %}people{% endif %}.</p>{% endif %}<h1 style=\"font-size:20px;margin:0 0 16px\">{{ report }}</h1>{% if because|default(false) %}<p>{{ because }}</p>{% endif %}{% for figure in figures|default([]) %}{% if loop.first %}<p style=\"margin:0 0 16px\">{{ figure.label }}<br><strong style=\"font-size:32px;line-height:1.2\">{{ figure.value }}</strong>{% if figure.change|default(false) %}<br>{{ figure.change }}{% endif %}</p>{% endif %}{% endfor %}{% if figures|default([])|length > 1 %}<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" style=\"border-collapse:collapse;margin:0 0 16px\">{% for figure in figures|default([]) %}{% if not loop.first %}<tr><td style=\"padding:4px 16px 4px 0\">{{ figure.label }}</td><td align=\"right\" style=\"padding:4px 16px 4px 0\"><strong>{{ figure.value }}</strong></td><td style=\"padding:4px 0\">{{ figure.change|default('') }}</td></tr>{% endif %}{% endfor %}</table>{% endif %}{% if summary|default(false) %}<p style=\"white-space:pre-line\">{{ summary }}</p>{% endif %}{% if chart|default(false) %}<p><img src=\"cid:chart\" alt=\"{{ report }}\" width=\"600\" style=\"display:block;width:100%;max-width:600px;height:auto\"></p>{% endif %}{% if files|default(false) %}<p>{% if files == 1 %}A file is attached.{% else %}{{ files }} files are attached.{% endif %}</p>{% endif %}{% if tooLarge|default(false) %}<p>A file was too large to send. {% if address|default(false) %}Open the report to get it.{% elif ask|default(false) %}Ask {{ ask }} for it.{% else %}Ask the person who sends you this report for it.{% endif %}</p>{% endif %}{% if address|default(false) %}<p style=\"margin:24px 0\"><a href=\"{{ address }}\" style=\"display:inline-block;padding:10px 18px;background-color:#1a1a1a;color:#ffffff;text-decoration:none;border-radius:4px\">Open the report</a></p>{% endif %}<p style=\"color:#555555;font-size:14px\">{% if copyOf|default(false) %}The figures are from {{ copyOf.name }}'s records in {{ tenant.name }}{% if place|default(false) %}, for {{ place }}{% endif %}.{% else %}It shows what you can see in {{ tenant.name }}{% if place|default(false) %}, for {{ place }}{% endif %}.{% endif %}</p>{% if stopUrl|default(false) %}<p style=\"color:#555555;font-size:14px\"><a href=\"{{ stopUrl }}\" style=\"color:#555555\">Stop getting this report</a></p>{% endif %}</body></html>",
+      "channels": {
+        "in-app": {
+          "title": "{% if copyOf|default(false) %}A copy of a report is ready{% else %}Your report is ready{% endif %}",
+          "body": "{{ report }}",
+          "route": "core.app.report"
+        },
+        "push": {
+          "title": "{% if copyOf|default(false) %}A copy of a report is ready{% else %}Your report is ready{% endif %}",
+          "body": "{{ report }}"
+        },
+        "chat": {
+          "text": "{% if test|default(false) %}This is a test.\n{% endif %}{{ report }}\n{% if copyOf|default(false) %}A copy of {{ copyOf.name }}'s report, sent to {{ copyOf.people }} {% if copyOf.people == 1 %}person{% else %}people{% endif %}.\n{% endif %}{% if because|default(false) %}{{ because }}\n{% endif %}{% if figures|default(false) %}{% for figure in figures|default([]) %}{{ figure.label }}: {{ figure.value }}{% if figure.change|default(false) %} ({{ figure.change }}){% endif %}\n{% endfor %}{% endif %}{% if address|default(false) %}Open the report: {{ address }}{% endif %}"
+        }
+      },
+      "variables": {
+        "type": "object",
+        "properties": {
+          "report": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "figures": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "change": {
+                  "type": "string",
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "label",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "chart": {
+            "type": "boolean"
+          },
+          "files": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "tooLarge": {
+            "type": "boolean"
+          },
+          "address": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "copyOf": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "people": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "name",
+              "people"
+            ],
+            "additionalProperties": false
+          },
+          "place": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "because": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "test": {
+            "type": "boolean"
+          },
+          "ask": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "stopUrl": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "The link that stops this report for its reader. kn-notify fills it when the message can be stopped."
+          }
+        },
+        "required": [
+          "report"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "report.schedule_problem",
+      "locale": "en",
+      "name": "Report schedule problem",
+      "category": "reports",
+      "subject": "A scheduled report needs your attention",
+      "text": "{{ report }}\n\n{% if problem == 'failing' %}It has failed several times in a row, so it is paused. Open the report to see why, then start the schedule again.{% elif problem == 'ownerLeft' %}The person who made this schedule has left, so it has stopped. Make your own schedule if you still need it.{% elif problem == 'noAccess' %}You can no longer open this report, so the schedule is paused. Ask its owner to share it with you again.{% elif problem == 'noPermission' %}You no longer have the permission this schedule needs, so it is paused. Ask an administrator for it.{% elif problem == 'copyChanged' %}What this copy shows or whom it goes to has changed, so nothing was sent. Look at the schedule and confirm it again.{% elif problem == 'stoppedByAdmin' %}An administrator stopped this schedule. Ask them if you need it again.{% elif problem == 'reportChanged' %}The report has changed and no longer works as this schedule needs it, so nothing was sent. Open the report to see what is wrong.{% elif problem == 'parametersInvalid' %}The values chosen for this schedule no longer fit the report, so nothing was sent. Choose them again.{% elif problem == 'conditionInvalid' %}The condition of this schedule no longer fits the report, so nothing was sent. Set the condition again.{% elif problem == 'tooManyRecipients' %}This schedule now names more people than it may send to, so nothing was sent. Name fewer people.{% elif problem == 'failed' %}The last run did not work, and nothing more was sent. Open the report to see why.{% endif %}{% if address|default(false) %}\n\nOpen the schedule: {{ address }}{% endif %}\n",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p><strong>{{ report }}</strong></p><p>{% if problem == 'failing' %}It has failed several times in a row, so it is paused. Open the report to see why, then start the schedule again.{% elif problem == 'ownerLeft' %}The person who made this schedule has left, so it has stopped. Make your own schedule if you still need it.{% elif problem == 'noAccess' %}You can no longer open this report, so the schedule is paused. Ask its owner to share it with you again.{% elif problem == 'noPermission' %}You no longer have the permission this schedule needs, so it is paused. Ask an administrator for it.{% elif problem == 'copyChanged' %}What this copy shows or whom it goes to has changed, so nothing was sent. Look at the schedule and confirm it again.{% elif problem == 'stoppedByAdmin' %}An administrator stopped this schedule. Ask them if you need it again.{% elif problem == 'reportChanged' %}The report has changed and no longer works as this schedule needs it, so nothing was sent. Open the report to see what is wrong.{% elif problem == 'parametersInvalid' %}The values chosen for this schedule no longer fit the report, so nothing was sent. Choose them again.{% elif problem == 'conditionInvalid' %}The condition of this schedule no longer fits the report, so nothing was sent. Set the condition again.{% elif problem == 'tooManyRecipients' %}This schedule now names more people than it may send to, so nothing was sent. Name fewer people.{% elif problem == 'failed' %}The last run did not work, and nothing more was sent. Open the report to see why.{% endif %}</p>{% if address|default(false) %}<p><a href=\"{{ address }}\">Open the schedule</a></p>{% endif %}</body></html>",
+      "channels": {
+        "in-app": {
+          "title": "A scheduled report needs your attention",
+          "body": "{{ report }}: {% if problem == 'failing' %}It has failed several times in a row, so it is paused. Open the report to see why, then start the schedule again.{% elif problem == 'ownerLeft' %}The person who made this schedule has left, so it has stopped. Make your own schedule if you still need it.{% elif problem == 'noAccess' %}You can no longer open this report, so the schedule is paused. Ask its owner to share it with you again.{% elif problem == 'noPermission' %}You no longer have the permission this schedule needs, so it is paused. Ask an administrator for it.{% elif problem == 'copyChanged' %}What this copy shows or whom it goes to has changed, so nothing was sent. Look at the schedule and confirm it again.{% elif problem == 'stoppedByAdmin' %}An administrator stopped this schedule. Ask them if you need it again.{% elif problem == 'reportChanged' %}The report has changed and no longer works as this schedule needs it, so nothing was sent. Open the report to see what is wrong.{% elif problem == 'parametersInvalid' %}The values chosen for this schedule no longer fit the report, so nothing was sent. Choose them again.{% elif problem == 'conditionInvalid' %}The condition of this schedule no longer fits the report, so nothing was sent. Set the condition again.{% elif problem == 'tooManyRecipients' %}This schedule now names more people than it may send to, so nothing was sent. Name fewer people.{% elif problem == 'failed' %}The last run did not work, and nothing more was sent. Open the report to see why.{% endif %}",
+          "route": "core.app.report"
+        },
+        "push": {
+          "title": "A scheduled report needs your attention",
+          "body": "{{ report }}"
+        }
+      },
+      "variables": {
+        "type": "object",
+        "properties": {
+          "report": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "problem": {
+            "type": "string",
+            "enum": [
+              "failing",
+              "ownerLeft",
+              "noAccess",
+              "noPermission",
+              "copyChanged",
+              "stoppedByAdmin",
+              "reportChanged",
+              "parametersInvalid",
+              "conditionInvalid",
+              "tooManyRecipients",
+              "failed"
+            ]
+          },
+          "address": {
+            "type": "string",
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "report",
+          "problem"
         ],
         "additionalProperties": false
       }

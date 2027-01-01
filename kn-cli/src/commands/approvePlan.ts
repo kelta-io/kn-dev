@@ -38,6 +38,7 @@ import {
   requestDigest,
 } from './operationPlan.ts';
 import { planRefresh, refreshExtras } from './sandbox.ts';
+import { scheduleWords } from './scheduleWords.ts';
 import { call, callList, callOne, type Resource } from './shared/request.ts';
 import { segment, WIRE_ID } from './shared/segments.ts';
 
@@ -195,20 +196,24 @@ function moduleText(module: Record<string, unknown>): string {
   return lines.join('\n');
 }
 
+/** A record's display value as the person reads it. */
+async function nameOf(ctx: Context, connection: Connection, type: string, id: string): Promise<string> {
+  try {
+    const doc = await callOne(ctx, connection, {
+      method: 'GET',
+      path: `/api/${segment(type, 'collection')}/${segment(id, 'record id')}`,
+    });
+    return displayOf(doc.data);
+  } catch (error) {
+    return `(not readable: ${error instanceof Error ? error.message : String(error)})`;
+  }
+}
+
 /** R13 step 5: each record the body names, by its display value as the person reads it. */
 async function recordLines(ctx: Context, connection: Connection, request: PlannedRequest, body: unknown) {
   const lines: string[] = [];
   for (const named of namedRecords(request.operation, body)) {
-    let shown: string;
-    try {
-      const doc = await callOne(ctx, connection, {
-        method: 'GET',
-        path: `/api/${segment(named.type, 'collection')}/${segment(named.id, 'record id')}`,
-      });
-      shown = displayOf(doc.data);
-    } catch (error) {
-      shown = `(not readable: ${error instanceof Error ? error.message : String(error)})`;
-    }
+    const shown = await nameOf(ctx, connection, named.type, named.id);
     lines.push(`  ${named.pointer}: ${named.type} ${named.id}  ${shown}`);
   }
   return lines;
@@ -279,6 +284,13 @@ export async function approvePlan(ctx: Context, raw: string): Promise<Result> {
   }
   const records = await recordLines(ctx, connection, request, plan.body);
   const basis = await planBasis(ctx, connection, plan, request);
+  const words =
+    operation.operationId === 'createReportSchedule'
+      ? await scheduleWords(
+          plan.body,
+          async (type, id) => `${JSON.stringify(await nameOf(ctx, connection, type, id))} (${id})`,
+        )
+      : null;
   const target =
     request.server === 'issuer'
       ? `the issuer of ${connection.base.slug}`
@@ -288,6 +300,7 @@ export async function approvePlan(ctx: Context, raw: string): Promise<Result> {
     `tenant:    ${connection.base.slug} (${tenantId}) at ${connection.base.origin}`,
     `request:   ${request.method} ${request.path}${request.query === '' ? '' : `?${request.query}`}  (${target})`,
     `body:      ${plan.body === null ? '(none)' : JSON.stringify(basis.body, null, 2)}`,
+    ...(words === null ? [] : ['in words:', ...words.map((line) => `  ${line}`)]),
     ...(records.length > 0 ? ['records it names:', ...records] : []),
     ...(basis.text === null ? [] : ['plan, as computed for you now:', basis.text]),
     "the agent's note (the agent's text, not Kelta's):",

@@ -95,6 +95,13 @@ impl Plan {
     }
 }
 
+impl Noted {
+    /// What the words are made from, and the day they are written.
+    pub(super) fn told(self) -> (Basis, String) {
+        (self.basis, self.today)
+    }
+}
+
 /// Whether the report `report` gets a summary for the reader of `ready` (R15, R29, R30), and how.
 pub(super) async fn plan(
     ready: &mut Ready<'_, RecordGate>,

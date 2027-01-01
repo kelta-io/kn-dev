@@ -113,7 +113,7 @@ sign a person in at a node, or on a profile without the permission. No earlier s
 | R32 | **A root the caller cannot read** gives `status: "noAccess"`. A target they cannot read at all makes its fields hidden fields (R30, R31). A metric they may not query (p8/09 R7) is a hidden value. | yes | |
 | R33 | **A blend** drops a refused or closed member's values and counts them as hidden. If every member is gone it is `noAccess`. | yes | |
 | R34 | **The result**: `ranAt`, `timeZone`, the parameter values used, and per dataset `key`, `status` (`ok`, `refused`, `noAccess`, `tooLarge`, `timedOut`), `reason?`, `rowKeys`, `columnKeys`, `values`, `rows`, `columns`, `cells`, `hidden`, `notes`, `totalsCoverAll?`. A row has `keys` (each `{value, label}` or `{state}`) and `kind` (`group`, `subtotal`, `other`, `total`). `cells[row][column][value]` is `{value, previous?}` or `null`. One refused dataset never fails the others. | yes | A screen, a phone, a spreadsheet and a model all read the same shape |
-| R35 | **Labels** follow p8/09 R14: option labels, a reference's display value read under its own scope, `kn.value.*` for booleans, all in the caller's language. | yes | |
+| R35 | **Labels** follow p8/09 R14: option labels, a reference's display value read under its own scope, `kn.value.*` for booleans, all in the caller's language. A date or a period (`bucket`) has no label, only its `value`: how it reads is for its reader's language and place (p11/02 R41), and a program reads the `value`. A number range has one. | yes | |
 
 ### D. Statements and limits
 
@@ -221,7 +221,7 @@ Unit tests are in `core_reporting` unless another crate is named. "DB" tests are
 | R30, R31 | access suite `a hidden value is removed`, `a hidden filter stops the dataset` | black-box |
 | R32, R33 | access suite `a closed collection`; `blend::tests::closed_member` | black-box, unit |
 | R34 | the conformance set against `report-result.v1` | shared |
-| R35 | suite `labels in the caller's language` | black-box |
+| R35 | suite `labels in the caller's language`; `plan::tests::a_date_has_no_label` | black-box, unit |
 | R36 | `plan::tests::statement_count_is_bounded` | unit |
 | R37, R38 | suite `top ten of many`, `too many groups is refused whole` | black-box |
 | R40 | `records_it::reports::finished_datasets_survive_a_timeout`; `core_settings::seed::tests::report_settings` | DB, unit |

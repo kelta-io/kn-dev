@@ -1,9 +1,9 @@
-# kn-core's read of a report file for a mail (kn-dev spec p11/05 R22). Never routed by the edge (it
+# kn-core's reads of report files for a mail, and the one-click stop (kn-dev specs p11/05 R22, p11/06 R19). Never routed by the edge (it
 # answers 404 for `/internal/**`).
 openapi: 3.1.0
 info:
   title: Kelta Next internal reports
-  version: 1.0.0
+  version: 1.1.0
   description: |
     Authenticated with the shared internal secret `KN_INTERNAL_TOKEN` as
     `Authorization: Bearer <token>`, compared in constant time; a missing or wrong token answers
@@ -42,6 +42,71 @@ paths:
         '401': { description: 'A missing or wrong internal token; no body.' }
         '404': { description: 'No such file for that recipient, or not any more; no body.' }
         '503': { description: 'Core cannot say now; no body.' }
+  /internal/report-deliveries/{tenantId}/{id}/files/{part}:
+    get:
+      operationId: getReportDeliveryFile
+      summary: One file of a report delivery, for its mail (caller kn-notify; kn-dev spec p11/06 R9, R21).
+      description: |
+        Asked once per delivery attempt, as `getReportFileForDelivery`. `recipient` is the id of the user
+        the mail goes to, and absent when it goes to an address. Core answers only when the delivery is for
+        them and its schedule still stands, was not stopped by them, and may still send: for own figures
+        the person is active, can open the report, holds what the file needs and may see what they could
+        when it was made; for a copy its owner does, still holds `SEND_REPORT_COPIES`, and nothing of what
+        they confirmed is different. Every other case is the same `404`. `503`: ask again.
+      security:
+        - internalToken: []
+      parameters:
+        - { name: tenantId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: part, in: path, required: true, schema: { enum: [pdf, xlsx, csv, chart] } }
+        - { name: recipient, in: query, required: false, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The file.
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+          content:
+            application/pdf:
+              schema: { type: string, contentMediaType: application/pdf }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, contentMediaType: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet }
+            text/csv:
+              schema: { type: string }
+            image/png:
+              schema: { type: string, contentMediaType: image/png }
+        '401': { description: 'A missing or wrong internal token; no body.' }
+        '404': { description: 'No such file for that recipient, or not any more; no body.' }
+        '503': { description: 'Core cannot say now; no body.' }
+  /internal/report-schedule-stops:
+    post:
+      operationId: stopReportScheduleFor
+      summary: Stop one schedule for one recipient (caller kn-notify, from a mail's one-click stop; kn-dev spec p11/06 R19).
+      description: |
+        The schedule may be gone already; the stop is then kept for a later one of the same owner for the
+        same report when core still knows them, and is a `204` in any case.
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tenantId, scheduleId]
+              additionalProperties: false
+              properties:
+                tenantId: { type: string, format: uuid }
+                scheduleId: { type: string, format: uuid }
+                userId: { type: string, format: uuid }
+                address: { type: string, format: email, maxLength: 254 }
+              oneOf:
+                - required: [userId]
+                - required: [address]
+      responses:
+        '204': { description: 'Stopped, now or before; no body.' }
+        '400': { description: 'Not such a body; no body.' }
+        '401': { description: 'A missing or wrong internal token; no body.' }
+        '503': { description: 'Core cannot store it now; no body.' }
 components:
   securitySchemes:
     internalToken:

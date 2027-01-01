@@ -699,6 +699,7 @@ pub(crate) async fn forget_results(tx: &mut TenantTx<'_>) -> Result<(), sqlx::Er
     ai::forget(tx).await?;
     super::versions::forget(tx).await?;
     super::files::forget(tx).await?;
+    super::schedules::forget(tx).await?;
     sqlx::query("DELETE FROM report_run_result WHERE tenant_id = $1")
         .bind(tenant)
         .execute(tx.conn())

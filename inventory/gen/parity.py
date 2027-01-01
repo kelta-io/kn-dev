@@ -80,6 +80,7 @@ import yaml
 
 from official_execution import canonical, verify as verify_execution
 from feature_rows import load as load_feature_rows
+from split_fixture_evidence import verify_report as verify_split_fixture_report
 
 ROOT = Path(__file__).resolve().parents[2]
 PHASE = 1
@@ -267,7 +268,7 @@ def run_key(topology: str, ref: dict) -> tuple[str, str, int, int]:
 
 
 
-def gate_runs(gate: dict, group: str | None = None) -> dict[str, list[dict]]:
+def gate_runs(gate: dict, group: str | None = None, root: Path = ROOT) -> dict[str, list[dict]]:
     """Each topology's run verdicts the gate result rests on, by run number.
 
     With `group` (a Phase 6 group report, spec p6/11 C3), a run counts as passed when that group
@@ -282,6 +283,14 @@ def gate_runs(gate: dict, group: str | None = None) -> dict[str, list[dict]]:
             return ((run.get("groups") or {}).get(group) or {}).get("passed") is True and all(checks.values())
     if gate.get("kind") != "gate":
         raise InputError("the gate result's kind is not `gate`")
+    split_reuse = None
+    if "splitFixtureReuse" in gate:
+        if group is not None:
+            raise InputError("split fixture evidence cannot bind a grouped gate")
+        try:
+            split_reuse = verify_split_fixture_report(root, gate)
+        except ValueError as error:
+            raise InputError(str(error)) from error
     index = {}
     for run in gate.get("runs") or []:
         try:
@@ -305,12 +314,15 @@ def gate_runs(gate: dict, group: str | None = None) -> dict[str, list[dict]]:
                 raise InputError(f"the gate result names run {key} of {topology}, but has no verdict for it")
             runs.append(index[key])
         out[topology] = sorted(runs, key=lambda r: (r["run"], r["workflow"]["runId"], r["workflow"]["attempt"]))
+        expected_commits = gate.get("commits")
+        if split_reuse and topology == "all-in-one":
+            expected_commits = {"knDev": split_reuse["baseCommit"]}
         if gate.get("phase", 1) >= 2 and result.get("passed"):
             if (len(runs) != 2 or {r["run"] for r in runs} != {1, 2}
                     or not all(passed(r) for r in runs)
                     or any(ref.get("passed") != passed(r) for ref, r in zip(result["runs"], runs))
                     or any(r.get("phase") != gate["phase"] for r in runs)
-                    or any(r.get("distribution") != gate.get("distribution") or r.get("commits") != gate.get("commits") for r in runs)
+                    or any(r.get("distribution") != gate.get("distribution") or r.get("commits") != expected_commits for r in runs)
                     or runs[0].get("workflow") != runs[1].get("workflow")
                     or runs[0].get("list") != runs[1].get("list")):
                 raise InputError(f"passing Phase {gate['phase']} topology lacks two matching sealed passing runs")
@@ -424,8 +436,9 @@ def add_cases(add, all_runs: list[dict], level: str, suite_ids: list[str] | None
 
 
 def render(rows: list[Row], maps: list[Mapping], mapping_ref: str | None, gate: dict,
-           specs: list[tuple[str, str, list[Change]]], phase: int = PHASE, cumulative: bool = True) -> str:
-    runs_by_topology = gate_runs(gate)
+           specs: list[tuple[str, str, list[Change]]], phase: int = PHASE, cumulative: bool = True,
+           root: Path = ROOT) -> str:
+    runs_by_topology = gate_runs(gate, root=root)
     topologies = list(runs_by_topology)
     states = row_states(rows, maps, runs_by_topology)
     all_runs = [run for runs in runs_by_topology.values() for run in runs]
@@ -470,6 +483,9 @@ def render(rows: list[Row], maps: list[Mapping], mapping_ref: str | None, gate: 
     add(f"- Distribution: `{dist.get('name', '?')}`, `distribution.yaml` sha256 `{dist.get('sha256', '?')}`")
     add(f"- Commits: kn-dev `{gate_commits.get('knDev', '?')}`"
         + (f", kn-acceptance `{gate_commits['knAcceptance']}`" if "knAcceptance" in gate_commits else ""))
+    if proof := gate.get("splitFixtureReuse"):
+        add(f"- All-in-one evidence retained from `{proof['baseCommit']}` under the Phase 5 split-only fixture binding.")
+        add(f"- Checked fixture changes: {', '.join(f'`{path}`' for path in proof['paths'])}")
     add(f"- Merged: {gate.get('generatedAt', '?')}")
     add("")
     add("| Topology | Run | Workflow run | Started | Finished | Verdict | Gate cases passed |")
@@ -560,12 +576,12 @@ def tests_commit(commits: dict) -> str | None:
     return commits.get("knAcceptance") or commits.get("knDev")
 
 
-def exit_problems(rows: list[Row], maps: list[Mapping], mapping_ref: str | None, gate: dict) -> list[str]:
+def exit_problems(rows: list[Row], maps: list[Mapping], mapping_ref: str | None, gate: dict, root: Path = ROOT) -> list[str]:
     """Why Phase 1's Exit does not hold (spec p1/12 → Exit 1 and 2, R27); empty when it does."""
     problems = []
     if not gate.get("passed"):
         problems.append("the gate did not pass")
-    runs_by_topology = gate_runs(gate)
+    runs_by_topology = gate_runs(gate, root=root)
     commits = gate.get("commits") or {}
     if mapping_ref != tests_commit(commits):
         problems.append(f"the row mapping is from {short(mapping_ref)}, the gate ran the tests of {short(tests_commit(commits))}")
@@ -684,7 +700,7 @@ def read_groups(root: Path, phase: int, gate_list: dict) -> dict[str, Group]:
             if ((run.get("groups") or {}).get(name) or {}).get("hash") != group.hash:
                 raise InputError(f"{rel}: run {run.get('topology')} {run.get('run')} did not run group {name} at its hash")
         try:
-            group.runs = gate_runs(report, group=name)
+            group.runs = gate_runs(report, group=name, root=root)
         except InputError as error:
             raise InputError(f"{rel}: {error}") from error
         group.report = report
@@ -1041,7 +1057,7 @@ def phase5_problems(root: Path, exits: list[tuple[str, dict]]) -> list[str]:
         gate = read_json(path, "the Phase 5 gate result")
         if gate.get("phase") != 5:
             raise InputError(f"{rel} is not a Phase 5 gate result")
-        gate_runs(gate)
+        gate_runs(gate, root=root)
         if not gate.get("passed"):
             failed.append(rel)
             continue
@@ -1170,7 +1186,7 @@ def list_at_tests_commit(root: Path, phase: int, gate: dict) -> dict:
     if "groups" in data:
         raise InputError(f"{path} at {short(tests)} has groups: Phase {phase}'s list is one list (spec p9/14 D1)")
     sha = hashlib.sha256(text).hexdigest()
-    for runs in gate_runs(gate).values():
+    for runs in gate_runs(gate, root=root).values():
         for run in runs:
             if (run.get("list") or {}).get("sha256") != sha:
                 raise InputError(f"run {run['topology']} {run['run']} ran a list of hash {short((run.get('list') or {}).get('sha256'))}, "
@@ -1220,7 +1236,7 @@ def phase5_coverage(root: Path, phase: int, rows: list[Row], groups: dict[str, G
         distribution = find_distribution(root, gate["distribution"]["sha256"])
         if platform_hash(distribution, root, 5) != wanted:
             continue
-        runs = gate_runs(gate)
+        runs = gate_runs(gate, root=root)
         list_at_tests_commit(root, 5, gate)
         commit = tests_commit(gate["commits"])
         # Only tracked suite READMEs at the exact tested commit can map its cases.
@@ -1272,10 +1288,10 @@ def main_ungrouped(root: Path, phase: int, check: bool, exit_: bool) -> int:
         list_at_tests_commit(root, phase, gate)
         specs = [(spec.relative_to(root).as_posix(), spec_title(spec), visible_changes(spec))
                  for spec in sorted((root / f"specs/p{phase}").glob("[0-9]*.md"))]
-        text = render(rows, maps, mapping_ref, gate, specs, phase, cumulative=False)
+        text = render(rows, maps, mapping_ref, gate, specs, phase, cumulative=False, root=root)
         problems = []
         if exit_:
-            problems = exit_problems(rows, maps, mapping_ref, gate)
+            problems = exit_problems(rows, maps, mapping_ref, gate, root=root)
             problems.extend(phase5_problems(root, [(f"the Phase {phase} gate", gate)]))
     except (InputError, KeyError, TypeError, ValueError) as error:
         print(f"parity: {error}", file=sys.stderr)
@@ -1333,8 +1349,8 @@ def main(argv: list[str] | None = None) -> int:
             raise InputError(f"{gate_path}: later-phase acceptance must come from its exact kn-dev tests commit")
         specs = [(spec.relative_to(root).as_posix(), spec_title(spec), visible_changes(spec))
                  for n in range(1, phase + 1) for spec in sorted((root / f"specs/p{n}").glob("[0-9]*.md"))]
-        text = render(rows, maps, mapping_ref, gate, specs, phase)
-        problems = exit_problems(rows, maps, mapping_ref, gate) if args.exit else []
+        text = render(rows, maps, mapping_ref, gate, specs, phase, root=root)
+        problems = exit_problems(rows, maps, mapping_ref, gate, root=root) if args.exit else []
     except (InputError, KeyError, TypeError, ValueError) as error:
         print(f"parity: {error}", file=sys.stderr)
         return 2

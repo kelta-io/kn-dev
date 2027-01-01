@@ -4,34 +4,45 @@
 //! stale `nextRunAt` for at most one tick: the scheduler checks the calendar again at the slot's
 //! due time, which is the authority.
 
+use std::sync::Arc;
+
 use core_calendars::Limits;
 use core_calendars::rescan::KIND;
-use core_calendars::slots::OnNonWorkingDay;
 use futures::future::BoxFuture;
-use jiff::Timestamp;
 use kn_db::{Db, NodeBinding, TenantTx};
 use kn_jobs::{GiveUp, Handler, Job, Outcome};
 use kn_settings::Settings;
 use uuid::Uuid;
 
-use crate::cron::{self, Cron};
-use crate::scheduler::calendar_events;
+use crate::clock::Clocked;
+use crate::scheduler::Jobs;
 
 /// The queue kind of the rescan.
 pub const RESCAN_KIND: &str = KIND;
-/// Jobs one transaction recomputes.
-const BATCH: i64 = 100;
 
 /// The handler of [`RESCAN_KIND`].
 pub struct Rescan {
     db: Db,
     settings: Settings,
+    tables: Vec<Arc<dyn Clocked>>,
 }
 
 impl Rescan {
     /// The handler over `db`.
     pub fn new(db: Db, settings: Settings) -> Self {
-        Self { db, settings }
+        let jobs = Jobs::new(settings.clone(), crate::engine::queue());
+        Self {
+            db,
+            settings,
+            tables: vec![Arc::new(jobs)],
+        }
+    }
+
+    /// The same, over `table` too (kn-dev spec p11/06 R5).
+    #[must_use]
+    pub fn with_table(mut self, table: Arc<dyn Clocked>) -> Self {
+        self.tables.push(table);
+        self
     }
 
     async fn attempt(&self, job: &Job) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -43,73 +54,24 @@ impl Rescan {
         else {
             return Ok(());
         };
-        let mut after = Uuid::nil();
-        loop {
-            let mut tx = self
-                .db
-                .begin_tenant(&job.tenant, NodeBinding::root("core-jobs:calendar-rescan"))
-                .await?;
-            let limits = Limits::of(&self.settings, tx.tenant()).await;
-            let rows: Vec<(Uuid, String, String, String, String)> = sqlx::query_as(
-                "WITH RECURSIVE below(id) AS (\
-                    SELECT id FROM calendar WHERE tenant_id = $1 AND id = $2 \
-                    UNION ALL \
-                    SELECT c.id FROM calendar c JOIN below b ON c.parent_id = b.id WHERE c.tenant_id = $1) \
-                 SELECT j.id, j.cron, j.time_zone, j.calendar, j.on_non_working_day \
-                 FROM scheduled_job j JOIN calendar c ON c.tenant_id = j.tenant_id AND c.key = j.calendar \
-                 WHERE j.tenant_id = $1 AND j.active AND j.on_non_working_day <> 'run' \
-                   AND c.id IN (SELECT id FROM below) AND j.id > $3 \
-                 ORDER BY j.id LIMIT $4 FOR UPDATE OF j SKIP LOCKED",
-            )
-            .bind(tx.tenant().as_uuid())
-            .bind(calendar)
-            .bind(after)
-            .bind(BATCH)
-            .fetch_all(tx.conn())
-            .await?;
-            let last = i64::try_from(rows.len()).unwrap_or(BATCH) < BATCH;
-            let now = Timestamp::now();
-            for (id, expression, zone, key, mode) in rows {
-                after = id;
-                let (Ok(schedule), Ok(zone), Some(mode)) = (
-                    Cron::parse(&expression),
-                    cron::zone(&zone),
-                    OnNonWorkingDay::parse(&mode),
-                ) else {
-                    continue;
-                };
-                let Some(start) = schedule.next_after(now, &zone) else {
-                    continue;
-                };
-                let Some(events) = calendar_events(&mut tx, limits, &key, mode, &schedule, &zone, start, now).await?
-                else {
-                    continue;
-                };
-                let next = events.iter().map(|(at, _)| *at).find(|at| *at > now);
-                set_next(&mut tx, id, next).await?;
-            }
-            if last {
-                job.complete(&mut tx).await?;
-            }
-            tx.commit().await?;
-            if last {
-                return Ok(());
+        let begin = || {
+            let binding = NodeBinding::root("core-jobs:calendar-rescan");
+            self.db.begin_tenant(&job.tenant, binding)
+        };
+        for table in &self.tables {
+            let mut after = Some(Uuid::nil());
+            while let Some(from) = after {
+                let mut tx = begin().await?;
+                let limits = Limits::of(&self.settings, tx.tenant()).await;
+                after = table.rescan(&mut tx, limits, calendar, from).await?;
+                tx.commit().await?;
             }
         }
+        let mut tx = begin().await?;
+        job.complete(&mut tx).await?;
+        tx.commit().await?;
+        Ok(())
     }
-}
-
-async fn set_next(tx: &mut TenantTx<'_>, id: Uuid, next: Option<Timestamp>) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "UPDATE scheduled_job SET next_run_at = timestamptz 'epoch' + $3::bigint * interval '1 microsecond' \
-         WHERE tenant_id = $1 AND id = $2",
-    )
-    .bind(tx.tenant().as_uuid())
-    .bind(id)
-    .bind(next.map(Timestamp::as_microsecond))
-    .execute(tx.conn())
-    .await?;
-    Ok(())
 }
 
 impl Handler for Rescan {

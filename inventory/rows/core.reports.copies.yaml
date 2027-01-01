@@ -1,0 +1,18 @@
+id: core.reports.copies
+name: "A copy of one's own figures for others, by permission and confirmation"
+area: core
+decision: change
+decisionSource: reviewed
+why: "Kelta Next only. Who may not open a report can be sent a copy, by someone who holds SEND_REPORT_COPIES and confirmed exactly what goes; to outside addresses only at domains an administrator lists (Craig, 2026-12-30; specs/p11/06-delivery.md)"
+target: { repo: kn-core, phase: 11 }
+status: complete
+owns: []
+docs:
+  - "kn-dev:kn-core/docs/runbooks/reports.md"
+  - "kn-dev:kn-core/docs/authorization.md"
+tests:
+  - "kn-dev:acceptance/api/tests/reports/copies.spec.ts"
+  - "kn-dev:acceptance/automation/tests/report-delivery.spec.ts"
+  - "kn-dev:acceptance/ui-runtime/tests/report-schedule.spec.ts"
+notes: |
+  built: slice p11/06 (security slice): `data: copy`, the permission `SEND_REPORT_COPIES` that no seeded profile holds, the confirmation as a hash compared at every run, `reports.copies.allowed-domains`, the events `report.copy-scheduled` and `report.copy-sent`, and `report-schedule-registrations`, where a holder of `MANAGE_REPORTS` stops one.

@@ -4,7 +4,7 @@
 > [`01-report-engine.md`](01-report-engine.md), is built and merged; R2, [`02-reports-and-sharing.md`](02-reports-and-sharing.md),
 > is built and merged; R4, [`03-ai.md`](03-ai.md),
 > is built and merged; R3, [`04-builder.md`](04-builder.md), is built and merged; R5, [`05-paper-and-files.md`](05-paper-and-files.md),
-> is built and waits for Craig's review of the PR; the spec of R6, [`06-delivery.md`](06-delivery.md), is approved for building once R5 is merged;
+> is built and merged; R6, [`06-delivery.md`](06-delivery.md), is built and waits for Craig's review of the PR;
 > the spec of R7, [`07-everywhere.md`](07-everywhere.md), is approved for building once R6 is merged.
 > A different session builds each slice.
 > **Design:** [Kelta reporting designs](https://claude.ai/artifact/6kL65YJSDet6kLQEgrT44U) (sixteen screens, private to Craig).

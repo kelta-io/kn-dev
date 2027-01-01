@@ -215,6 +215,71 @@ pub async fn invitee_live_of(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Vec<Li
     listed(tx, INVITEE_LIVE, user).await
 }
 
+/// Someone who works in an assignment (kn-dev spec p11/06 R3, R4).
+#[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
+pub struct Working {
+    /// The user.
+    pub user_id: Uuid,
+    /// The assignment.
+    pub assignment_id: Uuid,
+    /// Its node.
+    pub node_id: Uuid,
+    /// Its profile.
+    pub profile_id: Uuid,
+    /// Whether a portal user.
+    pub portal: bool,
+}
+
+/// The people of `$1`'s live assignments: each once, in the one they used last.
+macro_rules! working {
+    ($named:literal) => {
+        concat!(
+            "SELECT DISTINCT ON (a.user_id) a.user_id, a.id AS assignment_id, a.org_node_id AS node_id, \
+               a.profile_id, u.user_type = 'PORTAL' AS portal \
+             FROM org_assignment a \
+             JOIN platform_user u ON u.tenant_id = a.tenant_id AND u.id = a.user_id \
+             JOIN org_node n ON n.tenant_id = a.tenant_id AND n.id = a.org_node_id \
+             WHERE a.tenant_id = $1 AND a.status = 'ACTIVE' AND u.status = 'ACTIVE' \
+               AND u.user_type IN ('INTERNAL', 'PORTAL') AND NOT ",
+            suspended!(),
+            $named,
+            " ORDER BY a.user_id, a.last_used_at DESC NULLS LAST, n.name, a.id LIMIT $3"
+        )
+    };
+}
+
+const WITH_PROFILE: &str = working!(" AND a.profile_id = $2");
+const AT_NODE: &str = working!(" AND a.org_node_id = $2 AND u.user_type = 'INTERNAL'");
+const AT_OR_BELOW: &str = working!(
+    " AND u.user_type = 'INTERNAL' AND EXISTS (SELECT 1 FROM org_node_closure b \
+       WHERE b.tenant_id = a.tenant_id AND b.ancestor_id = $2 AND b.descendant_id = a.org_node_id)"
+);
+
+/// Up to `most` of the people who work with `profile`.
+pub async fn with_profile(tx: &mut TenantTx<'_>, profile: Uuid, most: i64) -> Result<Vec<Working>, sqlx::Error> {
+    working(tx, WITH_PROFILE, profile, most).await
+}
+
+/// Up to `most` of the people who work at `node`, and with `below` also under it. Portal users work
+/// at no node for this.
+pub async fn at_node(tx: &mut TenantTx<'_>, node: Uuid, below: bool, most: i64) -> Result<Vec<Working>, sqlx::Error> {
+    working(tx, if below { AT_OR_BELOW } else { AT_NODE }, node, most).await
+}
+
+async fn working(
+    tx: &mut TenantTx<'_>,
+    statement: &'static str,
+    named: Uuid,
+    most: i64,
+) -> Result<Vec<Working>, sqlx::Error> {
+    sqlx::query_as(statement)
+        .bind(tx.tenant().as_uuid())
+        .bind(named)
+        .bind(most)
+        .fetch_all(tx.conn())
+        .await
+}
+
 async fn listed(tx: &mut TenantTx<'_>, statement: &'static str, user: Uuid) -> Result<Vec<Listed>, sqlx::Error> {
     let rows: Vec<ListedRow> = sqlx::query_as(statement)
         .bind(tx.tenant().as_uuid())

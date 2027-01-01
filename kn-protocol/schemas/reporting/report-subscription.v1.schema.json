@@ -1,0 +1,258 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-subscription.v1.schema.json",
+  "title": "Report subscription v1 (kn-dev spec p11/06 R19, R30)",
+  "description": "A schedule that sends a report to the caller, and the one thing they may change: whether it still does. Its id is the schedule's.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+    }
+  ],
+  "required": [
+    "jsonapi",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "jsonapi": {
+      "type": "object",
+      "required": [
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": "1.1"
+        }
+      }
+    },
+    "data": {
+      "$ref": "#/$defs/subscription"
+    },
+    "links": {
+      "type": "object"
+    },
+    "meta": {
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "subscription": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes",
+        "relationships"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "report-subscriptions"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "attributes": {
+          "type": "object",
+          "required": [
+            "reportTitle",
+            "senderName",
+            "cron",
+            "timeZone",
+            "conditional",
+            "copy",
+            "mine",
+            "stopped"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "reportTitle": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "`null` when it is a copy of a report the caller cannot open."
+            },
+            "senderName": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "cron": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "A 5-field cron expression or @hourly, @daily, @weekly, @monthly, @yearly."
+            },
+            "timeZone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "The IANA zone the cron is read in."
+            },
+            "conditional": {
+              "type": "boolean",
+              "description": "It comes only when something is so."
+            },
+            "copy": {
+              "type": "boolean"
+            },
+            "mine": {
+              "type": "boolean",
+              "description": "The caller made it."
+            },
+            "stopped": {
+              "type": "boolean",
+              "description": "The caller stopped it."
+            }
+          }
+        },
+        "relationships": {
+          "type": "object",
+          "required": [
+            "report"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "report": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "reports"
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    },
+    "list": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument"
+        }
+      ],
+      "required": [
+        "jsonapi",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          }
+        },
+        "data": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/subscription"
+          }
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    },
+    "patch": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "report-subscriptions"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "stopped"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "stopped": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        },
+        "jsonapi": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          }
+        }
+      }
+    }
+  }
+}

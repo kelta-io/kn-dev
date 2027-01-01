@@ -749,6 +749,30 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/admin/report-schedule-registrations",
+      "method": "GET",
+      "operationId": "listReportScheduleRegistrations",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/report-schedule-registrations/{id}",
+      "method": "PATCH",
+      "operationId": "stopReportSchedule",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/admin/sandboxes",
       "method": "GET",
       "operationId": "listSandboxes",
@@ -3693,6 +3717,18 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/report-deliveries",
+      "method": "GET",
+      "operationId": "listReportDeliveries",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/report-drafts",
       "method": "POST",
       "operationId": "createReportDraft",
@@ -3921,6 +3957,114 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/report-schedule-previews",
+      "method": "POST",
+      "operationId": "previewReportSchedule",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-schedule-runs",
+      "method": "GET",
+      "operationId": "listReportScheduleRuns",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-schedule-runs",
+      "method": "POST",
+      "operationId": "runReportSchedule",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-schedule-runs/{id}",
+      "method": "GET",
+      "operationId": "getReportScheduleRun",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-schedules",
+      "method": "GET",
+      "operationId": "listReportSchedules",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-schedules",
+      "method": "POST",
+      "operationId": "createReportSchedule",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-schedules/{id}",
+      "method": "GET",
+      "operationId": "getReportSchedule",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-schedules/{id}",
+      "method": "PATCH",
+      "operationId": "changeReportSchedule",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-schedules/{id}",
+      "method": "DELETE",
+      "operationId": "deleteReportSchedule",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/report-shares",
       "method": "GET",
       "operationId": "listReportShares",
@@ -3963,6 +4107,30 @@
       "file": "openapi/core/reports.yaml",
       "tree": {
         "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-subscriptions",
+      "method": "GET",
+      "operationId": "listReportSubscriptions",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "self"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-subscriptions/{id}",
+      "method": "PATCH",
+      "operationId": "changeReportSubscription",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "self"
       }
     },
     {

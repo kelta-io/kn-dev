@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: Kelta Next reports
-  version: 1.4.0
+  version: 1.5.0
   description: |
-    Reports (kn-dev specs p11/01 to p11/05): one definition (`schemas/reporting/report.v1`),
+    Reports (kn-dev specs p11/01 to p11/06): one definition (`schemas/reporting/report.v1`),
     checked and run as the person who asks. Every number counts only the records its reader could
     list, in the root collection and in every related one. A saved report is a row of the system
     collection `reports`, read and written by the generic record routes
@@ -1041,6 +1041,480 @@ paths:
         '429': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
         '504': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+  /api/report-schedules:
+    get:
+      operationId: listReportSchedules
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/06 R1, R13: a schedule says whom its owner sends what, so only the owner themself reads it."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'The schedules the caller made (kn-dev spec p11/06 R1).'
+      description: |
+        `filter[report]` gives those of one report. Nobody reads another person's, administrators included:
+        see `listReportScheduleRegistrations`. Not a request made for someone.
+      parameters:
+      - name: filter[report]
+        in: query
+        required: false
+        schema: { type: string, minLength: 1 }
+      - $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber'
+      - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: One page of schedules.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-schedule.v1.schema.json#/$defs/list' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    post:
+      operationId: createReportSchedule
+      x-kn-agent: {expose: tool, tier: plan, detail: "Drafts sending you or others a report on a schedule; you approve it in Kelta.", gate: none, toolset: reports, about: "Drafts a schedule that sends a saved report by mail and inbox; nothing is sent until the user approves it in Kelta. Default: to the user alone, own figures. Others need the permission Share reports, and each gets their own figures. condition sends it only when a figure crosses a line. cron has 5 fields, read in timeZone."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'Send a saved report on a schedule (kn-dev spec p11/06 R1 to R7, R21, R25, R26).'
+      description: |
+        Needs that the caller can open the report; portal users may not. Naming anyone but oneself needs
+        `SHARE_REPORTS` and follows the limits of `shareReport` (400 `reportShareGrantee`, `reportShareEveryone`).
+        Someone who cannot open the report is 409 `REPORT_RECIPIENT_CANNOT_OPEN` with `meta.recipients`, to
+        whoever keeps the report alone. `data: copy` needs `SEND_REPORT_COPIES`, `EXPORT_REPORTS` and
+        `confirmed`, else 409 `REPORT_COPY_UNCONFIRMED`; an address outside `reports.copies.allowed-domains` is
+        400 `reportCopyDomain`. Two times closer than `reports.schedules.min-interval-minutes` are
+        400 `reportScheduleTooOften`; a condition or a chosen value that does not fit the report is
+        400 `reportScheduleCondition` or `reportParameter`. Past `reports.schedules.max-per-user`,
+        409 `QUOTA_EXCEEDED`. A request made for someone is 403: an assistant drafts a plan.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/reporting/report-schedule.v1.schema.json' }
+      responses:
+        '201':
+          description: The schedule.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-schedule.v1.schema.json#/$defs/response' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '413': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '429': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/report-schedules/{id}:
+    get:
+      operationId: getReportSchedule
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/06 R1, R13: a schedule says whom its owner sends what, so only the owner themself reads it."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'One schedule of the caller (kn-dev spec p11/06 R1).'
+      description: |
+        Anyone else's is 404.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 64 }
+      responses:
+        '200':
+          description: The schedule.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-schedule.v1.schema.json#/$defs/response' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    patch:
+      operationId: changeReportSchedule
+      x-kn-agent: {expose: tool, tier: plan, detail: "Drafts a change of one of your report schedules; you approve it in Kelta. In no toolset, so no tool of its own.", gate: none}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'Change, pause or resume a schedule (kn-dev spec p11/06 R16, R23).'
+      description: |
+        The same checks as `createReportSchedule`, for what is given. `active: true` resumes it and sets its
+        next time; one an administrator stopped is 409 `REPORT_SCHEDULE_STOPPED`. Any change of a copy, or of
+        the report under it, needs `confirmed` again. A change starts the state of its condition afresh.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 64 }
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/reporting/report-schedule.v1.schema.json#/$defs/patch' }
+      responses:
+        '200':
+          description: The schedule.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-schedule.v1.schema.json#/$defs/response' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '413': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '429': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    delete:
+      operationId: deleteReportSchedule
+      x-kn-agent: {expose: tool, tier: plan, detail: "Drafts the removal of one of your report schedules; you approve it in Kelta. In no toolset, so no tool of its own.", gate: none}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'Delete a schedule (kn-dev spec p11/06 R19).'
+      description: |
+        Its runs go with it. What people stopped stays stopped for a later schedule of this report.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 64 }
+      responses:
+        '204':
+          description: Deleted.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/report-schedule-previews:
+    post:
+      operationId: previewReportSchedule
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/06 R27: it fills the schedule form; an assistant drafts a schedule as a plan."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      x-kn-no-location: Nonpersisted check; its fresh resource id has no GET, list or retained representation.
+      summary: 'When a schedule would run and how many it would reach (kn-dev spec p11/06 R3, R22, R27).'
+      description: |
+        Checks the form as `createReportSchedule` does, and stores and sends nothing. `cannotOpen` is there
+        for whoever keeps the report alone.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/reporting/report-schedule-preview.v1.schema.json' }
+      responses:
+        '201':
+          description: The next times and the number of recipients.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-schedule-preview.v1.schema.json#/$defs/response' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '413': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/report-schedule-runs:
+    get:
+      operationId: listReportScheduleRuns
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/06 R1, R13: a schedule says whom its owner sends what, so only the owner themself reads it."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'The runs of one of the caller''s schedules, newest first (kn-dev spec p11/06 R12, R13).'
+      description: |
+        `filter[schedule]` is required. Of other people's own figures a run says nothing, not even that it
+        has ended.
+      parameters:
+      - name: filter[schedule]
+        in: query
+        required: true
+        schema: { type: string, minLength: 1 }
+      - $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber'
+      - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: One page of runs.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-schedule-run.v1.schema.json#/$defs/list' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    post:
+      operationId: runReportSchedule
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/06 R28, R31: it sends mail at once, so only the person themself asks for it."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'Send a schedule now, or a test to the caller (kn-dev spec p11/06 R28, R29).'
+      description: |
+        With `schedule`, sends it now, to everyone; not closer to its last run than
+        `reports.schedules.min-interval-minutes`: 429 `REPORT_SCHEDULE_TOO_SOON` with `Retry-After`. With
+        `report` and the attributes of a form, sends its message to the caller alone, from their own figures;
+        a condition is not applied, and the message says whether it holds. Past
+        `reports.schedules.max-tests-per-hour`, 429 `REPORT_TEST_LIMIT`. A request made for someone is 403.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/reporting/report-schedule-run.v1.schema.json' }
+      responses:
+        '202':
+          description: The run, begun.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-schedule-run.v1.schema.json#/$defs/response' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '413': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '429': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/report-schedule-runs/{id}:
+    get:
+      operationId: getReportScheduleRun
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/06 R1, R13: a schedule says whom its owner sends what, so only the owner themself reads it."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'One run of the caller (kn-dev spec p11/06 R12).'
+      description: |
+        Anyone else's is 404.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 64 }
+      responses:
+        '200':
+          description: The run.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-schedule-run.v1.schema.json#/$defs/response' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/report-deliveries:
+    get:
+      operationId: listReportDeliveries
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/06 R1, R13: a schedule says whom its owner sends what, so only the owner themself reads it."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'Who a run went to (kn-dev spec p11/06 R11, R13, R14).'
+      description: |
+        `filter[run]` is required. Another person's own figures read `handled`, with a condition and without one,
+        whatever came of them.
+      parameters:
+      - name: filter[run]
+        in: query
+        required: true
+        schema: { type: string, minLength: 1 }
+      - $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber'
+      - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: One page of deliveries.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-delivery.v1.schema.json' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/report-subscriptions:
+    get:
+      operationId: listReportSubscriptions
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/06 R30: it is the person's own list of what reaches them, and a page of Kelta shows it."}
+      x-kn-caller: member
+      x-kn-tree: {scope: self}
+      summary: 'The schedules that send the caller a report (kn-dev spec p11/06 R30).'
+      description: |
+        `filter[report]` gives those of one report. Also those the caller stopped.
+      parameters:
+      - name: filter[report]
+        in: query
+        required: false
+        schema: { type: string, minLength: 1 }
+      - $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber'
+      - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: One page of subscriptions.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-subscription.v1.schema.json#/$defs/list' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/report-subscriptions/{id}:
+    patch:
+      operationId: changeReportSubscription
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/06 R19: only the person themself stops a report that comes to them, or lets it come again."}
+      x-kn-caller: member
+      x-kn-tree: {scope: self}
+      summary: 'Stop getting a report, or get it again (kn-dev spec p11/06 R19).'
+      description: |
+        The id is the schedule's. One that does not reach the caller is 404. Its owner sees that they stopped it,
+        and cannot start it for them.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 64 }
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/reporting/report-subscription.v1.schema.json#/$defs/patch' }
+      responses:
+        '200':
+          description: The subscription.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-subscription.v1.schema.json' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '413': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/admin/report-schedule-registrations:
+    get:
+      operationId: listReportScheduleRegistrations
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/06 R24: MANAGE_REPORTS is not delegation-grantable."}
+      x-kn-caller: member
+      x-kn-tree: {scope: root-only}
+      summary: 'Every report schedule of the workspace, without its content (kn-dev spec p11/06 R24).'
+      description: |
+        Needs `MANAGE_REPORTS`. Whose, of which report, of what kind, how many it names, the domains it mails to
+        and when it next runs. Never a person it names, a chosen value or a condition.
+      parameters:
+      - $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber'
+      - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: One page of registrations.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-schedule-registration.v1.schema.json' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/admin/report-schedule-registrations/{id}:
+    patch:
+      operationId: stopReportSchedule
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/06 R24: MANAGE_REPORTS is not delegation-grantable."}
+      x-kn-caller: member
+      x-kn-tree: {scope: root-only}
+      summary: 'Stop a schedule (kn-dev spec p11/06 R24).'
+      description: |
+        Needs `MANAGE_REPORTS`. `active: false` is the one change: an administrator does not start or change a
+        schedule. Its owner sees who stopped it in no more words than that an administrator did.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 64 }
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/reporting/report-schedule-registration.v1.schema.json#/$defs/patch' }
+      responses:
+        '200':
+          description: The registration.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-schedule-registration.v1.schema.json#/$defs/response' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '413': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
 components:
   securitySchemes:
     bearer:

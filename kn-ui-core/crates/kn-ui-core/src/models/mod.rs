@@ -61,6 +61,7 @@ pub(crate) mod report_files;
 #[cfg(test)]
 pub(crate) mod report_harness;
 pub(crate) mod report_page;
+pub(crate) mod report_sent;
 pub(crate) mod report_share;
 pub(crate) mod report_summary;
 pub(crate) mod row_actions;

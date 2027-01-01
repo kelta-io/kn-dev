@@ -22,6 +22,11 @@ conventions. On the entry span the method is bounded (p5/18 C1): one of `GET HEA
 DELETE OPTIONS`, else `_OTHER`; the raw method of an `_OTHER` request is never recorded. The
 tenant's slug and the user's email are never written.
 
+Every signal carries the process's resource: `service.name` (`OTEL_SERVICE_NAME`, else the binary's
+name) and `service.version`. Loki stores a log record's `service.name` as the stream label
+`service_name`, which `/logs`' `filter[service]` reads; `unknown_service` there means a sender
+without it.
+
 `kn.tenant.id` and `kn.entry` are never resource attributes (p5/18 C21): kn-telemetry drops them
 from `OTEL_RESOURCE_ATTRIBUTES` and from code at startup and logs `warn`, so no backend that falls
 back from span to resource attributes can stamp a process's every span with one tenant.

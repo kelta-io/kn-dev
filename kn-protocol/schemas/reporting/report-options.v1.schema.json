@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-options.v1.schema.json",
-  "title": "Report options v1 (kn-dev spec p11/03 R18)",
-  "description": "Which of the two uses of a model work for the caller now, so a page shows a control only when it does something.",
+  "title": "Report options v1 (kn-dev specs p11/03 R18, p11/06 R2)",
+  "description": "What works for the caller now: the two uses of a model, and sending a report on a schedule. A page shows a control only when it does something.",
   "type": "object",
   "allOf": [
     {
@@ -48,7 +48,8 @@
           "type": "object",
           "required": [
             "ask",
-            "summaries"
+            "summaries",
+            "delivery"
           ],
           "additionalProperties": false,
           "properties": {
@@ -95,6 +96,56 @@
                   }
                 }
               }
+            },
+            "delivery": {
+              "type": "object",
+              "required": [
+                "schedules",
+                "others",
+                "copies",
+                "domains",
+                "chat",
+                "minIntervalMinutes",
+                "maxRecipients"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "schedules": {
+                  "type": "boolean",
+                  "description": "The caller may send a report to themself."
+                },
+                "others": {
+                  "type": "boolean",
+                  "description": "They may name others (`SHARE_REPORTS`)."
+                },
+                "copies": {
+                  "type": "boolean",
+                  "description": "They may send copies of their own figures (`SEND_REPORT_COPIES` and `EXPORT_REPORTS`)."
+                },
+                "domains": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The domains a copy may be mailed to; empty when outside addresses are off, or the caller may send no copies."
+                },
+                "chat": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The chat channels an administrator set up, by name."
+                },
+                "minIntervalMinutes": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "maxRecipients": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "description": "What the caller may do with a schedule (kn-dev spec p11/06)."
             }
           }
         },

@@ -1,0 +1,424 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-schedule-run.v1.schema.json",
+  "title": "Report schedule run v1 (kn-dev spec p11/06 R12, R13, R28, R29)",
+  "description": "Send now, with `schedule`; or a test of what a form holds, to the caller alone, with `report` and the attributes. Only the person themself may ask for either.",
+  "type": "object",
+  "required": [
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "type": "object",
+      "required": [
+        "type",
+        "attributes",
+        "relationships"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "report-schedule-runs"
+        },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "timeZone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "The IANA zone the cron is read in."
+            },
+            "parameters": {
+              "type": "object",
+              "description": "The chosen values, by the key of a parameter; the defaults for the rest."
+            },
+            "condition": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "report-schedule.v1.schema.json#/$defs/condition"
+                }
+              ]
+            },
+            "channels": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 3,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "email",
+                  "in-app",
+                  "push"
+                ]
+              },
+              "description": "How it arrives. Each person's own choices win."
+            },
+            "attach": {
+              "type": "array",
+              "maxItems": 3,
+              "uniqueItems": true,
+              "items": {
+                "type": "object",
+                "required": [
+                  "format"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "format": {
+                    "enum": [
+                      "pdf",
+                      "xlsx",
+                      "csv"
+                    ]
+                  },
+                  "dataset": {
+                    "type": "string",
+                    "pattern": "^[a-z][A-Za-z0-9_]{0,39}$",
+                    "description": "`csv` only, needed when the report has more than one data set."
+                  }
+                }
+              },
+              "description": "Files that go with the mail, each format once. They follow the recipient's permissions; for a copy, the owner's."
+            },
+            "summary": {
+              "type": "boolean",
+              "description": "Also a few sentences about the figures, when the report has them and the workspace uses AI. Default true."
+            }
+          },
+          "description": "A test only."
+        },
+        "relationships": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "schedule"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "schedule": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "report-schedules"
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      }
+                    }
+                  },
+                  "description": "Send it now, to everyone."
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "report"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "report": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "reports"
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      }
+                    }
+                  },
+                  "description": "Send a test of this report to me."
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "jsonapi": {
+      "type": "object",
+      "required": [
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": "1.1"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "run": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes",
+        "relationships"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "report-schedule-runs"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "attributes": {
+          "type": "object",
+          "required": [
+            "slot",
+            "test",
+            "status",
+            "reason",
+            "recipients",
+            "createdAt"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "slot": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time",
+              "description": "The time it was due; `null` for a test and for Send now."
+            },
+            "test": {
+              "type": "boolean"
+            },
+            "status": {
+              "enum": [
+                "running",
+                "done",
+                "failed",
+                "skipped"
+              ],
+              "description": "About the owner's own message, or a copy. Of other people's own figures it says nothing: a run that has only those is `done` at once (R13)."
+            },
+            "reason": {
+              "enum": [
+                "overlap",
+                "nonWorkingDay",
+                "calendarUndefined",
+                "reportChanged",
+                "parametersInvalid",
+                "conditionInvalid",
+                "tooManyRecipients",
+                "limitReached",
+                "paused",
+                null
+              ]
+            },
+            "recipients": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many it went through."
+            },
+            "conditional": {
+              "type": "boolean",
+              "description": "It had a condition, so the page says \"Checked for\" and not \"Went to\"."
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        },
+        "relationships": {
+          "type": "object",
+          "required": [
+            "schedule",
+            "report"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "schedule": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "report-schedules"
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "report": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "reports"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    },
+    "response": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ],
+      "required": [
+        "jsonapi",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          }
+        },
+        "data": {
+          "$ref": "#/$defs/run"
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    },
+    "list": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument"
+        }
+      ],
+      "required": [
+        "jsonapi",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          }
+        },
+        "data": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/run"
+          }
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    }
+  }
+}

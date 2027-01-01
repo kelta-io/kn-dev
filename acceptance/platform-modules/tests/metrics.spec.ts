@@ -18,6 +18,7 @@ import {
   METRICS_WAIT_MS,
   endpoints,
   num,
+  openSocket,
   series,
   since,
   summary,
@@ -42,6 +43,12 @@ import { forSlice } from '../support/slices';
 /** A path of tenant A's API every stack serves to its admin with `200`. */
 const PROBE = '/api/collections';
 
+/** PROBE's route id (core's record API). */
+const PROBE_ROUTE = 'core.api';
+
+/** The realtime socket's route id. The shell opens one in every browser case, so a case that needs a latency names its route. */
+const SOCKET_ROUTE = 'realtime.socket';
+
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 const LATENCY_KEYS = ['avg', 'p50', 'p95', 'p99'];
 
@@ -61,7 +68,7 @@ test.describe('P5.18 metrics summary', forSlice('p5/18'), () => {
       const { result } = await traced(request, admin, PROBE);
       expect(result.status, show(result)).toBe(200);
     }
-    const counted = await waitForSummary(request, admin, () => since(start), 'requests', 1);
+    const counted = await waitForSummary(request, admin, () => ({ ...since(start), 'filter[route]': PROBE_ROUTE }), 'requests', 1);
     expect(counted.id).toBe('summary');
     for (const name of ['requests', 'clientErrors', 'serverErrors', 'authFailures', 'rateLimited']) {
       expect(Number.isInteger(num(counted, name)), name).toBe(true);
@@ -228,9 +235,8 @@ test.describe('P5.18 metric endpoints', forSlice('p5/18'), () => {
   test('an endpoint lists its counts and latency', async ({ request }) => {
     const start = Date.now() - 60_000;
     for (let i = 0; i < 3; i++) await traced(request, admin, PROBE);
-    const row = await waitForEndpoint(request, admin, () => ({ ...since(start), 'filter[method]': 'GET', 'page[size]': 100 }), (item) =>
-      Number(item.attributes.requests ?? 0) > 0,
-    );
+    const params = () => ({ ...since(start), 'filter[route]': PROBE_ROUTE, 'filter[method]': 'GET', 'page[size]': 100 });
+    const row = await waitForEndpoint(request, admin, params, (item) => Number(item.attributes.requests ?? 0) > 0);
     expect(row.type).toBe('metric-endpoints');
     expect(row.attributes.method).toBe('GET');
     expect(typeof row.attributes.route).toBe('string');
@@ -238,6 +244,15 @@ test.describe('P5.18 metric endpoints', forSlice('p5/18'), () => {
     for (const name of ['requests', 'clientErrors', 'serverErrors']) expect(Number.isInteger(num(row, name)), name).toBe(true);
     expect(typeof row.attributes.statuses).toBe('object');
     expect(typeof latencyOf(row.attributes).p50).toBe('number');
+  });
+
+  test('a realtime socket is counted and has no latency', async ({ request }) => {
+    const start = Date.now() - 60_000;
+    for (let i = 0; i < 3; i++) expect(await openSocket(admin, 1_000)).toBe(101);
+    const params = () => ({ ...since(start), 'filter[route]': SOCKET_ROUTE });
+    const row = await waitForEndpoint(request, admin, params, (item) => Number(item.attributes.requests ?? 0) > 0);
+    expect(row.attributes.route).toBe(SOCKET_ROUTE);
+    expect(latencyOf(row.attributes)).toEqual({ avg: null, p50: null, p95: null, p99: null });
   });
 
   test('sort orders the rows and an unknown sort is refused', async ({ request }) => {

@@ -35,6 +35,10 @@
 //!   `Notify.Invalid`, `unknown at /orgNode`.
 //! - **Version 4** (kn-dev spec p10/13 R27, `.v4.schema.json`) adds the operation `notify`
 //!   ([`crate::notifications::ops`]) and the port `kn-notify.deliveries` v1 its `report` (R46).
+//! - **Version 5** (kn-dev spec p11/05 R20) adds `notify`'s `attachments`, and **version 6** (kn-dev
+//!   spec p11/06) its `address`, `stop`, `purpose` and `unlisted`: core's own calls alone may name
+//!   them. Version 6's `statuses` also takes `notifications`, ids from the caller's own `notify`
+//!   answers, a system caller's included, and answers each channel's status and code.
 //! - The input, the variables and the rendered parts are never logged, nor put in an error.
 use crate::{admission, api::Api, core_client, metrics, module_calls, store, tools};
 use core_api::ApiError;
@@ -55,7 +59,9 @@ pub const OP_STATUSES: &str = "statuses";
 /// The version kn-notify provides; it serves every version up to it (kn-dev spec p4/07 C1):
 /// version 2 (spec p6/06 C13) adds the header members and the output's `messageId`; version 3
 /// (spec p6/08 C14) adds `statuses`.
-pub const VERSION: u64 = 5;
+pub const VERSION: u64 = 6;
+/// The first version whose `statuses` takes `notifications` (kn-dev spec p11/06 R11).
+pub const NOTIFICATION_STATUSES_VERSION: u64 = 6;
 /// The first version with `statuses`.
 pub const STATUSES_VERSION: u64 = 3;
 /// The operation that notifies on every channel (kn-dev spec p10/13 R27).
@@ -361,7 +367,11 @@ pub async fn statuses(
     tenant: &core_client::Tenant,
     call: &Call,
 ) -> Result<Value, ApiError> {
-    let ids = match status_ids(call.input.expose()) {
+    let input = call.input.expose();
+    if call.version >= NOTIFICATION_STATUSES_VERSION && input.get(NOTIFICATIONS).is_some() {
+        return notification_statuses(api, tenant, call).await;
+    }
+    let ids = match status_ids(input) {
         Ok(ids) => ids,
         Err(cause) => return Ok(error("Notify.Invalid", cause)),
     };
@@ -394,23 +404,79 @@ pub async fn statuses(
     Ok(json!({"output": {"messages": messages}}))
 }
 
+/// `statuses` of `notifications`: each channel of the calls the caller itself made.
+async fn notification_statuses(
+    api: &Api,
+    tenant: &core_client::Tenant,
+    call: &Call,
+) -> Result<Value, ApiError> {
+    let ids = match ids_at(call.input.expose(), NOTIFICATIONS) {
+        Ok(ids) => ids,
+        Err(cause) => return Ok(error("Notify.Invalid", cause)),
+    };
+    let (source, module) = match &call.caller {
+        Caller::System(id) => (id.as_str(), None),
+        Caller::Module(id) => (SOURCE_MODULE, Some(id.as_str())),
+    };
+    let typed = TenantId::from_uuid(tenant.id).map_err(|_| crate::api::unavailable())?;
+    let mut tx = api
+        .db
+        .begin_tenant(
+            &store::scope(typed),
+            kn_db::NodeBinding::root("kn-notify:ports"),
+        )
+        .await
+        .map_err(|_| crate::api::unavailable())?;
+    let found = crate::notifications::store::states(&mut tx, source, module, &ids)
+        .await
+        .map_err(|_| crate::api::unavailable())?;
+    tx.commit().await.map_err(|_| crate::api::unavailable())?;
+    let mut notifications: std::collections::BTreeMap<Uuid, Vec<Value>> = Default::default();
+    for state in found {
+        // The mail log's own word; here it is one of a channel's (`notify`'s answer says the same).
+        let (status, error) = match (state.status.as_str(), state.skip_reason) {
+            (SUPPRESSED, _) => ("SKIPPED", Some(SUPPRESSED.to_owned())),
+            (status, Some(reason)) => (status, Some(reason)),
+            (status, None) => (status, state.last_error.as_deref().and_then(error_code)),
+        };
+        notifications
+            .entry(state.notification)
+            .or_default()
+            .push(json!({"channel": state.channel, "status": status, "error": error}));
+    }
+    let notifications: Vec<Value> = notifications
+        .into_iter()
+        .map(|(id, channels)| json!({"id": id, "channels": channels}))
+        .collect();
+    Ok(json!({"output": {"notifications": notifications}}))
+}
+
+/// The member of version 6's `statuses`.
+const NOTIFICATIONS: &str = "notifications";
+/// The status and the code of mail a suppression stopped.
+const SUPPRESSED: &str = "SUPPRESSED";
+
 /// The `statuses` input (`$defs/statusesInput`): 1 to [`MAX_STATUS_IDS`] distinct UUIDs, or the
 /// `Notify.Invalid` cause at its pointer.
 pub fn status_ids(input: &Value) -> Result<Vec<Uuid>, String> {
+    ids_at(input, "ids")
+}
+
+fn ids_at(input: &Value, at: &str) -> Result<Vec<Uuid>, String> {
     let Some(object) = input.as_object() else {
         return Err("type at /".to_owned());
     };
-    if let Some(member) = object.keys().find(|key| *key != "ids") {
+    if let Some(member) = object.keys().find(|key| *key != at) {
         return Err(format!("unknown at /{member}"));
     }
-    let Some(ids) = object.get("ids") else {
-        return Err("required at /ids".to_owned());
+    let Some(ids) = object.get(at) else {
+        return Err(format!("required at /{at}"));
     };
     let Some(ids) = ids.as_array() else {
-        return Err("type at /ids".to_owned());
+        return Err(format!("type at /{at}"));
     };
     if ids.is_empty() || ids.len() > MAX_STATUS_IDS {
-        return Err("size at /ids".to_owned());
+        return Err(format!("size at /{at}"));
     }
     let mut parsed = Vec::with_capacity(ids.len());
     for (n, id) in ids.iter().enumerate() {
@@ -418,9 +484,9 @@ pub fn status_ids(input: &Value) -> Result<Vec<Uuid>, String> {
             .as_str()
             .filter(|text| text.len() == 36)
             .and_then(|text| Uuid::try_parse(text).ok())
-            .ok_or_else(|| format!("format at /ids/{n}"))?;
+            .ok_or_else(|| format!("format at /{at}/{n}"))?;
         if parsed.contains(&id) {
-            return Err("unique at /ids".to_owned());
+            return Err(format!("unique at /{at}"));
         }
         parsed.push(id);
     }

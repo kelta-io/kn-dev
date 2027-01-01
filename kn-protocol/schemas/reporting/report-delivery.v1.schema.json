@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-delivery.v1.schema.json",
+  "title": "Report delivery v1 (kn-dev spec p11/06 R11, R13, R14)",
+  "description": "One run for one recipient, as the schedule's owner may know it. For another person's own figures `handled` is all there is to say, whatever came of it: whether something was sent, held back or failed would tell what their records show.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument"
+    }
+  ],
+  "required": [
+    "jsonapi",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "jsonapi": {
+      "type": "object",
+      "required": [
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": "1.1"
+        }
+      }
+    },
+    "data": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/delivery"
+      }
+    },
+    "links": {
+      "type": "object"
+    },
+    "meta": {
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "delivery": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes",
+        "relationships"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "report-deliveries"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "attributes": {
+          "type": "object",
+          "required": [
+            "kind",
+            "name",
+            "status",
+            "reason",
+            "refused",
+            "channels"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "user",
+                "address",
+                "chat"
+              ]
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A person's or a channel's name, or an address; of an address only `a…@example.com` once its mail has settled. `null` for a former member."
+            },
+            "status": {
+              "enum": [
+                "waiting",
+                "handled",
+                "sent",
+                "notSent",
+                "failed"
+              ]
+            },
+            "reason": {
+              "enum": [
+                "conditionNotMet",
+                "stopped",
+                "switchedOff",
+                "noAccess",
+                "nothingVisible",
+                "left",
+                "late",
+                "tooLarge",
+                "mailRefused",
+                "unreachable",
+                "broken",
+                "paused",
+                null
+              ]
+            },
+            "refused": {
+              "type": "boolean",
+              "description": "Mail to this person is being refused. It is looked up at each run, sent or not, so it says nothing about the figures."
+            },
+            "channels": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "channel",
+                  "status"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "channel": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": [
+                      "sent",
+                      "failed",
+                      "skipped"
+                    ]
+                  }
+                }
+              },
+              "description": "Empty for another person's own figures."
+            }
+          }
+        },
+        "relationships": {
+          "type": "object",
+          "required": [
+            "run"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "run": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "report-schedule-runs"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    }
+  }
+}

@@ -40,13 +40,13 @@ class GatePlanTest(unittest.TestCase):
         target.write_text(text)
         subprocess.run(['git', 'add', '--', path], cwd=self.root, check=True)
 
-    def plan(self, phase='1', distribution='distribution.yaml', runs='', groups=''):
+    def plan(self, phase='1', distribution='distribution.yaml', runs='', groups='', reuse_target=''):
         output = self.root / 'github-output'
         output.write_text('')
         result = subprocess.run(['bash', '-c', self.script], cwd=self.root,
                                 env={**os.environ, 'KN_GATE_PHASE_INPUT': phase, 'KN_GATE_DISTRIBUTION': distribution,
                                      'KN_GATE_RUNS_INPUT': runs, 'KN_GATE_GROUPS_INPUT': groups,
-                                     'GITHUB_OUTPUT': str(output)},
+                                     'REUSE_TARGET': reuse_target, 'GITHUB_OUTPUT': str(output)},
                                 capture_output=True, text=True)
         outputs = dict(line.split('=', 1) for line in output.read_text().splitlines() if '=' in line)
         return result, outputs
@@ -55,7 +55,22 @@ class GatePlanTest(unittest.TestCase):
         result, outputs = self.plan()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(outputs, {'phase': '1', 'run': '270', 'job': '315', 'out': 'out', 'runs': '1',
-                                   'groups': '', 'grouped': '0'})
+                                   'groups': '', 'grouped': '0', 'topologies': '["all-in-one", "split"]'})
+
+    def test_the_split_fixture_binding_selects_only_the_authorized_phase_five_pair(self):
+        self.track('acceptance/gate/p5.yaml', LIST.format(phase=5, run=300))
+        subprocess.run(['git', '-c', 'user.name=Gate test', '-c', 'user.email=gate@example.invalid',
+                        'commit', '-qm', 'test checkout'], cwd=self.root, check=True)
+        target = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=self.root, text=True).strip()
+        result, outputs = self.plan('5', runs='2', reuse_target=target)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(outputs['topologies']), ['split'])
+        self.assertEqual(outputs['runs'], '2')
+        for phase, runs, ref in [('5', '1', target), ('1', '2', target), ('5', '2', 'f' * 40)]:
+            with self.subTest(phase=phase, runs=runs, ref=ref):
+                result, _ = self.plan(phase, runs=runs, reuse_target=ref)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('split fixture evidence', result.stderr)
 
     def test_groups_are_checked_against_the_list(self):
         # Spec p6/11 C4: `groups` names groups of a grouped list; an ungrouped list refuses any.

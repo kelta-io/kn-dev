@@ -383,15 +383,26 @@ impl DeleteGuard for InUse {
                     .fetch_one(tx.conn())
                     .await
                     .map_err(internal("calendar jobs"))?;
-            if owned == 0 && jobs == 0 {
+            // Kn-dev spec p11/06 R5: a report's schedule follows one too.
+            let reports: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM report_schedule WHERE tenant_id = $1 AND calendar = $2")
+                    .bind(tenant)
+                    .bind(&key)
+                    .fetch_one(tx.conn())
+                    .await
+                    .map_err(internal("calendar report schedules"))?;
+            if owned == 0 && jobs == 0 && reports == 0 {
                 return Ok(());
             }
             let mut meta = Map::new();
             meta.insert("rows".into(), json!(owned));
             meta.insert("scheduledJobs".into(), json!(jobs));
+            meta.insert("reportSchedules".into(), json!(reports));
             Err(WriteError::Conflict {
                 code: IN_USE,
-                detail: format!("the calendar is still used by {owned} row(s) and {jobs} scheduled job(s)"),
+                detail: format!(
+                    "the calendar is still used by {owned} row(s), {jobs} scheduled job(s) and {reports} report schedule(s)"
+                ),
                 meta,
             })
         }

@@ -77,9 +77,41 @@ pub struct Input {
     /// The number a destination verification's code goes to (R16): set only by kn-notify's own
     /// verification route, never parsed from a request (R54).
     pub to: Option<String>,
-    /// The files the mail carries (kn-dev spec p11/05 R20): set only by core's own port call, never
-    /// parsed from a request. They go with `email` alone.
+    /// What core alone may say: set only by its own port call, never parsed from a request.
+    pub core: CoreOnly,
+}
+
+/// The members of a `notify` call that only core's own port call has (kn-dev specs p11/05 R20,
+/// p11/06 R11, R14, R19, R20, R25). Its default is every other send.
+#[derive(Default)]
+pub struct CoreOnly {
+    /// The files the mail carries. They go with `email` alone.
     pub attachments: Vec<crate::attachments::Reference>,
+    /// An address of nobody in the tenant, in place of a recipient or a target. Only `email` goes
+    /// there, and it is bulk mail: any suppression of the address stops it.
+    pub address: Option<Secret<String>>,
+    /// The report schedule the mail's own stop ends, for its recipient alone.
+    pub stop: Option<Uuid>,
+    /// What the call is for, when that has a budget of its own.
+    pub purpose: Option<Purpose>,
+    /// Whether neither admin log shows it.
+    pub unlisted: bool,
+}
+
+/// What a call is for, when that has an hourly budget of its own (kn-dev spec p11/06 R25).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Purpose {
+    /// A delivery of a report: `notify.reports.max-sends-per-hour`.
+    ReportDelivery,
+}
+
+impl Purpose {
+    /// Its name in the port and the store.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ReportDelivery => "report-delivery",
+        }
+    }
 }
 
 /// Who sends, and under which caps.
@@ -255,20 +287,25 @@ fn addressing_of(input: &Input) -> channels::Addressing {
 }
 
 /// The channels this send considers, in catalog order (R25): the named ones, or every channel of
-/// the right addressing the template has parts for (and `email` always, for a user).
+/// the right addressing the template has parts for (and `email` always, for a user). An address has
+/// `email` alone.
 fn considered<'c>(
     config: &'c Config,
     input: &Input,
     has_parts: &dyn Fn(&channels::Channel) -> bool,
 ) -> Result<Vec<&'c channels::Channel>, Failure> {
     let addressing = addressing_of(input);
+    let mail_only = input.core.address.is_some();
+    let reaches = |channel: &channels::Channel| {
+        channel.addressing == addressing && (!mail_only || channel.key == channels::EMAIL)
+    };
     match &input.channels {
         Some(named) => named
             .iter()
             .map(|key| {
                 config
                     .channel(key)
-                    .filter(|channel| channel.addressing == addressing)
+                    .filter(|channel| reaches(channel))
                     .ok_or(Failure::Invalid {
                         pointer: "/data/attributes/channels",
                         code: "unknownChannel",
@@ -280,8 +317,7 @@ fn considered<'c>(
             .channels
             .iter()
             .filter(|channel| {
-                channel.addressing == addressing
-                    && (channel.key == channels::EMAIL || has_parts(channel))
+                reaches(channel) && (channel.key == channels::EMAIL || has_parts(channel))
             })
             .collect()),
     }
@@ -354,15 +390,23 @@ pub async fn send(api: &Api, ctx: &Ctx<'_>, input: Input) -> Result<Answer, Fail
         tx.commit().await.map_err(|_| Failure::Unavailable)?;
         return Answer::from_json(&first).ok_or(Failure::Unavailable);
     }
-    // R51: the hourly caps count one per call, before any channel's.
-    let limit = match ctx.source {
-        "api" => Some(values.hourly_limit()),
-        "flow" => Some(values.flow_hourly_limit()),
-        "module" => Some(values.module_hourly_limit()),
-        _ => None,
+    // R51: the hourly caps count one per call, before any channel's. A purpose has its own (kn-dev
+    // spec p11/06 R25).
+    let source = store::Counted::Source(ctx.source);
+    let limit = match (input.core.purpose, ctx.source) {
+        (Some(purpose), _) => Some((
+            store::Counted::Purpose(purpose.as_str()),
+            match purpose {
+                Purpose::ReportDelivery => values.reports_hourly_limit(),
+            },
+        )),
+        (None, "api") => Some((source, values.hourly_limit())),
+        (None, "flow") => Some((source, values.flow_hourly_limit())),
+        (None, "module") => Some((source, values.module_hourly_limit())),
+        (None, _) => None,
     };
-    if let Some(limit) = limit
-        && let Some(delay) = store::rate_delay(&mut tx, ctx.source, limit).await?
+    if let Some((counted, limit)) = limit
+        && let Some(delay) = store::rate_delay(&mut tx, counted, limit).await?
     {
         tx.rollback().await.map_err(|_| Failure::Unavailable)?;
         return Err(Failure::SendLimit(delay.as_secs().max(1)));
@@ -398,11 +442,14 @@ pub async fn send(api: &Api, ctx: &Ctx<'_>, input: Input) -> Result<Answer, Fail
         },
         (None, None) => None,
     };
-    let email_address = user
-        .as_ref()
-        .map_or_else(String::new, |(_, found)| found.email.clone());
+    let email_address = match (&input.core.address, &user) {
+        (Some(address), _) => address.expose().clone(),
+        (None, Some((_, found))) => found.email.clone(),
+        (None, None) => String::new(),
+    };
+    let stop_marker = input.core.stop.map(crate::worker::stop_marker);
     let prepared = api
-        .render(
+        .render_stoppable(
             &admission::Send {
                 recipient: Secret::new(email_address.clone()),
                 key: input.template_key.clone(),
@@ -414,9 +461,13 @@ pub async fn send(api: &Api, ctx: &Ctx<'_>, input: Input) -> Result<Answer, Fail
             ctx.tenant,
             values,
             ctx.refuse_secrets,
+            stop_marker.as_deref(),
         )
         .await
         .map_err(Failure::Api)?;
+    // Mail to an address of nobody here is bulk mail, whatever its template says (kn-dev spec
+    // p11/06 R20): who unsubscribed, complained or bounced gets none.
+    let bulk = prepared.bulk || input.core.address.is_some();
     let category_key =
         channels::category_of(prepared.category.as_deref(), !prepared.bulk).to_owned();
     let category = config.category(&category_key).cloned();
@@ -501,9 +552,13 @@ pub async fn send(api: &Api, ctx: &Ctx<'_>, input: Input) -> Result<Answer, Fail
     let notification = Uuid::now_v7();
     store::record(
         &mut tx,
-        notification,
-        ctx.source,
-        input.idempotency_key.as_deref(),
+        &store::Sent {
+            id: notification,
+            source: ctx.source,
+            module: ctx.module,
+            key: input.idempotency_key.as_deref(),
+            purpose: input.core.purpose.map(Purpose::as_str),
+        },
     )
     .await?;
     let context = EventContext {
@@ -544,6 +599,7 @@ pub async fn send(api: &Api, ctx: &Ctx<'_>, input: Input) -> Result<Answer, Fail
             sent_by: ctx.sent_by,
             record,
             org_node: ctx.org_node,
+            unlisted: input.core.unlisted,
         };
         let skip = |reason: Skip| (reason, key);
         // 1. The tenant's switch (R21).
@@ -577,12 +633,18 @@ pub async fn send(api: &Api, ctx: &Ctx<'_>, input: Input) -> Result<Answer, Fail
         // 2. Mail's suppression, then the preference (R24, R20).
         let mut suppressed = None;
         if key == channels::EMAIL {
+            // A report someone called spam is not sent them again, though it is no news mail; that
+            // they left the news does not stop it (kn-dev spec p11/06 R19).
+            let recurring = input.core.stop.is_some();
             suppressed = api
-                .suppression(
+                .suppression_that(
                     ctx.tenant.id,
                     &Secret::new(email_address.clone()),
-                    prepared.bulk,
                     values,
+                    |reason| {
+                        reason.stops(bulk)
+                            || (recurring && reason == crate::core_client::Reason::Complaint)
+                    },
                 )
                 .await
                 .map_err(Failure::Api)?;
@@ -767,7 +829,7 @@ pub async fn send(api: &Api, ctx: &Ctx<'_>, input: Input) -> Result<Answer, Fail
                         record,
                         sent_by: ctx.sent_by,
                         flow_run: ctx.flow_run,
-                        bulk: prepared.bulk,
+                        bulk,
                         suppressed,
                         headers: None,
                         message_id: None,
@@ -778,15 +840,18 @@ pub async fn send(api: &Api, ctx: &Ctx<'_>, input: Input) -> Result<Answer, Fail
                 .await?;
                 receipts.extend(mail.1);
                 // A suppressed mail is over, so it carries nothing.
-                let attachments = (!input.attachments.is_empty() && mail.0.status != "SUPPRESSED")
-                    .then_some(sqlx::types::Json(&input.attachments));
-                sqlx::query("UPDATE notify.email_message SET user_id=$3, notification_id=$4, category=$5, attachments=$6 WHERE tenant_id=$1 AND id=$2")
+                let files = &input.core.attachments;
+                let attachments = (!files.is_empty() && mail.0.status != "SUPPRESSED")
+                    .then_some(sqlx::types::Json(files));
+                sqlx::query("UPDATE notify.email_message SET user_id=$3, notification_id=$4, category=$5, attachments=$6, stop_schedule_id=$7, unlisted=$8 WHERE tenant_id=$1 AND id=$2")
                     .bind(ctx.tenant.id)
                     .bind(id)
                     .bind(user_id)
                     .bind(notification)
                     .bind(&category_key)
                     .bind(attachments)
+                    .bind(input.core.stop)
+                    .bind(input.core.unlisted)
                     .execute(tx.conn())
                     .await
                     .map_err(|_| Failure::Unavailable)?;
@@ -883,7 +948,7 @@ pub async fn send(api: &Api, ctx: &Ctx<'_>, input: Input) -> Result<Answer, Fail
                     now,
                     values.quiet_max_defer_hours(),
                 );
-                sqlx::query("UPDATE notify.push_message SET notification_id=$3, category=$4, inbox_id=$5, collapse_key=$6, next_attempt_at=COALESCE(to_timestamp($7::bigint), next_attempt_at) WHERE tenant_id=$1 AND id=$2")
+                sqlx::query("UPDATE notify.push_message SET notification_id=$3, category=$4, inbox_id=$5, collapse_key=$6, next_attempt_at=COALESCE(to_timestamp($7::bigint), next_attempt_at), unlisted=$8 WHERE tenant_id=$1 AND id=$2")
                     .bind(ctx.tenant.id)
                     .bind(id)
                     .bind(notification)
@@ -891,6 +956,7 @@ pub async fn send(api: &Api, ctx: &Ctx<'_>, input: Input) -> Result<Answer, Fail
                     .bind(inbox_id)
                     .bind(input.collapse_key.as_deref())
                     .bind(hold.map(|at| at.as_second()))
+                    .bind(input.core.unlisted)
                     .execute(tx.conn())
                     .await
                     .map_err(|_| Failure::Unavailable)?;

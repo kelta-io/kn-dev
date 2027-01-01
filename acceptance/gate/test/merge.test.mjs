@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { merge, runsFrom } from "../lib/merge.mjs";
+import { merge, mergeSplitFixtureReuse, runsFrom } from "../lib/merge.mjs";
 import { resolve, evaluateRun as verdict } from "../lib/run.mjs";
 import YAML from "yaml";
 import { executionReceipt, provisional, sealExecution } from "../lib/execution.mjs";
@@ -36,6 +36,59 @@ function aRun({ topology = "split", run = 1, runId = "100", attempt = 1, sha256 
 
 /** A job: runs 1 and 2 of one topology in one attempt. */
 const job = (options) => [aRun({ ...options, run: 1, fail: options.fail === 1 }), aRun({ ...options, run: 2, fail: options.fail === 2 })];
+
+describe("Phase 5 split fixture evidence binding", () => {
+  const base = "1".repeat(40);
+  const target = "3".repeat(40);
+  const green = { fixtures: true, digests: true, secretScan: true, cleanup: true };
+  function receipts({ failSplit = false } = {}) {
+    const allInOne = job({ topology: "all-in-one", runId: "100" });
+    const split = job({ topology: "split", runId: "101", fail: failSplit ? 2 : undefined });
+    const runs = [...allInOne, ...split].map((run) => {
+      const pending = provisional({ ...run, phase: 5, commits: { knDev: run.topology === "all-in-one" ? base : target } });
+      return sealExecution(pending, executionReceipt(pending, green));
+    });
+    const proof = { baseCommit: base, targetCommit: target,
+      paths: ["acceptance/modules/conformance/inputs/kn-mcp.json"],
+      distributionSha256: SHA_A, listSha256: runs[0].list.sha256,
+      previous: { runId: "100", attempt: 1 }, split: { runId: "101", attempt: 1 } };
+    return { runs, proof };
+  }
+
+  test("both original sealed receipts are preserved and two fresh split passes bind to the target", () => {
+    const { runs, proof } = receipts();
+    const original = structuredClone(runs);
+    assert.equal(merge(runs, TOPOLOGIES).passed, false);
+    const result = mergeSplitFixtureReuse(runs, proof);
+    assert.equal(result.passed, true, result.reasons.join("; "));
+    assert.deepEqual(result.commits, { knDev: target });
+    assert.deepEqual(result.splitFixtureReuse, proof);
+    assert.deepEqual(result.runs, original);
+    assert.deepEqual(runs, original);
+    assert.deepEqual(result.topologies["all-in-one"].runs.map((r) => r.runId), ["100", "100"]);
+    assert.deepEqual(result.topologies.split.runs.map((r) => r.runId), ["101", "101"]);
+  });
+
+  test("a failed or missing second split run cannot pass", () => {
+    const failed = receipts({ failSplit: true });
+    assert.equal(mergeSplitFixtureReuse(failed.runs, failed.proof).passed, false);
+    const { runs, proof } = receipts();
+    assert.equal(mergeSplitFixtureReuse(runs.slice(0, 3), proof).passed, false);
+    assert.throws(() => mergeSplitFixtureReuse(runs.slice(1), proof), /original all-in-one pair/);
+  });
+
+  test("wrong source, distribution, gate list, job, or unsealed evidence is refused", () => {
+    for (const field of ["baseCommit", "targetCommit", "distributionSha256", "listSha256"]) {
+      const { runs, proof } = receipts();
+      proof[field] = field.endsWith("Commit") ? "4".repeat(40) : SHA_D;
+      assert.throws(() => mergeSplitFixtureReuse(runs, proof), /outside the bound/);
+    }
+    const { runs, proof } = receipts();
+    assert.throws(() => mergeSplitFixtureReuse(runs, { ...proof, split: { runId: "102", attempt: 1 } }), /outside the bound split job/);
+    runs[0].execution = { status: "pending" };
+    assert.throws(() => mergeSplitFixtureReuse(runs, proof), /outside the bound/);
+  });
+});
 
 describe("merge", () => {
   test("matching source and distribution cannot combine different gate lists", () => {

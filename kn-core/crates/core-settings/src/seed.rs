@@ -266,6 +266,35 @@ mod tests {
             false,
         ),
         ("reports.files.summary-seconds", r#"30"#, "P T N", "admin", false),
+        // Kn-dev spec p11/06: schedules, copies and alerts.
+        (
+            "reports.schedules.min-interval-minutes",
+            r#"15"#,
+            "P T N",
+            "admin",
+            false,
+        ),
+        ("reports.schedules.max-per-user", r#"20"#, "P T N", "admin", false),
+        ("reports.schedules.max-recipients", r#"200"#, "P T N", "admin", false),
+        ("reports.schedules.max-runs-per-day", r#"200"#, "P T N", "admin", false),
+        ("reports.schedules.max-tests-per-hour", r#"10"#, "P T N", "admin", false),
+        ("reports.deliveries.max-at-once", r#"1"#, "P T N", "admin", false),
+        (
+            "reports.deliveries.max-delay-minutes",
+            r#"120"#,
+            "P T N",
+            "admin",
+            false,
+        ),
+        (
+            "reports.deliveries.max-tenant-bytes",
+            r#"1073741824"#,
+            "P T N",
+            "admin",
+            false,
+        ),
+        ("reports.deliveries.figures-in-mail", r#"true"#, "P T N", "admin", false),
+        ("reports.copies.allowed-domains", r#"[]"#, "P N", "admin", false),
         ("calendar.week-start", r#"1"#, "P T N", "client", false),
         // Kn-dev spec p10/08 C10: retention, erasure and legal hold.
         (
@@ -1891,6 +1920,38 @@ mod tests {
                 "at-most-inherited",
             ),
             ("reports.files.summary-seconds", 0, 120, 30, "at-most-inherited"),
+            (
+                "reports.schedules.min-interval-minutes",
+                1,
+                1440,
+                15,
+                "at-least-inherited",
+            ),
+            ("reports.schedules.max-per-user", 0, 1000, 20, "at-most-inherited"),
+            ("reports.schedules.max-recipients", 1, 2000, 200, "at-most-inherited"),
+            (
+                "reports.schedules.max-runs-per-day",
+                0,
+                10_000,
+                200,
+                "at-most-inherited",
+            ),
+            ("reports.schedules.max-tests-per-hour", 0, 100, 10, "at-most-inherited"),
+            ("reports.deliveries.max-at-once", 1, 10, 1, "at-most-inherited"),
+            (
+                "reports.deliveries.max-delay-minutes",
+                5,
+                1440,
+                120,
+                "at-most-inherited",
+            ),
+            (
+                "reports.deliveries.max-tenant-bytes",
+                1_048_576,
+                107_374_182_400,
+                1_073_741_824,
+                "at-most-inherited",
+            ),
         ] {
             let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
             assert_eq!(

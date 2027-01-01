@@ -190,6 +190,55 @@ pub(crate) fn months(key: &str, rows: usize, columns: usize) -> Value {
         "hidden": {"rows": 0, "columns": 0, "values": 0}, "notes": []})
 }
 
+/// One figure for each of two periods of `unit`, as the engine writes their keys.
+pub(crate) fn periods(unit: &str, starts: [&str; 2]) -> Value {
+    let kind = if starts[0].contains('T') { "datetime" } else { "date" };
+    let mut rows: Vec<Value> = starts
+        .iter()
+        .map(|start| json!({"kind": "group", "keys": [{"value": start}]}))
+        .collect();
+    rows.push(json!({"kind": "total", "keys": []}));
+    json!({"key": unit, "title": unit, "kind": "groups", "status": "ok",
+        "rowKeys": [{"key": "closed", "label": "Closed", "type": kind, "bucket": unit}], "columnKeys": [],
+        "values": [{"key": "amount", "label": "Amount", "type": "number", "additive": true}],
+        "rows": rows, "columns": [{"kind": "total", "keys": []}],
+        "cells": [[[{"value": "1"}]], [[{"value": "2"}]], [[{"value": "3"}]]],
+        "hidden": {"rows": 0, "columns": 0, "values": 0}, "notes": []})
+}
+
+/// A unit, two starts, and how they read in English and in German.
+type Cut = (&'static str, [&'static str; 2], [&'static str; 2], [&'static str; 2]);
+
+/// The units a report's dates are cut by.
+pub(crate) const PERIODS: [Cut; 5] = [
+    (
+        "week",
+        ["2026-01-05", "2026-01-12"],
+        ["Jan 5, 2026", "Jan 12, 2026"],
+        ["05.01.2026", "12.01.2026"],
+    ),
+    (
+        "month",
+        ["2026-01-01", "2026-03-01"],
+        ["January 2026", "March 2026"],
+        ["Januar 2026", "März 2026"],
+    ),
+    (
+        "quarter",
+        ["2026-01-01", "2026-04-01"],
+        ["January 2026", "April 2026"],
+        ["Januar 2026", "April 2026"],
+    ),
+    // Cut in a zone that is not the page's.
+    (
+        "month",
+        ["2026-05-01T00:00:00+13:00", "2026-07-01T00:00:00+13:00"],
+        ["May 2026", "July 2026"],
+        ["Mai 2026", "Juli 2026"],
+    ),
+    ("year", ["2025-01-01", "2026-01-01"], ["2025", "2026"], ["2025", "2026"]),
+];
+
 /// A list of records with one of each kind of cell.
 pub(crate) fn invoices(key: &str, rows: usize) -> Value {
     let column = |key: &str, label: &str, kind: &str| json!({"key": key, "label": label, "type": kind});

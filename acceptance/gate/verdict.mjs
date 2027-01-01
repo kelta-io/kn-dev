@@ -27,7 +27,7 @@
 //       and <dir>/summary.md. Evaluation is provisional (passed=false) until host execution seals it.
 //   verdict.mjs receipt|seal --run-dir <dir> --execution <checks-or-receipt.json> [--out <receipt.json>]
 //       Binds actual fixtures/digests/secret-scan/cleanup checks to this exact evaluation.
-//   verdict.mjs merge --out <gate.json> [--group <name>] [--list <gate list>] <verdict.json|gate.json>...
+//   verdict.mjs merge --out <gate.json> [--group <name>] [--list <gate list>] [--split-fixture-reuse <proof.json>] <verdict.json|gate.json>...
 //       Merges run verdicts (and earlier gate.json files) into gate.json. A grouped list merges one
 //       group (--group, required there): the runs that ran it, paired by its group hash, into its
 //       evidence (spec p6/11 C3).
@@ -40,16 +40,17 @@
 // malformed file); 3 an internal error (a bug here). Every output file is written before the exit
 // code is decided.
 import { writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { GATE_DIR, groupHash, groupsClosure, InputError, loadList, needsOf, planOf, REPO_ROOT } from "./lib/list.mjs";
 import { countsOf, countsReport, wholePhaseProblems } from "./lib/counts.mjs";
-import { merge, runsFrom } from "./lib/merge.mjs";
+import { merge, mergeSplitFixtureReuse, runsFrom } from "./lib/merge.mjs";
 import { executionReceipt, sealExecution } from "./lib/execution.mjs";
 import { readJson, summaryOf } from "./lib/run.mjs";
 import { resolve, verdict } from "./lib/run.mjs";
 
-const USAGE = "usage: verdict.mjs validate|counts|plan|resolve|verdict|receipt|seal|merge|groups [--list <file>] [--root <dir>] [--topology <t>] [--groups <a,b>] [--group <name>] [--run-dir <dir>] [--out <file>] [files…]";
+const USAGE = "usage: verdict.mjs validate|counts|plan|resolve|verdict|receipt|seal|merge|groups [--list <file>] [--root <dir>] [--topology <t>] [--groups <a,b>] [--group <name>] [--split-fixture-reuse <proof.json>] [--run-dir <dir>] [--out <file>] [files…]";
 
 /** --groups' names: comma-separated, empty for every group. */
 const groupNames = (value) => (value ?? "").split(",").map((n) => n.trim()).filter((n) => n !== "");
@@ -70,8 +71,12 @@ function main(argv) {
       "run-dir": { type: "string" },
       out: { type: "string" },
       execution: { type: "string" },
+      "split-fixture-reuse": { type: "string" },
     },
   });
+  if (values["split-fixture-reuse"] !== undefined && command !== "merge") {
+    throw new InputError("split fixture evidence is accepted only by merge");
+  }
   const need = (name) => {
     if (!values[name]) throw new InputError(`${command} needs --${name}\n${USAGE}`);
     return values[name];
@@ -140,11 +145,26 @@ function main(argv) {
         if (runs.some((run) => run.phase !== list.phase || run.list.sha256 !== loaded.sha256)) {
           throw new InputError("run verdict phase or gate-list hash differs from the requested gate list");
         }
-        const gate = merge(runs, list.topologies);
+        let gate;
+        if (values["split-fixture-reuse"] !== undefined) {
+          if (list.phase !== 5) throw new InputError("split fixture evidence is confined to Phase 5");
+          const proof = readJson(values["split-fixture-reuse"], "the split fixture source proof");
+          try {
+            execFileSync("python3", [path.join(REPO_ROOT, "inventory/gen/split_fixture_evidence.py"),
+              "verify", "--root", path.resolve(values.root), "--proof", path.resolve(values["split-fixture-reuse"])],
+              { stdio: ["ignore", "ignore", "pipe"], timeout: 120_000 });
+          } catch (error) {
+            throw new InputError(`split fixture source proof refused: ${String(error.stderr ?? error.message).trim()}`);
+          }
+          gate = mergeSplitFixtureReuse(runs, proof);
+        } else {
+          gate = merge(runs, list.topologies);
+        }
         writeFileSync(need("out"), `${JSON.stringify(gate, null, 2)}\n`);
         console.log(`gate ${gate.passed ? "passed" : "not passed"}${gate.reasons.length > 0 ? `: ${gate.reasons.join("; ")}` : ""}`);
         return gate.passed ? 0 : 1;
       }
+      if (values["split-fixture-reuse"] !== undefined) throw new InputError("split fixture evidence cannot bind a grouped gate");
       // A group's evidence (spec p6/11 C3): the runs that ran it, bound by its current hash.
       const name = need("group");
       groupsClosure(list, [name]);

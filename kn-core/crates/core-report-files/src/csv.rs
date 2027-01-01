@@ -72,8 +72,12 @@ impl<'a> Written<'a> {
         if value.is_null() && !has_words {
             return self.quoted(self.cells(value, self.kind), value);
         }
-        // A period is its first day or instant, for a program to group by; what has a name is
-        // its name.
+        // A period is its first day or instant, for a program to group by. Its key has the offset of
+        // the run's zone: in UTC a month could begin in the one before.
+        if let (true, Some(start)) = (self.column["bucket"].is_string(), value.as_str()) {
+            return self.word(start.to_owned());
+        }
+        // What has a name is its name.
         if has_words || self.column["bucket"].is_object() {
             return self.word(words.key(self.column, key));
         }
@@ -224,7 +228,7 @@ mod tests {
 
     use super::*;
     use crate::Glyphs;
-    use crate::samples::{invoices, messages, sales};
+    use crate::samples::{PERIODS, invoices, messages, periods, sales};
 
     fn written(dataset: &Value) -> Vec<String> {
         let (messages, locale) = (messages(), Glyphs::new("en-US"));
@@ -326,6 +330,17 @@ mod tests {
         );
         let text = json!({"key": "x", "label": "X", "type": "text"});
         assert_eq!(one(&text, &json!({"value": "-5"})), "\"'-5\"");
+    }
+
+    /// A period is its first day or instant, as a program reads it.
+    #[test]
+    fn a_period_is_its_start() {
+        for (unit, starts, ..) in PERIODS {
+            let lines = written(&periods(unit, starts));
+            for (line, start) in lines[1..].iter().zip(starts) {
+                assert!(line.starts_with(&format!("\"{start}\",")), "{unit}: {line}");
+            }
+        }
     }
 
     #[test]

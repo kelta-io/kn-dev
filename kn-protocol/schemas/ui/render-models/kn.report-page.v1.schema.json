@@ -77,7 +77,9 @@
               "publish",
               "takeBack",
               "delete",
-              "edit"
+              "edit",
+              "schedule",
+              "stopGetting"
             ]
           },
           "label": {
@@ -91,7 +93,7 @@
           },
           "link": {
             "$ref": "kn.record-list.v1.schema.json#/$defs/link",
-            "description": "Where the action goes (kn-dev spec p11/04 R1, R5: `edit` opens the report builder): the renderer follows it, and sends nothing."
+            "description": "Where the action goes (kn-dev spec p11/04 R1, R5: `edit` opens the report builder; kn-dev spec p11/06 R27: `schedule` opens its schedules): the renderer follows it, and sends nothing."
           },
           "disabled": {
             "type": "object",

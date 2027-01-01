@@ -335,6 +335,25 @@
       "exposure": "admin"
     },
     {
+      "key": "notify.reports.max-sends-per-hour",
+      "label": "Report deliveries per hour",
+      "description": "How many deliveries of scheduled reports a tenant may send in a rolling hour, one per person, address or chat channel; 0 stops them. A delivery past it answers Notify.LimitExceeded, queues nothing and is tried again later; a replayed call is not counted. A tenant may only lower it. Nothing else counts here, and a report delivery counts toward no other hourly cap of sends (kn-dev spec p11/06 R25).",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "notify.templates.default-locale",
       "label": "Default template locale",
       "description": "The locale used when neither the recipient's locale nor its language has a template variant.",

@@ -548,28 +548,7 @@ impl Param {
 
     /// The value as its `p.<key>` text (R29); none is the empty text.
     pub(crate) fn address(&self, value: &Value) -> String {
-        match value {
-            Value::Object(range) => match range.get("preset").and_then(Value::as_str) {
-                Some(key) => key.to_owned(),
-                None => format!(
-                    "{}..{}",
-                    range
-                        .get("from")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default(),
-                    range.get("to").and_then(Value::as_str).unwrap_or_default()
-                ),
-            },
-            Value::Array(items) => items
-                .iter()
-                .filter_map(Value::as_str)
-                .map(|item| item.replace('%', "%25").replace(',', "%2C"))
-                .collect::<Vec<_>>()
-                .join(","),
-            Value::String(text) => text.clone(),
-            Value::Bool(flag) => flag.to_string(),
-            _ => String::new(),
-        }
+        address_text(value)
     }
 
     /// The value a `p.<key>` text names.
@@ -822,12 +801,14 @@ impl<'a> DataWords<'a> {
             return (self.say)("blocks.report.key.empty", &[]);
         }
         if let Some(unit) = column.get("bucket").and_then(Value::as_str) {
-            return crate::models::chart_axes::bucket_label(
-                value,
-                unit,
-                self.time_zone,
-                self.locale,
-            );
+            let text = value.as_str().unwrap_or_default();
+            // The key is the period's start where the run cut it, which may be another zone than
+            // the page's: a day or longer is named by the date it is written with.
+            let start = match unit {
+                "minute" | "hour" => text,
+                _ => text.split_once('T').map_or(text, |(day, _)| day),
+            };
+            return crate::normalize::bucket_label(start, unit, self.time_zone, self.locale);
         }
         self.datum_text(column, value)
     }
@@ -1283,6 +1264,32 @@ pub(crate) fn with_columns(
         _ => return None,
     }
     Some(out)
+}
+
+/// A chosen value as the text the report's address holds (R29).
+pub fn address_text(value: &Value) -> String {
+    match value {
+        Value::Object(range) => match range.get("preset").and_then(Value::as_str) {
+            Some(key) => key.to_owned(),
+            None => format!(
+                "{}..{}",
+                range
+                    .get("from")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+                range.get("to").and_then(Value::as_str).unwrap_or_default()
+            ),
+        },
+        Value::Array(items) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(|item| item.replace('%', "%25").replace(',', "%2C"))
+            .collect::<Vec<_>>()
+            .join(","),
+        Value::String(text) => text.clone(),
+        Value::Bool(flag) => flag.to_string(),
+        _ => String::new(),
+    }
 }
 
 /// The `p.` members of a query.

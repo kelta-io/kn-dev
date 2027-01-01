@@ -1562,12 +1562,12 @@ fn draft_tool_annotations() {
             .collect(),
         max_operation_tools: 200,
     };
-    // The share is drafted in `reports` (kn-dev spec p11/02 R44).
+    // The share and the schedule are drafted in `reports` (kn-dev specs p11/02 R44, p11/06 R31).
     let left: Vec<&str> = listed(&catalog(&EVERY_GATE), &without_admin)
         .into_iter()
         .filter(|n| n.starts_with(DRAFT_PREFIX))
         .collect();
-    assert_eq!(left, ["draft_share_report"]);
+    assert_eq!(left, ["draft_create_report_schedule", "draft_share_report"]);
 }
 
 /// Spec p8/06 R9, R11, R17: a draft's call stores the operation, its parameters (never `slug`),
@@ -1622,6 +1622,38 @@ async fn a_draft_stores_a_plan() {
     }
     let refused = plan_request(apply, &json!({"attributes": {}})).unwrap_err();
     assert_eq!(refused.structured["errors"][0]["code"], INVALID_ARGUMENT);
+}
+
+/// Kn-dev spec p11/06 R31: an agent's schedule is a plan. Its call stores the request for the person to
+/// approve and sends no other; testing, sending now, changing and deleting one have no tool.
+#[test]
+fn schedule_is_a_plan() {
+    let create = op("createReportSchedule");
+    assert_eq!(create.draft_name, "draft_create_report_schedule");
+    let schedule = json!({
+        "attributes": {"cron": "0 8 * * 1", "timeZone": "Europe/Berlin"},
+        "relationships": {"report": "rpt_02yb4sKqZ7iC5QyHlF1h8X"},
+        "note": "Every Monday."
+    });
+    let call = plan_request(create, &schedule).unwrap();
+    assert_eq!(call.segments, ["operation-plans"]);
+    let body = call.body.unwrap();
+    let sent = &body["data"]["attributes"];
+    assert_eq!(sent["operation"], "createReportSchedule");
+    assert_eq!(sent["body"]["data"]["type"], "report-schedules");
+    assert_eq!(sent["body"]["data"]["attributes"], schedule["attributes"]);
+    for never in [
+        "runReportSchedule",
+        "previewReportSchedule",
+        "changeReportSchedule",
+        "deleteReportSchedule",
+    ] {
+        let tool = GENERATED
+            .iter()
+            .chain(DRAFTS.iter())
+            .find(|op| op.operation_id == never);
+        assert!(tool.is_none(), "{never} has no tool");
+    }
 }
 
 /// Spec p8/06 R11: only the person can plan a sandbox refresh, so its draft neither asks for nor
@@ -1782,6 +1814,7 @@ fn report_tools_are_small() {
     assert_eq!(
         names_of(&tools),
         [
+            "draft_create_report_schedule",
             "draft_share_report",
             "drill_report",
             "explain_report_change",
@@ -1803,8 +1836,10 @@ fn report_tools_are_small() {
             "{tool}"
         );
         assert!(definition.get("properties").is_none(), "{definition}");
+        // A schedule's `summary` says whether the person's message has one: the agent never reads it.
         assert!(
-            !tool["inputSchema"].to_string().contains("summary"),
+            tool["name"] == "draft_create_report_schedule"
+                || !tool["inputSchema"].to_string().contains("summary"),
             "{tool}"
         );
     }
@@ -1814,6 +1849,7 @@ fn report_tools_are_small() {
     assert_eq!(
         names_of(&tools),
         [
+            "draft_create_report_schedule",
             "drill_report",
             "explain_report_change",
             "run_report",

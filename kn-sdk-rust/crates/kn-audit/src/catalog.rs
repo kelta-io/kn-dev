@@ -1906,6 +1906,39 @@ pub const ENTRIES: &[CatalogEntry] = &[
         lane: Some(Lane::Ordinary),
         producers: &["kn-core"],
     },
+    // Kn-dev spec p11/06 R15, R24: reports that send themselves.
+    CatalogEntry {
+        name: "report.copy-scheduled",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "report.copy-sent",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "report.files-scheduled",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "report.delivery-failed",
+        category: "record",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
     CatalogEntry {
         name: "bulk-job.cancelled",
         category: "record",
@@ -2318,7 +2351,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 261);
+        assert_eq!(file.len(), 265);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();
@@ -2348,7 +2381,7 @@ mod tests {
             .into_iter()
             .filter(|e| e.triggerable && e.audit)
             .collect();
-        assert_eq!(triggerable.len(), 22);
+        assert_eq!(triggerable.len(), 23);
         for entry in triggerable {
             assert!(entry.audit && entry.scope == "tenant", "{}", entry.event_type);
             // Kn-dev spec p4/04 C31: a module's health entries are read with the installs' permission.
@@ -2360,6 +2393,9 @@ mod tests {
             } else if entry.event_type.starts_with("analytics-schema.") {
                 // Kn-dev spec p10/17 R33: a declaration's changes are read with the analytics view.
                 "VIEW_ANALYTICS"
+            } else if entry.event_type.starts_with("report.") {
+                // Kn-dev spec p11/06 R15: a schedule that was paused for failing.
+                "MANAGE_REPORTS"
             } else {
                 "MANAGE_USERS"
             };

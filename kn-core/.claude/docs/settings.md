@@ -378,6 +378,16 @@ the inherited value. Read from the caller's view at each request.
 | `reports.files.max-bytes` | 10485760 | 1 KiB–32 MiB | one file |
 | `reports.files.max-tenant-bytes` | 1073741824 | 1 MiB–100 GiB | all kept files of a tenant. Checked when a file is asked for, so files being made at once can pass it a little |
 | `reports.files.summary-seconds` | 30 | 0–120 | how long a file waits for its summary |
+| `reports.schedules.min-interval-minutes` | 15 | 1–1440 | how close together the times of one schedule may be, and Send now to the run before it; `at-least-inherited` (kn-dev spec p11/06 R6) |
+| `reports.schedules.max-per-user` | 20 | 0–1000 | one person's schedules |
+| `reports.schedules.max-recipients` | 200 | 1–2000 | whom one run reaches, after profiles and org nodes are looked up; a run with more fails |
+| `reports.schedules.max-runs-per-day` | 200 | 0–10000 | the runs of one person's schedules in 24 hours, tests not counted |
+| `reports.schedules.max-tests-per-hour` | 10 | 0–100 | the tests one person sends themself |
+| `reports.deliveries.max-at-once` | 1 | 1–10 | the messages a workspace makes at once; each holds one of `jobs.max-concurrent-per-tenant`, which its flows use too |
+| `reports.deliveries.max-delay-minutes` | 120 | 5–1440 | how long a message may wait for the hourly limit (kn-notify's `notify.reports.max-sends-per-hour`) before it is `late` |
+| `reports.deliveries.max-tenant-bytes` | 1073741824 | 1 MiB–100 GiB | the files that wait for their mail; past it the next message waits |
+| `reports.deliveries.figures-in-mail` | `true` | a boolean | off: a schedule's mail is a title and a button, without files; a tenant sets its own |
+| `reports.copies.allowed-domains` | `[]` | 100 domains | the outside mail domains a copy may go to, exact matches; empty: none. A tenant sets its own, and it is read again before each message |
 
 `reports.ai.*` (kn-dev spec p11/03 R15–R17; read by kn-core `reports::ai::Ai::of` before every call to a
 model). The first six decide what is sent and to whom: a tenant sets them, with `MANAGE_LLM_MODELS`

@@ -367,9 +367,18 @@ test.describe('P5.17 logs', forSlice('p5/17'), () => {
       expect(line.attributes.traceId).toBe(row.attributes.traceId);
       expect(String(line.attributes.timestamp)).toMatch(ISO);
       expect(['trace', 'debug', 'info', 'warn', 'error']).toContain(line.attributes.level);
-      expect(typeof line.attributes.service).toBe('string');
+      // A name `filter[service]` takes, never Loki's `unknown_service`.
+      expect(line.attributes.service).toMatch(/^[a-z0-9][a-z0-9-]{0,63}$/);
       expect(typeof line.attributes.message).toBe('string');
     }
+    const service = String(lines[0].attributes.service);
+    const ofService = await listLogs(request, admin, {
+      'filter[traceId]': String(row.attributes.traceId),
+      'filter[service]': service,
+    });
+    expect(ofService.status, show(ofService)).toBe(200);
+    expect(resourcesOf(ofService).length).toBeGreaterThan(0);
+    for (const line of resourcesOf(ofService)) expect(line.attributes.service).toBe(service);
     const result = await listLogs(request, admin, { 'filter[traceId]': String(row.attributes.traceId) });
     expect(result.headers['content-type']).toContain('application/vnd.api+json');
     const stamps = resourcesOf(result).map((line) => String(line.attributes.timestamp));

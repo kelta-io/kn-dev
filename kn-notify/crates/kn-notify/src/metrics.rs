@@ -90,7 +90,7 @@ pub fn unsubscribe_labels(method: &'static str, outcome: &'static str) -> [KeyVa
     ]
 }
 /// One unsubscribe request (C22): `method` `GET`, `HEAD` or `POST`; `outcome` `confirm`,
-/// `unsubscribed`, `invalid`, `unavailable` or `too_large`.
+/// `unsubscribed`, `stop_confirm`, `stopped` (kn-dev spec p11/06 R19), `invalid`, `unavailable` or `too_large`.
 pub fn unsubscribe(method: &'static str, outcome: &'static str) {
     instruments()
         .unsubscribe

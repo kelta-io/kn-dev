@@ -195,6 +195,41 @@ async fn counts_come_from_one_query_and_add_up() {
     assert_eq!(rows[1].latency.avg, None);
 }
 
+/// C4, C7: a WebSocket's span lasts as long as its connection, so no latency query reads a `101`,
+/// with or without filters; the counts keep it.
+#[tokio::test]
+async fn upgraded_connections_count_but_have_no_latency() {
+    let tenant = Uuid::now_v7();
+    let scope = TenantScope::for_tests(tenant);
+    let matcher = "http_response_status_code!=\"101\"";
+    for route in [None, Some("realtime.socket")] {
+        let stub = Stub::start(store(tenant.hyphenated().to_string())).await;
+        let backends = metrics_backends(&stub.url, &[]).await;
+        let base = || base(route, Some("GET"));
+        backends.metric_summary(&scope, &base()).await.unwrap();
+        backends
+            .metric_endpoints(&scope, &EndpointFilter { base: base() })
+            .await
+            .unwrap();
+        for metric in [SeriesMetric::Latency, SeriesMetric::Requests] {
+            let filter = SeriesFilter {
+                base: base(),
+                metric,
+                quantiles: Quantile::ALL.to_vec(),
+                step_seconds: 60,
+            };
+            backends.metric_series(&scope, &filter).await.unwrap();
+        }
+        let sent = queries(&stub);
+        let (counts, latency): (Vec<_>, Vec<_>) = sent.iter().partition(|q| q.contains(CALLS));
+        // The summary and the endpoints send one count and five latency queries each, the two
+        // series one count and three quantiles.
+        assert_eq!((counts.len(), latency.len()), (3, 13), "{sent:?}");
+        assert!(counts.iter().all(|q| !q.contains("101")), "{counts:?}");
+        assert!(latency.iter().all(|q| q.contains(matcher)), "{latency:?}");
+    }
+}
+
 #[tokio::test]
 async fn range_is_aligned_to_the_step() {
     let tenant = Uuid::now_v7();

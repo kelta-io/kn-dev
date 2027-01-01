@@ -2,7 +2,8 @@ name: gate
 
 # The cumulative phase gate (spec p1/12, p3/16 and ops/monorepo D7.7): the selected checked list
 # against distribution.yaml, on both topologies, twice fresh each. The tests are this commit's
-# acceptance/; the images are distribution.yaml's, from phase 5 the images of one kn-dev commit
+# acceptance/ (or the explicitly authorized fixture-only target in p5/23 R4a);
+# the images are distribution.yaml's, from phase 5 the images of one kn-dev commit
 # (platform.commit), which gate.sh requires to be this commit or an ancestor of it.
 #
 #   plan:    the phase (the input, or on a push the phase `distribution.py get phase` reports),
@@ -12,7 +13,8 @@ name: gate
 #   topology (all-in-one and split, serially): preflight, prepare, run 1 and, when the plan's
 #            `runs` is 2, run 2; a failed run ends the job (R6). Each uploads its run directories.
 #            A push runs one run per topology, a diagnostic (spec p5/23 Q1); a dispatch takes
-#            `runs` (default 2, the pair a passing gate needs).
+#            `runs` (default 2, the pair a passing gate needs). Phase 5's narrow split fixture
+#            reuse dispatch authorizes the original official all-in-one pair before scheduling split.
 #   groups:  from phase 6 a list has gate groups (spec p6/11 C2-C4): the dispatch input `groups`
 #            (comma-separated; empty, as on a push, runs every group) reaches gate.sh as
 #            KN_GATE_GROUPS, so a re-pair of one failed group runs that group and its needs only.
@@ -20,7 +22,8 @@ name: gate
 #            gate.json (a grouped list: report/p<n>-<group>-gate.json per group that ran, each
 #            judged alone) and uploads p<n>-gate-<run id>-<attempt> (90 days). It fails unless the gate
 #            passed: both topologies, two runs each, on one distribution.yaml and one
-#            kn-dev commit, whose acceptance/ holds the suites (R7). A rerun of one topology ("Re-run failed jobs") keeps the
+#            kn-dev commit, whose acceptance/ holds the suites (R7 and the verified Phase 5 R4a
+#            split-only source binding). A rerun of one topology ("Re-run failed jobs") keeps the
 #            other's runs from the earlier attempt: report lists the artifacts through the REST API
 #            (run-id and the job token, actions: read), which names every attempt's; without a
 #            token download-artifact lists only the current attempt's (actions/upload-artifact#526).
@@ -59,6 +62,14 @@ on:
         description: 'Gate groups to run, comma-separated (from phase 6; their needs run too). Empty runs every group.'
         type: string
         default: ''
+      reuse_all_in_one:
+        description: 'Phase 5 only: completed official prior gate run/attempt with an all-in-one pass and split failure, for a checked split-only native fixture correction (p5/23 R4a).'
+        type: string
+        default: ''
+      tests_commit:
+        description: 'Full target tests commit for split fixture reuse. Required together with reuse_all_in_one; otherwise the workflow commit runs.'
+        type: string
+        default: ''
   push:
     branches: [main]
     paths: [distribution.yaml]
@@ -81,7 +92,10 @@ env:
 jobs:
   plan:
     runs-on: kelta-small
-    timeout-minutes: 15
+    timeout-minutes: ${{ inputs.reuse_all_in_one != '' && 25 || 15 }}
+    permissions:
+      contents: read
+      actions: read
     outputs:
       phase: ${{ steps.plan.outputs.phase }}
       run: ${{ steps.plan.outputs.run }}
@@ -90,9 +104,15 @@ jobs:
       runs: ${{ steps.plan.outputs.runs }}
       groups: ${{ steps.plan.outputs.groups }}
       grouped: ${{ steps.plan.outputs.grouped }}
+      topologies: ${{ steps.plan.outputs.topologies }}
+      reuse_run: ${{ steps.reuse.outputs.run }}
+      reuse_attempt: ${{ steps.reuse.outputs.attempt }}
+      tests_commit: ${{ steps.reuse.outputs.target }}
     steps:
       - uses: actions/checkout@v7
         timeout-minutes: 5
+        with:
+          fetch-depth: ${{ inputs.reuse_all_in_one != '' && '0' || '1' }}
       - name: Python 3.12 and the requirements
         timeout-minutes: 5
         run: |
@@ -105,10 +125,34 @@ jobs:
           "$dir/uv" venv --python 3.12 "$RUNNER_TEMP/venv"
           VIRTUAL_ENV="$RUNNER_TEMP/venv" "$dir/uv" pip install --require-hashes -r scripts/requirements-distribution.txt
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Authorize split-only fixture evidence
+        id: reuse
+        if: github.event_name == 'workflow_dispatch' && (inputs.reuse_all_in_one != '' || inputs.tests_commit != '')
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIOR: ${{ inputs.reuse_all_in_one }}
+          TARGET: ${{ inputs.tests_commit }}
+          PHASE: ${{ inputs.phase }}
+          RUNS: ${{ inputs.runs }}
+          REQUESTED_GROUPS: ${{ inputs.groups }}
+        run: |
+          set -euo pipefail
+          proof=$(python3 inventory/gen/split_fixture_evidence.py authorize --prior "$PRIOR" --target "$TARGET" \
+            --phase "$PHASE" --runs "$RUNS" --groups "$REQUESTED_GROUPS")
+          jq -r '"run=\(.previous.runId)", "attempt=\(.previous.attempt)", "target=\(.targetCommit)"' <<< "$proof" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        if: steps.reuse.outputs.target != ''
+        timeout-minutes: 5
+        with:
+          ref: ${{ steps.reuse.outputs.target }}
+          path: gate-tests
       - name: Plan the gate
         id: plan
         timeout-minutes: 2
+        working-directory: ${{ steps.reuse.outputs.target != '' && 'gate-tests' || '.' }}
         env:
+          REUSE_TARGET: ${{ steps.reuse.outputs.target }}
           # Empty on a push: the distribution's own phase runs (spec p3/16 C5).
           KN_GATE_PHASE_INPUT: ${{ inputs.phase }}
           # Empty on a push: one run per topology, a diagnostic (spec p5/23 Q1).
@@ -118,7 +162,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PYTHON'
-          import os, re, subprocess
+          import json, os, re, subprocess
           from pathlib import Path
           import yaml
           root = Path.cwd().resolve()
@@ -158,9 +202,16 @@ jobs:
               if unknown:
                   raise SystemExit(f'{gate_list} has no group {", ".join(unknown)}')
           grouped = '1' if isinstance(names, dict) else '0'
+          reuse_target = os.environ.get('REUSE_TARGET', '')
+          if reuse_target:
+              if phase != '5' or runs != '2' or groups or grouped == '1':
+                  raise SystemExit('split fixture evidence requires the ungrouped Phase 5 pair')
+              if subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() != reuse_target:
+                  raise SystemExit('split fixture evidence checkout differs from the authorized tests commit')
+          topologies = ["split"] if reuse_target else ["all-in-one", "split"]
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               print(f'phase={phase}', f'run={run}', f'job={int(runs) * run + 45}', f'out={out}', f'runs={runs}',
-                    f'groups={groups}', f'grouped={grouped}', sep='\n', file=output)
+                    f'groups={groups}', f'grouped={grouped}', f'topologies={json.dumps(topologies)}', sep='\n', file=output)
           PYTHON
 
   topology:
@@ -176,7 +227,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        topology: [all-in-one, split]
+        topology: ${{ fromJSON(needs.plan.outputs.topologies) }}
     steps:
       - uses: actions/checkout@v7
         timeout-minutes: 5
@@ -184,6 +235,13 @@ jobs:
           # `distribution.py check` reads kn's commit and origin/main's history from this checkout
           # (no deploy key reads kn-dev itself), as in distribution.yml.
           fetch-depth: 0
+          ref: ${{ needs.plan.outputs.tests_commit || github.sha }}
+      - name: Verify the authorized tests checkout
+        if: needs.plan.outputs.tests_commit != ''
+        timeout-minutes: 1
+        env:
+          TARGET: ${{ needs.plan.outputs.tests_commit }}
+        run: test "$(git rev-parse HEAD)" = "$TARGET"
       - name: Private repo access
         timeout-minutes: 2
         env:
@@ -271,7 +329,7 @@ jobs:
     needs: [plan, topology]
     if: always() && needs.plan.result == 'success'
     runs-on: kelta-small
-    timeout-minutes: 15
+    timeout-minutes: ${{ needs.plan.outputs.reuse_run != '' && 45 || 15 }}
     env:
       KN_GATE_PHASE: ${{ needs.plan.outputs.phase }}
       KN_GATE_GROUPED: ${{ needs.plan.outputs.grouped }}
@@ -298,7 +356,47 @@ jobs:
           "$dir/uv" venv --python 3.12 "$RUNNER_TEMP/venv"
           VIRTUAL_ENV="$RUNNER_TEMP/venv" "$dir/uv" pip install --require-hashes -r scripts/requirements-distribution.txt
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Reauthorize the split fixture source proof
+        if: needs.plan.outputs.reuse_run != ''
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIOR: ${{ inputs.reuse_all_in_one }}
+          TARGET: ${{ needs.plan.outputs.tests_commit }}
+          PHASE: ${{ inputs.phase }}
+          RUNS: ${{ inputs.runs }}
+          REQUESTED_GROUPS: ${{ inputs.groups }}
+        run: |
+          set -euo pipefail
+          python3 inventory/gen/split_fixture_evidence.py authorize --prior "$PRIOR" --target "$TARGET" \
+            --phase "$PHASE" --runs "$RUNS" --groups "$REQUESTED_GROUPS" > "$RUNNER_TEMP/split-fixture-evidence.json"
+      - uses: actions/checkout@v7
+        if: needs.plan.outputs.reuse_run != ''
+        timeout-minutes: 5
+        with:
+          ref: ${{ needs.plan.outputs.tests_commit }}
+          fetch-depth: 0
+          path: gate-tests
+      - name: Download the original official all-in-one pair
+        if: needs.plan.outputs.reuse_run != ''
+        timeout-minutes: 10
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: p5-gate-${{ needs.plan.outputs.reuse_run }}-${{ needs.plan.outputs.reuse_attempt }}-all-in-one
+          path: runs/all-in-one/
+          run-id: ${{ needs.plan.outputs.reuse_run }}
+          github-token: ${{ github.token }}
+      - name: Download this official split attempt
+        if: needs.plan.outputs.reuse_run != ''
+        timeout-minutes: 10
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: p5-gate-${{ github.run_id }}-${{ github.run_attempt }}-split
+          path: runs/split/
+          run-id: ${{ github.run_id }}
+          github-token: ${{ github.token }}
       - name: Download the runs of every attempt
+        if: needs.plan.outputs.reuse_run == ''
         timeout-minutes: 10
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -311,6 +409,9 @@ jobs:
       - name: Merge the verdicts
         id: merge
         timeout-minutes: 15
+        env:
+          REUSE_TARGET: ${{ needs.plan.outputs.tests_commit }}
+          TOPOLOGY_RESULT: ${{ needs.topology.result }}
         run: |
           set -euo pipefail
           mkdir -p report
@@ -333,7 +434,15 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
             exit "$rc"
           fi
-          scripts/gate.sh merge report/gate.json "${inputs[@]}" || rc=$?
+          if [[ -n "$REUSE_TARGET" ]]; then
+            test "$TOPOLOGY_RESULT" = success || { echo "::error::the fresh split job did not succeed"; exit 1; }
+            test "$(git -C gate-tests rev-parse HEAD)" = "$REUSE_TARGET"
+            npm ci --prefix acceptance/gate --no-audit --no-fund --silent
+            node acceptance/gate/verdict.mjs merge --root gate-tests --list gate-tests/acceptance/gate/p5.yaml \
+              --split-fixture-reuse "$RUNNER_TEMP/split-fixture-evidence.json" --out report/gate.json "${inputs[@]}" || rc=$?
+          else
+            scripts/gate.sh merge report/gate.json "${inputs[@]}" || rc=$?
+          fi
           {
             echo "## Phase $KN_GATE_PHASE gate"
             echo

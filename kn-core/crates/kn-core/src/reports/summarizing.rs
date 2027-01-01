@@ -3,7 +3,7 @@
 //! and `core_reporting::summary` puts the figures in or refuses the text. No transaction is open
 //! while the model is asked.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use core_api::error::ApiError;
@@ -11,7 +11,7 @@ use core_flows::errors::{FlowError, TIMEOUT};
 use core_reporting::summary::{Told, read, variables};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
-use kn_db::TenantTx;
+use kn_db::{NodeBinding, TenantScope, TenantTx};
 use kn_jobs::{GiveUp, Handler, Job, Outcome};
 use serde_json::{Value, json};
 use tracing::Instrument as _;
@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use super::Records;
 use super::ai::{self, Ai, Client, Kind, Reason};
-use super::summaries::{Basis, Content, sealed, unsealed};
+use super::summaries::{Basis, Content, Noted, sealed, unsealed};
 use crate::form_documents::seal::Sealer;
 use crate::llm::calls::Identity as Who;
 use crate::llm::client::{self, Judge, Purpose, Verdict};
@@ -30,6 +30,7 @@ pub(crate) const KIND: &str = "core.report.summary";
 pub(super) const PROMPT: (&str, i64) = ("core-report-summary", 1);
 /// A text that was refused is tried once more (R35).
 const ATTEMPTS: u64 = 2;
+static NO_PARAMETERS: LazyLock<Value> = LazyLock::new(|| json!({}));
 /// The error of a summary that is gone.
 const GONE: &str = "Report.Gone";
 
@@ -77,9 +78,10 @@ async fn fail(tx: &mut TenantTx<'_>, id: Uuid) -> Result<(), sqlx::Error> {
 
 /// Reads an answer against the facts.
 struct Reader<'a> {
-    handler: &'a SummaryHandler,
-    job: &'a Job,
-    id: Uuid,
+    records: &'a Records,
+    tenant: kn_db::TenantId,
+    /// The summary whose row must still be there; `None` for one without a row.
+    row: Option<(&'a SummaryHandler, &'a Job, Uuid)>,
     basis: &'a Basis,
     ends: tokio::time::Instant,
     parts: Option<Vec<Value>>,
@@ -91,8 +93,11 @@ impl Judge for Reader<'_> {
             if tokio::time::Instant::now() >= self.ends {
                 return Err(FlowError::new(TIMEOUT, "the summary passed its time"));
             }
-            ai::still_on(&self.handler.records, self.job.tenant.id(), Kind::Summary).await?;
-            match self.handler.kept(self.job, self.id).await {
+            ai::still_on(self.records, self.tenant, Kind::Summary).await?;
+            let Some((handler, job, id)) = self.row else {
+                return Ok(());
+            };
+            match handler.kept(job, id).await {
                 Ok(true) => Ok(()),
                 Ok(false) => Err(FlowError::new(GONE, "the summary is gone")),
                 Err(error) => Err(client::unread(&error)),
@@ -204,41 +209,22 @@ impl SummaryHandler {
         let spent = Duration::from_millis(content.spent);
         let ends = tokio::time::Instant::now() + settings.seconds.saturating_sub(spent);
         let basis = &content.basis;
-        let told = Told {
-            title: &basis.title,
-            report: &basis.report_instructions,
-            workspace: &basis.instructions,
-            language: &basis.language,
-            today: &content.today,
-        };
-        let variables = variables(told, &basis.gathered.facts);
+        let variables = told(basis, &content.today);
         let mut reader = Reader {
-            handler: self,
-            job,
-            id: claimed.id,
+            records: &self.records,
+            tenant: job.tenant.id(),
+            row: Some((self, job, claimed.id)),
             basis,
             ends,
             parts: None,
         };
-        let asked = client::Ask {
-            purpose: Purpose::ReportSummary,
+        let writer = Writer {
             tenant: &job.tenant,
             binding: job.binding(),
-            who: Who {
-                run: None,
-                flow: None,
-                actor: Some(claimed.user_id),
-                call_id: claimed.id,
-            },
-            prompt: (PROMPT.0, Some(PROMPT.1)),
-            model: Some(&basis.model),
-            variables: &variables,
-            parameters: &json!({}),
-            tree: None,
-            review: false,
-            attempts: Some(settings.attempts.min(ATTEMPTS)),
-            deadline: ends,
+            user: claimed.user_id,
+            id: claimed.id,
         };
+        let asked = ask(&writer, &settings, basis, &variables, ends);
         let answer = self.client.complete(&asked, &mut reader).await;
         let parts = reader.parts.take();
         Ok(match (answer, parts) {
@@ -258,6 +244,94 @@ impl SummaryHandler {
             },
         })
     }
+}
+
+/// For whom a summary is written, and its id.
+pub(super) struct Writer<'a> {
+    pub(super) tenant: &'a TenantScope,
+    pub(super) binding: NodeBinding,
+    pub(super) user: Uuid,
+    pub(super) id: Uuid,
+}
+
+/// What the prompt is told.
+fn told(basis: &Basis, today: &str) -> Value {
+    let told = Told {
+        title: &basis.title,
+        report: &basis.report_instructions,
+        workspace: &basis.instructions,
+        language: &basis.language,
+        today,
+    };
+    variables(told, &basis.gathered.facts)
+}
+
+fn ask<'a>(
+    writer: &Writer<'a>,
+    settings: &Ai,
+    basis: &'a Basis,
+    variables: &'a Value,
+    deadline: tokio::time::Instant,
+) -> client::Ask<'a> {
+    client::Ask {
+        purpose: Purpose::ReportSummary,
+        tenant: writer.tenant,
+        binding: writer.binding,
+        who: Who {
+            run: None,
+            flow: None,
+            actor: Some(writer.user),
+            call_id: writer.id,
+        },
+        prompt: (PROMPT.0, Some(PROMPT.1)),
+        model: Some(&basis.model),
+        variables,
+        parameters: &NO_PARAMETERS,
+        tree: None,
+        review: false,
+        attempts: Some(settings.attempts.min(ATTEMPTS)),
+        deadline,
+    }
+}
+
+/// The words for one message, which are kept with it and nowhere else (kn-dev spec p11/06 R17);
+/// `None` when there are none by `ends`.
+pub(super) async fn words(
+    records: &Records,
+    client: &Client,
+    writer: &Writer<'_>,
+    settings: &Ai,
+    noted: Noted,
+    ends: tokio::time::Instant,
+) -> Option<Value> {
+    let (basis, today) = noted.told();
+    let variables = told(&basis, &today);
+    let mut reader = Reader {
+        records,
+        tenant: writer.tenant.id(),
+        row: None,
+        basis: &basis,
+        ends,
+        parts: None,
+    };
+    let started = Instant::now();
+    let asked = ask(writer, settings, &basis, &variables, ends);
+    let answer = client.complete(&asked, &mut reader).await;
+    let parts = reader.parts.take();
+    let outcome = match (&answer, &parts) {
+        (Ok(client::Outcome::Done(_)), Some(_)) => "completed",
+        (Ok(client::Outcome::Done(_)), None) => Reason::NotUnderstood.code(),
+        (Ok(client::Outcome::Deferred(_)), _) => Reason::LimitReached.code(),
+        (Err(error), _) => Reason::of(error).code(),
+    };
+    ai::ended(Kind::Summary, outcome, started);
+    let parts = parts.filter(|_| matches!(answer, Ok(client::Outcome::Done(_))))?;
+    Some(json!({
+        "status": "completed",
+        "parts": parts,
+        "language": basis.language,
+        "partial": basis.gathered.partial,
+    }))
 }
 
 fn failed(error: ApiError) -> BoxError {

@@ -5,7 +5,7 @@ use std::io::Cursor;
 use calamine::{Data, Reader as _, Xlsx};
 
 use super::*;
-use crate::samples::{invoices, messages, sales};
+use crate::samples::{PERIODS, invoices, messages, periods, sales};
 
 fn result(datasets: Vec<Value>) -> Value {
     json!({"ranAt": "2026-03-31T12:00:00Z", "timeZone": "Europe/Berlin", "parameters": {}, "datasets": datasets})
@@ -261,6 +261,22 @@ fn groups_without_a_name_other_and_months() {
     assert_eq!(rows[1][1..], [words("None"), Data::Float(1.0)]);
     assert_eq!(rows[2][1..], [words("Other"), Data::Empty]);
     assert_eq!(rows[3], [words("Total"), Data::Empty, Data::Float(3.0)]);
+}
+
+/// R11: a month of a date is a date Excel shows as one; any other period is its words.
+#[test]
+fn a_period_reads_as_on_the_page() {
+    for (unit, starts, english, _) in PERIODS {
+        let mut book = read(vec![periods(unit, starts)]);
+        let rows = sheet(&mut book, unit);
+        for (row, word) in rows[1..].iter().zip(english) {
+            if unit == "month" && !starts[0].contains('T') {
+                assert!(matches!(&row[0], Data::DateTime(_)), "{row:?}");
+            } else {
+                assert_eq!(row[0], words(word), "{unit}");
+            }
+        }
+    }
 }
 
 #[test]

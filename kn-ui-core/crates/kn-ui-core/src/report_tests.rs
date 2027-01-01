@@ -56,6 +56,62 @@ fn block_form_of_a_list_a_withheld_key_and_money() {
     });
 }
 
+/// Kn-dev spec p11/02 R41: a period reads by its unit, in the reader's words. Its key has the date
+/// of the zone the run cut it in, whatever zone the page has.
+#[test]
+fn a_period_reads_by_its_unit() {
+    harness::with_env(|env| {
+        let label = |kind: &str, unit: &str, value: &str| {
+            let column = json!({"key": "p", "label": "P", "type": kind, "bucket": unit});
+            super::key_label(&column, &json!({"value": value}), env)
+        };
+        for (unit, day, text) in [
+            ("day", "2026-01-05", "⟦date:2026-01-05⟧"),
+            ("week", "2026-01-05", "⟦date:2026-01-05⟧"),
+            ("month", "2026-01-01", "⟦date:2026-01-01|style=monthYear⟧"),
+            ("quarter", "2026-04-01", "⟦date:2026-04-01|style=monthYear⟧"),
+            ("year", "2026-01-01", "⟦date:2026-01-01|style=year⟧"),
+        ] {
+            assert_eq!(label("date", unit, day), text, "{unit}");
+            // Midnight in Auckland and in Denver is another day in Berlin, where the page is.
+            for offset in ["+13:00", "-07:00"] {
+                let start = format!("{day}T00:00:00{offset}");
+                assert_eq!(label("datetime", unit, &start), text, "{unit} {start}");
+            }
+        }
+        assert_eq!(
+            label("datetime", "hour", "2026-01-05T10:00:00+01:00"),
+            "⟦datetime:2026-01-05T09:00:00Z|timeZone=Europe/Berlin⟧"
+        );
+        // A range of numbers has the server's words, and a date no unit cut is a date.
+        let ranges =
+            json!({"key": "p", "label": "P", "type": "number", "bucket": {"edges": ["10"]}});
+        let range = json!({"value": null, "to": "10", "label": "< 10"});
+        assert_eq!(super::key_label(&ranges, &range, env), "< 10");
+        let day = json!({"key": "p", "label": "P", "type": "date"});
+        assert_eq!(
+            super::key_label(&day, &json!({"value": "2026-01-05"}), env),
+            "⟦date:2026-01-05⟧"
+        );
+    });
+}
+
+/// A chart's groups and a cross table's read as the block form says them.
+#[test]
+fn a_month_in_the_block_form() {
+    harness::with_env(|env| {
+        let mut table = harness::dataset();
+        table["rowKeys"][0] =
+            json!({"key": "month", "label": "Month", "type": "date", "bucket": "month"});
+        table["rows"][0]["keys"][0] = json!({"value": "2026-01-01"});
+        let form = super::block_form(&table, env);
+        assert_eq!(
+            form["rows"][0]["month"],
+            json!({"value": "2026-01-01", "label": "⟦date:2026-01-01|style=monthYear⟧"})
+        );
+    });
+}
+
 fn param(value: Value) -> Param {
     Param::of(&value, 0, "p", &Default::default()).expect("a parameter")
 }

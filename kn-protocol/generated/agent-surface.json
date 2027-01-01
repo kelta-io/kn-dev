@@ -2878,6 +2878,26 @@
     {
       "area": "core/reports",
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/report-schedule-registrations",
+      "operationId": "listReportScheduleRegistrations",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/06 R24: MANAGE_REPORTS is not delegation-grantable."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/admin/report-schedule-registrations/{id}",
+      "operationId": "stopReportSchedule",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/06 R24: MANAGE_REPORTS is not delegation-grantable."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/report-checks",
       "operationId": "checkReport",
@@ -2887,6 +2907,16 @@
       "gate": {
         "system": "CREATE_REPORTS"
       }
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-deliveries",
+      "operationId": "listReportDeliveries",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/06 R1, R13: a schedule says whom its owner sends what, so only the owner themself reads it."
     },
     {
       "area": "core/reports",
@@ -3085,6 +3115,100 @@
     {
       "area": "core/reports",
       "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-schedule-previews",
+      "operationId": "previewReportSchedule",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/06 R27: it fills the schedule form; an assistant drafts a schedule as a plan."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-schedule-runs",
+      "operationId": "listReportScheduleRuns",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/06 R1, R13: a schedule says whom its owner sends what, so only the owner themself reads it."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-schedule-runs",
+      "operationId": "runReportSchedule",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/06 R28, R31: it sends mail at once, so only the person themself asks for it."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-schedule-runs/{id}",
+      "operationId": "getReportScheduleRun",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/06 R1, R13: a schedule says whom its owner sends what, so only the owner themself reads it."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-schedules",
+      "operationId": "listReportSchedules",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/06 R1, R13: a schedule says whom its owner sends what, so only the owner themself reads it."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-schedules",
+      "operationId": "createReportSchedule",
+      "expose": "tool",
+      "tier": "plan",
+      "detail": "Drafts sending you or others a report on a schedule; you approve it in Kelta.",
+      "gate": "none",
+      "toolset": "reports"
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-schedules/{id}",
+      "operationId": "getReportSchedule",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/06 R1, R13: a schedule says whom its owner sends what, so only the owner themself reads it."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/report-schedules/{id}",
+      "operationId": "changeReportSchedule",
+      "expose": "tool",
+      "tier": "plan",
+      "detail": "Drafts a change of one of your report schedules; you approve it in Kelta. In no toolset, so no tool of its own.",
+      "gate": "none"
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/report-schedules/{id}",
+      "operationId": "deleteReportSchedule",
+      "expose": "tool",
+      "tier": "plan",
+      "detail": "Drafts the removal of one of your report schedules; you approve it in Kelta. In no toolset, so no tool of its own.",
+      "gate": "none"
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/report-shares",
       "operationId": "listReportShares",
@@ -3128,6 +3252,26 @@
       "gate": {
         "system": "CREATE_REPORTS"
       }
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-subscriptions",
+      "operationId": "listReportSubscriptions",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/06 R30: it is the person's own list of what reaches them, and a page of Kelta shows it."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/report-subscriptions/{id}",
+      "operationId": "changeReportSubscription",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/06 R19: only the person themself stops a report that comes to them, or lets it come again."
     },
     {
       "area": "core/reports",

@@ -74,7 +74,7 @@
     {
       "key": "reports",
       "displayName": "Reports",
-      "description": "Files of reports a person asked for",
+      "description": "Reports sent to a person on a schedule, files of reports they asked for, and problems with their schedules",
       "mandatory": false,
       "defaults": {
         "email": true,

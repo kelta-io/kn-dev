@@ -118,7 +118,13 @@ fn length(part: &Value) -> usize {
         return text(words);
     }
     match part.get("keys").and_then(Value::as_array) {
-        Some(keys) => keys.iter().map(|key| text(&key["key"]["label"]) + 2).sum(),
+        Some(keys) => keys
+            .iter()
+            .map(|part| {
+                let key = &part["key"];
+                text(key.get("label").unwrap_or(&key["value"])) + 2
+            })
+            .sum(),
         None => text(&part["value"]),
     }
 }
