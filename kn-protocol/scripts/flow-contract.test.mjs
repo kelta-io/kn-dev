@@ -698,3 +698,37 @@ test('an event run gets wire ids, by the annotations of its input schema (kn-dev
   assert.equal(input.details.app, id, 'only an annotated member is an id')
   assert.equal(input.user, null)
 })
+
+test('script.run takes a source and any input (kn-dev spec p8/42 R1, R6)', () => {
+  const schema = read('schemas/flows/tools/script.run.v1.schema.json')
+  for (const part of ['input', 'output']) {
+    assert.ok(checkSubset(schema.$defs[part]), `${part}: ${JSON.stringify(checkSubset.errors)}`)
+  }
+  const input = ajv.compile(schema.$defs.input)
+  const source = 'export default function (state) { return state }'
+  for (const value of [null, 0, '', [], {}]) assert.ok(input({ source, input: value }), JSON.stringify(value))
+  assert.ok(!input({ source }), 'the input is always named: a script sees what the flow says')
+  assert.ok(!input({ source: '', input: {} }), 'an empty script is refused')
+  assert.ok(!input({ input: {} }), 'the source is required')
+  assert.ok(!input({ source, input: {}, timeoutSeconds: 5 }), 'nothing else')
+  const output = ajv.compile(schema.$defs.output)
+  for (const value of [null, 1, 'x', [1], { a: 1 }]) assert.ok(output(value), JSON.stringify(value))
+})
+
+test('a script evaluation answers an output, an error or neither (kn-dev spec p8/42 R21, R22)', () => {
+  const schema = read('schemas/core/flow-script-evaluation.v1.schema.json')
+  const request = ajv.compile({ ...schema, $id: undefined, $defs: undefined })
+  const ask = (attributes) => request({ data: { type: 'flow-script-evaluations', attributes } })
+  assert.ok(ask({ source: 'x' }), 'a check only')
+  assert.ok(ask({ source: 'x', input: null }), 'null is an input')
+  assert.ok(!ask({ input: {} }), 'the source is required')
+  const attributes = ajv.compile(schema.$defs.response.properties.data.properties.attributes)
+  const usage = { fuel: 1, memoryBytes: 1, durationMs: 1 }
+  assert.ok(attributes({ status: 'VALID' }))
+  assert.ok(attributes({ status: 'SUCCEEDED', output: null, logs: [], usage }))
+  assert.ok(attributes({ status: 'FAILED', error: { name: 'Script.Invalid', cause: 'x', line: 1, column: 2 } }))
+  assert.ok(!attributes({ status: 'SUCCEEDED', logs: [], usage }), 'a success has its output')
+  assert.ok(!attributes({ status: 'FAILED' }), 'a failure says why')
+  assert.ok(!attributes({ status: 'VALID', output: 1 }), 'a check runs nothing')
+  assert.ok(!attributes({ status: 'FAILED', output: 1, error: { name: 'Script.Failed', cause: 'x' } }))
+})

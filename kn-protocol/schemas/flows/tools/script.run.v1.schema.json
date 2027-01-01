@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/tools/script.run.v1.schema.json",
+  "title": "script.run v1",
+  "description": "The core flow tool `script.run` (kn-dev spec p8/42): runs the JavaScript written in the step, in kn-core's sandbox, on the step's `input` and answers what it returns. It reads no record, calls no network and sees no secret. `$defs/input` is its catalog entry's `inputSchema`, `$defs/output` its `outputSchema`.",
+  "$defs": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "input"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Script",
+          "description": "One JavaScript module with a default export: a function, or an async function, of one argument, the step's `input`. At most `wasm.script.max-source-bytes`. It is always written in the flow: `source.$` is refused, so code never comes from run data."
+        },
+        "input": {
+          "title": "Input",
+          "description": "The function's argument: any JSON value. `\"input.$\": \"$\"` hands it the whole run state, `{input, trigger, run}`."
+        }
+      }
+    },
+    "output": {
+      "description": "What the function returned, as JSON.stringify writes it; `null` when it returned nothing."
+    }
+  }
+}
