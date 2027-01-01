@@ -223,7 +223,6 @@ tables, defined fields, the LLM step, connectors, analytics extraction, key mana
 
 | Feature | Why | Lines (estimate) | What stays |
 |---|---|---|---|
-| **JavaScript extensions**: the JS engine, its two committed binaries, the `extension` package | Still used by nothing in the tree. The planned tenant has decided that all its modules are Rust. One condition, below | about 3,500, plus tests and a nested lock file | Rust/WASM hooks and validators, and the sandbox, which also runs the PDF renderer |
 | **Calculation runs** (p10/06) | The one module that would use them keeps its own runs. Reporting does not use them | about 6,000 | Flows, jobs, the module protocol |
 | **Data snapshots** (p10/07), together with calculation runs | Besides runs, only an optional link on a generated document uses them. Reporting does not | about 3,700 | Record history, seal rules |
 
@@ -232,9 +231,15 @@ tables, defined fields, the LLM step, connectors, analytics extraction, key mana
 - That module's needs list still asks the platform for a "deterministic run primitive". **Decide before its run phase is built:**
   either it adopts p10/06, or p10/06 goes. Removing it also removes defect D3, so do not fix D3 first.
 - The reporting spec names snapshots as a possible later source for "as of month end" reports. If you want that, keep snapshots.
-- **JavaScript condition.** The inventory still has a `later` row for script steps in flows, with recorded use in today's
-  Kelta. Decide how those steps are ported before deleting the engine. As flows and formulas: delete it. As scripts: it is what
-  would run them.
+
+**JavaScript extensions stay** (Craig, 2027-01-01): they are to be the simple way to add logic without writing a module.
+Earlier drafts of this plan recommended removing them. What follows from keeping them:
+
+- **Today a JavaScript extension reaches a tenant only inside a module.** It is a capability in a module's manifest, installed
+  with the module (p4/11). Nothing in the tree uses one.
+- **The part that works without a module is not built.** Tenant scripts were planned on this runtime from Phase 3 (p3, Q2):
+  a script step in a flow, and a script on a record's save. The flow engine knows the `script` step kind and refuses to run it.
+- So the engine earns its place once that slice is built. Its four inventory rows stay on the list (7.3), and Q6 asks when.
 
 ### 7.2 Two features, one job: keep one
 
@@ -249,15 +254,15 @@ tables, defined fields, the LLM step, connectors, analytics extraction, key mana
   to every tenant-isolation rule.
 - **Five inventory rows another feature already covers:** `core.query.openapi`, `core.identity-data.anonymization`,
   `dataops.csv-import`, `core.metadata.schema-history`, `core.authz.delegated-admin`.
-- **Twenty `later` rows with no recorded use, or that only served today's Kelta:** `core.scripts.scripts`,
-  `core.scripts.script-triggers`, `core.scripts.record-scripts`, `core.authz.custom-rules` (goes with Q2),
+- **Seventeen `later` rows with no recorded use, or that only served today's Kelta:** `core.authz.custom-rules` (goes with Q2),
   `core.tenancy.config-health`, `core.tenancy.bootstrap-token`, `environments.promotions`, `environments.snapshots-diff`,
   `external-data.materialize`, `mcp.admin-api-spec-tools`, `dataops.dedup-merge`, `files.image-transforms`,
   `files.media-fields`, `identity.saml-slo`, `identity.sms-otp`, `campaigns.tracking`, `alerting.alert-latency`,
   `alerting.synthetic-events`, `observability.user-activity`, `observability.legacy-redirects`.
 
-The first version listed `core.scripts.invoke-script-action` here. That was wrong: it has recorded use, so it stays (7.1).
-All 25 rows are unchanged on `main`. This deletes almost no code. It stops 25 features from being built by default.
+Earlier versions also listed the four `core.scripts.*` rows here. They stay: they are what lets a tenant add logic without a
+module (7.1), and one of them, the script step in flows, has recorded use.
+All 22 rows are unchanged on `main`. This deletes almost no code. It stops 22 features from being built by default.
 
 ### 7.4 Worth a question, not a recommendation
 
@@ -281,11 +286,11 @@ record browser (about 100 lines over the normal list).
 | Q3 | Replace the rate-limit ledger (11 tables, a Postgres C extension, a clock-recovery design) with one row per key? | **Yes.** Limits still work. Exactness across clock jumps goes, and a retried request may count twice. Reverses your 6 Nov decision. Check daily guest budgets first |
 | Q4 | Allow version-keyed caches (S6, amends rule 3)? | **Yes, after stage 3** |
 | Q5 | Fold observability, files, MCP and notify into core's process? | **Pilot observability only**, then decide. Edge stays separate. Identity is a separate question |
-| Q6 | Drop the JavaScript engine? | **Yes, once the script steps are decided** (7.1). Rust/WASM hooks: keep for now |
+| Q6 | JavaScript extensions stay (decided 1 January). When is the tenant scripts slice built, so that one can be added without a module? | **Write one spec for it now and schedule it with the next phase.** Until then the engine is kept and no tenant can use it without a module. Let that spec decide which of the four script rows it covers |
 | Q7 | Squash the 247 migrations and delete one-off repair steps? | **Yes, once, just before the first tenant moves.** Staging and dev databases must be reset |
 | Q8 | Should a node purge and an expired signup also redact audit rows, write a tombstone and delete stored report data (D1)? | **Yes to all three** |
 | Q9 | Calculation runs: does the out-of-tree module adopt them, or do they go, with data snapshots? | **Remove both**, unless that module will adopt them or you want "as of" reports. Decide before its run phase starts |
-| Q10 | Take the tenant database and the 25 rows off the list (7.3)? | **Yes** |
+| Q10 | Take the tenant database and the 22 rows off the list (7.3)? | **Yes** |
 | Q11 | Will a tenant or your own team use the Apple app in the next six months? | If yes, keep it. If not, **pause it**: keep the code, stop requiring each screen change to reach it |
 | Q12 | Build F1 and F2 before the next large feature, or after it? | **Before.** They are what make the next feature cheaper, and each later feature adds tables and screens to convert |
 | Q13 | Move built reporting code onto the generic routes (F4), or only new code? | **Only new code**, and reporting when it is open anyway. It is a security path and the gain is modest |
