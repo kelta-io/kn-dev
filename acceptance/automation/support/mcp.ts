@@ -52,12 +52,16 @@ function sseData(text: string): Record<string, unknown> | null {
 
 let nextId = 1;
 
+/** kn-mcp's two addresses (spec p8/41 R15): everyday work, or the workspace's setup. */
+export type McpAddress = 'user' | 'admin';
+
 /** One JSON-RPC request to the client's kn-mcp endpoint; asserts nothing. */
 export async function mcp(
   request: APIRequestContext,
   client: Client,
   method: string,
   params?: Record<string, unknown>,
+  address: McpAddress = 'user',
 ): Promise<McpAnswer> {
   const body: Record<string, unknown> = { jsonrpc: '2.0', id: nextId++, method };
   if (params !== undefined) body.params = params;
@@ -67,7 +71,7 @@ export async function mcp(
     'MCP-Protocol-Version': MCP_PROTOCOL,
   };
   if (client.token !== null) headers.Authorization = `Bearer ${registerSecret(client.token)}`;
-  const response = await request.fetch(`${client.base}/modules/${MCP_MODULE}`, {
+  const response = await request.fetch(`${client.base}/modules/${MCP_MODULE}${address === 'admin' ? '/admin' : ''}`, {
     method: 'POST',
     headers,
     data: Buffer.from(JSON.stringify(body), 'utf8'),
@@ -129,8 +133,9 @@ export async function callTool(
   client: Client,
   name: string,
   args: Record<string, unknown>,
+  address: McpAddress = 'user',
 ): Promise<ToolResult> {
-  const result = resultOf(await mcp(request, client, 'tools/call', { name, arguments: args }), `tools/call ${name}`);
+  const result = resultOf(await mcp(request, client, 'tools/call', { name, arguments: args }, address), `tools/call ${name}`);
   return {
     isError: result.isError === true,
     structuredContent: isRecord(result.structuredContent) ? result.structuredContent : {},

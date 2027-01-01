@@ -133,6 +133,7 @@ deliveries (`support/webhooks.ts`) and post them to `<API_BASE_URL>/hooks/<flow>
 | `tests/approvals.spec.ts` | Playwright `request` spec | spec p3/11 §6 |
 | `tests/approvals-ui.spec.ts` | Playwright `request` and browser spec | spec p3/12 §6 |
 | `tests/flow-designer.spec.ts` | Playwright browser spec (with `request` fixtures) | spec p3/13 §6 |
+| `tests/script-step.spec.ts` | Playwright `request` and browser spec | spec p8/42 §6 (`forSlice('p8/42')`): the JavaScript step, its trial and its editor; one case needs `MEMBER_TOKEN`, one skips unless kn-mcp is installed in tenant A, two need `UI_*`; written 2027-01-01, not yet run |
 | `tests/webhooks.spec.ts` | Playwright `request` spec | spec p3/14 §6 |
 | `tests/git-connector.spec.ts` | Playwright `request` spec | spec p3/15 §6 |
 | `tests/member-flow-launch.spec.ts` | Playwright `request` spec | spec p8/19 §6; makes its own profiles, users and PATs, so needs no `MEMBER_TOKEN`; its two kn-mcp cases skip unless kn-mcp is installed in tenant A (`../gate/fixtures.sh` from Phase 5) |
@@ -169,6 +170,7 @@ reads this table as `kn-dev:acceptance/automation/<test>`.
 | `tests/approvals.spec.ts` | `core.approvals.processes`, `core.approvals.runtime` |
 | `tests/approvals-ui.spec.ts` | `core.approvals.inbox` |
 | `tests/flow-designer.spec.ts` | `core.flows.designer` |
+| `tests/script-step.spec.ts` | `core.scripts.invoke-script-action` |
 | `tests/webhooks.spec.ts` | `core.flows.webhook-triggers` |
 | `tests/git-connector.spec.ts` | — |
 | `tests/api-operations.spec.ts` | `external-data.call-api` |
