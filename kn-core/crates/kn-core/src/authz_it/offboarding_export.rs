@@ -542,6 +542,7 @@ async fn tenant_cap_fails_the_export(pool: PgPoolOptions, connect: PgConnectOpti
 #[sqlx::test(migrations = false)]
 async fn an_unconfirmed_export_is_cancelled(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
+    h.off_the_clock(&["org-node-export-expiry"]).await;
     let tree = Tree::new(&h).await;
     let stale = h.offboard(tree.north).await;
     assert_eq!(h.exported(stale).await.0, "EXPORTED");
@@ -581,6 +582,7 @@ async fn an_unconfirmed_export_is_cancelled(pool: PgPoolOptions, connect: PgConn
 #[sqlx::test(migrations = false)]
 async fn expiry_job_erases_without_dry_run(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
+    h.off_the_clock(&["org-node-export-expiry"]).await;
     let tree = Tree::new(&h).await;
     let id = h.offboard(tree.north).await;
     assert_eq!(h.exported(id).await.0, "EXPORTED");

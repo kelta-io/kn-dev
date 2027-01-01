@@ -4,6 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { entry, RECORD, recordPage } from '../testing/entries.tsx';
 import { jsonResponse } from '../testing/fakeServer.ts';
+// The component loads these as lazy chunks: loaded here, a query's wait never spends its time on them.
+import '../RichTextEditor.tsx';
+import '../timeline/ActivityTimeline.tsx';
 
 const posts = (requests: readonly { method: string; path: string; body?: unknown }[]) =>
   requests.filter((request) => request.method === 'POST' && request.path === '/api/record-entries');

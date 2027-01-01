@@ -259,6 +259,7 @@ async fn a_result_dies_with_its_access(pool: PgPoolOptions, connect: PgConnectOp
 #[sqlx::test(migrations = false)]
 async fn retention_deletes_old_runs(pool: PgPoolOptions, connect: PgConnectOptions) {
     let w = World::new(pool, connect).await;
+    w.h.off_the_clock(&["reports-retention"]).await;
     let t = &w.h.b;
     let mine = crate::testing::parse_any(&w.create(w.owner, None, "mine").await).unwrap();
     let mut admin = w.h.tdb.admin().await;

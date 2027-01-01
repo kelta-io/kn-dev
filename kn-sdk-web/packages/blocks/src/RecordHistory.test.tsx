@@ -7,6 +7,8 @@ import { type FakeRequest, jsonResponse } from './testing/fakeServer.ts';
 import { field, id, TASK_RECORDS, TASKS } from './testing/fixtures.ts';
 import { ROUTES, sampleServer } from './testing/harness.tsx';
 import { renderBlock } from './testing/render.tsx';
+// The component loads this as a lazy chunk: loaded here, a query's wait never spends its time on it.
+import './RecordActivity.tsx';
 
 const TRACKED = { ...TASKS, trackHistory: true };
 const RECORD = id(1);

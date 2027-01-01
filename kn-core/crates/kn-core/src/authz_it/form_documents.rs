@@ -814,6 +814,7 @@ async fn retention_skips_kept(pool: PgPoolOptions, connect: PgConnectOptions) {
         ("documents.retention.dry-run", "false"),
     ];
     let f = Fixture::new(pool, connect, &settings).await;
+    f.h.off_the_clock(&["documents-retention"]).await;
     let template_id = f.template(template(json!({"keepDays": 30}))).await;
     let (_, document) = f.signed().await;
     let h = &f.h;
@@ -930,6 +931,7 @@ async fn draft_retention(pool: PgPoolOptions, connect: PgConnectOptions) {
         ("documents.retention.dry-run", "false"),
     ];
     let f = Fixture::new(pool, connect, &settings).await;
+    f.h.off_the_clock(&["documents-retention"]).await;
     f.template(template(json!({}))).await;
     f.signed().await;
     let untouched = f.started().await;
@@ -976,6 +978,7 @@ async fn rates_are_spent(pool: PgPoolOptions, connect: PgConnectOptions) {
 #[sqlx::test(migrations = false)]
 async fn erasure_keeps_what_must_be_kept(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect, &[]).await;
+    f.h.off_the_clock(&["erasure-plan", "erasure-execute"]).await;
     f.template(template(json!({"keepDays": 30}))).await;
     f.signed().await;
     let open = f.started().await;

@@ -426,6 +426,40 @@ impl Harness {
             .unwrap()
     }
 
+    /// Takes the seeded schedules `names` off the clock in both tenants: the next slot of each is
+    /// a day away, and none of their runs is under way. For a test that does such a job's work
+    /// itself: this process's scheduler runs the same schedules, so a slot that comes due during
+    /// the test does the work first. Call it before preparing the rows the job acts on. A run now
+    /// still works, and the schedule's config stays as seeded.
+    async fn off_the_clock(&self, names: &[&str]) {
+        let mut admin = self.tdb.admin().await;
+        for name in names {
+            // Waits for a scheduler pass that holds the row, whose run the count below then sees.
+            let moved = sqlx::query("UPDATE scheduled_job SET next_run_at = now() + interval '1 day' WHERE name = $1")
+                .bind(name)
+                .execute(&mut admin)
+                .await
+                .unwrap();
+            assert!(moved.rows_affected() > 0, "no schedule is named {name}");
+            let mut under_way = 1_i64;
+            for _ in 0..600 {
+                under_way = sqlx::query_scalar(
+                    "SELECT count(*) FROM job_run r JOIN scheduled_job s ON s.id = r.scheduled_job_id \
+                     WHERE s.name = $1 AND r.status IN ('QUEUED', 'RUNNING')",
+                )
+                .bind(name)
+                .fetch_one(&mut admin)
+                .await
+                .unwrap();
+                if under_way == 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            assert_eq!(under_way, 0, "a scheduled run of {name} never ended");
+        }
+    }
+
     async fn profile(&self, tenant: &T, name: &str) -> Uuid {
         let mut admin = self.tdb.admin().await;
         sqlx::query_scalar("SELECT id FROM profile WHERE tenant_id = $1 AND name = $2")

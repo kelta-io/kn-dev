@@ -450,6 +450,7 @@ pub(crate) async fn one_wins_a_race(pool: PgPoolOptions, connect: PgConnectOptio
 /// `unknown` (the sweep's statement, in the tenant's `TenantTx`).
 pub(crate) async fn unknown_after_reservation_seconds(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
+    h.off_the_clock(&["operation-plans-sweep"]).await;
     let id = drafted(&h).await;
     let digest = digest_of(&h, &id).await;
     let path = format!("/internal/operation-plans/{id}/reservations");
@@ -483,6 +484,7 @@ pub(crate) async fn unknown_after_reservation_seconds(pool: PgPoolOptions, conne
 /// R14: expiry runs per tenant: one tenant's sweep moves only its own lapsed plans.
 pub(crate) async fn expiry_runs_per_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
+    h.off_the_clock(&["operation-plans-sweep"]).await;
     let b = drafted(&h).await;
     let (status, body) = draft(
         &h,

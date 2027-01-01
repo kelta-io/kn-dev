@@ -279,6 +279,7 @@ async fn content_is_withheld_when_a_record_is_gone(pool: PgPoolOptions, connect:
 #[sqlx::test(migrations = false)]
 async fn retention_is_bounded_and_respects_a_hold(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
+    h.off_the_clock(&["snapshots-retention"]).await;
     let record = invoice(&h).await;
     let first = pinned(&h, "inputs", &record).await;
     let (_, second) = capture(&h, h.b.admin, "inputs", json!({"invoice": record})).await;

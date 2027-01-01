@@ -33,6 +33,8 @@ import {
 } from './testing/fixtures.ts';
 import { FakeBlocks, sampleServer } from './testing/harness.tsx';
 import { createViewRegistry, type ViewComponentProps } from './view-runtime/registry.tsx';
+// The component loads this as a lazy chunk: loaded here, a query's wait never spends its time on it.
+import './RecordActivity.tsx';
 
 const NODES: Readonly<Record<string, (props: ViewComponentProps<never>) => ReactNode>> = {
   'kn.record-detail': RecordDetailNode,

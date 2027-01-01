@@ -15,6 +15,8 @@ import { DEAL_RECORDS, DEALS, FIELD_TYPES, PEOPLE, PEOPLE_RECORDS, TASK_RECORDS,
 import { FakeBlocks, ROUTES, sampleServer } from './testing/harness.tsx';
 import { MESSAGES } from './testing/render.tsx';
 import { createViewRegistry } from './view-runtime/registry.tsx';
+// The component loads this as a lazy chunk: loaded here, a query's wait never spends its time on it.
+import './field-binder/FieldPicker.tsx';
 
 function registry() {
   const base = createViewRegistry();

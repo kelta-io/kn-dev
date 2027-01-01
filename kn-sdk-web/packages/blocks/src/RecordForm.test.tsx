@@ -24,6 +24,8 @@ import {
 } from './testing/fixtures.ts';
 import { FALLBACKS, ROUTES, sampleServer } from './testing/harness.tsx';
 import { MESSAGES, renderBlock } from './testing/render.tsx';
+// The component loads this as a lazy chunk: loaded here, a query's wait never spends its time on it.
+import './RichTextEditor.tsx';
 
 function requests(server: ReturnType<typeof sampleServer>, method: string) {
   return server.requests.filter((request) => request.method === method);

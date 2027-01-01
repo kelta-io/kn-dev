@@ -6,6 +6,8 @@ import { dealsServer } from '../testing/harness.tsx';
 import { renderBlock } from '../testing/render.tsx';
 import { FilterBuilder, FilterBuilderPanel, relativeText } from './FilterBuilder.tsx';
 import type { Condition } from './state.ts';
+// The component loads this as a lazy chunk: loaded here, a query's wait never spends its time on it.
+import '../field-binder/FieldPicker.tsx';
 
 /**
  * A parent like `RecordListViews`: with no filter in the URL it hands the builder a new `[]` on

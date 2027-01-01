@@ -4,6 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { body, entry, list, NOTES_SOURCE, recordPage, USER } from '../testing/entries.tsx';
 import { jsonResponse } from '../testing/fakeServer.ts';
+// The component loads these as lazy chunks: loaded here, a query's wait never spends its time on them.
+import '../RichTextEditor.tsx';
+import './ActivityTimeline.tsx';
 
 const NOTE = entry('n1', { entryType: 'note', body: body('Spoke to them.'), editedAt: '2026-02-02T10:00:00Z' });
 const TASK = entry(

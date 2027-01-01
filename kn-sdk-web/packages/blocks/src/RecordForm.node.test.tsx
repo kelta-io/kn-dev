@@ -30,6 +30,8 @@ import { FALLBACKS, ROUTES } from './testing/harness.tsx';
 import { MESSAGES } from './testing/render.tsx';
 import { createViewRegistry, type ViewComponentProps } from './view-runtime/registry.tsx';
 import { focusNode } from './web/focus.ts';
+// The component loads this as a lazy chunk: loaded here, a query's wait never spends its time on it.
+import './RichTextEditor.tsx';
 
 const BASE = createViewRegistry();
 const REGISTRY = new Map([

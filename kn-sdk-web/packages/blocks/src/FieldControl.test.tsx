@@ -10,6 +10,8 @@ import { AMOUNT, type ControlValue, CURRENCY, fromControlValue, toControlValue }
 import { blocksMessages } from './messages.ts';
 import { field, id, TASKS, VENUES } from './testing/fixtures.ts';
 import { renderBlock } from './testing/render.tsx';
+// The component loads this as a lazy chunk: loaded here, a query's wait never spends its time on it.
+import './RichTextEditor.tsx';
 
 const t = createTranslate({ ...uiMessages, ...blocksMessages });
 

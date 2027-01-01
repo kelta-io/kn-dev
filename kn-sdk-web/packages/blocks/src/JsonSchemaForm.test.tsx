@@ -7,6 +7,13 @@ import { type FormSchema, JsonSchemaForm, type JsonSchemaFormProps } from './Jso
 import { errorResponse, FAKE_SLUG, type FakeRequest, jsonResponse } from './testing/fakeServer.ts';
 import { sampleServer } from './testing/harness.tsx';
 import { renderBlock } from './testing/render.tsx';
+// The component loads these as lazy chunks: loaded here, a query's wait never spends its time on them.
+import './field-binder/FieldBinder.tsx';
+import './field-binder/FieldPicker.tsx';
+import './formula/FormulaEditor.tsx';
+import './icon-picker/IconPicker.tsx';
+import './schema-form/FieldMapControl.tsx';
+import './schema-form/FieldRefControls.tsx';
 
 const SCHEMA: FormSchema = {
   type: 'object',

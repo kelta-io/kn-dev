@@ -781,6 +781,10 @@ fingerprint: after you change it, or provisioning, restart the test database. A 
 before its own tests (`warm_filter` in `monorepo/affects.toml`), so no test waits for a template. Always pass `migrations = false`: without it sqlx applies `migrations/`
 itself, as the superuser.
 
+The authz harness runs the process's own job scheduler. A test that does a scheduled job's work
+itself (a run now, or the handler's `sweep`) calls `Harness::off_the_clock(&["<schedule>"])` before it
+prepares its rows; otherwise a slot that comes due during the test does the work first.
+
 `testing::nats()` and `bare_nats()` lease one JetStream account of a per-host shared NATS
 container (`kn_nats::testing::SharedNats`), emptied at the lease, and return a `NatsHost`. A test
 that stops, kills or restarts NATS, or reads its server-wide monitor, uses `private_nats()` /
