@@ -1,11 +1,12 @@
 /**
- * The first hour of a new developer (spec: kn-dev/specs/ops/dev-quickstart.md, §6): clone, one
- * command, sign in with what it printed. It runs the real command on a real stack of its own.
+ * The first hour of a new developer (spec: kn-dev/specs/ops/dev-quickstart.md, §6): clone and one
+ * command, or the website's command and no clone; then sign in with what it printed. It runs the
+ * real commands, each on a real stack of its own.
  *
  * It starts and deletes containers, so it runs only when KN_QUICKSTART=1 (README.md).
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -16,12 +17,33 @@ import { expect, test, type Page } from '@playwright/test';
 const ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
 /** What is cloned: this checkout, or a repository address. */
 const SOURCE = process.env.KN_QUICKSTART_SOURCE ?? `file://${ROOT}`;
+/** The website's command, piped to `sh` as a person's `curl … | sh` does. */
+const START = process.env.KN_START_COMMAND ?? join(ROOT, 'scripts/start.sh');
 const PROJECT = `kn-quickstart-${process.pid}`;
 
 interface Printed {
   address: string;
   username: string;
   password: string;
+}
+
+/** Writes down what the command opens, in place of a browser window. */
+function fakeOpener(folder: string): string {
+  const bin = join(folder, 'bin');
+  mkdirSync(bin);
+  for (const name of ['open', 'xdg-open', 'wslview']) {
+    writeFileSync(join(bin, name), `#!/bin/sh\necho "$1" >> '${join(folder, 'opened')}'\n`, { mode: 0o755 });
+  }
+  return bin;
+}
+
+/** What Docker still holds of a compose project: containers, then volumes. */
+function left(project: string): string {
+  const label = `label=com.docker.compose.project=${project}`;
+  return (
+    execFileSync('docker', ['ps', '-aq', '--filter', label], { encoding: 'utf8' }) +
+    execFileSync('docker', ['volume', 'ls', '-q', '--filter', label], { encoding: 'utf8' })
+  );
 }
 
 let work = '';
@@ -75,11 +97,7 @@ test.describe.serial('quick start', () => {
       chmodSync(join(clone, 'dev'), 0o755);
     }
     // The opener is the one thing replaced: it writes the address down.
-    const bin = join(work, 'bin');
-    mkdirSync(bin);
-    for (const name of ['open', 'xdg-open', 'wslview']) {
-      writeFileSync(join(bin, name), `#!/bin/sh\necho "$1" >> '${join(work, 'opened')}'\n`, { mode: 0o755 });
-    }
+    const bin = fakeOpener(work);
     env = {
       ...process.env,
       PATH: `${bin}:${process.env.PATH ?? ''}`,
@@ -136,8 +154,43 @@ test.describe.serial('quick start', () => {
   test('reset leaves no container and no volume', () => {
     const run = dev('reset', '--yes');
     expect(run.status, run.output).toBe(0);
-    const label = `label=com.docker.compose.project=${PROJECT}`;
-    expect(execFileSync('docker', ['ps', '-aq', '--filter', label], { encoding: 'utf8' })).toBe('');
-    expect(execFileSync('docker', ['volume', 'ls', '-q', '--filter', label], { encoding: 'utf8' })).toBe('');
+    expect(left(PROJECT)).toBe('');
+  });
+});
+
+test.describe('from the website', () => {
+  test.skip(process.env.KN_QUICKSTART !== '1', 'starts a whole stack: set KN_QUICKSTART=1 (README.md)');
+
+  test('one command in an empty folder, with no source code, prints a sign-in that works', async ({ page }) => {
+    const folder = mkdtempSync(join(tmpdir(), 'kn-website-'));
+    const home = join(folder, 'kelta-next');
+    const empty = join(folder, 'empty');
+    const project = `${PROJECT}-website`;
+    mkdirSync(empty);
+    const settings = {
+      ...process.env,
+      PATH: `${fakeOpener(folder)}:${process.env.PATH ?? ''}`,
+      COMPOSE_PROJECT_NAME: project,
+      KN_DEV_HOME: home,
+      KN_DEV_HTTP_PORT: await freePort(),
+      KN_DEV_POSTGRES_PORT: await freePort(),
+      KN_DEV_NATS_PORT: await freePort(),
+    };
+    const options = { cwd: empty, env: settings, encoding: 'utf8' as const, timeout: 9 * 60_000 };
+    try {
+      const run = spawnSync('sh', { ...options, input: readFileSync(START, 'utf8') });
+      expect(run.status, `${run.stdout}\n${run.stderr}`).toBe(0);
+      const signInWith = read(run.stdout);
+      expect(readFileSync(join(folder, 'opened'), 'utf8').trim()).toBe(signInWith.address);
+      await signIn(page, signInWith);
+      expect(readdirSync(empty)).toEqual([]);
+
+      const reset = spawnSync(join(home, 'dev'), ['reset', '--yes'], options);
+      expect(reset.status, `${reset.stdout}\n${reset.stderr}`).toBe(0);
+      expect(left(project)).toBe('');
+    } finally {
+      if (existsSync(join(home, 'dev'))) spawnSync(join(home, 'dev'), ['reset', '--yes'], options);
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });

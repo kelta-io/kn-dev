@@ -1,12 +1,13 @@
 # ops — One command to a signed-in Kelta Next on a new developer's computer
 
-> **Status:** ⚪ Draft (2027-01-01), for Craig's review. Not built. §5 has two questions.
+> **Status:** ⚪ Draft (2027-01-01), for Craig's review. Not built. §5 has three questions.
 > **Security slice:** it lets a known password work without a forced change on a local stack, and
 > changes `kn bootstrap`, a credential read and the shell client's redirect rule in `kn-identity/`
 > (a listed path). The PR waits for Craig's review (rule 10).
-> **Repos (directories of kn-dev):** the root (`dev`, `compose.yaml`), `compose/overlays/`, `scripts/`,
-> `kn-identity/`, `kn/tests/`, `acceptance/quickstart/`, `.github/` · **Extractor session:** the
-> session that adds this file · **Implementer session:** a different session.
+> **Repos (directories of kn-dev):** the root (`dev`, `compose.yaml`), `compose/overlays/`, `scripts/`
+> (`start.sh`), `kn-identity/`, `kn/tests/`, `acceptance/quickstart/`, `.github/`; and the website,
+> `kelta-marketing/` of `kelta-io/kelta` (C9) · **Extractor session:** the session that adds this file ·
+> **Implementer session:** a different session.
 > **Reference:** none. Today's Kelta has no such command, so there is no inventory row.
 > **Source checked:** kn-dev `main` at `5700f045f`. The steps in §1 were followed on an Apple M5 Pro with
 > Docker Desktop, from a fresh clone.
@@ -36,8 +37,15 @@ Kelta Next is ready.
   For this computer only: published version 5700f045f. Stop: ./dev stop. Start again empty: ./dev reset.
 ```
 
-**It needs** git, curl, bash and Docker with Compose v2. No account, token, Node, Rust, Python, hosts file
-edit or certificate.
+**From the website, with no source code.** The website shows one line to paste. It does the same job for a
+person who has not cloned anything:
+
+```bash
+curl -fsSL https://kelta.io/kn/start.sh | sh
+```
+
+**It needs** curl, bash and Docker with Compose v2, and git for the clone. No account, token, Node, Rust,
+Python, hosts file edit or certificate.
 
 ### 1.1 What a new developer does today
 
@@ -56,6 +64,9 @@ edit or certificate.
 **So the README's quick start cannot sign in on any computer.** Eight steps follow the Docker install, two
 of them written nowhere a new developer looks.
 
+**The website has no command that works alone.** Its Kelta Next page shows `docker compose up --build --wait`,
+which needs the clone and ends at step 5.
+
 ### 1.2 What else was measured
 
 | Question | Answer |
@@ -68,6 +79,8 @@ of them written nowhere a new developer looks.
 | When does a commit get its images? | When `main`'s CI run ends at the latest: 22 to 158 minutes in the last 15 runs, 35 in the middle |
 | Does sign-in need TLS? | No. On an `http` loopback issuer the session cookie is not `Secure`, and browsers treat `localhost` as secure |
 | Does Docker always report a port that is taken? | **No.** Beside a program on `[::1]:port` or `*:port`, Docker binds `127.0.0.1:port` with no error. `localhost` in the browser may then open the other program |
+| Can the stack start without the source code? | **Yes.** Beside the images it needs four files, 15 KB in all, and GitHub serves any file of a commit with no account |
+| Is there a released version to hand out? | **No.** No `platform/v*` tag exists. `distribution.yaml` on `main` pins one version by image digest, and a gate runs on each pin |
 
 ### 1.3 The design in short
 
@@ -81,13 +94,15 @@ of them written nowhere a new developer looks.
 | Host names and TLS | `http://localhost:<port>`, as now | Nothing to trust or edit |
 | Windows | In WSL 2, with the same script | Docker Desktop for Windows uses WSL 2 by default, and a Windows checkout breaks the repository's symlinks |
 | Sample data | None in this slice | §5, Q1 |
+| How does the website start it without the source? | `scripts/start.sh` on `main` fetches the pinned version's own `dev`, which fetches its own compose files (R19 to R24) | One command to maintain, not two. Nothing new to build or publish |
 
 ### 1.4 What was tried
 
 A throwaway prototype of `./dev` ran the tests of §6 on the published images. It stood in for C1 to C4 with a
-claim link and `scripts/stack-origin.sh`. All 16 fast checks and all 5 end-to-end cases passed: a fresh clone
-to a signed-in Home took 24 s with the images on disk. C1 to C4 themselves are not built or tried.
-The prototype is not in this PR.
+claim link and `scripts/stack-origin.sh`. All 22 fast checks and all 6 end-to-end cases passed. A fresh clone
+to a signed-in Home took 24 s with the images on disk. The website's command, in an empty folder, had a ready
+stack in 16 s, and in 5 s when run again. It ran the version pinned today, whose `dev` was the prototype's.
+C1 to C4 themselves are not built or tried. The prototype is not in this PR.
 
 ## 2. Rules
 
@@ -113,7 +128,7 @@ The prototype is not in this PR.
 | R11 | **A second run** keeps the ports, the account and the data. On a running stack it prints the sign-in and opens the browser again. After a `git pull` it starts the newer version on the same data |
 | R12 | `reset` deletes this stack's containers and volumes and nothing else. It asks for the word `yes`. With no terminal it refuses without `--yes` |
 | R13 | A service that stops shows its own last lines, and the command says where the full log is and names `reset`. No password is printed and no browser opens |
-| R14 | A linked git worktree has a stack of its own: its own compose project, ports and data. The choice of project and ports is one shared piece of `scripts/`, used by `./dev` and `scripts/dev-native.sh` |
+| R14 | A linked git worktree has a stack of its own: its own compose project, ports and data. `dev` chooses the project and the ports, and `scripts/dev-native.sh` asks it, so there is one rule and `dev` stays one file (R20) |
 
 ### C. What does not change
 
@@ -123,6 +138,17 @@ The prototype is not in this PR.
 | R16 | A published port binds to `127.0.0.1` only |
 | R17 | `kn bootstrap` with `KELTA_BOOTSTRAP_ADMIN_PASSWORD` and without C1's variable still forces a change at the first sign-in (p1/09b) |
 | R18 | The gate, test and split stacks keep first access by claim link and never set C1's variable |
+
+### D. From the website, without the source code
+
+| # | Rule |
+|---|---|
+| R19 | `scripts/start.sh` is a small POSIX `sh` script. It reads the commit and the two image digests from `distribution.yaml` on `main`, fetches `dev` **of that commit**, and runs it with the arguments it was given (`\| sh -s -- --no-open`) |
+| R20 | `dev` then fetches the stack's files of the same commit and runs the two images **by digest**. So the command, the files and the images are always one version, as R6 asks |
+| R21 | Everything goes in one folder, `~/.kelta-next` (`KN_DEV_HOME` moves it), and in Docker. Nothing is put on the `PATH`, and the folder it ran in is left alone. The stack has its own compose project, `kelta-next-local`, so it never meets a checkout's |
+| R22 | The last lines name the command that is now on disk: `~/.kelta-next/dev stop`, and `reset`. R1 to R16 hold, except R4 and R7 (the version is the pinned one), and `--build` says that it needs the source and how to get it |
+| R23 | Running the website's command again moves to the version pinned now, on the same data. `~/.kelta-next/dev` alone starts the version it has and needs no internet |
+| R24 | The work is in one function that the last line calls, so a download that stops halfway runs nothing. Each fetch is HTTPS only, follows no redirect and has a timeout. When one fails, nothing starts |
 
 ## 3. Changes to the product
 
@@ -135,6 +161,12 @@ The prototype is not in this PR.
 | C5 | **`compose.yaml`**: `kn-bootstrap` gets C1's and C4's variables. The images become `${KN_IMAGE:-kelta-next/kn:dev}` and `${KN_SHELL_IMAGE:-kelta-next/kn-shell:dev}`, the names the gate overlay uses | `./dev` picks an image without another compose file |
 | C6 | `compose/overlays/test.yaml` resets C1's variable. `compose/overlays/gate.yaml` resets C1's and C4's with `!reset`. `compose.split.yaml` gets neither | A gate may run an older pinned `kn`, which refuses a name it does not know (`78`). Installs copy the split file |
 | C7 | `scripts/dev-native.sh` needs `ADMIN_PASSWORD` only when its Vite port is not 5173 | C4 does the rest |
+| C8 | `scripts/start.sh` (new, a security path), and `dev` learns to run from a folder that is not a checkout | R19 to R24 |
+| C9 | **The website**, in `kelta-io/kelta`: `/kn/start.sh` answers `302` to `https://raw.githubusercontent.com/kelta-io/kn-dev/main/scripts/start.sh`, and is not cached. The Kelta Next page shows the line with a copy button, how to read the script first, and how to stop and remove it. The `docker compose` line there goes | The website holds no copy that could grow old. The script has one home |
+
+**Order.** kn-dev first. Then a new pin of `distribution.yaml`, because today's pinned version has neither `dev`
+nor C1 to C5. Then the website. Until that pin, `start.sh` says that the version cannot be fetched, and the nightly
+job leaves its end-to-end case out.
 
 ### Who could misuse it
 
@@ -147,6 +179,12 @@ The prototype is not in this PR.
 | Someone else on the network opens the stack | The port binds to `127.0.0.1` (R16) |
 | A tunnel or proxy makes `localhost` reachable from outside | **Not stopped.** The issuer is still loopback. The command says "for this computer only" |
 | Another user of the same computer signs in | **Not stopped.** It is a development stack with published keys. Never put real data in it |
+| Someone swaps the script that the website's command runs | It is a file on `main`, which changes only through a pull request, and its path needs Craig's review. A GitHub release asset has no such guard: any token that can write to the repository can replace it |
+| Someone swaps an image | The digests come from `distribution.yaml` on `main`, and `distribution.py check` fails when a digest is not that commit's image. The file is not a listed path, so a pin can merge without Craig's review, as now |
+| Someone changes the website | **Not stopped.** Whoever controls the website controls the line that people paste. That is true of every such command |
+
+**Checking before running.** `start.sh` is short and made to be read: open the address in a browser, or save it
+and run it with `sh start.sh`. A checksum beside it would come from the same place, so it would prove nothing more.
 
 The signing and encryption keys in `compose.yaml` are as well known as the password. Nothing refuses them
 under a public issuer today. That is outside this slice and worth a spec of its own.
@@ -167,6 +205,16 @@ under a public issuer today. That is outside this slice and worth a spec of its 
 prototype did. It needs no product change. It also has no guard: the same lines work against any address, and
 nothing marks the password as local.
 
+**Rejected for the website:**
+
+| Way | Why not |
+|---|---|
+| `docker compose -f oci://…`, a compose file published to the registry (not tried) | It cannot move a taken port, wait for sign-in, print the password or open the browser. It is the best start for native Windows later |
+| `docker run` of an installer image | It needs control of the person's Docker, and it cannot open a browser |
+| The `kelta` CLI | It is a 90 MB download and a second step, and it is the client of a platform that already runs |
+| The `kn` binary of the rolling GitHub release | It still needs Postgres, NATS and the shell |
+| One script with everything inside, as a release asset | It needs a job to build and publish it, and has the weaker guard named in §3 |
+
 ## 5. Open questions
 
 For Craig.
@@ -175,6 +223,7 @@ For Craig.
 |---|---|---|
 | Q1 | Should a new stack hold a small sample app? | **Not in this slice.** Home is empty after sign-in, so a sample would help. But the only one, `samples/tasks`, is two objects and five records with no page, flow or report. Installing it also needs a signed-in step in the command. Write a better sample first, then add it here with `--empty` to skip it |
 | Q2 | Is WSL 2 enough for Windows? | **Yes**, until a developer without WSL asks |
+| Q3 | Which version should the website's command start? | **The version pinned in `distribution.yaml`.** It exists now, it is a few days old at most in practice, and the gate runs on it. The other choice is to wait for the first platform release and hand out releases only. That is safer for a visitor's first look, but there is no release yet. Moving to releases later changes `start.sh` and nothing that people paste |
 
 Decided by the request, and listed so that the review sees it: the default password is printed and works
 with no forced change.
@@ -187,6 +236,7 @@ with no forced change.
 | R11 | `a second run is quick and keeps the account`, `stop and start keep the data` | same |
 | R10, C4 | `another port on the same data still signs in` | same |
 | R12 | `reset leaves no container and no volume` | same |
+| R19–R22, C8 | `one command in an empty folder, with no source code, prints a sign-in that works` | same |
 | R1, R8 | `test_it_prints_the_sign_in_and_opens_the_browser_last` | `scripts/test_dev.py` (a fake Docker) |
 | R2 | `test_an_unknown_word_changes_nothing`, `test_stop_keeps_the_data` | same |
 | R4, R5 | `test_it_never_builds_unless_asked`, `test_build_uses_the_checkout`, `test_offline_says_so` | same |
@@ -198,6 +248,10 @@ with no forced change.
 | R12 | `test_reset_asks_first` | same |
 | R13 | `test_a_service_that_stops_shows_its_own_log` | same |
 | R14 | `test_a_linked_worktree_has_a_stack_of_its_own` | same |
+| R19, R20 | `test_it_runs_the_pinned_digests_with_the_files_of_their_commit` | same |
+| R21, R22 | `test_it_needs_no_source_code`, `test_building_needs_the_source` | same |
+| R23 | `test_running_it_again_moves_to_a_newer_pin` | same |
+| R24 | `test_half_a_script_runs_nothing`, `test_a_fetch_that_fails_starts_nothing` | same |
 | R3 | `test_every_script`, which then reads `dev` too | `scripts/test_portable_shell.py` |
 | R15, R16, R18, C5, C6 | `the_dev_stack_keeps_its_password_on_loopback_only`, `only_the_dev_stack_sets_the_local_password`, `the_gate_overlay_resets_the_bootstrap_names` | `kn/tests/compose.rs` (to write) |
 | R17, C1 | `bootstrap_password_sets_force_change` (exists), `a_local_password_needs_a_loopback_issuer`, `a_local_password_is_marked_and_not_forced` | `kn-identity-admin::bootstrap::tests` (to write) |
@@ -206,9 +260,10 @@ with no forced change.
 | C3 | `a_fresh_install_signs_in_with_only_the_public_base_url` | `kn/tests/identity.rs` (to write) |
 | C4 | `the_app_url_is_written_when_blank_or_loopback`, `a_public_address_is_never_replaced` | `kn-identity-admin::bootstrap::tests` (to write) |
 | C7 | By hand: `scripts/dev-native.sh` with no `ADMIN_PASSWORD`, then sign in through the Vite shell | recorded in the slice's PR |
+| C9 | The website's own tests: the address answers `302` to the script. By hand once: the line from the page, pasted on a computer with no clone | `kelta-io/kelta` |
 
-**What lands with this spec.** `scripts/test_dev.py` and `acceptance/quickstart/`. Both skip until `./dev`
-exists. The Rust tests are named here and land with the code: they cannot compile before it.
+**What lands with this spec.** `scripts/test_dev.py` and `acceptance/quickstart/`. Both skip until the
+commands exist. The Rust tests are named here and land with the code: they cannot compile before it.
 
 **When they run.** The fast checks run with the other tooling tests on each PR that touches `scripts/`, and
 from this slice on one that touches `dev` (`monorepo/affects.toml`). The end-to-end suite runs every night on
@@ -230,4 +285,4 @@ With the slice: `README.md` → Quick start (`./dev` and three lines on what it 
 `.claude/docs/kn-binary.md` (bootstrap), `.claude/docs/ci.md` (the nightly job), `kn-identity/CLAUDE.md` and
 `.claude/docs/secrets.md`, the notes of V6.3.2 and V6.4.1 in `kn-identity/docs/asvs.json`,
 `acceptance/quickstart/README.md`, `.github/security-paths.yaml` (`/dev` and `/compose.yaml`, which decide where
-the known password is used), and this status line.
+the known password is used, and `/scripts/start.sh`, which decides what a visitor runs), and this status line.

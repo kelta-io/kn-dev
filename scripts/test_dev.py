@@ -1,7 +1,7 @@
-"""`./dev` against a fake Docker and a fake registry: no stack, no network (spec ops/dev-quickstart).
+"""`./dev` and the website's `scripts/start.sh` against a fake Docker and a fake registry: no stack, no network (spec ops/dev-quickstart).
 
-Written with the spec: every case skips until `./dev` exists. `KN_DEV_COMMAND` names another file to
-test. The real stack, from a fresh clone to a signed-in browser, is acceptance/quickstart.
+Written with the spec: every case skips until its command exists. `KN_DEV_COMMAND` and
+`KN_START_COMMAND` name other files to test. The real stack, from a fresh clone to a signed-in browser, is acceptance/quickstart.
 """
 import json
 import os
@@ -15,6 +15,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMAND = Path(os.environ.get('KN_DEV_COMMAND', ROOT / 'dev'))
+START = Path(os.environ.get('KN_START_COMMAND', ROOT / 'scripts/start.sh'))
+RAW = 'https://raw.githubusercontent.com/kelta-io/kn-dev/'
 PASSWORD = 'kn-dev-correct-horse-battery'
 
 DOCKER = r'''#!/usr/bin/env python3
@@ -53,6 +55,11 @@ with open(os.environ['FAKE'] + '.urls', 'a') as urls:
     urls.write(url + '\n')
 if fake.get('offline') and 'ghcr.io' in url:
     sys.exit(6)
+if url.startswith('https://raw.githubusercontent.com/kelta-io/kn-dev/'):
+    path = url.split('/kn-dev/', 1)[1]
+    if path not in fake['files']:
+        sys.exit(22)
+    open(args[args.index('-o') + 1], 'w').write(fake['files'][path]); sys.exit(0)
 if 'ghcr.io/token' in url:
     print('{"token":"t"}'); sys.exit(0)
 if '/manifests/' in url:
@@ -70,8 +77,7 @@ def free_port():
         return s.getsockname()[1]
 
 
-@unittest.skipUnless(COMMAND.is_file(), 'runs when spec ops/dev-quickstart is built (./dev)')
-class Dev(unittest.TestCase):
+class Case(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.tmp)
@@ -122,6 +128,9 @@ class Dev(unittest.TestCase):
         path = self.tmp / f'fake.json.{name}'
         return path.read_text().splitlines() if path.exists() else []
 
+
+@unittest.skipUnless(COMMAND.is_file(), 'runs when spec ops/dev-quickstart is built (./dev)')
+class Dev(Case):
     def test_it_prints_the_sign_in_and_opens_the_browser_last(self):
         done = self.dev()
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -265,6 +274,86 @@ class Dev(unittest.TestCase):
             with self.subTest(words):
                 self.assertEqual(self.dev(*words).returncode, 2)
         self.assertEqual(self.calls('up') + self.calls('down') + self.calls('stop'), [])
+
+
+@unittest.skipUnless(COMMAND.is_file() and START.is_file(), 'runs when spec ops/dev-quickstart is built (scripts/start.sh)')
+class Start(Case):
+    """The website's command: `start.sh` on standard input, in an empty folder, with no source code."""
+
+    PIN = 'a' * 40
+    KN, SHELL = 'sha256:' + '1' * 64, 'sha256:' + '2' * 64
+
+    def setUp(self):
+        super().setUp()
+        self.empty, self.home = self.tmp / 'empty', self.tmp / 'kelta'
+        self.empty.mkdir()
+        self.fake['files'] = {'main/distribution.yaml': self.pin(self.PIN), f'{self.PIN}/dev': COMMAND.read_text()}
+        for name in ['compose.yaml', 'compose/infra.yaml', 'compose/postgres/10-kelta-next.sh',
+                     'compose/kn/edge-assertion-signing-key.test-only.pem']:
+            self.fake['files'][f'{self.PIN}/{name}'] = f'{name} of the pin\n'
+
+    def pin(self, commit):
+        return (f'platform: {{ commit: {commit} }}\nimages:\n'
+                f'  kn:                 {{ digest: {self.KN}, builtFrom: {commit} }}\n'
+                f'  kn-core:            {{ digest: sha256:{"3" * 64}, builtFrom: {commit} }}\n'
+                f'  kn-shell:           {{ digest: {self.SHELL}, builtFrom: {commit} }}\n')
+
+    def start(self, *args, script=None):
+        env = {**self.environment(), 'KN_DEV_HOME': str(self.home)}
+        return subprocess.run(['sh', '-s', '--', *args], cwd=self.empty, env=env, text=True, capture_output=True,
+                              input=START.read_text() if script is None else script, timeout=60)
+
+    def test_it_needs_no_source_code(self):
+        done = self.start()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn(PASSWORD, done.stdout)
+        self.assertIn(f'{self.home}/dev stop', done.stdout, 'it says how to stop a stack that has no checkout')
+        self.assertEqual(len(self.lines('opened')), 1)
+        self.assertEqual(list(self.empty.iterdir()), [], 'the folder it ran in is left alone')
+        self.assertTrue(os.access(self.home / 'compose/postgres/10-kelta-next.sh', os.X_OK),
+                        'Postgres runs this file, and a download has no executable bit')
+
+    def test_it_runs_the_pinned_digests_with_the_files_of_their_commit(self):
+        self.assertEqual(self.start('--no-open').returncode, 0)
+        up = self.calls('up')[0]
+        self.assertEqual(up['env']['KN_IMAGE'], f'ghcr.io/kelta-io/kn@{self.KN}')
+        self.assertEqual(up['env']['KN_SHELL_IMAGE'], f'ghcr.io/kelta-io/kn-shell@{self.SHELL}')
+        self.assertIn('--no-build', up['args'])
+        raw = {u.removeprefix(RAW).split('/')[0] for u in self.lines('urls') if u.startswith(RAW)}
+        self.assertEqual(raw, {'main', self.PIN})
+        self.assertEqual([u for u in self.lines('urls') if u.startswith(RAW + 'main/')], [RAW + 'main/distribution.yaml'])
+
+    def test_running_it_again_moves_to_a_newer_pin(self):
+        self.assertEqual(self.start('--no-open').returncode, 0)
+        newer = 'b' * 40
+        for name, text in list(self.fake['files'].items()):
+            if name.startswith(self.PIN):
+                self.fake['files'][name.replace(self.PIN, newer)] = text.replace('of the pin', 'of the newer pin')
+        self.fake['files']['main/distribution.yaml'] = self.pin(newer)
+        self.assertEqual(self.start('--no-open').returncode, 0)
+        self.assertEqual((self.home / 'compose.yaml').read_text(), 'compose.yaml of the newer pin\n')
+
+    def test_half_a_script_runs_nothing(self):
+        text = START.read_text()
+        self.start(script=text[:text.rindex('main "$@"')])
+        self.assertEqual(self.calls('up'), [])
+        self.assertFalse(self.home.exists())
+
+    def test_a_fetch_that_fails_starts_nothing(self):
+        for missing in ['main/distribution.yaml', f'{self.PIN}/dev', f'{self.PIN}/compose/infra.yaml']:
+            with self.subTest(missing):
+                kept = self.fake['files'].pop(missing)
+                done = self.start()
+                self.fake['files'][missing] = kept
+                self.assertEqual(done.returncode, 1)
+                self.assertIn('internet', done.stderr)
+                self.assertEqual(self.calls('up'), [])
+
+    def test_building_needs_the_source(self):
+        done = self.start('--build')
+        self.assertEqual(done.returncode, 1)
+        self.assertIn('git clone', done.stderr)
+        self.assertEqual(self.calls('up'), [])
 
 
 if __name__ == '__main__':
