@@ -13,6 +13,7 @@ import { admin, call, create, dropScratch, member, need, resourceOf, resourcesOf
 import { createFlow, deleteFlow, errorNameOf, finishedRun, launched, outputOf, postFlow } from '../support/flows';
 import { MAIL_TIMEOUT_MS, newestMailsTo, type MailWithFiles } from '../support/mail';
 import { forSlice } from '../support/slices';
+import { wire } from '../../support/wire';
 
 type Json = Record<string, unknown>;
 
@@ -62,7 +63,7 @@ test.describe('P11.07 reports in flows', forSlice('p11/07'), () => {
   async function ours(request: APIRequestContext, title: string, datasets?: Json[]): Promise<string> {
     const definition = { schemaVersion: 1, datasets: datasets ?? [
       { key: 'regions', title: 'Regions', collection: jobs?.name, rows: [{ key: 'region', field: 'region' }], values: [{ key: 'n', fn: 'count', label: 'Jobs' }, { key: 'hours', fn: 'sum', field: 'hours' }] },
-      { key: 'list', title: 'List', collection: jobs?.name, kind: 'records', columns: [{ key: 'region', field: 'region' }] },
+      { key: 'list', title: 'List', collection: jobs?.name, kind: 'records', fields: [{ key: 'region', field: 'region' }] },
     ] };
     const reply = await create(request, admin, '/api/reports', 'reports', { displayName: `${prefix} ${title}`, definition });
     expect(reply.status, show(reply)).toBe(201);
@@ -129,7 +130,7 @@ test.describe('P11.07 reports in flows', forSlice('p11/07'), () => {
   test('each error has a name a flow can catch', async ({ request }) => {
     const report = await ours(request, 'Errors');
     const literal = await postFlow(request, admin, { definition: oneTask('report.run', { report: 'no-such-report' }) });
-    expect(literal.status, 'a name that is written down is checked at once').toBe(422);
+    expect(literal.status, 'a name that is written down is checked at once').toBe(400);
     const named = (name: string): Json => ({ startAt: 'Name', states: {
       Name: { type: 'pass', result: name, resultPath: '$.name', next: 'Do' },
       Do: { type: 'task', tool: 'report.run', parameters: { 'report.$': '$.name' }, resultPath: '$.result', end: true, catch: [{ errorEquals: ['Report.NotFound'], resultPath: '$.error', next: 'Caught' }] },
@@ -157,7 +158,7 @@ test.describe('P11.07 reports in flows', forSlice('p11/07'), () => {
 
   test('own figures, and a report that a flow names stays', async ({ request }) => {
     test.setTimeout(180_000);
-    const report = await ours(request, 'Sent');
+    const report = await ours(request, 'Sent', [{ key: 'all', title: 'All', collection: jobs?.name, values: [{ key: 'n', fn: 'count', label: 'Jobs' }] }]);
     const said = await answered(request, 'report.send', { report, recipients: [who(admin).id, who(other()).id], channels: ['email'] }, { runAs: who(admin).address });
     expect(Object.keys(said), 'the run, and nothing of what became of it').toEqual(['run']);
     for (const [client, count] of [[admin, '5'], [other(), '2']] as const) {
@@ -179,7 +180,7 @@ test.describe('P11.07 reports in flows', forSlice('p11/07'), () => {
     // Nobody holds it at first, the administrator included.
     expect(await failed(request, 'report.send', copy, { runAs: who(admin).address })).toBe('Report.Forbidden');
     expect(await failed(request, 'report.send', copy)).toBe('Report.Forbidden');
-    const nobody = '00000000-0000-4000-8000-000000000001';
+    const nobody = wire('usr', '00000000-0000-4000-8000-000000000001');
     expect(await failed(request, 'report.send', { report, recipients: [nobody] })).toBe('Report.ParametersInvalid');
   });
 

@@ -1,7 +1,8 @@
 /** Draft P8.27 the default home and recents (specs/p8/27-workspace-home-notifications.md, R1-R9). No mocked replies. */
 import { forSlice } from '../support/slices';
 import { api, definition, expect, type Json, required, resource, signIn, test } from '../support/runtime';
-import { writeTenantSetting } from '../support/config';
+import { removeOwnSetting, unique, writeOwnSetting, writeTenantSetting, type OwnedCollection } from '../support/config';
+import { axeFindings, byRegion, dropDeals, dropReports, makeDeals, reportPath, saveReport } from '../support/reports';
 import { Owned, makeRecord, makeRoute, makeView, routeRow, segment, shellPath } from '../support/routing';
 
 const slug = () => required('UI_TENANT_SLUG');
@@ -147,5 +148,93 @@ test.describe('P8.35 the home and its links', forSlice('p8/35'), () => {
     } finally {
       await restore();
     }
+  });
+});
+
+/** P11.07 (specs/p11/07-everywhere.md R9, R10): a person's own reports on Home. */
+test.describe('P11.07 my reports on Home', forSlice('p11/07'), () => {
+  const KEY = 'ui.home.reports';
+  let deals: OwnedCollection;
+  const reports: string[] = [];
+
+  test.beforeAll(async ({ playwright }) => {
+    test.setTimeout(180_000);
+    const request = await playwright.request.newContext();
+    deals = await makeDeals(request);
+    await request.dispose();
+  });
+  test.afterAll(async ({ playwright }) => {
+    const request = await playwright.request.newContext();
+    await removeOwnSetting(request, KEY);
+    await dropReports(request, reports);
+    if (deals !== undefined) await dropDeals(request, deals);
+    await request.dispose();
+  });
+
+  test('add, move, remove, no longer available, six at most', async ({ page, request }) => {
+    test.setTimeout(180_000);
+    const titles = [unique('Alpha'), unique('Beta'), unique('Gamma')] as const;
+    const made: string[] = [];
+    for (const title of titles) made.push(await saveReport(request, title, byRegion(deals)));
+    reports.push(...made);
+    await removeOwnSetting(request, KEY);
+    const part = (name: string) => page.getByTestId(`kn-home-reports-${name}`);
+    const entries = async (): Promise<Json[]> => {
+      const rows = (await api(request, 'GET', `/api/me/setting-values?filter[key]=${KEY}`)).body.data as Json[] | undefined;
+      const value = (rows?.[0]?.attributes as Json | undefined)?.value;
+      return Array.isArray(value) ? value as Json[] : [];
+    };
+    const act = async (card: number, action: string): Promise<void> => {
+      await part('menu').nth(card).click();
+      await part(`menu-${action}`).click();
+    };
+    await signIn(page);
+    // With none there is only the button.
+    await page.goto(shellPath('/app/home'));
+    await expect(part('add')).toBeVisible({ timeout: 30_000 });
+    await expect(part('card')).toHaveCount(0);
+    for (const title of titles.slice(0, 2)) {
+      await part('add').click();
+      await part('search').fill(title);
+      await part('item').filter({ hasText: title }).click();
+      await expect(part('card').filter({ hasText: title })).toBeVisible();
+      if (await part('picker').isVisible()) await page.keyboard.press('Escape');
+    }
+    await expect(part('card').first().getByTestId('view-node-total')).toContainText('35', { timeout: 30_000 });
+    expect(await axeFindings(page, '[data-testid="kn-home-reports"]')).toEqual([]);
+
+    // A move keeps the focus and says the new place.
+    await act(1, 'moveUp');
+    await expect(part('card').first()).toContainText(titles[1]);
+    await expect(part('announce')).toHaveText(`${titles[1]} is now 1 of 2.`);
+    expect(await part('card').first().evaluate((card) => card.contains(document.activeElement))).toBe(true);
+    await expect.poll(async () => (await entries()).map((each) => each.report)).toEqual([made[1], made[0]]);
+
+    // The report's own menu adds it with the values now chosen.
+    await page.goto(reportPath(String(made[2]), '?p.stage=won'));
+    await page.getByTestId('kn-report-more').click({ timeout: 30_000 });
+    await page.getByRole('menuitem', { name: 'Add to Home' }).click();
+    await expect.poll(async () => (await entries()).at(-1)).toMatchObject({ report: made[2], parameters: { stage: 'won' } });
+    await page.goto(shellPath('/app/home'));
+    await expect(part('card').filter({ hasText: titles[2] }).getByTestId('view-node-total')).toContainText('20', { timeout: 30_000 });
+
+    // One that is gone says so and can only go.
+    await dropReports(request, [String(made[1])]);
+    await page.reload();
+    await expect(part('gone')).toHaveText('This report is no longer available to you', { timeout: 30_000 });
+    await part('menu').first().click();
+    await expect(page.getByRole('menuitem')).toHaveCount(1);
+    await part('menu-remove').click();
+    await expect(part('card')).toHaveCount(2);
+    await expect.poll(async () => (await entries()).length).toBe(2);
+
+    // Six at most, and then no more can be added.
+    const full = ['open', 'won'].flatMap((stage) => [0, 1, 2].map((above) => ({ report: made[0], parameters: { stage, above } })));
+    await removeOwnSetting(request, KEY);
+    expect((await writeOwnSetting(request, KEY, full)).status).toBeLessThan(300);
+    await page.reload();
+    await expect(part('card')).toHaveCount(6, { timeout: 30_000 });
+    await expect(part('add')).toBeDisabled();
+    await expect(page.getByTestId('kn-home-reports')).toContainText('You have 6 reports here');
   });
 });

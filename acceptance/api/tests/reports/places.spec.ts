@@ -10,7 +10,7 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { grantOwnedRecordAccess, releaseOwnedRecordAccess, type FixtureCall } from '../../../support/owned-record-access';
 import { eventually } from '../../support/collections';
-import { call, createNamedCollection, createRecord, deleteCollection, gateOnRecordSlices, memberA, resourceOf, resourcesOf, show, tenantA, uniqueName, type ApiResult, type Client, type Resource, type UserCollection } from '../../support/records';
+import { call, createNamedCollection, createRecord, deleteCollection, gateOnRecordSlices, memberA, resourceOf, resourcesOf, show, targetOf, tenantA, uniqueName, type ApiResult, type Client, type Resource, type UserCollection } from '../../support/records';
 import { remember, setTenantSetting } from '../../support/report-ai';
 import { definitionOf, type Json } from '../../support/reports';
 import { codeOf, opened, patchReport, postRun, removeReports, saveReport, share, transfer } from '../../support/saved-reports';
@@ -35,7 +35,7 @@ test.describe('P11.07 reports in other places', forSlice('p11/07'), () => {
   const transport = (request: APIRequestContext, client: Client): FixtureCall => (method, path, body) =>
     call(request, client, method, path, body === undefined ? {} : { body });
   const ofJobs = (by: string): Json => definitionOf(
-    [{ key: 'd', title: 'Jobs', collection: jobs, values: [{ key: 'n', fn: 'count' }], filter: { all: [{ field: by, op: 'eq', value: { $parameter: 'site' } }] } }],
+    [{ key: 'd', title: 'Jobs', collection: jobs, values: [{ key: 'n', fn: 'count' }], filter: { all: [{ field: by, op: 'eq', value: { param: 'site' } }] } }],
     [{ key: 'site', label: 'Site', type: 'reference', collection: sites }],
   );
   const count = (): Json => definitionOf([{ key: 'd', title: 'Jobs', collection: jobs, values: [{ key: 'n', fn: 'count' }] }]);
@@ -48,7 +48,8 @@ test.describe('P11.07 reports in other places', forSlice('p11/07'), () => {
     restore = await remember(request, tenantA, [REUSE]);
     made.push(await createNamedCollection(request, tenantA, sites, [{ name: 'name', type: 'STRING' }], true, { canRead: true }));
     made.push(await createNamedCollection(request, tenantA, jobs, [
-      { name: 'title', type: 'STRING' }, { name: 'site', type: 'LOOKUP', reference: sites }, { name: 'secret', type: 'LOOKUP', reference: sites },
+      { name: 'title', type: 'STRING' }, { name: 'site', type: 'LOOKUP', relationshipName: 'Site', relationships: targetOf(made[0]?.id ?? '') },
+      { name: 'secret', type: 'LOOKUP', relationshipName: 'Secret', relationships: targetOf(made[0]?.id ?? '') },
     ], true, { canRead: true }));
     for (const collection of made) grants.push(await grantOwnedRecordAccess(transport(request, tenantA), eventually, sliceBuilt('p2/14'), collection, { canRead: true }, transport(request, memberA)));
     const hide = await call(request, tenantA, 'POST', '/api/profile-field-permissions', { body: { data: {
@@ -120,7 +121,7 @@ test.describe('P11.07 reports in other places', forSlice('p11/07'), () => {
     const ours = await workspace(request, 'Placed', ofJobs('site'));
     const view = (report: unknown, parameters: Json = {}): Json => ({
       schemaVersion: 1, state: {}, actions: {}, sources: {},
-      nodes: [{ kind: 'component', id: 'jobs', type: 'kn.report', componentVersion: '1.0.0', props: { report, parameters } }],
+      nodes: [{ kind: 'component', id: 'jobs', type: 'kn.report', componentVersion: '1.0.0', props: { report, parameters }, slots: {}, events: {} }],
     });
     const save = (definition: Json, published = true): Promise<ApiResult> => call(request, tenantA, 'POST', '/api/ui-views', { body: { data: { type: 'ui-views', attributes: {
       name: `acc.${uniqueName('p1107-view').replace(/_/g, '-')}`, displayName: 'Acc report view', active: true, published, requiredPermission: null, definition,
@@ -145,7 +146,7 @@ test.describe('P11.07 reports in other places', forSlice('p11/07'), () => {
     for (const reply of [
       await patchReport(request, tenantA, ours.id, { name: `${p.replace(/_/g, '-')}-other` }),
       await call(request, tenantA, 'DELETE', `/api/reports/${ours.id}`),
-      await transfer(request, tenantA, ours.id, 'me'),
+      await transfer(request, tenantA, ours.id, 'self'),
     ]) expect([reply.status, codeOf(reply)], show(reply)).toEqual([409, 'IN_USE']);
     // Its title is nobody's reference.
     expect((await patchReport(request, tenantA, ours.id, { displayName: `${p} Placed well` })).status).toBe(200);
@@ -175,15 +176,11 @@ test.describe('P11.07 reports in other places', forSlice('p11/07'), () => {
       await live(request, tenantA, report.id);
       return (await live(request, tenantA, report.id)).status === 201;
     });
-    await setTenantSetting(request, tenantA, REUSE, 86_400);
-    // It counts as the platform's own, so the run says when its figures go.
-    await eventually('figures are kept for fifteen minutes at most', async () => {
-      const reply = await live(request, tenantA, report.id, { maxAgeSeconds: 86_400 });
-      const { startedAt, resultUntil } = resourceOf(reply).attributes as { startedAt: string; resultUntil: string | null };
-      if (resultUntil === null) return false;
-      expect(Date.parse(resultUntil) - Date.parse(startedAt)).toBeLessThanOrEqual(900_000);
-      return true;
-    });
+    // The platform's fifteen minutes are the most.
+    const raised = await call(request, tenantA, 'GET', `/api/admin/setting-values?filter[key]=${REUSE}&filter[scope]=tenant`);
+    const row = resourcesOf(raised).find(({ attributes }) => attributes.key === REUSE);
+    const refused = await call(request, tenantA, 'PATCH', `/api/admin/setting-values/${row?.id}`, { body: { data: { type: 'setting-values', id: row?.id, attributes: { value: 901 } } } });
+    expect([refused.status, codeOf(refused)], show(refused)).toEqual([400, 'maxValue']);
   });
 
   test('usage, by permission', async ({ request }) => {

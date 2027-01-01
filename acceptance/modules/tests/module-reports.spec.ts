@@ -9,8 +9,10 @@ import { admin, call, create, member, need, resourceOf, resourcesOf, show, uniqu
 import { applyOf, blockersOf, digestOf, dropVersionQuietly, installVersion, planAndApply, planOf, storeVersion, uninstallQuietly, warningsOf } from '../support/installs';
 import type { ModuleFixture } from '../support/module-fixture.mjs';
 import { moduleId, publishModule, type Json, type TreeFile } from '../support/modules';
+import { dropScratch, scratchCollection, type Scratch } from '../support/principals';
 import { forSlice } from '../support/slices';
 import { expect, test } from '../support/test';
+import { packagePrefix, packagePrefixes } from '../../support/package-prefix';
 
 const records = (type: string, rows: readonly Json[]): TreeFile => ({
   path: `records/${type}.json`, content: `${JSON.stringify({ collection: type, records: rows }, null, 2)}\n`,
@@ -23,6 +25,11 @@ test.describe('P11.07 reports in a module', forSlice('p11/07'), () => {
   const installs: string[] = [];
   const versions: string[] = [];
   const rows: string[] = [];
+  const visits = uniqueName('acc_p1107v');
+  let scratch: Scratch | null = null;
+
+  test.beforeAll(async ({ request }) => { scratch = await scratchCollection(request, admin, { canRead: true }, visits); });
+  test.afterAll(async ({ request }) => { await dropScratch(request, admin, scratch); });
 
   test.afterEach(async ({ request }) => {
     for (const path of rows.splice(0).reverse()) await call(request, admin, 'DELETE', path);
@@ -49,9 +56,9 @@ test.describe('P11.07 reports in a module', forSlice('p11/07'), () => {
     const [folder, name, second] = [`${id}.figures`, `${id}.people`, `${id}.flows`];
     const files = (title: string, more: readonly Json[] = []): TreeFile[] => [
       records('report-folders', [{ name: folder, displayName: 'Figures' }]),
-      records('reports', [report(name, countOf('users', title), { folder }), ...more]),
+      records('reports', [report(name, countOf(visits, title), { folder }), ...more]),
     ];
-    const first = await served(request, fixture, id, '1.0.0', files('People', [report(second, countOf('flows'))]));
+    const first = await served(request, fixture, id, '1.0.0', files('People', [report(second, countOf(visits))]));
     const install = await installVersion(request, admin, first);
     installs.push(install);
     const made = await until(() => named(request, name), (row) => row !== undefined, 30_000) as Resource;
@@ -82,7 +89,7 @@ test.describe('P11.07 reports in a module', forSlice('p11/07'), () => {
 
   test('needs PUBLISH_REPORTS', async ({ request, moduleFixture: fixture }) => {
     const id = moduleId();
-    const version = await served(request, fixture, id, '1.0.0', [records('reports', [report(`${id}.people`, countOf('users'))])]);
+    const version = await served(request, fixture, id, '1.0.0', [records('reports', [report(`${id}.people`, countOf(visits))])]);
     // Installing at all is the administrator's; the built-in profile has both, so only the plan's words say it.
     const refused = await planOf(request, need(member, 'MEMBER_TOKEN is required'), { operation: 'install', versionId: version });
     expect(refused.status, show(refused)).toBe(403);
@@ -95,18 +102,18 @@ test.describe('P11.07 reports in a module', forSlice('p11/07'), () => {
     const planned = async (label: string, row: Json) => {
       const version = await served(request, fixture, id, `1.0.${versions.length}`, [records('reports', [row])]);
       const plan = await planOf(request, admin, { operation: 'install', versionId: version });
-      expect(plan.status, `${label}: ${show(plan)}`).toBe(201);
+      expect(plan.status, `${label}: ${show(plan)}`).toBe(200);
       return blockersOf(plan);
     };
     const missing = await planned('a collection that is not there', report(`${id}.a`, countOf('no_such_collection')));
     const finding = missing.find(({ code }) => code === 'MODULE_REPORT_INVALID');
     expect(finding?.meta, JSON.stringify(missing)).toMatchObject({ type: 'reports', key: `${id}.a`, file: 'records/reports.json' });
     expect(JSON.stringify(finding?.meta?.problems)).toContain('no_such_collection');
-    const unfit = { ...countOf('users'), datasets: [{ key: 'd', title: 'x', collection: 'users', values: [{ key: 'n', fn: 'sum', field: 'email' }] }] };
+    const unfit = { ...countOf(visits), datasets: [{ key: 'd', title: 'x', collection: visits, values: [{ key: 'n', fn: 'sum', field: 'label' }] }] };
     expect((await planned('a sum of texts', report(`${id}.b`, unfit))).map(({ code }) => code)).toContain('MODULE_REPORT_INVALID');
-    expect((await planned('a name of no module', report('people', countOf('users')))).map(({ code }) => code)).toContain('MODULE_NAME_NOT_ALLOWED');
+    expect((await planned('a name of no module', report('people', countOf(visits)))).map(({ code }) => code)).toContain('MODULE_NAME_NOT_ALLOWED');
     // Nor may a person take a module's name.
-    const taken = await create(request, admin, '/api/reports', 'reports', { ...report(`${id}.people`, countOf('users')) });
+    const taken = await create(request, admin, '/api/reports', 'reports', { ...report(`${id}.people`, countOf(visits)) });
     expect([400, 409, 422], show(taken)).toContain(taken.status);
   });
 
@@ -114,7 +121,7 @@ test.describe('P11.07 reports in a module', forSlice('p11/07'), () => {
     test.setTimeout(240_000);
     const id = moduleId();
     const collection = uniqueName('acc_p1107m');
-    const prefix = `m${Math.random().toString(36).slice(2, 7)}`.replace(/[0-9]/g, 'x');
+    const prefix = packagePrefix(await packagePrefixes(request, admin, call, [collection]), collection);
     const files = (field: string): TreeFile[] => [
       records('collections', [{ name: collection, displayName: 'Visits', idPrefix: prefix }]),
       records('fields', [{ collectionId: collection, name: 'hours', fieldType: 'INTEGER', displayName: 'Hours' }]),

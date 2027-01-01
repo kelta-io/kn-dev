@@ -74,6 +74,13 @@ export async function shareWithMember(request: APIRequestContext, report: string
   expect(made.status, JSON.stringify(made.body)).toBe(201);
 }
 
+/** Gives the report to the workspace, so that everyone may open it and a page may hold it (spec p11/07 R2). */
+export async function publish(request: APIRequestContext, report: string): Promise<void> {
+  const made = await api(request, 'POST', '/api/report-transfers', jsonapi('report-transfers', { to: 'workspace' },
+    { report: { data: { type: 'reports', id: report } } }));
+  expect(made.status, JSON.stringify(made.body)).toBe(201);
+}
+
 export const reportPath = (id: string, query = '') => shellPath(`/app/reports/${id}${query}`);
 
 /** The attributes of each run the page asks for, in order. */

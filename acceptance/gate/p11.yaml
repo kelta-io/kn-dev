@@ -58,6 +58,16 @@ suites:                                # in run order
   - { id: kn-reports-schedules-mcp, dir: acceptance/platform-modules, fixture: kn-platform-modules, grep: "@p11-06", cases: 1, timeout: 900 }
   # The pages Schedule and deliver, Runs and deliveries, and the Scheduled tab (p11/06).
   - { id: kn-reports-schedules-ui, dir: acceptance/ui-runtime, fixture: kn-ui-runtime, grep: "@p11-06", cases: 5, timeout: 1800 }
+  # Reports on other pages: the filters, reuse, what is in use, usage, limits (p11/07).
+  - { id: kn-reports-places, dir: acceptance/api, fixture: kn-api, grep: "@p11-07", cases: 6, timeout: 1800 }
+  # A report in a flow, and what it sends (p11/07).
+  - { id: kn-reports-flows, dir: acceptance/automation, fixture: kn-automation, grep: "@p11-07", cases: 5, timeout: 1800 }
+  # A module that brings reports (p11/07).
+  - { id: kn-reports-modules, dir: acceptance/modules, fixture: kn-modules, grep: "@p11-07", cases: 4, timeout: 1800 }
+  # The reports commands of the CLI (p11/07).
+  - { id: kn-reports-cli, dir: acceptance/platform-modules, fixture: kn-platform-modules, grep: "@p11-07", cases: 2, timeout: 900 }
+  # A record's Reports tab, Home, a list, the builder's metric, the search dialog and the page Reporting (p11/07).
+  - { id: kn-reports-places-ui, dir: acceptance/ui-runtime, fixture: kn-ui-runtime, grep: "@p11-07", cases: 11, timeout: 2400 }
 exclude: []
 timeouts:                              # seconds, except run
   run: 120                             # minutes
