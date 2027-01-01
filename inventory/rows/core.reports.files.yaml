@@ -1,0 +1,19 @@
+id: core.reports.files
+name: "A report as a PDF, an Excel workbook or a CSV, for its reader"
+area: core
+decision: change
+decisionSource: reviewed
+why: "The reference exported a report as CSV and PDF. Here a file is made for one person, with what they may see and may take away, and is kept a day (Craig, 2026-12-30; specs/p11/05-paper-and-files.md)"
+target: { repo: kn-core, phase: 11 }
+status: complete
+owns: []
+docs:
+  - "kn-dev:kn-core/docs/documents.md"
+  - "kn-dev:kn-core/docs/authorization.md"
+  - "kn-dev:kn-core/docs/runbooks/reports.md"
+tests:
+  - "kn-dev:acceptance/api/tests/reports/files.spec.ts"
+  - "kn-dev:acceptance/ui-runtime/tests/report-files.spec.ts"
+  - "kn-dev:acceptance/automation/tests/notify-attachments.spec.ts"
+notes: |
+  built: slice p11/05 (security slice): `report.v1`'s `paper`, the renderer's export `render-report`, `core-report-files` (the page on paper from the shared UI core's tree, the workbook, the CSV), kn-core `reports` (`/api/report-files`, the jobs that make and mail one, `/api/report-paper-previews`), the permission `EXPORT_REPORTS`, the settings `reports.paper.size` and `reports.files.*`, the report page's Download menu and the builder's PDF tab.

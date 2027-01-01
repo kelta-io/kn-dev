@@ -86,14 +86,14 @@ test('the public request, the internal request and the result (C8, C9)', () => {
   assert.equal(result({ ...schema.examples[1].attributes, output: {} }), false, 'an error outcome has no output')
 })
 
-test('kn-notify provides kn-notify.send v3 (which serves v1 and v2), kn-identity requires v1 optionally (C19, C22; p6/06 C13; p6/08 C14)', () => {
+test('kn-notify provides kn-notify.send v5 (which serves v1 to v4), kn-identity requires v1 optionally (C19, C22; p6/06 C13; p6/08 C14)', () => {
   const notify = read('modules/kn-notify/kn-module.json')
   const identity = read('modules/kn-identity/kn-module.json')
-  assert.equal(notify.version, '3.4.0') // p6/14: browser push
+  assert.equal(notify.version, '3.5.0') // p11/05: attachments
   assert.deepEqual(notify.provides, [
     {
       port: 'kn-notify.send',
-      version: 4,
+      version: 5,
       description: 'Sends email and notifications from your tenant with its message templates.',
       operations: [
         { op: 'send', runtime: 'native', timeoutMs: 10000 },

@@ -624,6 +624,13 @@ details! {
         columns: u64,
         include_ids: bool,
     }
+    /// `report.exported` (kn-dev spec p11/05 R19): counts, never a title or a value.
+    "report.exported" => ReportExported {
+        format: String,
+        datasets: u64,
+        rows: u64,
+        records: bool,
+    }
     /// `bulk-job.cancelled`: the rows processed before the cancel.
     "bulk-job.cancelled" => BulkJobCancelled { collection: String, operation: String, rows_processed: u64, dry_run: bool }
     /// `bulk-job.finished`: `COMPLETED` or `FAILED`; `errorCode` set with `FAILED` only.

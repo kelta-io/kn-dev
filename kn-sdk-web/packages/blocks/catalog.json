@@ -10100,7 +10100,7 @@
       "module": "@kn/blocks",
       "name": "ReportPage"
     },
-    "description": "The page of a saved report: its name, who can open it, a summary of its figures, its parameters, its blocks, a question about it, and the dialogs to share, rename, move, publish and delete it. For a draft, the conversation that made it beside the report. Made by the UI core for a report's page; no view may place it.",
+    "description": "The page of a saved report: its name, who can open it, a summary of its figures, its parameters, its blocks, a question about it, its files to download, and the dialogs to share, rename, move, publish and delete it. For a draft, the conversation that made it beside the report. Made by the UI core for a report's page; no view may place it.",
     "displayName": "Report page",
     "events": [],
     "icon": "file-chart-column",
@@ -10229,6 +10229,18 @@
           "id": "kn-report-dialog-submit"
         },
         {
+          "description": "Opens the formats of a download.",
+          "id": "kn-report-download"
+        },
+        {
+          "description": "The formats, and the PDF by email.",
+          "id": "kn-report-download-menu"
+        },
+        {
+          "description": "One of them.",
+          "id": "kn-report-download-{key}"
+        },
+        {
           "description": "The conversation of a draft.",
           "id": "kn-report-draft"
         },
@@ -10303,6 +10315,10 @@
         {
           "description": "The parameters.",
           "id": "kn-report-parameters"
+        },
+        {
+          "description": "Said after a print: the PDF is the clean copy.",
+          "id": "kn-report-print"
         },
         {
           "description": "What the report does.",
@@ -10387,7 +10403,7 @@
       ],
       "root": "kn-report-page"
     },
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "a11y": {

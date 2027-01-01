@@ -1500,6 +1500,18 @@ paths:
   - path: /kn-core/crates/kn-core/migrations/0451_report_versions.sql
     spec: p11/04
     reason: "the tenant and node policies of a report's earlier versions (R6, R7)"
+  - path: /kn-core/crates/kn-core/migrations/0452_report_files.sql
+    spec: p11/05
+    reason: "the tenant and person policies of report files and their sealed bytes (R15)"
+  - path: /kn-core/crates/core-report-files/
+    spec: p11/05
+    reason: "what of a report leaves in a file: the values of a reader, never a formula or a source, and what is left out (K3, K4, R10-R13, R17, R18)"
+  - path: /kn-protocol/openapi/internal/reports.yaml
+    spec: p11/05
+    reason: "how kn-notify reads a report file to mail it: whose it is and who may ask (R22)"
+  - path: /kn-protocol/schemas/ports/kn-notify.send.v5.schema.json
+    spec: p11/05
+    reason: "what a mail may carry, which only core may say (R20, R21)"
   - path: /kn-core/crates/kn-core/migrations/0449_reports.sql
     spec: p11/02
     reason: "the tenant and node policies of reports, shares and runs, and the sealed results (R28, R45)"

@@ -13,7 +13,7 @@ use crate::controller::{Controller, Env};
 use crate::daterange::{preset, preset_keys};
 use crate::display::message;
 use crate::exact::Decimal;
-use crate::format::format_value;
+use crate::format::{Locale, format_value};
 use crate::json::{empty_object, object, str_of};
 
 /// The page's one top node.
@@ -787,20 +787,114 @@ pub(crate) fn given(
 
 /// A key's value in words: the server's label, a time bucket by its unit, else by its type.
 pub(crate) fn key_label(column: &Value, key: &Value, env: &Env<'_>) -> String {
-    if str_of(key, "state") == Some("noAccess") {
-        return message(env, "blocks.report.key.noAccess", &[]);
+    let say = |key: &str, values: &[(&str, Value)]| message(env, key, values);
+    DataWords::new(&say, env.time_zone, env.locale).key_label(column, key)
+}
+
+/// A message by its key, with its values.
+type Say<'a> = dyn Fn(&str, &[(&str, Value)]) -> String + 'a;
+
+/// What a dataset's texts need: the messages, the zone and the host's formatter.
+pub(crate) struct DataWords<'a> {
+    say: &'a Say<'a>,
+    time_zone: &'a str,
+    locale: &'a dyn Locale,
+}
+
+impl<'a> DataWords<'a> {
+    pub(crate) fn new(say: &'a Say<'a>, time_zone: &'a str, locale: &'a dyn Locale) -> Self {
+        Self {
+            say,
+            time_zone,
+            locale,
+        }
     }
-    if let Some(label) = str_of(key, "label") {
-        return label.to_owned();
+
+    pub(crate) fn key_label(&self, column: &Value, key: &Value) -> String {
+        if str_of(key, "state") == Some("noAccess") {
+            return (self.say)("blocks.report.key.noAccess", &[]);
+        }
+        if let Some(label) = str_of(key, "label") {
+            return label.to_owned();
+        }
+        let value = &key["value"];
+        if value.is_null() {
+            return (self.say)("blocks.report.key.empty", &[]);
+        }
+        if let Some(unit) = column.get("bucket").and_then(Value::as_str) {
+            return crate::models::chart_axes::bucket_label(
+                value,
+                unit,
+                self.time_zone,
+                self.locale,
+            );
+        }
+        self.datum_text(column, value)
     }
-    let value = &key["value"];
-    if value.is_null() {
-        return message(env, "blocks.report.key.empty", &[]);
+
+    fn datum_text(&self, column: &Value, datum: &Value) -> String {
+        match datum {
+            Value::Null => format_value(&Value::Null, None, self.time_zone, self.locale),
+            Value::Bool(true) => (self.say)("blocks.report.yes", &[]),
+            Value::Bool(false) => (self.say)("blocks.report.no", &[]),
+            Value::Array(items) => items
+                .iter()
+                .map(|item| item.as_str().unwrap_or_default())
+                .collect::<Vec<_>>()
+                .join(", "),
+            _ => format_value(
+                &number_of(datum),
+                format_of(column, datum)
+                    .or_else(|| Some(object([("kind", Value::from("text"))])))
+                    .as_ref(),
+                self.time_zone,
+                self.locale,
+            ),
+        }
     }
-    if let Some(unit) = column.get("bucket").and_then(Value::as_str) {
-        return crate::models::chart_axes::bucket_label(value, unit, env.time_zone, env.locale);
+
+    /// What a finished dataset says about itself: what was hidden, and its notes.
+    pub(crate) fn notes(&self, found: &Value) -> Vec<String> {
+        let mut lines = Vec::new();
+        for (name, key) in [
+            ("rows", "blocks.report.hidden.rows"),
+            ("columns", "blocks.report.hidden.columns"),
+            ("values", "blocks.report.hidden.values"),
+        ] {
+            let count = found["hidden"][name].as_u64().unwrap_or(0);
+            if count > 0 {
+                lines.push((self.say)(key, &[("count", Value::from(count))]));
+            }
+        }
+        for note in list_of(found, "notes").iter().filter_map(Value::as_str) {
+            let key = match note {
+                "RELATED_RECORDS_NOT_ALL_READABLE" => "blocks.report.note.related",
+                "COMPARISON_LEFT_OUT" => "blocks.report.note.comparison",
+                "CURRENCIES_MIXED" => "blocks.report.note.currencies",
+                _ => continue,
+            };
+            lines.push((self.say)(key, &[]));
+        }
+        if found["more"] == true {
+            lines.push((self.say)(
+                "blocks.report.note.more",
+                &[("count", Value::from(list_of(found, "rows").len()))],
+            ));
+        }
+        lines
     }
-    datum_text(column, value, env)
+
+    /// Why a dataset did not run; `None` when it did.
+    pub(crate) fn stopped(&self, found: &Value) -> Option<String> {
+        let key = match str_of(found, "status") {
+            Some("ok") => return None,
+            Some("timedOut") => "blocks.report.stopped.timedOut",
+            Some("noAccess") => "blocks.report.stopped.noAccess",
+            Some("tooLarge") => "blocks.report.stopped.tooLarge",
+            _ => "blocks.report.stopped.refused",
+        };
+        Some((self.say)(key, &[]))
+    }
 }
 
 /// A figure's format: its column's own, with the amount's currency.
@@ -842,24 +936,8 @@ pub(crate) fn number_of(datum: &Value) -> Value {
 
 /// A figure in words.
 pub(crate) fn datum_text(column: &Value, datum: &Value, env: &Env<'_>) -> String {
-    match datum {
-        Value::Null => format_value(&Value::Null, None, env.time_zone, env.locale),
-        Value::Bool(true) => message(env, "blocks.report.yes", &[]),
-        Value::Bool(false) => message(env, "blocks.report.no", &[]),
-        Value::Array(items) => items
-            .iter()
-            .map(|item| item.as_str().unwrap_or_default())
-            .collect::<Vec<_>>()
-            .join(", "),
-        _ => format_value(
-            &number_of(datum),
-            format_of(column, datum)
-                .or_else(|| Some(object([("kind", Value::from("text"))])))
-                .as_ref(),
-            env.time_zone,
-            env.locale,
-        ),
-    }
+    let say = |key: &str, values: &[(&str, Value)]| message(env, key, values);
+    DataWords::new(&say, env.time_zone, env.locale).datum_text(column, datum)
 }
 
 /// `value` against what it was, in words with its direction (R37, R39): the percent, or the
@@ -1064,56 +1142,17 @@ pub(crate) fn said(controller: &Controller, env: &Env<'_>, sources: &[String]) -
             None,
         ));
     };
-    match str_of(found, "status") {
-        Some("ok") => {}
-        Some("timedOut") => {
-            return Some(stopped(
-                message(env, "blocks.report.stopped.timedOut", &[]),
-                // Only a saved report runs in the background.
-                (!env.read_only && report.definition.is_none())
-                    .then(|| message(env, "blocks.report.background", &[])),
-            ));
-        }
-        status => {
-            let key = match status {
-                Some("noAccess") => "blocks.report.stopped.noAccess",
-                Some("tooLarge") => "blocks.report.stopped.tooLarge",
-                _ => "blocks.report.stopped.refused",
-            };
-            return Some(stopped(message(env, key, &[]), None));
-        }
+    let say = |key: &str, values: &[(&str, Value)]| message(env, key, values);
+    let words = DataWords::new(&say, env.time_zone, env.locale);
+    if let Some(text) = words.stopped(found) {
+        // Only a saved report runs in the background.
+        let again = str_of(found, "status") == Some("timedOut")
+            && !env.read_only
+            && report.definition.is_none();
+        let action = again.then(|| message(env, "blocks.report.background", &[]));
+        return Some(stopped(text, action));
     }
-    let mut lines: Vec<Value> = Vec::new();
-    for (name, key) in [
-        ("rows", "blocks.report.hidden.rows"),
-        ("columns", "blocks.report.hidden.columns"),
-        ("values", "blocks.report.hidden.values"),
-    ] {
-        let count = found["hidden"][name].as_u64().unwrap_or(0);
-        if count > 0 {
-            lines.push(Value::from(message(
-                env,
-                key,
-                &[("count", Value::from(count))],
-            )));
-        }
-    }
-    for note in list_of(found, "notes").iter().filter_map(Value::as_str) {
-        let key = match note {
-            "RELATED_RECORDS_NOT_ALL_READABLE" => "blocks.report.note.related",
-            "COMPARISON_LEFT_OUT" => "blocks.report.note.comparison",
-            "CURRENCIES_MIXED" => "blocks.report.note.currencies",
-            _ => continue,
-        };
-        lines.push(Value::from(message(env, key, &[])));
-    }
-    if found["more"] == true {
-        lines.push(Value::from(message(
-            env,
-            "blocks.report.note.more",
-            &[("count", Value::from(list_of(found, "rows").len()))],
-        )));
-    }
+    let lines: Vec<Value> = words.notes(found).into_iter().map(Value::from).collect();
     if lines.is_empty() {
         return None;
     }

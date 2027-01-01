@@ -873,6 +873,19 @@ the result field (platform writers and packages are trusted).
   calculated value and a missing period are `400`, with `meta.hint` for the first; `403` for `by` or
   `definition` without `CREATE_REPORTS`.
 
+### Files (kn-dev spec p11/05, `crates/kn-core/src/reports/files.rs`, `paper.rs`)
+
+- `POST /api/report-files`: `404` for a report the caller cannot open, `403` without `EXPORT_REPORTS` and for an
+  assistant, an app or staff acting as the person, `403 REPORT_RECORDS_NOT_EXPORTABLE` when nothing but rows of
+  records is in it, `400 reportDataset`, the parameters' errors of a preview, `429 REPORT_FILE_LIMIT` with
+  `Retry-After`, `429 REPORT_BUSY` past `reports.background.max-per-user`, `409 REPORT_FILE_STORAGE_FULL`.
+- A file that could not be made is not an error: it is `failed` with `problem {code, of, limit}`.
+- `GET …/{id}` and `…/{id}/content`: `404` for another person's, a deleted one or one past its time,
+  `409 REPORT_RESULT_OUTDATED` when what its person may see or export changed; `…/content` of one not made yet is
+  `409 REPORT_RUN_NOT_ENDED`. `PATCH` of a failed one is `409 REPORT_RUN_ENDED`.
+- `POST /api/report-paper-previews`: `403` without `CREATE_REPORTS`, `422 REPORT_INVALID` as a preview,
+  `422 REPORT_FILE_TOO_LARGE`, `429 REPORT_BUSY`, `503 DOCUMENT_RENDER_BUSY`.
+
 ### The builder and versions (kn-dev spec p11/04, `crates/kn-core/src/reports/versions.rs`)
 
 - `POST /api/report-checks` with `forBuilder: true` adds `reading`, `blocks`, `stops` and each problem's

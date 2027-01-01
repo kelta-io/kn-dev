@@ -165,7 +165,7 @@ where
 /// One request's transaction and caller: [`Reads`] over it. The report routes run on it too
 /// (kn-dev spec p11/01 R25), so a label is read one way.
 pub(crate) struct Session<'s, G: Gate> {
-    gate: &'s G,
+    pub(crate) gate: &'s G,
     pub(crate) engine: &'s Engine,
     pub(crate) view: View,
     identity: G::Identity,
@@ -428,7 +428,11 @@ impl<R: Decides> Asks<'_, '_, R> {
 
     /// The display values of `ids` in `target`, under its own decision; an id the caller cannot
     /// read, or whose display field is hidden, keeps no label (R14).
-    async fn display_values(&mut self, target: &str, ids: &[Uuid]) -> Result<BTreeMap<Uuid, String>, ApiError> {
+    pub(crate) async fn display_values(
+        &mut self,
+        target: &str,
+        ids: &[Uuid],
+    ) -> Result<BTreeMap<Uuid, String>, ApiError> {
         let Some(decision) = self.decided(target).await? else {
             return Ok(BTreeMap::new());
         };

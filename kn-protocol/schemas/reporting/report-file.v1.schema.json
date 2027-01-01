@@ -1,0 +1,361 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Report file v1 (kn-dev spec p11/05 R14 to R19, R26)",
+  "description": "Makes a file of a saved report, as the caller. The answer is a job; the file is the caller's alone, sealed, and deleted after `reports.files.retention-hours`.",
+  "type": "object",
+  "required": [
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "type": "object",
+      "required": [
+        "type",
+        "attributes",
+        "relationships"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "report-files"
+        },
+        "attributes": {
+          "type": "object",
+          "required": [
+            "format"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "format": {
+              "enum": [
+                "pdf",
+                "xlsx",
+                "csv"
+              ]
+            },
+            "dataset": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9_]{0,39}$",
+              "description": "`csv` only: the data set to write. Needed when the report has more than one; `reportDataset` otherwise."
+            },
+            "parameters": {
+              "type": "object",
+              "description": "The reader's choices, by the key of a parameter; the defaults for the rest."
+            },
+            "timeZone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "An IANA zone. Default: the caller's own, then `UTC`."
+            },
+            "emailMe": {
+              "type": "boolean",
+              "description": "Mail it to the caller's own account address once it is made. Default false."
+            }
+          }
+        },
+        "relationships": {
+          "type": "object",
+          "required": [
+            "report"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "report": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "reports"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  }
+                }
+              },
+              "description": "The saved report. An unsaved one has no file."
+            }
+          }
+        }
+      }
+    },
+    "jsonapi": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": "1.1"
+        }
+      },
+      "required": [
+        "version"
+      ]
+    }
+  },
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-file.v1.schema.json",
+  "$defs": {
+    "patch": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "title": "Mail a report file",
+      "description": "The one change a report file takes.",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "report-files"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "emailMe"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "emailMe": {
+                  "type": "boolean",
+                  "description": "`false` takes it back, as long as it was not mailed."
+                }
+              }
+            }
+          }
+        },
+        "jsonapi": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          },
+          "required": [
+            "version"
+          ]
+        }
+      }
+    },
+    "problem": {
+      "type": "object",
+      "required": [
+        "code"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "REPORT_FILE_TOO_LARGE",
+            "REPORT_FILE_NOT_ALLOWED",
+            "REPORT_INVALID",
+            "QUERY_TIMEOUT",
+            "REPORT_FILE_FAILED"
+          ],
+          "description": "`REPORT_FILE_TOO_LARGE`: shorten the report, or take Excel. `REPORT_FILE_NOT_ALLOWED`: the caller's access changed since they asked. `REPORT_INVALID`: the report no longer works. `QUERY_TIMEOUT`: the data set asked for took too long. `REPORT_FILE_FAILED`: try again."
+        },
+        "of": {
+          "enum": [
+            "pages",
+            "records",
+            "columns",
+            "bytes",
+            "content"
+          ],
+          "description": "`REPORT_FILE_TOO_LARGE` only: what there is too much of. `content` is a table the page cannot hold, whose size is not one number."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The most there may be."
+        }
+      },
+      "description": "`failed` only."
+    },
+    "response": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ],
+      "required": [
+        "jsonapi",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          },
+          "required": [
+            "version"
+          ]
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id",
+            "attributes",
+            "relationships"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "report-files"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "status",
+                "format",
+                "emailMe",
+                "mailed",
+                "createdAt",
+                "expiresAt"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "status": {
+                  "enum": [
+                    "queued",
+                    "running",
+                    "completed",
+                    "failed"
+                  ]
+                },
+                "format": {
+                  "enum": [
+                    "pdf",
+                    "xlsx",
+                    "csv"
+                  ]
+                },
+                "dataset": {
+                  "type": "string",
+                  "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "`completed` only: the name to save it under, the report's title and the day."
+                },
+                "bytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "`completed` only."
+                },
+                "emailMe": {
+                  "type": "boolean",
+                  "description": "It is mailed to its person, or will be."
+                },
+                "mailed": {
+                  "type": "boolean",
+                  "description": "`true` once the mail was handed to the mail service."
+                },
+                "problem": {
+                  "$ref": "#/$defs/problem"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "expiresAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "When it is deleted."
+                }
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "required": [
+                "report"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "report": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "reports"
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "links": {
+              "type": "object"
+            },
+            "meta": {
+              "type": "object"
+            }
+          }
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    }
+  }
+}

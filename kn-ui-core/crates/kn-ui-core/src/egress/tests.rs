@@ -302,7 +302,11 @@ fn choices_from_stays_in_the_workspace() {
 #[test]
 fn saved_workspace_files_are_the_export_and_the_results() {
     use super::{SaveRequest, save_path_allowed};
-    for allowed in ["/api/items/_export", "/api/bulk-jobs/0190-a/results"] {
+    for allowed in [
+        "/api/items/_export",
+        "/api/bulk-jobs/0190-a/results",
+        "/api/report-files/0190-a/content",
+    ] {
         assert!(save_path_allowed(allowed), "{allowed}");
     }
     for refused in [
@@ -312,6 +316,9 @@ fn saved_workspace_files_are_the_export_and_the_results() {
         "/api/bulk-jobs/j1",
         "/api/bulk-jobs/j1/results/x",
         "/api/../_export",
+        "/api/report-files/0190-a",
+        "/api/report-files/a/../content",
+        "/api/report-files/0190-a/content/x",
         "/api/a%2Fb/_export",
         "/api/items/_export?x=1",
         "/modules/ops/_export",
@@ -348,9 +355,20 @@ fn saved_workspace_files_are_the_export_and_the_results() {
         serde_json::json!(["filter[name][eq]", "a"])
     );
     assert_eq!(io.effects[0]["accept"], "text/csv");
+    let report = "/api/report-files/0190-a/content";
+    for accept in ["application/pdf", "text/csv"] {
+        let asked = Io::default().save(1, &file(report, accept, &[]), cont());
+        assert!(asked.is_some(), "{accept}");
+    }
     for (path, accept, bad) in [
         ("/api/items/_export", "text/html", vec![]),
         ("/api/items", "text/csv", vec![]),
+        ("/api/items/_export", "application/pdf", vec![]),
+        (
+            "/api/report-files/0190-a/content",
+            "application/json",
+            vec![],
+        ),
         (
             "/api/items/_export",
             "text/csv",

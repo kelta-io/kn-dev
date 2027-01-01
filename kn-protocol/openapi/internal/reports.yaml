@@ -1,0 +1,50 @@
+# kn-core's read of a report file for a mail (kn-dev spec p11/05 R22). Never routed by the edge (it
+# answers 404 for `/internal/**`).
+openapi: 3.1.0
+info:
+  title: Kelta Next internal reports
+  version: 1.0.0
+  description: |
+    Authenticated with the shared internal secret `KN_INTERNAL_TOKEN` as
+    `Authorization: Bearer <token>`, compared in constant time; a missing or wrong token answers
+    401 with no body. Served by kn-core on its internal listener (the loopback listener in
+    `kn serve`).
+paths:
+  /internal/report-files/{tenantId}/{id}/content:
+    get:
+      operationId: getReportFileForDelivery
+      summary: The bytes of a report file, for the mail to the person it was made for (caller kn-notify).
+      description: |
+        kn-notify asks once per delivery attempt, right before it sends, under
+        `notify.core-call.attachment-timeout-ms`. `recipient` is the id of the user the mail goes to.
+        Core answers only when the file was made for that user, they are active, still hold
+        `API_ACCESS` and `EXPORT_REPORTS` (and `EXPORT_RECORDS` when rows of records are in it), and
+        may see what they could when it was made. Every other case is the same `404`: the mail is not
+        sent. `503` while core cannot say (the key, or the access rules, cannot be read): ask again.
+      security:
+        - internalToken: []
+      parameters:
+        - { name: tenantId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: recipient, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The file.
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+          content:
+            application/pdf:
+              schema: { type: string, contentMediaType: application/pdf }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, contentMediaType: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet }
+            text/csv:
+              schema: { type: string }
+        '401': { description: 'A missing or wrong internal token; no body.' }
+        '404': { description: 'No such file for that recipient, or not any more; no body.' }
+        '503': { description: 'Core cannot say now; no body.' }
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: '`KN_INTERNAL_TOKEN`.'

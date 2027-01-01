@@ -218,6 +218,45 @@ fn is_a_record(root: &Scoped, key: &Key) -> bool {
                 .is_some_and(core_model::Field::has_unique_index))
 }
 
+/// Whether the groups are a list of records: one key names one record each.
+fn lists_records(groups: &Groups) -> bool {
+    groups.keys.iter().any(|key| is_a_record(&groups.rows.root, key))
+}
+
+impl Sound {
+    /// The datasets whose rows are records, each by its key: detail lists, groups by what names one
+    /// record each, and blends of such (kn-dev spec p11/05 R17, R18). It is the root's own name,
+    /// number or other unique field that is caught: not a related record's, nor a field that
+    /// happens to differ in every record.
+    pub fn records(&self) -> Vec<String> {
+        let lists = |dataset: &crate::sound::Dataset| match &dataset.body {
+            Body::Records(_) => true,
+            Body::Groups(groups) => groups.as_ref().is_ok_and(|groups| lists_records(groups)),
+            Body::Blend(_) => false,
+        };
+        let blends = |dataset: &crate::sound::Dataset| match &dataset.body {
+            Body::Blend(blend) => blend.of.iter().filter_map(|at| self.datasets.get(*at)).any(lists),
+            _ => false,
+        };
+        let found = self.datasets.iter().filter(|one| lists(one) || blends(one));
+        found.map(|dataset| dataset.key.clone()).collect()
+    }
+
+    /// The keys of every dataset, in order.
+    pub fn keys(&self) -> Vec<String> {
+        self.datasets.iter().map(|dataset| dataset.key.clone()).collect()
+    }
+
+    /// The most rows the detail list `key` says itself it has.
+    pub fn own_limit(&self, key: &str) -> Option<u64> {
+        let dataset = self.datasets.iter().find(|dataset| dataset.key == key)?;
+        match &dataset.body {
+            Body::Records(Ok(records)) => records.limit,
+            _ => None,
+        }
+    }
+}
+
 /// Whether a function's answer is made of many records, and whether parts of it add up.
 fn plain(asking: &Asking<'_>, groups: &Groups, plain: &Plain, leave_out: bool) -> Option<bool> {
     let adds = match plain.function {
@@ -286,7 +325,7 @@ fn groups<'a>(
     table: &'a Table,
     leave_out: bool,
 ) -> Option<Told<'a>> {
-    if groups.keys.iter().any(|key| is_a_record(&groups.rows.root, key)) {
+    if lists_records(groups) {
         return None;
     }
     let headings = |keys: &[Key], columns: &[Value]| {
@@ -325,10 +364,7 @@ fn blend<'a>(
     };
     let open: Vec<(usize, &Groups)> = (0..blend.of.len()).filter_map(|j| Some((j, member(j)?))).collect();
     let (first, head) = open.first()?;
-    if open
-        .iter()
-        .any(|(_, groups)| groups.keys.iter().any(|key| is_a_record(&groups.rows.root, key)))
-    {
+    if open.iter().any(|(_, groups)| lists_records(groups)) {
         return None;
     }
     let places = crate::blend::places(blend, *first, head.row_keys);

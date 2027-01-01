@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: Kelta Next reports
-  version: 1.3.0
+  version: 1.4.0
   description: |
-    Reports (kn-dev specs p11/01 to p11/04): one definition (`schemas/reporting/report.v1`),
+    Reports (kn-dev specs p11/01 to p11/05): one definition (`schemas/reporting/report.v1`),
     checked and run as the person who asks. Every number counts only the records its reader could
     list, in the root collection and in every related one. A saved report is a row of the system
     collection `reports`, read and written by the generic record routes
@@ -819,6 +819,228 @@ paths:
         '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '429': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/report-files:
+    post:
+      operationId: createReportFile
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/05 R19: a file leaves Kelta, so only the person themself makes one; an assistant shows the report instead."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'Make a file of a saved report (kn-dev spec p11/05 R14-R19).'
+      description: |
+        Needs `EXPORT_REPORTS`, which portal users never have. Answers `202` with the file queued;
+        read it until its `status` has ended, then fetch `…/content`. The report runs once, as the
+        caller, with the access they have then. Without `EXPORT_RECORDS`, data sets that list records,
+        and those grouped by a field that names one record each, are left out of every format and the
+        file says so; when nothing else is in it, 403 `REPORT_RECORDS_NOT_EXPORTABLE`. `csv` of a
+        report with several data sets needs `dataset`: 400 `reportDataset`. Past
+        `reports.files.max-per-user-per-hour`, 429 `REPORT_FILE_LIMIT` with `Retry-After`; while the
+        caller has `reports.background.max-per-user` files waiting, 429 `REPORT_BUSY`; when the kept
+        files of the workspace reach `reports.files.max-tenant-bytes`, 409 `REPORT_FILE_STORAGE_FULL`.
+        A request made for someone, by an assistant, an app or staff, is 403.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/reporting/report-file.v1.schema.json' }
+      responses:
+        '202':
+          description: The file, queued.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-file.v1.schema.json#/$defs/response' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '413': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '429': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/report-files/{id}:
+    get:
+      operationId: getReportFile
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/05 R19: a file leaves Kelta, so only the person themself makes one; an assistant shows the report instead."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'One of the caller''s own report files (kn-dev spec p11/05 R15).'
+      description: |
+        Another person's file, for an administrator too, and one that is no longer kept, is `404`. 409
+        `REPORT_RESULT_OUTDATED` when the caller's access, their right to export, or the report changed
+        since it was made.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 64 }
+      responses:
+        '200':
+          description: The file.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-file.v1.schema.json#/$defs/response' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    patch:
+      operationId: mailReportFile
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/05 R19: a file leaves Kelta, so only the person themself makes one; an assistant shows the report instead."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'Mail one of the caller''s own report files to themself (kn-dev spec p11/05 R26, R27).'
+      description: |
+        Only `emailMe`: `true` while it is being made or once it is there, and asked twice, one mail is
+        sent; `false` takes it back as long as it was not mailed.
+        It goes to the caller's own account address and nowhere else. A file that failed is 409
+        `REPORT_RUN_ENDED`.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 64 }
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/reporting/report-file.v1.schema.json#/$defs/patch' }
+      responses:
+        '200':
+          description: The file.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-file.v1.schema.json#/$defs/response' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    delete:
+      operationId: deleteReportFile
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/05 R19: a file leaves Kelta, so only the person themself makes one; an assistant shows the report instead."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'Delete one of the caller''s own report files, or stop it being made (kn-dev spec p11/05 R15).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 64 }
+      responses:
+        '204':
+          description: It is gone.
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/report-files/{id}/content:
+    get:
+      operationId: downloadReportFile
+      x-kn-jsonapi: false
+      x-kn-standard: ISO 32000 PDF, ISO/IEC 29500 workbook or RFC 4180 CSV as an RFC 6266 attachment; failures are JSON:API error documents
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/05 R19: a file leaves Kelta, so only the person themself makes one; an assistant shows the report instead."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'The bytes of one of the caller''s own report files (kn-dev spec p11/05 R15, R16).'
+      description: |
+        The checks of `getReportFile`; 409 `REPORT_RUN_NOT_ENDED` while it is being made.
+      x-kn-file-representations:
+      - mediaType: application/pdf
+        standard: ISO 32000
+        description: '`format: pdf`.'
+        headers: &reportFileHeaders
+          Content-Disposition: attachment; filename="<ASCII fallback>"; filename*=UTF-8''<RFC 5987 encoding of the name>
+          Cache-Control: no-store
+          X-Content-Type-Options: nosniff
+      - mediaType: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+        standard: ISO/IEC 29500
+        description: '`format: xlsx`.'
+        headers: *reportFileHeaders
+      - mediaType: text/csv
+        standard: RFC 4180
+        description: '`format: csv`, UTF-8 with a byte order mark.'
+        headers: *reportFileHeaders
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 64 }
+      responses:
+        '200':
+          description: The file.
+          content:
+            application/pdf:
+              schema: { type: string, contentMediaType: application/pdf }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, contentMediaType: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet }
+            text/csv:
+              schema: { type: string }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/report-paper-previews:
+    post:
+      operationId: createReportPaperPreview
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/05 R19: a file leaves Kelta, so only the person themself makes one; an assistant shows the report instead."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      x-kn-no-location: Nonpersisted preview; its fresh resource id has no GET, list or retained representation.
+      summary: 'Pages of a report as they would be printed (kn-dev spec p11/05 R28).'
+      description: |
+        Needs `CREATE_REPORTS`. Runs the definition as the caller and answers up to three pages as PNG;
+        stores nothing. A newer preview of the same person stops the older, which answers 503
+        `DOCUMENT_RENDER_BUSY`. What `EXPORT_RECORDS` keeps out of a file is left out here too, so the
+        preview is the file its author would get. A definition with an error is 422 `REPORT_INVALID`; one
+        the page cannot hold 422 `REPORT_FILE_TOO_LARGE`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/reporting/report-paper-preview.v1.schema.json' }
+      responses:
+        '201':
+          description: The pages.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-paper-preview.v1.schema.json#/$defs/response' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '413': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '429': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+        '504': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
 components:
   securitySchemes:
     bearer:

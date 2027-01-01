@@ -39,6 +39,12 @@
       "detail": "There is no {thing} with the key \"{name}\""
     },
     {
+      "code": "REPORT_PAGE_BREAK_UNUSED",
+      "severity": "warning",
+      "detail": "There is no block \"{name}\", so no page starts there",
+      "hint": "Take it out of the page breaks"
+    },
+    {
       "code": "REPORT_COLLECTION_UNAVAILABLE",
       "severity": "warning",
       "detail": "The collection \"{name}\" is not available to you",

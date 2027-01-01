@@ -251,6 +251,21 @@ mod tests {
         ("reports.ai.max-catalog-bytes", r#"65536"#, "P T N", "admin", false),
         ("reports.ai.max-facts", r#"120"#, "P T N", "admin", false),
         ("reports.ai.retention-hours", r#"24"#, "P T N", "admin", false),
+        // Kn-dev spec p11/05: a report on paper and as a file.
+        ("reports.paper.size", r#""A4""#, "P T N", "admin", false),
+        ("reports.files.max-pages", r#"100"#, "P T N", "admin", false),
+        ("reports.files.max-records", r#"50000"#, "P T N", "admin", false),
+        ("reports.files.retention-hours", r#"24"#, "P T N", "admin", false),
+        ("reports.files.max-per-user-per-hour", r#"30"#, "P T N", "admin", false),
+        ("reports.files.max-bytes", r#"10485760"#, "P T N", "admin", false),
+        (
+            "reports.files.max-tenant-bytes",
+            r#"1073741824"#,
+            "P T N",
+            "admin",
+            false,
+        ),
+        ("reports.files.summary-seconds", r#"30"#, "P T N", "admin", false),
         ("calendar.week-start", r#"1"#, "P T N", "client", false),
         // Kn-dev spec p10/08 C10: retention, erasure and legal hold.
         (
@@ -1857,6 +1872,25 @@ mod tests {
             ),
             ("reports.ai.max-facts", 1, 500, 120, "at-most-inherited"),
             ("reports.ai.retention-hours", 1, 168, 24, "at-most-inherited"),
+            ("reports.files.max-pages", 1, 500, 100, "at-most-inherited"),
+            ("reports.files.max-records", 1, 100_000, 50_000, "at-most-inherited"),
+            ("reports.files.retention-hours", 1, 168, 24, "at-most-inherited"),
+            ("reports.files.max-per-user-per-hour", 0, 1000, 30, "at-most-inherited"),
+            (
+                "reports.files.max-bytes",
+                1024,
+                33_554_432,
+                10_485_760,
+                "at-most-inherited",
+            ),
+            (
+                "reports.files.max-tenant-bytes",
+                1_048_576,
+                107_374_182_400,
+                1_073_741_824,
+                "at-most-inherited",
+            ),
+            ("reports.files.summary-seconds", 0, 120, 30, "at-most-inherited"),
         ] {
             let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
             assert_eq!(

@@ -384,6 +384,25 @@
       "exposure": "platform"
     },
     {
+      "key": "notify.email.max-attachment-bytes",
+      "label": "Attachment size limit",
+      "description": "The most bytes of all files attached to one mail, before they are encoded (kn-dev spec p11/05 R24). Over it the sender mails a link instead. A tenant or tier value may only lower the inherited one.",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 20971520,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 7340032,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "notify.render.fuel",
       "label": "Template render fuel",
       "description": "The work one render may do (minijinja fuel); a template that needs more fails with TEMPLATE_RENDER_FAILED.",
@@ -490,6 +509,22 @@
         "maximum": 30000
       },
       "default": 2000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "notify.core-call.attachment-timeout-ms",
+      "label": "Core attachment timeout",
+      "description": "The timeout of kn-notify's read of one attached file from core, right before it sends (kn-dev spec p11/05 R22).",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 30000
+      },
+      "default": 10000,
       "allowedScopes": [
         "platform"
       ],

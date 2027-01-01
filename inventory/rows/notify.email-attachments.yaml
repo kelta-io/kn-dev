@@ -1,0 +1,15 @@
+id: notify.email-attachments
+name: "A mail may carry a file that core made for its reader"
+area: notify
+decision: change
+decisionSource: reviewed
+why: "Kelta Next only. Core names a file by its id and kn-notify fetches it right before sending, so no caller can mail bytes or an address of its choice (specs/p11/05-paper-and-files.md)"
+target: { repo: kn-notify, phase: 11 }
+status: complete
+owns: []
+docs:
+  - "kn-dev:kn-notify/CLAUDE.md"
+tests:
+  - "kn-dev:acceptance/automation/tests/notify-attachments.spec.ts"
+notes: |
+  built: slice p11/05 (security slice): the port `kn-notify.send` version 5 (`attachments` of `notify`, the kind `report-file`), the read for each attempt, `ATTACHMENT_UNAVAILABLE`, the settings `notify.email.max-attachment-bytes` and `notify.core-call.attachment-timeout-ms`.

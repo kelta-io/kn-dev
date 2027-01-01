@@ -608,8 +608,9 @@ fn component_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
         let Some(name) = str_of(slot, "name") else {
             continue;
         };
-        // Only the selected tab's panel and the open items' children mount (spec p2/44 R11, R16).
-        if name == "children" {
+        // Only the selected tab's panel and the open items' children mount (spec p2/44 R11, R16);
+        // on paper all do.
+        if name == "children" && !context.env.paper() {
             let own = str_of(node, "type").unwrap_or_default();
             if (own == crate::models::layout::TAB
                 && !crate::models::layout::tab_mounted(controller, context.env, &id))

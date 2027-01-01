@@ -57,6 +57,7 @@ pub(crate) mod report_ask;
 pub(crate) mod report_changed;
 pub(crate) mod report_draft;
 pub(crate) mod report_drill;
+pub(crate) mod report_files;
 #[cfg(test)]
 pub(crate) mod report_harness;
 pub(crate) mod report_page;

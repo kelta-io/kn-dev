@@ -70,6 +70,20 @@
         "chat": false
       },
       "urgent": false
+    },
+    {
+      "key": "reports",
+      "displayName": "Reports",
+      "description": "Files of reports a person asked for",
+      "mandatory": false,
+      "defaults": {
+        "email": true,
+        "in-app": true,
+        "sms": false,
+        "push": false,
+        "chat": false
+      },
+      "urgent": false
     }
   ]
 }

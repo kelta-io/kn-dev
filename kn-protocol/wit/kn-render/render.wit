@@ -1,9 +1,9 @@
-package kn:render@1.2.0;
+package kn:render@1.3.0;
 
 /// The world of the document renderer `documents-render` (kn-dev spec p6/12 C17, C18; spec p6/17
-/// R27 adds the two exports for form PDFs): three exports and no import at all, not even a types interface, so kn-core instantiates it through an
-/// empty linker. A render is a pure function of its request: the same request gives the same
-/// bytes.
+/// R27 adds the two exports for form PDFs, spec p11/05 R3 the one for reports): four exports and no
+/// import at all, not even a types interface, so kn-core instantiates it through an empty linker. A
+/// render is a pure function of its request: the same request gives the same bytes.
 world renderer {
     /// A JSON text (RFC 8259, I-JSON).
     type json = string;
@@ -217,4 +217,26 @@ world renderer {
 
     /// The pages and form fields of a PDF; it draws nothing.
     export inspect: func(pdf: list<u8>) -> result<inspection, render-error>;
+
+    /// A report on paper (kn-dev spec p11/05 R3).
+    record report-request {
+        /// What stands on the pages, every text written:
+        /// `schemas/documents/report-render.v1.schema.json`.
+        report: json,
+        /// `noto-sans`, regular and bold.
+        fonts: list<font>,
+        /// As in `request`.
+        now: string,
+        output: output-kind,
+    }
+
+    record report-output {
+        /// The PDF, tagged; none for a preview.
+        pdf: option<list<u8>>,
+        page-count: u32,
+        pages: list<page>,
+        warnings: list<warning>,
+    }
+
+    export render-report: func(request: report-request) -> result<report-output, render-error>;
 }

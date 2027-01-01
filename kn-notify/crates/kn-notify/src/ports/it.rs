@@ -516,3 +516,120 @@ async fn a_module_port_call_cannot_name_a_node(pool: PgPoolOptions, connect: PgC
     );
     stack.stop().await;
 }
+
+/// Kn-dev spec p11/05 R20, R21, R23: only core names files, from version 5, for one person. They are
+/// kept with the mail and nowhere else: not in the inbox, the log or an answer.
+#[sqlx::test(migrations = false)]
+async fn files_are_cores_alone_to_name(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = Stack::new(pool, connect).await;
+    let tenant = stack.core.a;
+    let mut admin = stack.store.tdb.admin().await;
+    sqlx::query(
+        "WITH channels AS (INSERT INTO public.notification_channel(id,tenant_id,key,display_name,addressing,parts,updated_at) \
+         VALUES(gen_random_uuid(),$1,'email','Email','user','[\"subject\",\"html\",\"text\"]',now())) \
+         INSERT INTO public.channel_provider(id,tenant_id,name,channel,kind,native,updated_at) \
+         VALUES(gen_random_uuid(),$1,'smtp','email','native','smtp',now())",
+    )
+    .bind(tenant)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    let person = Uuid::now_v7();
+    sqlx::query("INSERT INTO public.platform_user(id,tenant_id,email,user_type,status,updated_at) VALUES($1,$2,'ada@example.com','INTERNAL','ACTIVE',now())")
+        .bind(person)
+        .bind(tenant)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let core = || From {
+        claim: system_caller("kn-core"),
+        module: "kn-core",
+        ..identity()
+    };
+    let file = json!({"kind": "report-file", "id": Uuid::now_v7(), "name": "Won deals.pdf"});
+    let input = |extra: Value| {
+        let mut input = json!({"recipient": person, "templateKey": "case.opened",
+            "variables": {"number": "7"}, "attachments": [file]});
+        for (key, value) in extra.as_object().unwrap() {
+            input[key] = value.clone();
+        }
+        input
+    };
+    let notify = async |from: From, version: u64, input: Value| {
+        let call_id = Uuid::now_v7();
+        let mut body = body(&from, call_id, input);
+        body["op"] = json!(OP_NOTIFY);
+        body["version"] = json!(version);
+        let response = stack
+            .native(&Native {
+                idempotency_key: Some(&call_id.to_string()),
+                caller: Some(from.claim.clone()),
+                ..Native::post(NOTIFY_PATH, tenant, &body)
+            })
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        serde_json::from_slice::<Value>(&response.bytes().await.unwrap()).unwrap()
+    };
+    let shopkeeper = principal(&stack, tenant).await;
+    let refused = |cause: &str| json!({"error": {"name": "Notify.Invalid", "cause": cause}});
+    let not_allowed = refused("not allowed at /attachments");
+    assert_eq!(notify(identity(), 5, input(json!({}))).await, not_allowed);
+    assert_eq!(
+        notify(shop(shopkeeper), 5, input(json!({}))).await,
+        not_allowed
+    );
+    assert_eq!(notify(core(), 4, input(json!({}))).await, not_allowed);
+    let six = Value::Array(vec![file.clone(); 6]);
+    assert_eq!(
+        notify(core(), 5, input(json!({"attachments": six}))).await,
+        refused("size at /attachments")
+    );
+    let with_bytes =
+        json!([{"kind": "report-file", "id": Uuid::now_v7(), "name": "a.pdf", "content": "AAAA"}]);
+    assert_eq!(
+        notify(core(), 5, input(json!({"attachments": with_bytes}))).await,
+        refused("format at /attachments/0")
+    );
+    assert!(rows(&stack).await.is_empty());
+
+    let sent = notify(core(), 5, input(json!({}))).await;
+    assert_eq!(
+        sent["output"]["deliveries"][0]["status"], "QUEUED",
+        "{sent}"
+    );
+    assert!(!sent.to_string().contains("Won deals"), "{sent}");
+    let (kept, user): (Value, Uuid) =
+        sqlx::query_as("SELECT attachments, user_id FROM notify.email_message WHERE tenant_id=$1")
+            .bind(tenant)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!((kept, user), (json!([file]), person));
+    stack
+        .core
+        .permissions
+        .lock()
+        .unwrap()
+        .retain(|p| p == "VIEW_EMAIL_LOG");
+    let response = stack
+        .request(
+            Method::GET,
+            "/alpha/api/notify/email-messages",
+            tenant,
+            stack.core.user_a,
+            crate::api::AUDIENCE,
+        )
+        .send()
+        .await
+        .unwrap();
+    let log = json_response(response).await;
+    assert_eq!(log["meta"]["page"]["total"], 1, "{log}");
+    assert!(
+        !log.to_string().contains("Won deals") && !log.to_string().contains("ttachment"),
+        "{log}"
+    );
+    drop(admin);
+    stack.stop().await;
+}

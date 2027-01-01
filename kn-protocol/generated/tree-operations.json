@@ -3753,6 +3753,66 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/report-files",
+      "method": "POST",
+      "operationId": "createReportFile",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-files/{id}",
+      "method": "GET",
+      "operationId": "getReportFile",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-files/{id}",
+      "method": "PATCH",
+      "operationId": "mailReportFile",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-files/{id}",
+      "method": "DELETE",
+      "operationId": "deleteReportFile",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-files/{id}/content",
+      "method": "GET",
+      "operationId": "downloadReportFile",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/report-grantees",
       "method": "GET",
       "operationId": "listReportGrantees",
@@ -3768,6 +3828,18 @@
       "pattern": "/api/report-options",
       "method": "GET",
       "operationId": "getReportOptions",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-paper-previews",
+      "method": "POST",
+      "operationId": "createReportPaperPreview",
       "file": "openapi/core/reports.yaml",
       "tree": {
         "scope": "reach"

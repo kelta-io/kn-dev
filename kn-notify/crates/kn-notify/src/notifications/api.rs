@@ -306,6 +306,7 @@ pub fn input_from(
         collapse_key,
         params,
         to: None,
+        attachments: Vec::new(),
     })
 }
 
@@ -854,6 +855,7 @@ pub async fn start_verification(
                 collapse_key: None,
                 params: std::collections::BTreeMap::new(),
                 to: Some(address.clone()),
+                attachments: Vec::new(),
             },
         )
         .await

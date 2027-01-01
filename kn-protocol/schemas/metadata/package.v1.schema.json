@@ -20061,7 +20061,7 @@
             "module": "@kn/blocks",
             "name": "ReportPage"
           },
-          "description": "The page of a saved report: its name, who can open it, a summary of its figures, its parameters, its blocks, a question about it, and the dialogs to share, rename, move, publish and delete it. For a draft, the conversation that made it beside the report. Made by the UI core for a report's page; no view may place it.",
+          "description": "The page of a saved report: its name, who can open it, a summary of its figures, its parameters, its blocks, a question about it, its files to download, and the dialogs to share, rename, move, publish and delete it. For a draft, the conversation that made it beside the report. Made by the UI core for a report's page; no view may place it.",
           "displayName": "Report page",
           "events": [],
           "icon": "file-chart-column",
@@ -20190,6 +20190,18 @@
                 "id": "kn-report-dialog-submit"
               },
               {
+                "description": "Opens the formats of a download.",
+                "id": "kn-report-download"
+              },
+              {
+                "description": "The formats, and the PDF by email.",
+                "id": "kn-report-download-menu"
+              },
+              {
+                "description": "One of them.",
+                "id": "kn-report-download-{key}"
+              },
+              {
                 "description": "The conversation of a draft.",
                 "id": "kn-report-draft"
               },
@@ -20264,6 +20276,10 @@
               {
                 "description": "The parameters.",
                 "id": "kn-report-parameters"
+              },
+              {
+                "description": "Said after a print: the PDF is the clean copy.",
+                "id": "kn-report-print"
               },
               {
                 "description": "What the report does.",
@@ -20348,7 +20364,7 @@
             ],
             "root": "kn-report-page"
           },
-          "version": "1.1.0"
+          "version": "1.2.0"
         },
         {
           "a11y": {
@@ -36142,6 +36158,54 @@
         {
           "audit": true,
           "category": "record",
+          "description": "A file of a saved report was made for its person to take away (kn-dev spec p11/05 R19). The target is the report; the actor is the person. Details carry the format, the number of data sets and rows and whether rows of records were in it: never a title, a value or a chosen value.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "datasets": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "format": {
+                "enum": [
+                  "pdf",
+                  "xlsx",
+                  "csv"
+                ],
+                "type": "string"
+              },
+              "records": {
+                "type": "boolean"
+              },
+              "rows": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "format",
+              "datasets",
+              "rows",
+              "records"
+            ],
+            "type": "object"
+          },
+          "displayName": "Report exported",
+          "lane": "ordinary",
+          "name": "report.exported",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p8/26",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.report.exported"
+        },
+        {
+          "audit": true,
+          "category": "record",
           "description": "A queued or running bulk record job was cancelled: no further row is written, rows already committed stay (kn-dev spec p6/09 C14, C16). The target is the bulk-jobs row; the actor is the cancelling user.",
           "detailsSchema": {
             "additionalProperties": false,
@@ -48232,6 +48296,18 @@
         {
           "category": "Data & Reporting",
           "dataActions": [],
+          "delegationGrantable": false,
+          "description": "Take a report you can open as a PDF, an Excel workbook or a CSV, and have it mailed to yourself (kn-dev spec p11/05 R17). It holds what you can see. Lists of records in it need Export Records too. Portal users never have it.",
+          "displayName": "Download Reports as Files",
+          "name": "EXPORT_REPORTS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": false,
+          "sortOrder": 49
+        },
+        {
+          "category": "Data & Reporting",
+          "dataActions": [],
           "delegationGrantable": true,
           "description": "Make a report belong to the workspace, change and delete workspace reports, and arrange report folders (kn-dev spec p11/02 R5, R10, R14)",
           "displayName": "Publish Reports",
@@ -48694,6 +48770,10 @@
           "profileId": "System Administrator"
         },
         {
+          "permissionName": "EXPORT_REPORTS",
+          "profileId": "System Administrator"
+        },
+        {
           "permissionName": "PUBLISH_REPORTS",
           "profileId": "System Administrator"
         },
@@ -48806,6 +48886,10 @@
           "profileId": "Standard User"
         },
         {
+          "permissionName": "EXPORT_REPORTS",
+          "profileId": "Standard User"
+        },
+        {
           "permissionName": "GENERATE_DOCUMENTS",
           "profileId": "Standard User"
         },
@@ -48826,6 +48910,10 @@
           "profileId": "Read Only"
         },
         {
+          "permissionName": "EXPORT_REPORTS",
+          "profileId": "Read Only"
+        },
+        {
           "permissionName": "GENERATE_DOCUMENTS",
           "profileId": "Read Only"
         },
@@ -48850,6 +48938,10 @@
           "profileId": "Marketing User"
         },
         {
+          "permissionName": "EXPORT_REPORTS",
+          "profileId": "Marketing User"
+        },
+        {
           "permissionName": "GENERATE_DOCUMENTS",
           "profileId": "Marketing User"
         },
@@ -48871,6 +48963,10 @@
         },
         {
           "permissionName": "SHARE_REPORTS",
+          "profileId": "Contract Manager"
+        },
+        {
+          "permissionName": "EXPORT_REPORTS",
           "profileId": "Contract Manager"
         },
         {
@@ -48907,6 +49003,10 @@
         },
         {
           "permissionName": "SHARE_REPORTS",
+          "profileId": "Solution Manager"
+        },
+        {
+          "permissionName": "EXPORT_REPORTS",
           "profileId": "Solution Manager"
         },
         {
@@ -61587,6 +61687,78 @@
           "key": "core.recovery.update",
           "locale": "en",
           "text": "Package update"
+        },
+        {
+          "area": "app",
+          "key": "core.reportFile.about",
+          "locale": "en",
+          "text": "About"
+        },
+        {
+          "area": "app",
+          "key": "core.reportFile.about.address",
+          "locale": "en",
+          "text": "Open the report"
+        },
+        {
+          "area": "app",
+          "key": "core.reportFile.about.cut",
+          "locale": "en",
+          "text": "Texts with more than {count} characters are cut: a cell holds no more."
+        },
+        {
+          "area": "app",
+          "key": "core.reportFile.about.long",
+          "locale": "en",
+          "text": "Numbers with more than 15 digits are written as text: Excel keeps only 15."
+        },
+        {
+          "area": "app",
+          "key": "core.reportFile.about.person",
+          "locale": "en",
+          "text": "Data visible to"
+        },
+        {
+          "area": "app",
+          "key": "core.reportFile.about.report",
+          "locale": "en",
+          "text": "Report"
+        },
+        {
+          "area": "app",
+          "key": "core.reportFile.about.time",
+          "locale": "en",
+          "text": "Time"
+        },
+        {
+          "area": "app",
+          "key": "core.reportFile.before",
+          "locale": "en",
+          "text": "{name}, before"
+        },
+        {
+          "area": "app",
+          "key": "core.reportFile.foot",
+          "locale": "en",
+          "text": "{time} · Data visible to {name}"
+        },
+        {
+          "area": "app",
+          "key": "core.reportFile.leftOut.lists",
+          "locale": "en",
+          "text": "A list of records was left out. You need permission to export records."
+        },
+        {
+          "area": "app",
+          "key": "core.reportFile.pages",
+          "locale": "en",
+          "text": "Page {page} of {pages}"
+        },
+        {
+          "area": "app",
+          "key": "core.reportFile.table",
+          "locale": "en",
+          "text": "Table {number}"
         },
         {
           "area": "app",
@@ -98250,6 +98422,161 @@
           "schema": {
             "maximum": 168,
             "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reports",
+          "default": "A4",
+          "description": "The page size of a report's PDF when the report names none (kn-dev spec p11/05 R1).",
+          "exposure": "admin",
+          "key": "reports.paper.size",
+          "label": "Paper size of reports",
+          "schema": {
+            "enum": [
+              "A4",
+              "LETTER",
+              "LEGAL",
+              "A3"
+            ],
+            "type": "string"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reports",
+          "default": 100,
+          "description": "A report with more pages has no PDF: its person is told to shorten it or to take Excel (kn-dev spec p11/05 R8). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.files.max-pages",
+          "label": "Most pages of a report's PDF",
+          "schema": {
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reports",
+          "default": 50000,
+          "description": "The most rows one list of records has in an Excel or CSV file, and never more than `data-export.max-rows`; a list with more makes no file (kn-dev spec p11/05 R13). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.files.max-records",
+          "label": "Most rows of a list in a report's file",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": 24,
+          "description": "How long a file made of a report is kept, encrypted, for the person who made it (kn-dev spec p11/05 R15). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.files.retention-hours",
+          "label": "Hours a report file is kept",
+          "schema": {
+            "maximum": 168,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "limits",
+          "default": 30,
+          "description": "The files of reports one person may make in an hour (kn-dev spec p11/05 R19); `0` stops them. A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.files.max-per-user-per-hour",
+          "label": "Report files per person per hour",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 0,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "limits",
+          "default": 10485760,
+          "description": "The most bytes of one file of a report (kn-dev spec p11/05 R19). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.files.max-bytes",
+          "label": "Largest report file",
+          "schema": {
+            "maximum": 33554432,
+            "minimum": 1024,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "limits",
+          "default": 1073741824,
+          "description": "The bytes of all report files of a tenant that are still kept; past it no new one is made (kn-dev spec p11/05 R19). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.files.max-tenant-bytes",
+          "label": "Report files kept per tenant",
+          "schema": {
+            "maximum": 107374182400,
+            "minimum": 1048576,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reports",
+          "default": 30,
+          "description": "How long a file waits for the summary of its figures; then it is made without one (kn-dev spec p11/05 R30). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.files.summary-seconds",
+          "label": "Longest wait for a file's summary",
+          "schema": {
+            "maximum": 120,
+            "minimum": 0,
             "type": "integer",
             "x-kn-check": "at-most-inherited"
           }

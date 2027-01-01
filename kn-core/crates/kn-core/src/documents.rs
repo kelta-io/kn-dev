@@ -185,6 +185,8 @@ pub struct Documents {
     pub(crate) emitter: Emitter,
     pub(crate) renderers: Arc<Renderers>,
     pub(crate) previews: Arc<preview::Running>,
+    /// Of a report's pages (kn-dev spec p11/05 R28): apart, so neither stops the other.
+    pub(crate) report_previews: Arc<preview::Running>,
 }
 
 impl Documents {
@@ -195,6 +197,7 @@ impl Documents {
             emitter,
             renderers,
             previews: Arc::default(),
+            report_previews: Arc::default(),
         }
     }
 

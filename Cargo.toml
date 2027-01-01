@@ -70,6 +70,7 @@ core-outbox = {path = "kn-core/crates/core-outbox"}
 core-protection = {path = "kn-core/crates/core-protection"}
 core-query = {path = "kn-core/crates/core-query"}
 core-realtime = {path = "kn-core/crates/core-realtime"}
+core-report-files = {path = "kn-core/crates/core-report-files"}
 core-reporting = {path = "kn-core/crates/core-reporting"}
 core-search = {path = "kn-core/crates/core-search"}
 core-settings = {path = "kn-core/crates/core-settings"}

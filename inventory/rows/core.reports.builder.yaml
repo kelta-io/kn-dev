@@ -14,5 +14,6 @@ tests:
   - "kn-dev:acceptance/ui-runtime/tests/report-builder-data.spec.ts"
   - "kn-dev:acceptance/ui-runtime/tests/report-builder-layout.spec.ts"
   - "kn-dev:acceptance/api/tests/reports/versions.spec.ts"
+  - "kn-dev:acceptance/ui-runtime/tests/report-files.spec.ts"
 notes: |
   built: slice p11/04 (security slice): `kn.report-builder` in `@kn/blocks` (`report-builder/`), web only, from 1,024 px; the routes `core.app.report-new` and `core.app.report-edit`; `report-checks` with `forBuilder` (`reading`, `blocks`, `stops` and each problem's `fixes`), `GET /api/report-sources`, and `start` on a source card; the page drawn by the shared UI core from a definition in hand; the block stage it shares with the view builder (`@kn/blocks/design`).

@@ -20,6 +20,9 @@
 # catalog kn-shell generates and the setup copy kn-shell keeps.
 !kn-shell/catalog/components.json
 !kn-shell/mfe/setup/messages/en.json
+# The blocks' catalog and words, which core-report-files embeds (kn-dev spec p11/05 R3).
+!kn-sdk-web/packages/blocks/src/view-runtime/compiled.json
+!kn-sdk-web/packages/blocks/src/view-runtime/messages.json
 **/target/
 **/node_modules/
 **/.claude/

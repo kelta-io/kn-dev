@@ -3,8 +3,8 @@ use serde_json::{Value, json};
 use super::KEY;
 use crate::models::entry_harness::{Page, http};
 use crate::models::report_harness::{
-    ALL, dataset, fire, manifest, open, parameters, ran, resource, result, server,
-    server as server_of,
+    ALL, dataset, fire, manifest, open, open_as, open_paper, parameters, ran, resource, result,
+    server, server as server_of,
 };
 
 fn page() -> Page {
@@ -596,6 +596,44 @@ fn an_address_cannot_name_a_record_the_reader_may_not_open() {
     }
 }
 
+#[test]
+fn paper_opens_every_tab_and_writes_a_chosen_list_out() {
+    let stages = ["a", "b", "c", "d", "e"];
+    let server = || {
+        let mut own = resource(ALL);
+        let page = &mut own["data"]["attributes"]["page"];
+        page["parameters"] = json!([{"key": "stage", "type": "choice", "label": "Stage",
+            "required": false, "multiple": true, "default": stages,
+            "options": stages.map(|s| json!({"value": s, "label": s.to_uppercase()}))}]);
+        let mut nodes = page["layout"]["nodes"].as_array().cloned().unwrap();
+        let tab = |id: &str, children: Vec<Value>| {
+            json!({"id": id, "kind": "component", "type": "kn.tab", "componentVersion": "1.0.0",
+                "props": {"key": id, "label": id}, "slots": {"children": children}, "events": {}})
+        };
+        let second = nodes.split_off(1);
+        page["layout"]["nodes"] = json!([{"id": "tabs", "kind": "component", "type": "kn.tabs",
+            "componentVersion": "2.0.0", "props": {"label": "Parts"}, "events": {},
+            "slots": {"tabs": [tab("one", nodes), tab("two", second)]}}]);
+        let mut server = server(ALL);
+        server.insert("GET /api/reports/rpt1".to_owned(), (200, own));
+        server
+    };
+    let input = || {
+        json!({"kind": "open", "sizeClass": "regular", "readOnly": true,
+            "target": {"reportPage": {"id": "rpt1"}, "query": {}}})
+    };
+    let chosen = |page: &Page| page.model(KEY)["parameters"]["items"][0]["text"].clone();
+    let drawn = |page: &Page| page.core.tree("s1").unwrap()["root"].to_string();
+
+    let screen = open_as(server(), input());
+    assert_eq!(chosen(&screen), "5 chosen");
+    assert!(drawn(&screen).contains("\"kn.stat\"") && !drawn(&screen).contains("\"kn.pivot\""));
+
+    let paper = open_paper(server(), input());
+    assert_eq!(chosen(&paper), "A, B, C, D, E");
+    assert!(drawn(&paper).contains("\"kn.stat\"") && drawn(&paper).contains("\"kn.pivot\""));
+}
+
 // ---- fixtures ----
 //
 // `KN_WRITE_REPORT_FIXTURES=1 cargo test -p kn-ui-core report_fixtures` writes the inputs of
@@ -603,8 +641,19 @@ fn an_address_cannot_name_a_record_the_reader_may_not_open() {
 // with `KN_FIXTURE=kn.report-page` and `…=kn.pivot` then records their `expect`, which a reviewer
 // reads like code.
 
-pub(super) fn record(name: &str, description: &str, page: &Page) {
-    use crate::models::report_harness::{catalog, context};
+pub(crate) fn record(name: &str, description: &str, page: &Page) {
+    let host = (manifest(), crate::models::report_harness::context());
+    record_in(name, description, page, host);
+}
+
+/// [`record`] on another host: its manifest and its context.
+pub(crate) fn record_in(
+    name: &str,
+    description: &str,
+    page: &Page,
+    (mut manifest, context): (Value, Value),
+) {
+    use crate::models::report_harness::catalog;
     let path = format!(
         "{}/../../../kn-protocol/ui/conformance/render/models/{name}.json",
         env!("CARGO_MANIFEST_DIR")
@@ -635,9 +684,8 @@ pub(super) fn record(name: &str, description: &str, page: &Page) {
         .map(|input| json!({"input": input, "expect": {}}))
         .collect();
     // The fixture locale's words are the keys: no message is needed.
-    let mut manifest = manifest();
     manifest["messages"] = json!({});
-    let file = json!({"description": description, "runners": ["core"], "context": context(),
+    let file = json!({"description": description, "runners": ["core"], "context": context,
         "manifest": manifest, "catalog": entries, "steps": steps});
     let text = serde_json::to_string_pretty(&file).expect("json");
     std::fs::write(path, format!("{text}\n")).expect("written");

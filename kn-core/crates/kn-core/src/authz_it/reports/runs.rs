@@ -33,7 +33,7 @@ impl World {
         panic!("never ended: {last}");
     }
 
-    async fn result(&self, user: Uuid, at: Option<Binding>, id: &str) -> (StatusCode, Value) {
+    pub(super) async fn result(&self, user: Uuid, at: Option<Binding>, id: &str) -> (StatusCode, Value) {
         self.call(user, at, Method::GET, &format!("{RUNS}/{id}/result"), None)
             .await
     }
@@ -299,6 +299,22 @@ async fn retention_deletes_old_runs(pool: PgPoolOptions, connect: PgConnectOptio
         }
         runs.insert(id, name);
     }
+    for (name, kept) in [("kept file", "1 hour"), ("expired file", "-1 minute")] {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO report_file (id, tenant_id, report_id, user_id, node_id, status, format, expires_at) \
+             VALUES ($1, $2, $3, $4, $1, 'deleted', 'pdf', now() + $5::text::interval)",
+        )
+        .bind(id)
+        .bind(t.uuid())
+        .bind(mine)
+        .bind(w.owner)
+        .bind(kept)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        runs.insert(id, name);
+    }
     let tenants = core_tenancy::TenantRegistry::new(w.h.db.clone());
     tenants.load().await.unwrap();
     let settings = crate::settings::over(&w.h.db, &tenants);
@@ -318,7 +334,7 @@ async fn retention_deletes_old_runs(pool: PgPoolOptions, connect: PgConnectOptio
     let answer = handler.run(run).await.map_err(|error| format!("{error:?}")).unwrap();
     assert_eq!(
         (&answer.output["deleted"], &answer.output["remaining"]),
-        (&json!(2), &json!(false))
+        (&json!(3), &json!(false))
     );
     let mut names = async |sql: &'static str| {
         let ids: Vec<Uuid> = sqlx::query_scalar(sql)
@@ -335,5 +351,9 @@ async fn retention_deletes_old_runs(pool: PgPoolOptions, connect: PgConnectOptio
     assert_eq!(
         names("SELECT id FROM report_run_result WHERE tenant_id = $1").await,
         BTreeSet::from(["recent"])
+    );
+    assert_eq!(
+        names("SELECT id FROM report_file WHERE tenant_id = $1").await,
+        BTreeSet::from(["kept file"])
     );
 }

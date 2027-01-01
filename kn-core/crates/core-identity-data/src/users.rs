@@ -578,12 +578,13 @@ async fn delete_receipts(tx: &mut Tx<'_, '_>, user: Uuid) -> Result<(), WriteErr
     Ok(())
 }
 
-const DELETE_REPORT_TEXTS: [&str; 2] = [
+const DELETE_REPORT_TEXTS: [&str; 3] = [
     "DELETE FROM report_draft WHERE tenant_id = $1 AND user_id = $2",
     "DELETE FROM report_summary WHERE tenant_id = $1 AND user_id = $2",
+    "DELETE FROM report_file WHERE tenant_id = $1 AND user_id = $2",
 ];
 
-/// Deletes `user`'s drafts and summaries of reports (kn-dev spec p11/03 R27, R37).
+/// Deletes `user`'s drafts, summaries and files of reports (kn-dev specs p11/03 R27, R37; p11/05 R15).
 async fn delete_report_texts(tx: &mut Tx<'_, '_>, user: Uuid) -> Result<(), WriteError> {
     let Some(tenant) = tx.tenant() else {
         return Ok(());

@@ -134,3 +134,45 @@ fn a_hidden_conditions_parameter_is_withheld() {
         .collect();
     assert_eq!(kept, ["both", "free"], "a required one cannot stop the rest of the run");
 }
+
+/// Kn-dev spec p11/05 R17, R18: which datasets are lists of records, and a page without them, which
+/// does not name them either.
+#[test]
+fn without_the_records() {
+    let count = json!([{"key": "n", "fn": "count"}]);
+    let mut definition = json!({"schemaVersion": 1, "datasets": [
+        {"key": "totals", "title": "Totals", "collection": "deals",
+         "rows": [{"key": "stage", "field": "stage"}], "values": count},
+        {"key": "each", "title": "Each deal", "collection": "deals",
+         "rows": [{"key": "name", "field": "name"}], "values": count},
+        {"key": "rows", "title": "All deals", "kind": "records", "collection": "deals",
+         "fields": [{"key": "name", "field": "name"}]},
+    ]});
+    let (checked, facts) = sales(&json!({})).check(&definition);
+    let records = checked.sound.unwrap().records();
+    assert_eq!(records, ["each", "rows"]);
+
+    let text = |key: &str, title: &str| {
+        json!({"kind": "component", "id": key, "type": "kn.pivot", "componentVersion": "1.0.0",
+               "props": {"source": key, "title": title}})
+    };
+    for own in [false, true] {
+        if own {
+            definition["layout"] = json!({"nodes": [
+                text("totals", "Totals"),
+                {"kind": "component", "id": "box", "type": "kn.card", "componentVersion": "2.2.0",
+                 "props": {"title": "Every deal"}, "slots": {"default": [text("each", "Each deal"), text("rows", "All deals")]}},
+            ]});
+        }
+        let whole = crate::page::page(&definition, &facts).0.json("", None, &[]).to_string();
+        assert!(whole.contains("Each deal") && whole.contains("All deals"), "{whole}");
+        let page = crate::page::without(&definition, &facts, &records).0;
+        let keys: Vec<&Value> = page.datasets.iter().map(|dataset| &dataset["key"]).collect();
+        assert_eq!(keys, [&json!("totals")]);
+        let left = page.json("", None, &[]).to_string();
+        for gone in ["Each deal", "All deals", "Every deal", "\"d1\"", "\"d2\""] {
+            assert!(!left.contains(gone), "{gone}: {left}");
+        }
+        assert!(left.contains("Totals"), "{left}");
+    }
+}

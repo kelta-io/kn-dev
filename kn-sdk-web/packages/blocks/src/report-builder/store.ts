@@ -19,13 +19,14 @@ import {
 import { sendable } from './filters.ts';
 import { automaticBlocks, blocksOf, fitted, idsIn, namedPage, setLayout, withBlocks } from './layout.ts';
 import { type ChipPlace, datasetAt, type Edit, type Refusal } from './model.ts';
+import { breakBefore, NO_PAPER, Paper, type PaperState } from './paper.ts';
 import { type BuilderPort, isGone, isStale, type Loaded, NotEditable } from './port.ts';
 import { errorsOf, repaired, type Spot, spotOf } from './problems.ts';
 import { type RunState, Runs, type RunTimers } from './run.ts';
 import type { Block, Card, CardField, Checked, Dataset, Fix, Report, Shape } from './types.ts';
 
 export type Phase = 'start' | 'loading' | 'ready' | 'missing' | 'withheld' | 'readOnly' | 'failed';
-export type Screen = 'data' | 'layout';
+export type Screen = 'data' | 'layout' | 'pdf';
 
 /** What is open on the data screen's right side. */
 export type Selected = { readonly kind: 'chip'; readonly place: ChipPlace } | { readonly kind: 'filters' } | null;
@@ -60,6 +61,8 @@ export interface BuilderState {
   /** Cards that could not be read; asked again when wanted again. */
   readonly failedCards: ReadonlySet<string>;
   readonly runs: RunState;
+  /** The pages on the PDF screen. */
+  readonly paper: PaperState;
   /** What was just done, said aloud. */
   readonly said: { readonly text: string; readonly n: number };
   /** Something to read: a refusal or a failure. Gone with the next edit. */
@@ -112,6 +115,7 @@ const FIRST: BuilderState = {
   cards: new Map(),
   failedCards: new Set(),
   runs: EMPTY_RUNS,
+  paper: NO_PAPER,
   said: { text: '', n: 0 },
   notice: null,
 };
@@ -120,6 +124,7 @@ export class BuilderStore {
   private value: BuilderState = FIRST;
   private readonly listeners = new Set<() => void>();
   private readonly runs: Runs;
+  private readonly paper: Paper;
   /** Data sets just added, whose blocks join the page with the next good check (R21). */
   private readonly adding = new Set<string>();
   private readonly asked = new Set<string>();
@@ -129,6 +134,7 @@ export class BuilderStore {
 
   constructor(private readonly deps: BuilderDeps) {
     this.runs = new Runs(deps.port, deps.timers, () => this.ran());
+    this.paper = new Paper(deps.port, deps.timers, () => this.set({ paper: this.paper.state }));
   }
 
   get state(): BuilderState {
@@ -149,6 +155,7 @@ export class BuilderStore {
   close(): void {
     this.closed = true;
     this.runs.close();
+    this.paper.close();
     this.listeners.clear();
   }
 
@@ -457,11 +464,30 @@ export class BuilderStore {
   go(screen: Screen): void {
     this.set({ screen });
     this.aim();
+    this.print();
   }
 
   /** The data screen runs its data set; the page on the layout screen runs itself. */
   private aim(): void {
     this.runs.show(this.value.screen === 'data' ? (this.dataset?.key ?? null) : null);
+  }
+
+  /** The pages of the report as it stands, while the PDF screen is open. */
+  private print(): void {
+    const now = this.written;
+    const open = this.value.screen === 'pdf' && now !== null;
+    this.paper.want(
+      open ? { title: now.title, definition: sendable(now.definition) } : null,
+      this.checked?.valid === true,
+    );
+  }
+
+  turnPage(first: number): void {
+    this.paper.turn(first);
+  }
+
+  drawAgain(): void {
+    this.paper.again();
   }
 
   runNow(): void {
@@ -553,11 +579,13 @@ export class BuilderStore {
       this.runs.edited(definition, atOnce);
     }
     this.aim();
+    this.print();
   }
 
   private ran(): void {
     this.set({ runs: this.runs.state });
     this.followAdded();
+    this.print();
   }
 
   /** The blocks of a data set just added, once a check made them: part of the step that added it. */
@@ -608,11 +636,16 @@ export class BuilderStore {
       whole: first || (options.whole ?? true),
       ...(options.say === undefined ? {} : { say: options.say }),
     });
-    if (first) {
-      const text = this.deps.text('blocks.reportBuilder.layout.taken');
-      this.set({ notice: { text, tone: 'info' } });
-      this.say(text);
-    }
+    if (first) this.tell(this.deps.text('blocks.reportBuilder.layout.taken'));
+  }
+
+  /** Starts a new page with a block, or no longer (kn-dev spec p11/05 R28). Automatic blocks are written down first. */
+  startPage(block: string, on: boolean, say: string): void {
+    const first = this.automatic;
+    if (first && this.lastChecked?.blocks === undefined) return;
+    const { blocks } = this;
+    this.edit((report) => breakBefore(first ? setLayout(report, blocks) : report, block, on), { say });
+    if (first) this.tell(this.deps.text('blocks.reportBuilder.layout.taken'));
   }
 
   arrangeAutomatically(): void {

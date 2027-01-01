@@ -238,6 +238,13 @@ POST /{slug}/api/report-runs
 GET /{slug}/api/report-runs/{id}
 PATCH /{slug}/api/report-runs/{id}
 GET /{slug}/api/report-runs/{id}/result
+POST /{slug}/api/report-paper-previews
+POST /{slug}/api/report-files
+GET /{slug}/api/report-files/{id}
+PATCH /{slug}/api/report-files/{id}
+DELETE /{slug}/api/report-files/{id}
+GET /{slug}/api/report-files/{id}/content
+GET /internal/report-files/{tenantId}/{id}/content
 POST /{slug}/api/report-drills
 POST /{slug}/api/report-drivers
 GET /{slug}/api/report-sources/{collection}

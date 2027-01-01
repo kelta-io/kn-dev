@@ -57,6 +57,49 @@ pub(crate) struct Env<'a> {
     pub(crate) cells: &'a crate::models::data_table::CellMemo,
 }
 
+/// A message's entry with its values in place: a plural entry's form of `count` by the host's plural
+/// rules (R11), else `other`.
+pub(crate) fn filled(
+    entry: &Value,
+    values: &Map<String, Value>,
+    locale: &dyn Locale,
+) -> Option<String> {
+    // A plural message: the form of `count` by the host's plural rules (R11), else `other`.
+    let text = match entry {
+        Value::Object(forms) => {
+            let count = values.get("count").map(|count| text_of(Some(count)));
+            let form = count.map(|count| locale.plural(&count));
+            form.and_then(|form| forms.get(&form))
+                .or_else(|| forms.get("other"))
+                .and_then(Value::as_str)?
+        }
+        other => other.as_str()?,
+    };
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        match after.find('}') {
+            Some(close)
+                if close > 0
+                    && after[..close]
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_') =>
+            {
+                out.push_str(&text_of(values.get(&after[..close])));
+                rest = &after[close + 1..];
+            }
+            _ => {
+                out.push('{');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    Some(out)
+}
+
 /// What a session's controller adds to the host's values (`Shared::env_for`).
 #[derive(Default)]
 pub(crate) struct Held {
@@ -71,6 +114,12 @@ pub(crate) struct Held {
 const CURRENCIES: &str = "currencies";
 
 impl Env<'_> {
+    /// The page is drawn on paper (kn-dev spec p11/05 R3): nothing can be opened there, so
+    /// everything is, and a chosen list is written out.
+    pub(crate) fn paper(&self) -> bool {
+        self.context.get("paper") == Some(&Value::Bool(true))
+    }
+
     /// Whether the host offers the device port `capability` (`scanner`, `location`, …).
     pub(crate) fn offers(&self, capability: &str) -> bool {
         self.context
@@ -117,40 +166,7 @@ impl Env<'_> {
                     .get("messages")
                     .and_then(|messages| messages.get(key))
             })?;
-        // A plural message: the form of `count` by the host's plural rules (R11), else `other`.
-        let text = match entry {
-            Value::Object(forms) => {
-                let count = values.get("count").map(|count| text_of(Some(count)));
-                let form = count.map(|count| self.locale.plural(&count));
-                form.and_then(|form| forms.get(&form))
-                    .or_else(|| forms.get("other"))
-                    .and_then(Value::as_str)?
-            }
-            other => other.as_str()?,
-        };
-        let mut out = String::new();
-        let mut rest = text;
-        while let Some(open) = rest.find('{') {
-            out.push_str(&rest[..open]);
-            let after = &rest[open + 1..];
-            match after.find('}') {
-                Some(close)
-                    if close > 0
-                        && after[..close]
-                            .chars()
-                            .all(|c| c.is_ascii_alphanumeric() || c == '_') =>
-                {
-                    out.push_str(&text_of(values.get(&after[..close])));
-                    rest = &after[close + 1..];
-                }
-                _ => {
-                    out.push('{');
-                    rest = after;
-                }
-            }
-        }
-        out.push_str(rest);
-        Some(out)
+        filled(entry, values, self.locale)
     }
 }
 
@@ -2087,8 +2103,8 @@ impl Controller {
     }
 
     /// A block's `files.save` of a workspace file through egress (kn-dev spec p8/26 R26, a list's
-    /// export or a bulk job's results); false (nothing emitted) for a refused one, and always in a
-    /// read-only session. One of the same step in flight is withdrawn first.
+    /// export or a bulk job's results; p11/05 R27, a report's file); false (nothing emitted) for a
+    /// refused one, and always in a read-only session. One of the same step in flight is withdrawn first.
     pub(crate) fn block_save(
         &mut self,
         io: &mut Io,

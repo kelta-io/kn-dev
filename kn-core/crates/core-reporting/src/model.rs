@@ -45,6 +45,29 @@ pub struct Definition {
     pub layout: Option<Vec<Node>>,
     /// A few sentences about the figures (kn-dev spec p11/03 R29); `None` when the report has none.
     pub summary: Option<Summary>,
+    /// How it is printed (kn-dev spec p11/05 R1); `None` when the report does not say.
+    pub paper: Option<Paper>,
+}
+
+/// How a report is printed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Paper {
+    /// `A4`, `LETTER`, `A3` or `LEGAL`; `None` for the workspace's.
+    pub size: Option<String>,
+    /// Lying down.
+    pub landscape: bool,
+    /// The blocks that start a page.
+    pub break_before: Vec<String>,
+}
+
+/// The sheets a report is printed on.
+pub const SIZES: [&str; 4] = ["A4", "LETTER", "A3", "LEGAL"];
+
+impl Node {
+    /// Whether the block `id` is this one or stands in it.
+    fn holds(&self, id: &str) -> bool {
+        self.id == id || self.slots.values().flatten().any(|node| node.holds(id))
+    }
 }
 
 /// What a report says about its summary.
@@ -686,7 +709,7 @@ impl Reader {
         let Some(at) = self.object(
             value,
             "",
-            &["schemaVersion", "parameters", "datasets", "layout", "summary"],
+            &["schemaVersion", "parameters", "datasets", "layout", "summary", "paper"],
             &["schemaVersion", "datasets"],
         ) else {
             return out;
@@ -727,6 +750,7 @@ impl Reader {
         }
         out.layout = self.layout(&at);
         out.summary = self.summary(&at, &out);
+        out.paper = self.paper(&at, &out);
         out
     }
 
@@ -764,6 +788,42 @@ impl Reader {
             enabled,
             instructions,
             datasets,
+        })
+    }
+
+    fn paper(&mut self, at: &At<'_>, read: &Definition) -> Option<Paper> {
+        let paper = self.object(
+            at.map.get("paper")?,
+            "/paper",
+            &["size", "orientation", "breakBefore"],
+            &[],
+        )?;
+        let size = self
+            .text(&paper, "size", "A4, LETTER, A3 or LEGAL", |text| SIZES.contains(&text))
+            .ok()?;
+        let orientation = self
+            .text(&paper, "orientation", "portrait or landscape", |text| {
+                matches!(text, "portrait" | "landscape")
+            })
+            .ok()?;
+        let mut blocks = Vec::new();
+        let named = self.list(&paper, "breakBefore", 0, most::BLOCKS, "blocks");
+        for (i, item) in named.unwrap_or_default().iter().enumerate() {
+            let pointer = format!("/paper/breakBefore/{i}");
+            let id = item.as_str().unwrap_or_default();
+            if id.is_empty() || blocks.iter().any(|known| known == id) {
+                self.invalid(pointer, "the id of a block, once");
+                continue;
+            }
+            if !read.layout.iter().flatten().any(|node| node.holds(id)) {
+                self.report(pointer, "REPORT_PAGE_BREAK_UNUSED", &[("name", id)]);
+            }
+            blocks.push(id.to_owned());
+        }
+        Some(Paper {
+            size,
+            landscape: orientation.as_deref() == Some("landscape"),
+            break_before: blocks,
         })
     }
 

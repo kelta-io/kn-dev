@@ -7,7 +7,7 @@
  */
 import type { RenderModelReportPage, RenderModelReportPageDrill } from '@kn/protocol';
 import { Button, cn, Dialog, Icon, LiveRegion, Menu, Skeleton, Tooltip, toast, useT } from '@kn/ui';
-import { type ReactNode, useContext, useId } from 'react';
+import { type ReactNode, useContext, useEffect, useId, useState } from 'react';
 import { RouteLink } from '../context.tsx';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 import { ChildNodeContext, ReportHeadContext } from '../view-runtime/runtime.ts';
@@ -139,6 +139,78 @@ function BarAction({
   );
 }
 
+/** The report as a file (kn-dev spec p11/05 R27). */
+function Download({
+  download,
+  dispatch,
+}: {
+  readonly download: NonNullable<RenderModelReportPage['download']>;
+  readonly dispatch: Dispatch;
+}): ReactNode {
+  return (
+    <Menu
+      testId="kn-report-download-menu"
+      trigger={
+        <Button variant="secondary" testId="kn-report-download">
+          <Icon name="download" />
+          {download.label}
+          <Icon name="chevron-down" />
+        </Button>
+      }
+      items={download.items.map(({ key, label, disabled }) => ({
+        key,
+        label,
+        testId: `kn-report-download-${key}`,
+        ...(disabled === undefined ? {} : { disabled: true, hint: disabled.reason }),
+        onSelect: () => dispatch('download', { key }),
+      }))}
+    />
+  );
+}
+
+/** The browser's own Print takes the page as it is; the line says what is better on paper (R29). */
+function PrintLine({
+  download,
+  dispatch,
+}: {
+  readonly download: NonNullable<RenderModelReportPage['download']>;
+  readonly dispatch: Dispatch;
+}): ReactNode {
+  const t = useT();
+  const [printed, setPrinted] = useState(false);
+  useEffect(() => {
+    const print = (): void => setPrinted(true);
+    window.addEventListener('beforeprint', print);
+    return () => window.removeEventListener('beforeprint', print);
+  }, []);
+  if (!printed) return null;
+  return (
+    <div
+      role="status"
+      data-testid="kn-report-print"
+      className={cn(
+        'flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-fg text-sm print:hidden',
+        NOTICE_TONE.info,
+      )}
+    >
+      <span className="min-w-0 flex-1">{t('blocks.report.print')}</span>
+      <Button
+        variant="secondary"
+        size="sm"
+        onClick={() => {
+          setPrinted(false);
+          dispatch('download', { key: 'pdf' });
+        }}
+      >
+        {download.label}
+      </Button>
+      <Button variant="ghost" size="icon" aria-label={t('blocks.report.dismiss')} onClick={() => setPrinted(false)}>
+        <Icon name="x" />
+      </Button>
+    </div>
+  );
+}
+
 function Head({ model, dispatch }: { readonly model: RenderModelReportPage; readonly dispatch: Dispatch }): ReactNode {
   const bar = model.actions.filter((action) => action.place === 'bar');
   const menu = model.actions.filter((action) => action.place === 'menu');
@@ -158,6 +230,7 @@ function Head({ model, dispatch }: { readonly model: RenderModelReportPage; read
         {bar.map((action) => (
           <BarAction key={action.key} action={action} busy={model.busy} dispatch={dispatch} />
         ))}
+        {model.download === undefined ? null : <Download download={model.download} dispatch={dispatch} />}
         {menu.length === 0 ? null : (
           <Menu
             testId="kn-report-menu"
@@ -429,6 +502,7 @@ export function ReportPageNode({ model, slots, dispatch }: ViewComponentProps<Re
       {/* Said once, when it is complete: the regions stay, so a new text is a change in them. */}
       <LiveRegion message={summary?.text ?? ''} />
       <LiveRegion message={draft === null ? '' : (draft.progress ?? draft.message?.text ?? '')} />
+      {model.download === undefined ? null : <PrintLine download={model.download} dispatch={dispatch} />}
       {model.notices.map((notice) => (
         <NoticeBar key={notice.key} notice={notice} dispatch={dispatch} />
       ))}

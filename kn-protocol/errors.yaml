@@ -1591,19 +1591,19 @@ codes:
     title: Conflict
     detail: "This report is still running"
     since: p11/02
-    description: "`GET /api/report-runs/{id}/result` of a run that is `queued` or `running` (kn-dev spec p11/02 R28). `meta.status` is its status."
+    description: "`GET /api/report-runs/{id}/result` of a run that is `queued` or `running` (kn-dev spec p11/02 R28). `meta.status` is its status. The same for the content of a report file that is being made (kn-dev spec p11/05 R15)."
   - code: REPORT_RUN_ENDED
     status: 409
     title: Conflict
     detail: "This run has already ended"
     since: p11/02
-    description: "`PATCH /api/report-runs/{id}` with `status: cancelled` on a run that is neither `queued` nor `running` (kn-dev spec p11/02 R27); the same on `/api/report-drafts/{id}` (kn-dev spec p11/03 R19)."
+    description: "`PATCH /api/report-runs/{id}` with `status: cancelled` on a run that is neither `queued` nor `running` (kn-dev spec p11/02 R27); the same on `/api/report-drafts/{id}` (kn-dev spec p11/03 R19); `PATCH /api/report-files/{id}` on a file that failed (kn-dev spec p11/05 R27)."
   - code: REPORT_RESULT_OUTDATED
     status: 409
     title: Conflict
     detail: "Your access or the report changed since this was built. Run it again."
     since: p11/02
-    description: "`GET /api/report-runs/{id}/result` where the access fingerprint of the caller no longer matches the one the result was built with (kn-dev spec p11/02 R28): their place, a row scope, a readable field or the definition changed. The stored result is not served. The same for a draft and a summary (kn-dev spec p11/03 R27, R37)."
+    description: "`GET /api/report-runs/{id}/result` where the access fingerprint of the caller no longer matches the one the result was built with (kn-dev spec p11/02 R28): their place, a row scope, a readable field or the definition changed. The stored result is not served. The same for a draft and a summary (kn-dev spec p11/03 R27, R37), and for a report file, whose person must also still be allowed to export what is in it (kn-dev spec p11/05 R15)."
   - code: REPORT_AI_OFF
     status: 409
     title: Conflict
@@ -1616,6 +1616,30 @@ codes:
     detail: "You have asked for many reports this hour; try again later"
     since: p11/03
     description: "`POST /api/report-drafts` past `reports.ai.max-requests-per-user-per-hour` (kn-dev spec p11/03 R17), counting the drafts asked for and the summaries begun by the caller. `Retry-After` is when the oldest of them leaves the hour."
+  - code: REPORT_FILE_TOO_LARGE
+    status: 422
+    title: Unprocessable Content
+    detail: "This report is too long for a file of this kind. Shorten it, or take Excel."
+    since: p11/05
+    description: "`POST /api/report-paper-previews` of a report whose page cannot hold a table of it (kn-dev spec p11/05 R8). For a file the same code is its `problem.code`, with what there is too much of (`of`) and the most there may be (`limit`): never a shorter file."
+  - code: REPORT_FILE_LIMIT
+    status: 429
+    title: Too Many Requests
+    detail: "You have made many files this hour; try again later"
+    since: p11/05
+    description: "`POST /api/report-files` past `reports.files.max-per-user-per-hour` (kn-dev spec p11/05 R19). `Retry-After` is when the oldest of them leaves the hour."
+  - code: REPORT_FILE_STORAGE_FULL
+    status: 409
+    title: Conflict
+    detail: "This workspace keeps too many report files at the moment; try again later"
+    since: p11/05
+    description: "`POST /api/report-files` while the kept files of the workspace have reached `reports.files.max-tenant-bytes` (kn-dev spec p11/05 R19). Files are deleted after `reports.files.retention-hours`."
+  - code: REPORT_RECORDS_NOT_EXPORTABLE
+    status: 403
+    title: Forbidden
+    detail: "This report only lists records. You need permission to export records."
+    since: p11/05
+    description: "`POST /api/report-files` without `EXPORT_RECORDS` for a report, or a CSV's data set, that holds nothing but rows of records (kn-dev spec p11/05 R17, R18). `meta.permission` is `EXPORT_RECORDS`."
   - code: DECISION_TEST_FAILED
     status: 422
     title: Unprocessable Entity
@@ -2834,6 +2858,9 @@ constraints:
   - code: reportCell
     since: p11/02
     description: "(kn-dev spec p11/02) A `row`, `column` or `value` of `POST /api/report-drills` that the dataset does not have (R30). Pointer at the member."
+  - code: reportDataset
+    since: p11/05
+    description: "(kn-dev spec p11/05 R14) `dataset` of `POST /api/report-files` is missing for a `csv` of a report with several data sets, names none of them, or stands beside another format. Pointer `/data/attributes/dataset`."
   - code: reserved
     since: p1/06
     description: "A tenant slug equals a top-level path segment the edge serves or a value of the setting `tenancy.reserved-slugs` (spec p1/06 C6). Pointer `/data/attributes/slug`. (kn-dev spec p9/03 R16) A field named `orgNode`, `orgNodeId` or `org_node_id`: the system relationship `orgNode` and its column `org_node_id`. Pointer `/data/attributes/name` (`/data/attributes/fields/<i>/name` on `POST /api/collection-definitions`)."

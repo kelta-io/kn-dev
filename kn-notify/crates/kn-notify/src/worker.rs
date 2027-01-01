@@ -1,8 +1,8 @@
 //! Supervised delivery: stop fetching on cancellation, drain in-flight work until the process
 //! deadline, and leave uncommitted leases recoverable when the supervisor aborts at that deadline.
 use crate::{
-    core_client, delivery::AfterFailure, metrics, queue, settings::NotifySettings, smtp, store,
-    tls::Roots,
+    attachments, core_client, delivery::AfterFailure, metrics, queue, settings::NotifySettings,
+    smtp, store, tls::Roots,
 };
 use async_nats::jetstream::{self, AckKind, Message};
 use futures::StreamExt as _;
@@ -328,32 +328,47 @@ impl Worker {
             Some(Err(failure)) => Err(failure),
             None => Ok(None),
         };
-        let prepared = match (link, node_failure) {
+        let ready = match (link, node_failure) {
             _ if from_refused => Err(crate::delivery::Failure::RelayNotConfigured),
             (Err(failure), _) | (Ok(_), Some(&failure)) => Err(failure),
-            (Ok(link), None) => smtp::prepare_with(
-                &settings,
-                &attempt.recipient,
-                &attempt.rendered,
-                attempt.id,
-                link.as_deref(),
-                &attempt.headers,
-                attempt.message_id.as_deref(),
-            ),
+            (Ok(link), None) => Ok(link),
         };
-        let outcome = match prepared {
-            Ok(prepared) => {
-                // The credential read and the SMTP session share the lease renewal below.
+        let outcome = match ready {
+            Ok(link) => {
+                // The files, the credential read and the SMTP session share the lease renewal below.
                 // The relay in effect is chosen per attempt (kn-dev spec p5/12 C3, D5).
-                let future = smtp::deliver(
-                    &relay,
-                    tenant.as_uuid(),
-                    self.egress.as_deref(),
-                    &self.roots,
-                    &self.core,
-                    values.core_timeout(),
-                    prepared,
-                );
+                let future = async {
+                    let files = attachments::read(
+                        &self.core,
+                        tenant.as_uuid(),
+                        attempt.user,
+                        &attempt.attachments,
+                        values.attachment_bytes(),
+                        values.attachment_timeout(),
+                    )
+                    .await?;
+                    let prepared = smtp::prepare_with(
+                        &settings,
+                        &attempt.recipient,
+                        &attempt.rendered,
+                        attempt.id,
+                        link.as_deref(),
+                        &attempt.headers,
+                        attempt.message_id.as_deref(),
+                        &files,
+                    )?;
+                    drop(files);
+                    smtp::deliver(
+                        &relay,
+                        tenant.as_uuid(),
+                        self.egress.as_deref(),
+                        &self.roots,
+                        &self.core,
+                        values.core_timeout(),
+                        prepared,
+                    )
+                    .await
+                };
                 tokio::pin!(future);
                 let heartbeat = (values.lease() / 3).max(Duration::from_millis(1));
                 let mut renew = tokio::time::interval(heartbeat);

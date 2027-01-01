@@ -59,6 +59,11 @@ impl Paged {
 /// The page of `definition` for the caller of `facts`, and the check it rests on. As with
 /// [`check`], the answer counts once [`Checked::needs`] is empty.
 pub fn page(definition: &Value, facts: &Facts) -> (Paged, Checked) {
+    without(definition, facts, &[])
+}
+
+/// [`page`] with nothing of the datasets `left_out` (kn-dev spec p11/05 R17).
+pub fn without(definition: &Value, facts: &Facts, left_out: &[String]) -> (Paged, Checked) {
     let (read, _) = model::read(definition);
     let mut checked = check(definition, facts);
     let asking = Asking::new(facts);
@@ -119,10 +124,16 @@ pub fn page(definition: &Value, facts: &Facts) -> (Paged, Checked) {
         })
         .collect();
     let sound = checked.sound.as_ref().map(|sound| sound.datasets.as_slice());
+    let places = read.datasets.iter().enumerate();
+    let absent: std::collections::BTreeSet<usize> = places
+        .filter(|(_, dataset)| left_out.contains(&dataset.key))
+        .map(|(place, _)| place)
+        .collect();
     let datasets = read
         .datasets
         .iter()
         .enumerate()
+        .filter(|(place, _)| !absent.contains(place))
         .map(|(place, dataset)| {
             let status = match sound {
                 // A field or a collection changed: nothing of it can run until it is repaired.
@@ -144,7 +155,7 @@ pub fn page(definition: &Value, facts: &Facts) -> (Paged, Checked) {
             })
         })
         .collect();
-    let layout = layout::page(&read, sound);
+    let layout = layout::page(&read, sound, &absent);
     let needs = asking.needs();
     checked.needs.collections.extend(needs.collections);
     checked.needs.texts.extend(needs.texts);

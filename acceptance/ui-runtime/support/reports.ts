@@ -86,12 +86,13 @@ export function runsOf(page: Page): Json[] {
   return runs;
 }
 
-/** What axe finds that stops someone, once the page has stopped changing its colors. */
-export async function axeFindings(page: Page): Promise<unknown[]> {
+/** What axe finds that stops someone, `within` a part or on the whole page, once it has stopped changing its colors. */
+export async function axeFindings(page: Page, within?: string): Promise<unknown[]> {
   await page.evaluate(async () => {
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     await Promise.allSettled(document.getAnimations().filter((each) => each instanceof CSSTransition).map((each) => each.finished));
   });
-  const found = await new AxeBuilder({ page }).analyze();
+  const all = new AxeBuilder({ page });
+  const found = await (within === undefined ? all : all.include(within)).analyze();
   return found.violations.filter((each) => each.impact === 'serious' || each.impact === 'critical');
 }

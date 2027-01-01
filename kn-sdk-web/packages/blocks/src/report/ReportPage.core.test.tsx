@@ -1,10 +1,12 @@
 /** A report's page through the committed core, the real `CoreView` and a fake server (kn-dev spec p11/02 R34–R39). */
 import { act, fireEvent, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { renderCoreView } from '../testing/coreView.tsx';
+import { type CoreViewOptions, renderCoreView } from '../testing/coreView.tsx';
 import { type FakeRequest, jsonResponse } from '../testing/fakeServer.ts';
 import { FakeBlocks, sampleServer } from '../testing/harness.tsx';
 import fixture from './conformance/kn.pivot.json' with { type: 'json' };
+import filed from './conformance/kn.report-page.download.json' with { type: 'json' };
 import summarized from './conformance/kn.report-page.summary.json' with { type: 'json' };
 
 type Answer = { readonly input: { readonly result: { readonly body: Record<string, unknown> } } };
@@ -23,14 +25,15 @@ function body(request: FakeRequest): { parameters?: Record<string, unknown>; mod
   return (request.body as { data: { attributes: Record<string, unknown> } }).data.attributes;
 }
 
-async function open(over: (request: FakeRequest) => unknown = () => undefined) {
+async function open(over: (request: FakeRequest) => unknown = () => undefined, more: Partial<CoreViewOptions> = {}) {
   const routeQuery = vi.fn();
   const view = await renderCoreView({
     definition: { nodes: [] },
     target: { reportPage: { id: 'rpt1' }, query: {} },
     open: { area: 'app', page: true },
     manifest: fixture.manifest,
-    host: { routeQuery } as never,
+    ...more,
+    host: { routeQuery, ...more.host } as never,
     wrap: (children) => <FakeBlocks server={sampleServer()}>{children}</FakeBlocks>,
     server: {
       collections: [],
@@ -116,5 +119,49 @@ describe('a report page', () => {
     fireEvent.click(within(block).getByRole('button'));
     await settle();
     expect(body(runs().at(-1) as FakeRequest).mode).toBe('background');
+  });
+
+  // Kn-dev spec p11/05 R27.
+  it('asks for a file, waits for it and has the browser save it', async () => {
+    const saveFile = vi.fn(() => Promise.resolve({ status: 200, headers: {} }));
+    const file = (status: string, name?: string) => ({
+      data: {
+        type: 'report-files',
+        id: 'rpf1',
+        attributes: {
+          format: 'pdf',
+          status,
+          emailMe: false,
+          mailed: false,
+          createdAt: '2026-03-31T12:00:00Z',
+          expiresAt: '2026-04-01T12:00:00Z',
+          ...(name === undefined ? {} : { name }),
+        },
+      },
+    });
+    const { server, settle } = await open(
+      (request) => {
+        if (request.path === '/api/report-files') return file('queued');
+        return request.path === '/api/report-files/rpf1' ? file('completed', 'Sales 2026-03-31.pdf') : undefined;
+      },
+      { manifest: filed.manifest, context: { capabilities: ['save-files'] }, host: { saveFile } as never },
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('kn-report-download'));
+    await user.click(screen.getByTestId('kn-report-download-pdf'));
+    await settle();
+    const asked = server.requests.find((each) => each.method === 'POST' && each.path === '/api/report-files');
+    expect(body(asked as FakeRequest)).toMatchObject({ format: 'pdf' });
+    await wait(1_200);
+    await settle();
+    expect(saveFile).toHaveBeenCalledWith(
+      expect.objectContaining({ path: '/api/report-files/rpf1/content', accept: 'application/pdf' }),
+      expect.anything(),
+    );
+  });
+
+  it('has no Download menu where the reader may not take reports away', async () => {
+    await open(undefined, { context: { capabilities: ['save-files'] } });
+    expect(screen.queryByTestId('kn-report-download')).toBeNull();
   });
 });

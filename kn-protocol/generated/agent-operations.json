@@ -4456,6 +4456,58 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-files",
+      "operationId": "createReportFile",
+      "caller": "member",
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p11/05 R19: a file leaves Kelta, so only the person themself makes one; an assistant shows the report instead."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-files/{id}",
+      "operationId": "getReportFile",
+      "caller": "member",
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p11/05 R19: a file leaves Kelta, so only the person themself makes one; an assistant shows the report instead."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/report-files/{id}",
+      "operationId": "mailReportFile",
+      "caller": "member",
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p11/05 R19: a file leaves Kelta, so only the person themself makes one; an assistant shows the report instead."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/report-files/{id}",
+      "operationId": "deleteReportFile",
+      "caller": "member",
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p11/05 R19: a file leaves Kelta, so only the person themself makes one; an assistant shows the report instead."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/report-grantees",
       "operationId": "listReportGrantees",
@@ -4483,6 +4535,19 @@
         "expose": "never",
         "reason": "refused",
         "detail": "Kn-dev spec p11/03 R18: an assistant writes reports itself, and it asks for no summary."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-paper-previews",
+      "operationId": "createReportPaperPreview",
+      "caller": "member",
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p11/05 R19: a file leaves Kelta, so only the person themself makes one; an assistant shows the report instead."
       }
     },
     {

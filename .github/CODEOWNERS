@@ -999,6 +999,14 @@
 /kn-core/crates/core-reporting/src/start.rs @cklinker
 # spec p11/04: the tenant and node policies of a report's earlier versions (R6, R7)
 /kn-core/crates/kn-core/migrations/0451_report_versions.sql @cklinker
+# spec p11/05: the tenant and person policies of report files and their sealed bytes (R15)
+/kn-core/crates/kn-core/migrations/0452_report_files.sql @cklinker
+# spec p11/05: what of a report leaves in a file: the values of a reader, never a formula or a source, and what is left out (K3, K4, R10-R13, R17, R18)
+/kn-core/crates/core-report-files/ @cklinker
+# spec p11/05: how kn-notify reads a report file to mail it: whose it is and who may ask (R22)
+/kn-protocol/openapi/internal/reports.yaml @cklinker
+# spec p11/05: what a mail may carry, which only core may say (R20, R21)
+/kn-protocol/schemas/ports/kn-notify.send.v5.schema.json @cklinker
 # spec p11/02: the tenant and node policies of reports, shares and runs, and the sealed results (R28, R45)
 /kn-core/crates/kn-core/migrations/0449_reports.sql @cklinker
 # spec p11/01: the one place a name in a report becomes a field of a collection for its reader; a hidden and a missing name must read alike (R21, R28, R32)

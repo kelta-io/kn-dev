@@ -77,6 +77,9 @@ pub struct Input {
     /// The number a destination verification's code goes to (R16): set only by kn-notify's own
     /// verification route, never parsed from a request (R54).
     pub to: Option<String>,
+    /// The files the mail carries (kn-dev spec p11/05 R20): set only by core's own port call, never
+    /// parsed from a request. They go with `email` alone.
+    pub attachments: Vec<crate::attachments::Reference>,
 }
 
 /// Who sends, and under which caps.
@@ -774,12 +777,16 @@ pub async fn send(api: &Api, ctx: &Ctx<'_>, input: Input) -> Result<Answer, Fail
                 )
                 .await?;
                 receipts.extend(mail.1);
-                sqlx::query("UPDATE notify.email_message SET user_id=$3, notification_id=$4, category=$5 WHERE tenant_id=$1 AND id=$2")
+                // A suppressed mail is over, so it carries nothing.
+                let attachments = (!input.attachments.is_empty() && mail.0.status != "SUPPRESSED")
+                    .then_some(sqlx::types::Json(&input.attachments));
+                sqlx::query("UPDATE notify.email_message SET user_id=$3, notification_id=$4, category=$5, attachments=$6 WHERE tenant_id=$1 AND id=$2")
                     .bind(ctx.tenant.id)
                     .bind(id)
                     .bind(user_id)
                     .bind(notification)
                     .bind(&category_key)
+                    .bind(attachments)
                     .execute(tx.conn())
                     .await
                     .map_err(|_| Failure::Unavailable)?;

@@ -3,6 +3,7 @@
 import { BLOCKS, type BlockType } from './blocks.ts';
 import { freeId } from './keys.ts';
 import { changeDataset, datasetAt, entriesOf, layoutOf, patched } from './model.ts';
+import { breaksAmong } from './paper.ts';
 import {
   type Block,
   type Checked,
@@ -443,7 +444,8 @@ function namesOf(report: Report, dataset: Dataset): ReadonlySet<string> {
  */
 export function fitted(report: Report): Report {
   const blocks = layoutOf(report);
-  if (blocks === null) return report;
+  // A page break is a block's, so it goes with it.
+  if (blocks === null) return breaksAmong(report, new Set());
   const next = mapped(blocks, (block) => {
     const key = datasetOf(block);
     if (key === undefined) return block;
@@ -451,7 +453,7 @@ export function fitted(report: Report): Report {
     return dataset === undefined ? undefined : fittedBlock(block, dataset, namesOf(report, dataset));
   });
   const same = JSON.stringify(next) === JSON.stringify(blocks);
-  return totalled(same ? report : setLayout(report, next));
+  return breaksAmong(totalled(same ? report : setLayout(report, next)), idsIn(next));
 }
 
 function fittedBlock(block: Block, dataset: Dataset, names: ReadonlySet<string>): Block | undefined {

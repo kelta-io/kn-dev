@@ -25,19 +25,19 @@
           "description": "The user's id."
         },
         "target": {
-          "$ref": "notification.v1.schema.json#/$defs/input/properties/target"
+          "$ref": "../notify/notification.v1.schema.json#/$defs/input/properties/target"
         },
         "templateKey": {
-          "$ref": "notification.v1.schema.json#/$defs/input/properties/templateKey"
+          "$ref": "../notify/notification.v1.schema.json#/$defs/input/properties/templateKey"
         },
         "locale": {
-          "$ref": "notification.v1.schema.json#/$defs/input/properties/locale"
+          "$ref": "../notify/notification.v1.schema.json#/$defs/input/properties/locale"
         },
         "variables": {
           "type": "object"
         },
         "channels": {
-          "$ref": "notification.v1.schema.json#/$defs/input/properties/channels"
+          "$ref": "../notify/notification.v1.schema.json#/$defs/input/properties/channels"
         },
         "idempotencyKey": {
           "type": "string",
@@ -45,18 +45,18 @@
           "maxLength": 200
         },
         "record": {
-          "$ref": "notification.v1.schema.json#/$defs/input/properties/record"
+          "$ref": "../notify/notification.v1.schema.json#/$defs/input/properties/record"
         },
         "collapseKey": {
-          "$ref": "notification.v1.schema.json#/$defs/input/properties/collapseKey"
+          "$ref": "../notify/notification.v1.schema.json#/$defs/input/properties/collapseKey"
         },
         "params": {
-          "$ref": "notification.v1.schema.json#/$defs/input/properties/params"
+          "$ref": "../notify/notification.v1.schema.json#/$defs/input/properties/params"
         }
       }
     },
     "notifyOutput": {
-      "$ref": "notification.v1.schema.json#/$defs/output"
+      "$ref": "../notify/notification.v1.schema.json#/$defs/output"
     },
     "statusesInput": {
       "$ref": "kn-notify.send.v3.schema.json#/$defs/statusesInput"

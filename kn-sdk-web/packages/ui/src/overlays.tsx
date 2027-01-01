@@ -85,6 +85,8 @@ export interface MenuItem {
   readonly testId?: string | undefined;
   readonly tone?: 'danger';
   readonly disabled?: boolean;
+  /** A second line under the label, such as why the item is off. */
+  readonly hint?: string | undefined;
   /**
    * The action moves focus itself (it opens a cell): it runs once the menu has closed, and focus
    * does not go back to the trigger, which would take it from there.
@@ -144,7 +146,14 @@ export function Menu({ trigger, items, children, align = 'end', testId }: MenuPr
               )}
             >
               {item.icon === undefined ? null : <Icon name={item.icon} />}
-              {item.label}
+              {item.hint === undefined ? (
+                item.label
+              ) : (
+                <span className="flex max-w-72 flex-col">
+                  <span>{item.label}</span>
+                  <span className="text-muted-fg text-xs">{item.hint}</span>
+                </span>
+              )}
             </DropdownMenu.Item>
           ))}
           {children}

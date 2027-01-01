@@ -325,6 +325,7 @@ export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
     'START_FORM_DOCUMENTS',
     'CREATE_REPORTS',
     'SHARE_REPORTS',
+    'EXPORT_REPORTS',
     'PUBLISH_REPORTS',
     'MANAGE_REPORTS',
     'DELETE_DOCUMENTS',
@@ -351,13 +352,13 @@ export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
     'ERASE_PERSONAL_DATA',
     'MANAGE_LEGAL_HOLDS',
   ],
-  // Spec p11/01 R45: CREATE_REPORTS is granted with GENERATE_DOCUMENTS.
+  // Spec p11/01 R45: CREATE_REPORTS is granted with GENERATE_DOCUMENTS; spec p11/05 R17: so is EXPORT_REPORTS.
   // Spec p6/17 C: START_FORM_DOCUMENTS is granted to the same six internal profiles.
   // Spec p6/12 C34: GENERATE_DOCUMENTS acts on records, so core's package also grants it to every
   // internal built-in profile but Minimum Access, whatever KN_PHASE says.
-  'Standard User': ['API_ACCESS', 'CREATE_REPORTS', 'GENERATE_DOCUMENTS', 'START_FORM_DOCUMENTS', 'MANAGE_LISTVIEWS', 'VIEW_CREDENTIALS'],
-  'Read Only': ['CREATE_REPORTS', 'GENERATE_DOCUMENTS', 'START_FORM_DOCUMENTS', 'VIEW_ALL_DATA'],
-  'Marketing User': ['API_ACCESS', 'CREATE_REPORTS', 'GENERATE_DOCUMENTS', 'START_FORM_DOCUMENTS', 'MANAGE_LISTVIEWS'],
+  'Standard User': ['API_ACCESS', 'CREATE_REPORTS', 'EXPORT_REPORTS', 'GENERATE_DOCUMENTS', 'START_FORM_DOCUMENTS', 'MANAGE_LISTVIEWS', 'VIEW_CREDENTIALS'],
+  'Read Only': ['CREATE_REPORTS', 'EXPORT_REPORTS', 'GENERATE_DOCUMENTS', 'START_FORM_DOCUMENTS', 'VIEW_ALL_DATA'],
+  'Marketing User': ['API_ACCESS', 'CREATE_REPORTS', 'EXPORT_REPORTS', 'GENERATE_DOCUMENTS', 'START_FORM_DOCUMENTS', 'MANAGE_LISTVIEWS'],
   // Spec p3/11 C17 (b): from that slice MANAGE_APPROVALS is admin-grade, and kn-core's package
   // no longer grants it to Contract Manager. A Phase 2 stack still seeds it here.
   'Contract Manager': [
@@ -366,6 +367,7 @@ export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
     'START_FORM_DOCUMENTS',
     'CREATE_REPORTS',
     'SHARE_REPORTS',
+    'EXPORT_REPORTS',
     'PUBLISH_REPORTS',
     ...(sliceBuilt('p3/11') ? [] : ['MANAGE_APPROVALS']),
     'MANAGE_LISTVIEWS',
@@ -379,6 +381,7 @@ export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
     'START_FORM_DOCUMENTS',
     'CREATE_REPORTS',
     'SHARE_REPORTS',
+    'EXPORT_REPORTS',
     'PUBLISH_REPORTS',
     'MANAGE_LISTVIEWS',
     ...(sliceBuilt('p3/06') ? [] : ['MANAGE_WORKFLOWS']),

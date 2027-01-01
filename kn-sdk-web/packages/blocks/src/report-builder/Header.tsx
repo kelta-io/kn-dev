@@ -12,10 +12,11 @@ export interface HeaderProps {
   readonly onVersions: () => void;
   readonly data: ReactNode;
   readonly layout: ReactNode;
+  readonly pdf: ReactNode;
   readonly notice: ReactNode;
 }
 
-export function Header({ mayAsk, onAsk, onVersions, data, layout, notice }: HeaderProps): ReactNode {
+export function Header({ mayAsk, onAsk, onVersions, data, layout, pdf, notice }: HeaderProps): ReactNode {
   const t = useBuilderT();
   const store = useBuilder();
   const { id, saving, shared, screen } = store.state;
@@ -100,7 +101,7 @@ export function Header({ mayAsk, onAsk, onVersions, data, layout, notice }: Head
         label={t('blocks.reportBuilder.screens')}
         value={screen}
         onValueChange={(next) => store.go(next as Screen)}
-        tabs={(['data', 'layout'] as const).map((value) => ({
+        tabs={(['data', 'layout', 'pdf'] as const).map((value) => ({
           value,
           label: t(`blocks.reportBuilder.screen.${value}`),
           testId: `kn-report-builder-${value}`,
@@ -109,6 +110,7 @@ export function Header({ mayAsk, onAsk, onVersions, data, layout, notice }: Head
         {notice === null ? null : <div className="mt-3">{notice}</div>}
         <TabsPanel value="data">{screen === 'data' ? data : null}</TabsPanel>
         <TabsPanel value="layout">{screen === 'layout' ? layout : null}</TabsPanel>
+        <TabsPanel value="pdf">{screen === 'pdf' ? pdf : null}</TabsPanel>
       </TabList>
     </>
   );

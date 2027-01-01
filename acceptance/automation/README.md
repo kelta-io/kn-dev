@@ -127,6 +127,7 @@ deliveries (`support/webhooks.ts`) and post them to `<API_BASE_URL>/hooks/<flow>
 | `tests/wait-resume.spec.ts` | Playwright `request` spec | spec p3/08 §6 |
 | `tests/event-triggers.spec.ts` | Playwright `request` spec | spec p3/09 §6 |
 | `tests/email-step.spec.ts` | Playwright `request` spec | spec p3/10 §6 |
+| `tests/notify-attachments.spec.ts` | Playwright `request` spec: `› P11.05 a report file by mail` (2 cases; `MAILPIT_URL`) | spec p11/05 R20–R26 |
 | `tests/approvals.spec.ts` | Playwright `request` spec | spec p3/11 §6 |
 | `tests/approvals-ui.spec.ts` | Playwright `request` and browser spec | spec p3/12 §6 |
 | `tests/flow-designer.spec.ts` | Playwright browser spec (with `request` fixtures) | spec p3/13 §6 |
@@ -160,6 +161,7 @@ reads this table as `kn-dev:acceptance/automation/<test>`.
 | `tests/wait-resume.spec.ts` | `core.flows.wait-resume` |
 | `tests/event-triggers.spec.ts` | `core.flows.nats-triggers` |
 | `tests/email-step.spec.ts` | `notify.email-alert-action` |
+| `tests/notify-attachments.spec.ts` | `notify.email-attachments`, `core.reports.files` |
 | `tests/approvals.spec.ts` | `core.approvals.processes`, `core.approvals.runtime` |
 | `tests/approvals-ui.spec.ts` | `core.approvals.inbox` |
 | `tests/flow-designer.spec.ts` | `core.flows.designer` |

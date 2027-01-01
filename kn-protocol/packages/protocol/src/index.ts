@@ -1291,7 +1291,7 @@ export type FormulaCheckRequestResponse = {
 /**
  * Report definition v1
  *
- * A report's question (kn-dev spec p11/01 R1–R17): the datasets it asks for and the parameters a reader may choose. It is always run as the person reading it. `core_reporting::check` is the one judge of a definition: it reports every problem at its JSON pointer (`report-problems.json`), an unknown member included, so this schema is the format's reference and not a second checker. `paper` is not a member yet.
+ * A report's question (kn-dev spec p11/01 R1–R17): the datasets it asks for and the parameters a reader may choose. It is always run as the person reading it. `core_reporting::check` is the one judge of a definition: it reports every problem at its JSON pointer (`report-problems.json`), an unknown member included, so this schema is the format's reference and not a second checker.
  *
  * Source: `schemas/reporting/report.v1.schema.json`.
  */
@@ -1303,6 +1303,7 @@ export type ReportDefinition = {
   datasets: ReportDefinitionDataset[];
   layout?: ReportDefinitionLayout;
   summary?: ReportDefinitionSummary;
+  paper?: ReportDefinitionPaper;
 };
 
 /**
@@ -1715,6 +1716,136 @@ export type ReportSummary = {
         meta?: Record<string, unknown>;
         [key: string]: unknown;
       };
+    };
+    links?: Record<string, unknown>;
+    meta?: Record<string, unknown>;
+  };
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+} & JsonApiDocumentResourceDocument;
+
+/**
+ * Report file v1 (kn-dev spec p11/05 R14 to R19, R26)
+ *
+ * Makes a file of a saved report, as the caller. The answer is a job; the file is the caller's alone, sealed, and deleted after `reports.files.retention-hours`.
+ *
+ * Source: `schemas/reporting/report-file.v1.schema.json`.
+ */
+export type ReportFileRequest = {
+  data: {
+    type: "report-files";
+    attributes: {
+      format: "pdf" | "xlsx" | "csv";
+      /** `csv` only: the data set to write. Needed when the report has more than one; `reportDataset` otherwise. */
+      dataset?: string;
+      /** The reader's choices, by the key of a parameter; the defaults for the rest. */
+      parameters?: Record<string, unknown>;
+      /** An IANA zone. Default: the caller's own, then `UTC`. */
+      timeZone?: string;
+      /** Mail it to the caller's own account address once it is made. Default false. */
+      emailMe?: boolean;
+    };
+    relationships: {
+      /** The saved report. An unsaved one has no file. */
+      report: {
+        data: {
+          type: "reports";
+          id: string;
+        };
+      };
+    };
+  };
+  jsonapi?: {
+    version: "1.1";
+  };
+};
+
+/** Source: `schemas/reporting/report-file.v1.schema.json#/$defs/response`. */
+export type ReportFileRequestResponse = {
+  jsonapi: {
+    version: "1.1";
+  };
+  data: {
+    type: "report-files";
+    id: string;
+    attributes: {
+      status: "queued" | "running" | "completed" | "failed";
+      format: "pdf" | "xlsx" | "csv";
+      dataset?: string;
+      /** `completed` only: the name to save it under, the report's title and the day. */
+      name?: string;
+      /** `completed` only. */
+      bytes?: number;
+      /** It is mailed to its person, or will be. */
+      emailMe: boolean;
+      /** `true` once the mail was handed to the mail service. */
+      mailed: boolean;
+      problem?: ReportFileRequestProblem;
+      createdAt: string;
+      /** When it is deleted. */
+      expiresAt: string;
+    };
+    relationships: {
+      report: {
+        data: {
+          type: "reports";
+          id: string;
+        };
+      };
+    };
+    links?: Record<string, unknown>;
+    meta?: Record<string, unknown>;
+  };
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+} & JsonApiDocumentResourceDocument;
+
+/**
+ * Report paper preview v1 (kn-dev spec p11/05 R28)
+ *
+ * Draws pages of a report as they would be printed, as the caller. Stores nothing; a newer preview of the same person stops the older.
+ *
+ * Source: `schemas/reporting/report-paper-preview.v1.schema.json`.
+ */
+export type ReportPaperPreviewRequest = {
+  data: {
+    type: "report-paper-previews";
+    attributes: {
+      /** The `report.v1` document; its `paper` says the size and the orientation. */
+      definition: Record<string, unknown>;
+      /** What stands at the top of page one. Left out, there is none. */
+      title?: string;
+      /** The reader's choices, by the key of a parameter; the defaults for the rest. */
+      parameters?: Record<string, unknown>;
+      /** An IANA zone. Default: the caller's own, then `UTC`. */
+      timeZone?: string;
+      /** 1-based. Default `[1]`. A page past the last one is left out of the answer. */
+      pages?: number[];
+    };
+  };
+  jsonapi?: {
+    version: "1.1";
+  };
+};
+
+/** Source: `schemas/reporting/report-paper-preview.v1.schema.json#/$defs/response`. */
+export type ReportPaperPreviewRequestResponse = {
+  jsonapi: {
+    version: "1.1";
+  };
+  data: {
+    type: "report-paper-previews";
+    id: string;
+    attributes: {
+      pageCount: number;
+      /** `reports.files.max-pages`: a report with more has no PDF. */
+      maxPages: number;
+      pages: {
+        number: number;
+        width: number;
+        height: number;
+        image: string;
+      }[];
     };
     links?: Record<string, unknown>;
     meta?: Record<string, unknown>;
@@ -4050,7 +4181,7 @@ export type RenderModelReportAsk = {
 /**
  * kn.report-page render model v1
  *
- * The `model` of the `kn.report-page` node a `reportPage` target opens (kn-dev specs p11/02 R34–R40, p11/03 R36, R40–R43): the head, the notices, the parameters and whatever dialog or drawer is open, every text already written. The slot `parameters` holds the inputs, one per entry of `parameters.items` in order, and `children` the report's own blocks. Kn-dev spec p11/03 adds the summary, the question input, a draft's conversation and what changed. Events: `action {key}`, `notice {key}` and `dismiss {key}`, `sheet {open}`, `clear {key}`, and those of the open dialog, share dialog or drawer; `summarize`, `question {value}` and `ask`, and those of `draft` and of a drawer's `changed`.
+ * The `model` of the `kn.report-page` node a `reportPage` target opens (kn-dev specs p11/02 R34–R40, p11/03 R36, R40–R43): the head, the notices, the parameters and whatever dialog or drawer is open, every text already written. The slot `parameters` holds the inputs, one per entry of `parameters.items` in order, and `children` the report's own blocks. Kn-dev spec p11/03 adds the summary, the question input, a draft's conversation and what changed. Events: `action {key}`, `download {key}`, `notice {key}` and `dismiss {key}`, `sheet {open}`, `clear {key}`, and those of the open dialog, share dialog or drawer; `summarize`, `question {value}` and `ask`, and those of `draft` and of a drawer's `changed`.
  *
  * Source: `schemas/ui/render-models/kn.report-page.v1.schema.json`.
  */
@@ -4068,7 +4199,7 @@ export type RenderModelReportPage = {
   menuLabel: string;
   /** Only what this caller may do, in order. */
   actions: ({
-    key: "save" | "saveChanges" | "saveAsNew" | "refresh" | "share" | "copy" | "rename" | "move" | "publish" | "takeBack" | "delete" | "edit";
+    key: "save" | "saveChanges" | "saveAsNew" | "refresh" | "share" | "copy" | "email" | "rename" | "move" | "publish" | "takeBack" | "delete" | "edit";
     label: string;
     place: "bar" | "menu";
     /** Where the action goes (kn-dev spec p11/04 R1, R5: `edit` opens the report builder): the renderer follows it, and sends nothing. */
@@ -4078,6 +4209,8 @@ export type RenderModelReportPage = {
       reason: string;
     };
   })[];
+  /** The Download menu (kn-dev spec p11/05 R27): present only where the host's context offers `save-files` and the caller holds `EXPORT_REPORTS`. An item sends `download {key}`. A host that cannot save files has the action `email` instead. */
+  download?: RenderModelReportPageDownload;
   notices: ({
     key: string;
     tone: "info" | "success" | "warning" | "danger";
@@ -6157,12 +6290,14 @@ export type CoreInputHostContext = {
   locale: string;
   weekStart?: number;
   renderer: string;
-  capabilities?: ("capture" | "share" | "scanner" | "location" | "ink")[];
+  capabilities?: ("capture" | "share" | "scanner" | "location" | "ink" | "report-builder" | "save-files")[];
   /** Kn-dev spec p8/32 R17: random per core instance; the core's UUIDs, so its idempotency keys, are built from it. Only the first context's counts. */
   seed?: string;
   slug?: string;
   /** Safe mode (kn-dev spec p2/41): a view opened while true reads `GET /api/ui/safe/views/{name}` with no watch, and is re-read and re-admitted every `ui.manifest.recheck-seconds` (R37). */
   safeMode?: boolean;
+  /** The page is drawn on paper (kn-dev spec p11/05 R3): every tab's panel and every accordion item's children mount, and a report's chosen values are written out instead of counted. kn-core alone sets it. */
+  paper?: boolean;
   /** What theme resolution reads besides the manifest's theme (R50, kn-dev spec p2/23 R1, R2, R7): the caller's own `ui.theme.mode` and `ui.density` values, which the host reads and writes, and whether the platform prefers dark. An unknown value is no value. */
   appearance?: {
     mode?: string;
@@ -6328,7 +6463,7 @@ export type CoreEffectRecordAction = {
 };
 
 /**
- * The file ports (p2/45 R1–R3, ops/ui-portability R33), each only when the host's context offers it. `files.pick {id, accept, maxBytes, multiple, digest}` and `files.capture {id, kind}` are answered `{files}`; with `digest: "sha256"` each answered file carries its `sha256`, computed by the host, so the bytes never enter the core (`kn.upload-button`'s create sends it). `files.save {id, path, name, maxBytes, timeoutMs}` saves a module route's file (p4/16 G9) or, with `query` and `accept` (`text/csv` or `application/json`), one of two workspace files (kn-dev spec p8/26 R26): `/api/<collection>/_export` (a list's export) or `/api/bulk-jobs/<id>/results` (a job's results CSV); the host `GET`s the workspace-relative `path` (and `query`, with `Accept: <accept>`) through its client, no more than `maxBytes`, and saves the bytes on the device, named by the answer's `Content-Disposition`, else `name`; it answers as a request (`{status, headers, body}`, the body only for a non-`2xx` error document, or `{failure}`), and the core arms its own guard `timer`. `files.share {…}` is one-way.
+ * The file ports (p2/45 R1–R3, ops/ui-portability R33), each only when the host's context offers it. `files.pick {id, accept, maxBytes, multiple, digest}` and `files.capture {id, kind}` are answered `{files}`; with `digest: "sha256"` each answered file carries its `sha256`, computed by the host, so the bytes never enter the core (`kn.upload-button`'s create sends it). `files.save {id, path, name, maxBytes, timeoutMs}` saves a module route's file (p4/16 G9) or, with `query` and `accept`, one of three workspace files: `/api/<collection>/_export` (a list's export, kn-dev spec p8/26 R26) or `/api/bulk-jobs/<id>/results` (a job's results CSV), each as `text/csv` or `application/json`, or `/api/report-files/<id>/content` (the caller's own report file, kn-dev spec p11/05 R27) as a PDF, a workbook or `text/csv`; the host `GET`s the workspace-relative `path` (and `query`, with `Accept: <accept>`) through its client, no more than `maxBytes`, and saves the bytes on the device, named by the answer's `Content-Disposition`, else `name`; it answers as a request (`{status, headers, body}`, the body only for a non-`2xx` error document, or `{failure}`), and the core arms its own guard `timer`. `files.share {…}` is one-way.
  *
  * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/files`.
  */
@@ -9745,6 +9880,19 @@ export type ReportDefinitionSummary = {
   datasets?: ReportDefinitionKey[];
 };
 
+/**
+ * How the report is printed (kn-dev spec p11/05 R1). A reader never sees it on screen.
+ *
+ * Source: `schemas/reporting/report.v1.schema.json#/$defs/paper`.
+ */
+export type ReportDefinitionPaper = {
+  /** Left out: the workspace's `reports.paper.size`. */
+  size?: "A4" | "LETTER" | "A3" | "LEGAL";
+  orientation?: "portrait" | "landscape";
+  /** The `id`s of the blocks that start a new page. One inside a `kn.grid` starts it with its whole grid. */
+  breakBefore?: string[];
+};
+
 /** Source: `schemas/reporting/report-check.v1.schema.json#/$defs/problem`. */
 export type ReportCheckRequestProblem = {
   /** A JSON pointer into the definition; `` is the definition itself. */
@@ -10004,6 +10152,41 @@ export type ReportSummaryPart = ({
     key: ReportResultKeyValue;
   }[];
 });
+
+/**
+ * Mail a report file
+ *
+ * The one change a report file takes.
+ *
+ * Source: `schemas/reporting/report-file.v1.schema.json#/$defs/patch`.
+ */
+export type ReportFileRequestPatch = {
+  data: {
+    type: "report-files";
+    id: string;
+    attributes: {
+      /** `false` takes it back, as long as it was not mailed. */
+      emailMe: boolean;
+    };
+  };
+  jsonapi?: {
+    version: "1.1";
+  };
+};
+
+/**
+ * `failed` only.
+ *
+ * Source: `schemas/reporting/report-file.v1.schema.json#/$defs/problem`.
+ */
+export type ReportFileRequestProblem = {
+  /** `REPORT_FILE_TOO_LARGE`: shorten the report, or take Excel. `REPORT_FILE_NOT_ALLOWED`: the caller's access changed since they asked. `REPORT_INVALID`: the report no longer works. `QUERY_TIMEOUT`: the data set asked for took too long. `REPORT_FILE_FAILED`: try again. */
+  code: "REPORT_FILE_TOO_LARGE" | "REPORT_FILE_NOT_ALLOWED" | "REPORT_INVALID" | "QUERY_TIMEOUT" | "REPORT_FILE_FAILED";
+  /** `REPORT_FILE_TOO_LARGE` only: what there is too much of. `content` is a table the page cannot hold, whose size is not one number. */
+  of?: "pages" | "records" | "columns" | "bytes" | "content";
+  /** The most there may be. */
+  limit?: number;
+};
 
 /**
  * The `jsonapi` member: version 1.1, no extension or profile applied.
@@ -11895,6 +12078,20 @@ export type RenderModelReportPageChanged = {
   })[];
   /** Why there is nothing to show, or that there is more. */
   note: string | null;
+};
+
+/** Source: `schemas/ui/render-models/kn.report-page.v1.schema.json#/$defs/download`. */
+export type RenderModelReportPageDownload = {
+  label: string;
+  items: {
+    /** `pdf`, `xlsx`, `csv`, `csv:<data set>` or `email`. */
+    key: string;
+    label: string;
+    /** The action is drawn off, with why. */
+    disabled?: {
+      reason: string;
+    };
+  }[];
 };
 
 /**

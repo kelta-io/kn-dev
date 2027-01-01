@@ -74,7 +74,8 @@ fn engine() -> Engine {
         .wasm_memory64(false)
         .memory_reservation(SLOT_MEMORY_BYTES as u64)
         .memory_may_move(false)
-        .parallel_compilation(true)
+        // `KN_RENDER_SERIAL=1` compiles as the worker does (`core-wasm`'s engine).
+        .parallel_compilation(std::env::var_os("KN_RENDER_SERIAL").is_none())
         .allocation_strategy(InstanceAllocationStrategy::Pooling(pool));
     Engine::new(&config).unwrap()
 }
@@ -226,7 +227,7 @@ fn the_renderer_lists_no_imports() {
     let engine = engine();
     let component = Component::new(&engine, &bytes).unwrap();
     assert_eq!(component.component_type().imports(&engine).count(), 0);
-    assert_eq!(component.component_type().exports(&engine).count(), 3);
+    assert_eq!(component.component_type().exports(&engine).count(), 4);
 }
 
 #[test]
@@ -587,5 +588,50 @@ fn a_grid_reports_what_leaves_its_cell() {
             .collect();
         let wanted: Vec<u32> = (count > 0).then_some(count).into_iter().collect();
         assert_eq!(counts, wanted, "{height}");
+    }
+}
+
+/// Spec p11/05 R9: what a report costs, for the files `KN_REPORT_GIVEN` names.
+#[test]
+fn the_r9_record() {
+    let Some(dir) = std::env::var_os("KN_REPORT_GIVEN") else {
+        return;
+    };
+    let bytes = component_bytes();
+    let engine = engine();
+    let started = std::time::Instant::now();
+    let component = Component::new(&engine, &bytes).unwrap();
+    eprintln!("component: {} bytes, compiled in {:?}", bytes.len(), started.elapsed());
+    let mut files: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "json"))
+        .collect();
+    files.sort_by_key(|p| std::fs::metadata(p).unwrap().len());
+    for file in files {
+        let request = ReportRequest {
+            report: std::fs::read_to_string(&file).unwrap(),
+            fonts: letter().fonts,
+            now: "2026-03-31T14:00:00+02:00".to_owned(),
+            output: OutputKind::Pdf(PdfOptions {
+                viewer_pages: 0,
+                dpi: 96,
+            }),
+        };
+        let size = request.report.len();
+        let run = run_export(&engine, &component, |renderer, store| {
+            renderer.call_render_report(store, &request)
+        })
+        .unwrap();
+        let out = run.result.unwrap();
+        eprintln!(
+            "{}: {} pages, {size} bytes in: {} fuel, {} MiB peak, {:?}, {} PDF bytes",
+            file.file_name().unwrap().to_string_lossy(),
+            out.page_count,
+            run.fuel,
+            run.peak >> 20,
+            run.wall,
+            out.pdf.as_ref().map_or(0, Vec::len)
+        );
     }
 }

@@ -127,6 +127,7 @@ describe('the header', () => {
         onVersions={() => undefined}
         data={null}
         layout={null}
+        pdf={null}
         notice={null}
       />,
       START,

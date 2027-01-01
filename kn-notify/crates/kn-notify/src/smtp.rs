@@ -1,6 +1,7 @@
 //! Bounded SMTP transport. Relay text, credentials and rendered content never enter errors.
 use crate::{
     admission::{AutoSubmitted, Headers},
+    attachments::File,
     core_client,
     delivery::{Failure, reserved_recipient},
     template::Rendered,
@@ -10,8 +11,8 @@ use kn_config::Secret;
 use lettre::{
     Address, AsyncSmtpTransport, AsyncTransport as _, Message, Tokio1Executor,
     message::{
-        Mailbox, MultiPart, SinglePart,
-        header::{ContentType, HeaderName, HeaderValue},
+        Attachment, Body, Mailbox, MultiPart, SinglePart,
+        header::{ContentTransferEncoding, ContentType, HeaderName, HeaderValue},
     },
     transport::smtp::{
         authentication::{Credentials, Mechanism},
@@ -96,6 +97,7 @@ pub fn prepare(
         unsubscribe,
         &Headers::default(),
         None,
+        &[],
     )
 }
 
@@ -104,7 +106,9 @@ pub fn prepare(
 /// `Reply-To`, `In-Reply-To` and `References` are written when set; `Auto-Submitted` is the stored
 /// value, none for `no`; `message_id` (fixed when queued) is the Message-ID, else it is derived
 /// from the From domain. Every value is checked against its grammar again: a stored value outside
-/// it fails `RELAY_PROTOCOL`, never a header.
+/// it fails `RELAY_PROTOCOL`, never a header. `files` are attached (kn-dev spec p11/05 R21): what the
+/// mail itself may have, `max_bytes`, they do not use.
+#[allow(clippy::too_many_arguments)]
 pub fn prepare_with(
     settings: &Settings<'_>,
     recipient: &Secret<String>,
@@ -113,6 +117,7 @@ pub fn prepare_with(
     unsubscribe: Option<&str>,
     headers: &Headers,
     message_id: Option<&str>,
+    files: &[File],
 ) -> Result<Prepared, Failure> {
     let from_address = headers.from_address.as_deref().or(settings.from_address);
     let from_name = headers.from_name.as_deref().or(settings.from_name);
@@ -198,23 +203,51 @@ pub fn prepare_with(
     let html = SinglePart::builder()
         .header(ContentType::TEXT_HTML)
         .body(rendered.html.expose().clone());
-    let message = if let Some(text) = &rendered.text {
-        builder.multipart(
-            MultiPart::alternative()
-                .singlepart(SinglePart::plain(text.expose().clone()))
-                .singlepart(html),
-        )
+    let words = rendered
+        .text
+        .as_ref()
+        .map(|text| MultiPart::alternative().singlepart(SinglePart::plain(text.expose().clone())));
+    let message = if files.is_empty() {
+        match words {
+            Some(words) => builder.multipart(words.singlepart(html)),
+            None => builder.singlepart(html),
+        }
     } else {
-        builder.singlepart(html)
+        let mixed = match words {
+            Some(words) => MultiPart::mixed().multipart(words.singlepart(html)),
+            None => MultiPart::mixed().singlepart(html),
+        };
+        let all = files.iter().try_fold(mixed, |mixed, file| {
+            part(file).map(|part| mixed.singlepart(part))
+        })?;
+        builder.multipart(all)
     }
     .map_err(|_| Failure::Protocol)?;
-    if message.formatted().len() > settings.max_bytes {
+    let room = files.iter().fold(settings.max_bytes, |room, file| {
+        room.saturating_add(encoded(file))
+    });
+    if message.formatted().len() > room {
         return Err(Failure::TooLarge);
     }
     Ok(Prepared {
         message,
         message_id,
     })
+}
+
+/// `file` as a part of a mail, in base64 whatever it is, its name as RFC 2231 has it.
+fn part(file: &File) -> Result<SinglePart, Failure> {
+    let kind = ContentType::parse(file.media_type).map_err(|_| Failure::Protocol)?;
+    let body = Body::new_with_encoding(file.bytes.clone(), ContentTransferEncoding::Base64)
+        .map_err(|_| Failure::Protocol)?;
+    Ok(Attachment::new(file.name.clone()).body(body, kind))
+}
+
+/// The bytes `file` may take in a mail: base64 in lines of 76, and its headers, whose name may be
+/// escaped.
+fn encoded(file: &File) -> usize {
+    let base64 = file.bytes.len().div_ceil(3).saturating_mul(4);
+    base64 + base64.div_ceil(76) * 2 + file.name.len() * 4 + 320
 }
 
 /// The lettre text of a Required STARTTLS refused because the relay does not offer it. lettre's
@@ -456,6 +489,53 @@ pub(crate) mod tests {
         assert!(mime.contains("text/html"));
         assert!(!mime.contains("List-Unsubscribe"));
     }
+    /// Kn-dev spec p11/05 R21, R24: files follow the mail in `multipart/mixed`, in base64, named as
+    /// RFC 2231 has it. What the mail itself may have they do not use, and it may not use theirs.
+    #[test]
+    fn files_are_attached() {
+        let file = |name: &str, bytes: &[u8]| File {
+            name: name.to_owned(),
+            media_type: "text/csv; charset=utf-8",
+            bytes: bytes.to_vec(),
+        };
+        let prepared = |settings: &Settings<'_>, files: &[File]| {
+            prepare_with(
+                settings,
+                &Secret::new("ada@example.com".to_owned()),
+                &rendered(),
+                uuid::Uuid::nil(),
+                None,
+                &Headers::default(),
+                None,
+                files,
+            )
+        };
+        let long = vec![b'a'; 3 * settings().max_bytes];
+        let files = [
+            file("Umsätze nach Region.csv", b"a,b\r\n1,2\r\n"),
+            file("big.csv", &long),
+        ];
+        let mime = formatted(prepared(&settings(), &files).unwrap());
+        let mixed = mime.find("multipart/mixed").unwrap();
+        assert!(
+            mixed < mime.find("multipart/alternative").unwrap(),
+            "{mime}"
+        );
+        assert_eq!(mime.matches("Content-Disposition: attachment;").count(), 2);
+        assert_eq!(mime.matches("Content-Transfer-Encoding: base64").count(), 2);
+        assert!(
+            mime.contains("utf-8''Ums%C3%A4tze%20nach%20Region.csv"),
+            "{}",
+            &mime[..2000]
+        );
+        assert!(mime.contains("YSxiDQoxLDINCg=="), "the bytes as they are");
+        let mut small = settings();
+        small.max_bytes = 200;
+        assert!(
+            matches!(prepared(&small, &files), Err(Failure::TooLarge)),
+            "the room of a file is not the mail's"
+        );
+    }
     /// kn-dev spec p6/06 C13: a version 2 send's stored headers are written: From and its name,
     /// Reply-To, In-Reply-To, References, Auto-Submitted and the Message-ID fixed when queued;
     /// a stored value outside its grammar fails before any header is written.
@@ -478,6 +558,7 @@ pub(crate) mod tests {
             None,
             &headers,
             Some(fixed),
+            &[],
         )
         .unwrap();
         assert_eq!(mail.message_id, fixed);
@@ -533,6 +614,7 @@ pub(crate) mod tests {
                     None,
                     &bad,
                     None,
+                    &[]
                 ),
                 Err(Failure::Protocol)
             ));
@@ -546,6 +628,7 @@ pub(crate) mod tests {
                 None,
                 &Headers::default(),
                 Some("<no-at>"),
+                &[]
             ),
             Err(Failure::Protocol)
         ));

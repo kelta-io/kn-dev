@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.report-page.v1.schema.json",
   "title": "kn.report-page render model v1",
-  "description": "The `model` of the `kn.report-page` node a `reportPage` target opens (kn-dev specs p11/02 R34–R40, p11/03 R36, R40–R43): the head, the notices, the parameters and whatever dialog or drawer is open, every text already written. The slot `parameters` holds the inputs, one per entry of `parameters.items` in order, and `children` the report's own blocks. Kn-dev spec p11/03 adds the summary, the question input, a draft's conversation and what changed. Events: `action {key}`, `notice {key}` and `dismiss {key}`, `sheet {open}`, `clear {key}`, and those of the open dialog, share dialog or drawer; `summarize`, `question {value}` and `ask`, and those of `draft` and of a drawer's `changed`.",
+  "description": "The `model` of the `kn.report-page` node a `reportPage` target opens (kn-dev specs p11/02 R34–R40, p11/03 R36, R40–R43): the head, the notices, the parameters and whatever dialog or drawer is open, every text already written. The slot `parameters` holds the inputs, one per entry of `parameters.items` in order, and `children` the report's own blocks. Kn-dev spec p11/03 adds the summary, the question input, a draft's conversation and what changed. Events: `action {key}`, `download {key}`, `notice {key}` and `dismiss {key}`, `sheet {open}`, `clear {key}`, and those of the open dialog, share dialog or drawer; `summarize`, `question {value}` and `ask`, and those of `draft` and of a drawer's `changed`.",
   "type": "object",
   "required": [
     "title",
@@ -71,6 +71,7 @@
               "refresh",
               "share",
               "copy",
+              "email",
               "rename",
               "move",
               "publish",
@@ -108,6 +109,10 @@
         }
       },
       "description": "Only what this caller may do, in order."
+    },
+    "download": {
+      "$ref": "#/$defs/download",
+      "description": "The Download menu (kn-dev spec p11/05 R27): present only where the host's context offers `save-files` and the caller holds `EXPORT_REPORTS`. An item sends `download {key}`. A host that cannot save files has the action `email` instead."
     },
     "notices": {
       "type": "array",
@@ -1563,6 +1568,52 @@
             "null"
           ],
           "description": "Why there is nothing to show, or that there is more."
+        }
+      }
+    },
+    "download": {
+      "type": "object",
+      "required": [
+        "label",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "label"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string",
+                "description": "`pdf`, `xlsx`, `csv`, `csv:<data set>` or `email`."
+              },
+              "label": {
+                "type": "string"
+              },
+              "disabled": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "description": "The action is drawn off, with why."
+              }
+            }
+          }
         }
       }
     }

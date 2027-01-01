@@ -287,6 +287,13 @@ export function fakePort(change: Partial<BuilderPort> = {}): BuilderPort {
   return {
     check: async (definition) => checkedOf(definition),
     preview: async (definition, dataset) => resultOf(definition, dataset),
+    paper: async (_, pages) => ({
+      pageCount: 7,
+      maxPages: 100,
+      pages: pages
+        .filter((number) => number <= 7)
+        .map((number) => ({ number, width: 595, height: 842, image: 'data:image/png;base64,AAAA' })),
+    }),
     sources: async () => [
       { name: 'orders', label: 'Orders', description: 'What customers bought.', metrics: ORDERS.metrics },
       { name: 'accounts', label: 'Accounts', metrics: [] },

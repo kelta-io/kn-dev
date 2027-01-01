@@ -15,6 +15,7 @@ import { BuilderProvider, useBuilder, useBuilderT, useStore } from './context.ts
 import { DataScreen } from './DataScreen.tsx';
 import { Header } from './Header.tsx';
 import { LayoutScreen } from './LayoutScreen.tsx';
+import { PdfScreen } from './PdfScreen.tsx';
 import { type BuilderPort, builderPort } from './port.ts';
 import { Start } from './Start.tsx';
 import { BuilderStore } from './store.ts';
@@ -215,6 +216,7 @@ function Editor({ port }: { readonly port: BuilderPort }): ReactNode {
         onVersions={() => setSide('versions')}
         data={<DataScreen port={port} />}
         layout={<LayoutScreen />}
+        pdf={<PdfScreen />}
         notice={
           notice === null ? null : (
             <div

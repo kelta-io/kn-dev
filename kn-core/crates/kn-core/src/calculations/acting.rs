@@ -33,19 +33,25 @@ pub(crate) fn busy(error: &ApiError) -> bool {
 
 /// `owner` as a run identity at `job`'s context, authorization converged.
 pub(crate) async fn acting(records: &RecordsState<RecordGate>, job: &Job, owner: Uuid) -> Result<Acting, Unavailable> {
-    let gate = records.gate();
     let context = *job.context();
-    let identity = match context.assignment() {
-        Some(assignment) => gate.bound_run_identity(
-            job.tenant.id(),
-            owner,
-            None,
-            kn_service::assertion::Binding {
-                node: context.node(),
-                assignment,
-            },
-        ),
-        None => gate.run_identity(job.tenant.id(), owner, None),
+    acting_at(records, job.tenant.id(), owner, context.node(), context.assignment()).await
+}
+
+/// [`acting`] for work kept without its job: `owner` where they worked then.
+pub(crate) async fn acting_at(
+    records: &RecordsState<RecordGate>,
+    tenant: kn_db::TenantId,
+    owner: Uuid,
+    node: Uuid,
+    assignment: Option<Uuid>,
+) -> Result<Acting, Unavailable> {
+    let gate = records.gate();
+    let identity = match assignment {
+        Some(assignment) => {
+            let binding = kn_service::assertion::Binding { node, assignment };
+            gate.bound_run_identity(tenant, owner, None, binding)
+        }
+        None => gate.run_identity(tenant, owner, None),
     }
     .ok_or(Unavailable::Gone)?;
     match core_api::records::tool_ready(records, &identity).await {

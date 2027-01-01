@@ -275,6 +275,14 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   `egress::tests::saved_workspace_files_are_the_export_and_the_results`, fixture
   `render/models/kn.record-list.selection.json` (written by the harness test with
   `KN_WRITE_SELECTION_FIXTURE=1`, recorded with `KN_WRITE_CORE_FIXTURES=1`).
+- **A report as a file** (`models::report_files`, kn-dev spec p11/05 R26, R27): where the host names the capability
+  `save-files`, a report page's model has `download {label, items}`; elsewhere its menu has Email it to me. The page asks
+  with `POST /api/report-files`, looks for the file (1 to 5 s apart), and emits `files.save` of its content path
+  (`egress`, three types). After ten seconds it is mailed unless the reader waits. `?file=<id>` offers a mailed one.
+  Tests: `models::report_files_tests`, fixture `render/models/kn.report-page.download.json`.
+- **On paper** (kn-dev spec p11/05 R3): `paper: true` in the host's context mounts every tab's panel and every accordion
+  item's children, and writes out a report's chosen values. kn-core alone sets it: `core-report-files` runs the core
+  natively, gives it a finished result and reads its tree once.
 - **Adapters** (`invoke`). `module` is one `POST /api/module-action-calls` (spec p6/06 C15);
   `outcome: output` has the page's sources read again (`Controller::reread`). `flow.launch`
   (spec p3/12 C13, kn-dev spec p8/19 R16, R17) reads `GET /api/launchable-flows` with

@@ -17,13 +17,18 @@
 pub(crate) mod ai;
 pub(crate) mod background;
 pub mod concurrency;
+mod contents;
 pub(crate) mod drafting;
 mod drafts;
 mod drills;
 mod drivers;
 pub(crate) mod extension;
 mod facts;
+mod files;
+pub(crate) mod filing;
 mod grantees;
+pub(crate) mod mailing;
+mod paper;
 mod registrations;
 pub(crate) mod retention;
 pub(crate) mod rules;
@@ -127,8 +132,12 @@ pub fn add_saved<S>(routes: Routes<S>, runs: Arc<Runs>) -> Routes<S>
 where
     S: Clone + Send + Sync + 'static,
     Records: FromRef<S>,
+    crate::documents::Documents: FromRef<S>,
+    crate::internal::InternalCalls: FromRef<S>,
 {
     let routes = runs::add(routes, runs.clone());
+    let routes = paper::add(routes, runs.clone());
+    let routes = files::add(routes);
     let routes = drills::add(routes, runs.clone());
     let routes = drivers::add(routes, runs);
     let routes = sources::add(routes);

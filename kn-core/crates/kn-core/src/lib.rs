@@ -1216,6 +1216,15 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                     reports::background::KIND,
                     reports::background::RunHandler::new(records.clone()),
                 ),
+                // Kn-dev spec p11/05 R14, R26: a report made into a file, and mailed to its person.
+                (
+                    reports::filing::KIND,
+                    reports::filing::FileHandler::new(documents_state.clone()),
+                ),
+                (
+                    reports::mailing::KIND,
+                    reports::mailing::MailHandler::new(records.clone(), modules_state.clone(), tenants.clone()),
+                ),
                 // Kn-dev spec p11/03 R19, R30: what a model proposes for a question, and a run's words.
                 (
                     reports::drafting::KIND,

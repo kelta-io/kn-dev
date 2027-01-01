@@ -62,6 +62,7 @@
 #                    `client-docs.test:443` in identity.client-metadata-documents.private-hosts
 #                    (not in net.egress.allowed-hosts), so kn-identity fetches the URL clients'
 #                    documents from the client document host (compose/overlays/p8.test.yaml).
+#                    11: 1000 in reports.files.max-per-user-per-hour (spec p11/05 R19).
 #   KN_DOMAINS       1 on a stack with the custom domains overlay (compose/overlays/domains.yaml,
 #                    kn-dev spec p9/10 §6): domains.dns.resolvers to its DNS stand-in
 #                    (10.254.53.53:8053), domains.acme.directory-url to its Pebble
@@ -307,6 +308,14 @@ for pair in documents.generate.max-per-user-per-hour=10000 documents.generate.ma
   write_setting "${pair%%=*}" "$WORK/documents-rate"
 done
 say "raised the platform document generation rates"
+fi
+
+if ((KN_PHASE >= 11)); then
+# Spec p11/05 R19: as many files of reports in an hour as the suites and a rerun ask for. A workspace may only
+# lower the platform's number.
+printf '%s\n' 1000 >"$WORK/report-files-rate"
+write_setting reports.files.max-per-user-per-hour "$WORK/report-files-rate"
+say "raised the platform's hourly number of report files"
 fi
 
 # allow_egress <host:port>: adds the destination to net.egress.allowed-hosts, keeping the entries

@@ -1166,6 +1166,8 @@ mod tests {
                 "ERASE_PERSONAL_DATA",
                 // Kn-dev spec p8/26 R9, R21: running bulk actions and exporting a list.
                 "EXPORT_RECORDS",
+                // Kn-dev spec p11/05 R17: taking a report as a file.
+                "EXPORT_REPORTS",
                 "IMPERSONATE_USERS",
                 "IMPERSONATE_USERS_WRITE",
                 "MANAGE_ANALYTICS",

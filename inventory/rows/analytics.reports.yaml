@@ -5,7 +5,7 @@ decision: change
 decisionSource: reviewed
 why: "Craig 2026-11-17: \"There is no need to complete kn-ai or kn-analytics either. not sure i want those features any longer\". kn-analytics is not planned (ROADMAP → Decisions). Reversed for reports on 2026-12-30: reports are a core feature, a definition run as its reader (specs/p11/README.md)."
 target: { repo: kn-core, phase: 11 }
-status: partial
+status: complete
 owns:
   - "system-collection:reports"
   - "system-collection:report-folders"
@@ -27,8 +27,9 @@ tests:
   - "kn-dev:acceptance/api/tests/reports/engine.spec.ts"
   - "kn-dev:acceptance/api/tests/reports/reports.spec.ts"
   - "kn-dev:acceptance/api/tests/reports/runs.spec.ts"
+  - "kn-dev:acceptance/api/tests/reports/files.spec.ts"
   - "kn-dev:acceptance/ui-runtime/tests/reports-library.spec.ts"
   - "kn-dev:acceptance/ui-runtime/tests/report-page.spec.ts"
 notes: |
-  planned: phase 11. Slice p11/01 built the engine (`core.query.reports`); slice p11/02 built saving, sharing (`core.reports.sharing`), running and reading. Export (CSV, PDF) is slice p11/05, so the row stays partial.
+  built: phase 11. Slice p11/01 built the engine (`core.query.reports`); slice p11/02 built saving, sharing (`core.reports.sharing`), running and reading; slice p11/05 built the export (PDF, Excel, CSV: `core.reports.files`).
   finding: report `accessLevel` / folder sharing is not enforced; `/reports` has no setup-hub entry.

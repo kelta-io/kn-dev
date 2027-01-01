@@ -175,6 +175,37 @@ export async function waitForMail(request: APIRequestContext, to: string): Promi
   }
 }
 
+export interface MailFile {
+  readonly name: string;
+  readonly type: string;
+  /** Its part of the mail ([`attachmentOf`]). */
+  readonly part: string;
+}
+
+export interface MailWithFiles extends Mail {
+  readonly files: readonly MailFile[];
+}
+
+/** The newest mails to an address other cases mail too, each with the names of its files. */
+export async function newestMailsTo(request: APIRequestContext, to: string, most = 20): Promise<MailWithFiles[]> {
+  const mails: MailWithFiles[] = [];
+  for (const id of (await mailIdsTo(request, to)).slice(0, most)) {
+    const body = await mailpitJson(request, `/api/v1/message/${encodeURIComponent(id)}`);
+    const files = (Array.isArray(body.Attachments) ? body.Attachments.filter(isRecord) : []).map((file) => ({
+      name: String(file.FileName ?? ''), type: String(file.ContentType ?? ''), part: String(file.PartID ?? ''),
+    }));
+    mails.push({ ...(await readMail(request, id)), files });
+  }
+  return mails;
+}
+
+/** The bytes of one file of a mail. */
+export async function attachmentOf(request: APIRequestContext, mail: string, part: string): Promise<Buffer> {
+  const response = await request.get(`${mailpit()}/api/v1/message/${encodeURIComponent(mail)}/part/${encodeURIComponent(part)}`, { failOnStatusCode: false });
+  expect(response.status(), `part ${part} of the mail ${mail}`).toBe(200);
+  return response.body();
+}
+
 /** Asserts that no mail to `to` arrives within `ms`. */
 export async function expectNoMail(request: APIRequestContext, to: string, ms = 3000): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));

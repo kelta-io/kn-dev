@@ -9,6 +9,7 @@ use super::node_admin::Tree;
 use super::*;
 
 mod builder;
+mod files;
 mod moves;
 mod runs;
 mod versions;
@@ -59,7 +60,10 @@ fn id_in(body: &Value) -> String {
 
 impl World {
     async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
-        let h = Harness::new(pool, connect).await;
+        Self::over(Harness::new(pool, connect).await).await
+    }
+
+    async fn over(h: Harness) -> Self {
         let t = &h.b;
         let tree = Tree::new(&h).await;
         let mut body = definition(

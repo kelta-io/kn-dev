@@ -1,6 +1,7 @@
 // Everything the builder asks the server (kn-dev spec p11/04), over `@kn/sdk`'s client.
 import { type ApiClient, ApiError } from '@kn/sdk';
 import type { Written } from './draft.ts';
+import type { PaperPages, PaperPort } from './paper.ts';
 import type { RunPort } from './run.ts';
 import type { Card, Checked, Report, Result } from './types.ts';
 
@@ -48,7 +49,7 @@ export interface Draft {
   readonly questions?: readonly { readonly question: string; readonly answers: readonly string[] }[] | undefined;
 }
 
-export interface BuilderPort extends RunPort {
+export interface BuilderPort extends RunPort, PaperPort {
   sources(signal: AbortSignal): Promise<readonly SourceChoice[]>;
   card(collection: string): Promise<Card>;
   load(report: string): Promise<Loaded>;
@@ -125,6 +126,12 @@ export function builderPort(api: ApiClient, timeZone?: string): BuilderPort {
     check: (definition, signal) => post<Checked>('report-checks', { definition, forBuilder: true }, signal),
     preview: (definition, dataset, signal) =>
       post<Result>('report-previews', { definition, datasets: [dataset], ...zone }, signal),
+    paper: ({ title, definition }, pages, signal) =>
+      post<PaperPages>(
+        'report-paper-previews',
+        { ...(title === '' ? {} : { title }), definition, pages, ...zone },
+        signal,
+      ),
     async sources(signal) {
       const answer = await api.get<{ data: readonly { id: string; attributes: Omit<SourceChoice, 'name'> }[] }>(
         '/api/report-sources',

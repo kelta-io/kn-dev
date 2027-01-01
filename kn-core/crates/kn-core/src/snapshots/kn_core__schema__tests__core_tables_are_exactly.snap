@@ -230,6 +230,7 @@ record_transition
 record_version
 report
 report_draft
+report_file
 report_folder
 report_run
 report_run_result
