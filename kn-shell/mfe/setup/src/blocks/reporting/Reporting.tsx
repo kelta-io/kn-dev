@@ -54,6 +54,7 @@ import {
   readReportSettings,
 } from './reporting.ts';
 import { SlowestReports } from './SlowestReports.tsx';
+import { forgetUnsaved, useUnsaved } from './unsaved.ts';
 
 /** A changed control: what Save does for it, or why it cannot be sent. */
 interface Change {
@@ -98,7 +99,7 @@ export function Reporting({ props }: ViewComponentProps): ReactNode {
   const queries = useQueryClient();
   const navigation = useNavigation();
   const { systemPermissions, objectPermissions } = usePermissions();
-  const { setChanged, dialog: leaving } = useDiscard(t('core.reporting.unsaved'));
+  const { setChanged, dialog: leaving } = useDiscard(t('core.reporting.unsaved'), forgetUnsaved);
   const profiles = useAll(PROFILES, [sortParam('name')]);
   const grants = useAll(SYSTEM_GRANTS, [
     filterParam(
@@ -111,11 +112,7 @@ export function Reporting({ props }: ViewComponentProps): ReactNode {
     queryKey: ['admin-settings', 'reporting'],
     queryFn: ({ signal }) => readReportSettings(api, signal),
   });
-  // What the person changed, by control: a box or a switch as a boolean, a limit or the domains as typed.
-  const [drafts, setDrafts] = useState<Readonly<Record<string, boolean | string>>>({});
-  const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
-  const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [{ drafts, errors, busy, saved }, update] = useUnsaved(api.slug);
   const [asking, setAsking] = useState(false);
 
   const access = profiles.isSuccess && grants.isSuccess ? { profiles: profiles.data, grants: grants.data } : null;
@@ -123,9 +120,11 @@ export function Reporting({ props }: ViewComponentProps): ReactNode {
   const grantIds = new Map(access?.grants.map((row) => [boxId(refOf(row, 'profileId'), nameOf(row)), row.id]));
 
   const change = (id: string, value: boolean | string): void => {
-    setDrafts((current) => ({ ...current, [id]: value }));
-    setErrors((current) => without(current, [id]));
-    setSaved(false);
+    update((current) => ({
+      drafts: { ...current.drafts, [id]: value },
+      errors: without(current.errors, [id]),
+      saved: false,
+    }));
   };
   const mayWrite = (setting: Setting): boolean => {
     const definition = setting.attributes.definition;
@@ -200,8 +199,7 @@ export function Reporting({ props }: ViewComponentProps): ReactNode {
   useEffect(() => setChanged(unsaved), [setChanged, unsaved]);
 
   const save = async (): Promise<void> => {
-    setBusy(true);
-    setSaved(false);
+    update(() => ({ busy: true, saved: false }));
     const done: string[] = [];
     const problems: Record<string, string> = {};
     for (const { id, problem, write } of changes) {
@@ -221,10 +219,7 @@ export function Reporting({ props }: ViewComponentProps): ReactNode {
       queries.invalidateQueries({ queryKey: recordKeys.collection(api.slug, SYSTEM_GRANTS) }),
       queries.invalidateQueries({ queryKey: ['admin-settings'] }),
     ]);
-    setDrafts((current) => without(current, done));
-    setErrors(problems);
-    setSaved(true);
-    setBusy(false);
+    update((current) => ({ drafts: without(current.drafts, done), errors: problems, saved: true, busy: false }));
   };
 
   const switches = AI_SWITCHES.flatMap((ai) => {

@@ -2140,6 +2140,27 @@
                                           "status": "ready",
                                           "testId": "view-node-field-createdAt",
                                           "version": "1.2.0"
+                                        },
+                                        {
+                                          "a11y": {
+                                            "role": "none",
+                                            "traits": []
+                                          },
+                                          "busy": false,
+                                          "events": [],
+                                          "id": "field-updatedAt",
+                                          "key": "kn.record-field",
+                                          "kind": "component",
+                                          "model": {
+                                            "status": "loading"
+                                          },
+                                          "props": {
+                                            "field": "updatedAt"
+                                          },
+                                          "slots": {},
+                                          "status": "ready",
+                                          "testId": "view-node-field-updatedAt",
+                                          "version": "1.2.0"
                                         }
                                       ]
                                     },
@@ -2240,6 +2261,10 @@
                   },
                   {
                     "name": "createdAt",
+                    "type": "DATETIME"
+                  },
+                  {
+                    "name": "updatedAt",
                     "type": "DATETIME"
                   }
                 ],
@@ -2613,6 +2638,56 @@
               },
               {
                 "id": "field-createdAt",
+                "op": "add",
+                "path": "/model/value",
+                "value": {
+                  "text": "2026-03-01T08:00:00Z"
+                }
+              },
+              {
+                "id": "field-updatedAt",
+                "op": "add",
+                "path": "/model/editLabel",
+                "value": "blocks.detail.editField"
+              },
+              {
+                "id": "field-updatedAt",
+                "op": "add",
+                "path": "/model/editable",
+                "value": true
+              },
+              {
+                "id": "field-updatedAt",
+                "op": "add",
+                "path": "/model/field",
+                "value": "updatedAt"
+              },
+              {
+                "id": "field-updatedAt",
+                "op": "add",
+                "path": "/model/help",
+                "value": null
+              },
+              {
+                "id": "field-updatedAt",
+                "op": "add",
+                "path": "/model/label",
+                "value": "updatedAt"
+              },
+              {
+                "id": "field-updatedAt",
+                "op": "add",
+                "path": "/model/span",
+                "value": 1
+              },
+              {
+                "id": "field-updatedAt",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "field-updatedAt",
                 "op": "add",
                 "path": "/model/value",
                 "value": {

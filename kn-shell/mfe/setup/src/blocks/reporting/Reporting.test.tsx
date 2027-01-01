@@ -1,6 +1,8 @@
 // The Reporting page (kn-dev spec p11/07 R24, R25) on a fake API that keeps the rows it is sent.
-import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import type { ViewComponentProps } from '@kn/blocks/view-runtime';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, describe, expect, it } from 'vitest';
 import settingSeed from '../../../../../../kn-core/metadata/system/platform/setting-definitions.json';
 import routeSeed from '../../../../../../kn-core/metadata/system/records/ui-routes.json';
 import viewSeed from '../../../../../../kn-core/metadata/system/records/ui-views.json';
@@ -9,6 +11,7 @@ import { type ApiHandler, apiError, jsonApi, list, viewRender } from '../../../.
 import { renderBlock, renderSetup } from '../../testing.tsx';
 import { Reporting } from './Reporting.tsx';
 import { domainsOf, inheritedOf, limitOf } from './reporting.ts';
+import { forgetUnsaved } from './unsaved.ts';
 
 const ADMIN = { MANAGE_REPORTS: true, CUSTOMIZE_APPLICATION: true, MANAGE_LLM_MODELS: true, VIEW_SETUP: true };
 const PERSONAL = 'reports.ai.leave-out-personal';
@@ -144,6 +147,8 @@ function open(api: Readonly<Record<string, ApiHandler>>, options: Parameters<typ
 const box = (name: string) => screen.findByRole('checkbox', { name });
 const saveButton = () => screen.getByRole('button', { name: 'Save' });
 
+afterEach(() => act(forgetUnsaved));
+
 describe('kn.reporting-setup', () => {
   it('shows every part, with its words and links', async () => {
     const view = open(server().routes);
@@ -219,6 +224,40 @@ describe('kn.reporting-setup', () => {
     expect([...fake.grants.values()].map(({ permission }) => permission)).toContain('SHARE_REPORTS');
     expect(screen.queryByRole('alert')).toBeNull();
     expect(saveButton()).toBeDisabled();
+  });
+
+  // A saved permission makes the workspace read the page again, which mounts it anew during the save.
+  it('keeps what was refused when the page is mounted anew', async () => {
+    let again = (): void => undefined;
+    const Anew = (props: ViewComponentProps) => {
+      const [times, setTimes] = useState(0);
+      again = () => setTimes((before) => before + 1);
+      return <Reporting key={times} {...props} />;
+    };
+    const fake = server();
+    const create = fake.routes['POST /api/profile-system-permissions'] as ApiHandler;
+    const { user } = renderBlock(Anew, PROPS, {
+      rows: ROWS,
+      system: ADMIN,
+      api: {
+        ...fake.routes,
+        'POST /api/profile-system-permissions': (request) => {
+          act(() => again());
+          return JSON.stringify(request.body).includes('SHARE_REPORTS')
+            ? apiError(403, 'FORBIDDEN', 'You may not give this permission.')
+            : create(request);
+        },
+      },
+    });
+    await user.click(await box('Sales: Share with people'));
+    await user.click(await box('Sales: Export'));
+    await user.click(saveButton());
+    expect(await screen.findByText(/1 change was not saved/)).toBeVisible();
+    const share = await box('Sales: Share with people');
+    expect(share).toBeChecked();
+    expect(share).toHaveAccessibleDescription('You may not give this permission.');
+    expect(await box('Sales: Export')).toBeChecked();
+    expect(saveButton()).toBeEnabled();
   });
 
   it.each([

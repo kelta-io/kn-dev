@@ -45,6 +45,9 @@ fn server() -> Server {
     let mut server = record_server(json!([]), Vec::new());
     let mut items = definition(json!([]));
     items["data"]["attributes"]["trackHistory"] = json!(true);
+    if let Some(fields) = items["data"]["attributes"]["fields"].as_array_mut() {
+        fields.push(json!({"name": "updatedAt", "type": "DATETIME"}));
+    }
     server.insert(
         "GET /api/collection-definitions/items".to_owned(),
         (200, items),

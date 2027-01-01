@@ -12,8 +12,8 @@ export interface Discard {
   readonly dialog: ReactNode;
 }
 
-/** `description` says what is lost; a changed field by default. */
-export function useDiscard(description?: string): Discard {
+/** `description` says what is lost, a changed field by default; `onDiscard` runs when the person discards it. */
+export function useDiscard(description?: string, onDiscard?: () => void): Discard {
   const t = useT();
   const changed = useRef(false);
   const [leave, setLeave] = useState<{ readonly run: () => void } | null>(null);
@@ -52,6 +52,7 @@ export function useDiscard(description?: string): Discard {
         tone="danger"
         onConfirm={() => {
           changed.current = false;
+          onDiscard?.();
           leave?.run();
           setLeave(null);
           if (blocked) blocker.proceed();

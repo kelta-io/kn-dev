@@ -308,7 +308,7 @@ import Testing
     }
 
     /// The items' route has no assigned page: the default record page (ops/ui-ledger R23) through
-    /// the core's `recordPage` target, with the stage field's path and the related list's tab.
+    /// the core's `recordPage` target, with the stage field's path, the related list's tab and the reports' (kn-dev spec p11/07 R8).
     @Test func aRecordWithNoPageOpensTheDefaultRecordPage() async throws {
         let rig = try Rig(sections: 1, topics: 1)
         try await rig.session.start()
@@ -322,7 +322,7 @@ import Testing
         #expect(await Self.until {
             (page.store.node("record")?.model?["groups"]?.array ?? []).contains { $0["count"] == 3 }
         }, "the tasks tab never counted: \(String(describing: page.store.node("record")?.model?["groups"]))")
-        #expect(record.children("tabs") == ["related-0"])
+        #expect(record.children("tabs") == ["related-0", "reports"])
         // One read of the definition for the whole page.
         #expect(rig.workspace.requests.filter { $0.hasPrefix("GET /api/collection-definitions/items") }.count == 1)
     }
