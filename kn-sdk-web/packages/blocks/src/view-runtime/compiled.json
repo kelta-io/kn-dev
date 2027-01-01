@@ -1589,6 +1589,26 @@
   },
   {
     "a11y": {
+      "pattern": "list"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.home-reports",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
       "pattern": "none"
     },
     "bundle": null,
@@ -4396,7 +4416,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.16.0"
+    "version": "1.17.0"
   },
   {
     "a11y": {
@@ -4427,6 +4447,26 @@
     "slots": [],
     "surface": "runtime",
     "version": "1.1.0"
+  },
+  {
+    "a11y": {
+      "pattern": "none"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.record-reports",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
   },
   {
     "a11y": {
@@ -4910,6 +4950,55 @@
     "slots": [],
     "surface": "runtime",
     "version": "1.1.0"
+  },
+  {
+    "a11y": {
+      "pattern": "region"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.report",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "blocks": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "minItems": 1,
+          "type": "array"
+        },
+        "compact": {
+          "default": false,
+          "type": "boolean"
+        },
+        "parameters": {
+          "additionalProperties": {
+            "x-kn-bindable": true
+          },
+          "type": "object"
+        },
+        "report": {
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "report"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
   },
   {
     "a11y": {

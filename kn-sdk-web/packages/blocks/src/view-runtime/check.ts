@@ -1319,6 +1319,8 @@ export function sourceRefs(
 
 /** The nodes of a report's page alone (kn-dev spec p11/02 R37, R41). */
 const REPORT_NODES: ReadonlySet<string> = new Set(['kn.pivot', 'kn.report-page']);
+/** The nodes that put a report on another page, so never on a report's own (kn-dev spec p11/07 R1). */
+const REPORT_PLACES: ReadonlySet<string> = new Set(['kn.report', 'kn.record-reports', 'kn.home-reports']);
 
 /**
  * Every node against the catalog, as the server's validator reports it. The runtime applies these
@@ -1360,7 +1362,7 @@ export function catalogProblems(
       const open = isRecord(node.props) ? node.props.openState : undefined;
       if (typeof open === 'string' && open !== '' && typeof node.id === 'string') stateDrawers.add(node.id);
     }
-    if (REPORT_NODES.has(node.type) && !report) {
+    if ((report ? REPORT_PLACES : REPORT_NODES).has(node.type)) {
       problems.push({ code: 'VIEW_COMPONENT_PLACEMENT', pointer: `${pointer}/type` });
     }
     queueFacts(node, pointer, pagers, selecting);

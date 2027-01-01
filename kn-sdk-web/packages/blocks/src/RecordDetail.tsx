@@ -966,8 +966,11 @@ export function RecordDetailNode({
         {NodeView === null ? null : groupNodes.map((nodeId) => <NodeView key={nodeId} id={nodeId} />)}
       </div>
     );
-  // The core's tabs (Details, the view's sections, History), with the route's slot tabs before History.
+  // The core's tabs (Details, the view's sections, History, and what arrives after it, kn-dev spec p11/07
+  // R6), with the route's slot tabs before History.
   const groups = model.groups ?? [];
+  const historyAt = groups.findIndex(({ name }) => name === HISTORY_TAB);
+  const before = historyAt < 0 ? groups : groups.slice(0, historyAt);
   const slotTabs = page.tabs ?? NO_TABS;
   const own = new Set(groups.map(({ name }) => name));
   const tabs =
@@ -975,9 +978,9 @@ export function RecordDetailNode({
       ? []
       : [
           ...(groups.length === 0 ? [{ name: DETAILS_TAB, label: t('blocks.detail.details') }] : []),
-          ...groups.filter(({ name }) => name !== HISTORY_TAB),
+          ...before,
           ...slotTabs.map(({ name, label }) => ({ name, label })),
-          ...groups.filter(({ name }) => name === HISTORY_TAB),
+          ...groups.slice(before.length),
         ];
   const wanted = page.tab ?? localTab ?? model.tab ?? DETAILS_TAB;
   const content =

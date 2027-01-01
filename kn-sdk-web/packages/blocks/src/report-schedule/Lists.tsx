@@ -203,7 +203,7 @@ function GotRow({ row, port }: { readonly row: Subscription; readonly port: Sche
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const { reportTitle, senderName, cron, conditional, copy, stopped } = row.attributes;
+  const { reportTitle, senderName, flow, cron, conditional, copy, stopped } = row.attributes;
   const report = row.relationships.report.data;
   const title = reportTitle ?? t('blocks.reportSchedule.list.untitled');
   const turn = async (): Promise<void> => {
@@ -233,11 +233,13 @@ function GotRow({ row, port }: { readonly row: Subscription; readonly port: Sche
           </RouteLink>
         )}
         <span className="text-muted-fg">
-          {t('blocks.reportSchedule.list.by', { name: senderName ?? t('blocks.reportSchedule.list.someone') })}
+          {flow === null
+            ? t('blocks.reportSchedule.list.by', { name: senderName ?? t('blocks.reportSchedule.list.someone') })
+            : t('blocks.reportSchedule.list.byFlow', { flow })}
         </span>
         <span className="text-muted-fg text-xs">
           {[
-            cronWords(cron, t, locale),
+            cron === null ? t('blocks.reportSchedule.list.whenFlowRuns') : cronWords(cron, t, locale),
             ...(conditional ? [t('blocks.reportSchedule.list.onCondition')] : []),
             ...(copy ? [t('blocks.reportSchedule.list.copy')] : []),
           ].join(' · ')}

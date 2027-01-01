@@ -9,7 +9,7 @@ export const recordListDescriptor: ComponentDescriptor = {
     "A collection's records with server-side search, filters, sort, pagination and row actions. Its own h1 is its title, else the collection's name.",
   category: 'data',
   icon: 'table',
-  version: '1.16.0',
+  version: '1.17.0',
   placements: ['route', 'view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -597,6 +597,10 @@ export const recordListDescriptor: ComponentDescriptor = {
       {
         id: 'publish-view-button',
         description: 'With `views`: publishes the state as a shared view; only with create on `list-views`.',
+      },
+      {
+        id: 'report-on-list',
+        description: 'With `CREATE_REPORTS`, where the host has a report builder: starts a report of this list.',
       },
       {
         id: 'row-{index}',

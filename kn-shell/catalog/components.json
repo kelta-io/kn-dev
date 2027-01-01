@@ -9739,6 +9739,88 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Moves through the cards, their menus and Add a report.",
+            "keys": "Tab"
+          },
+          {
+            "action": "Closes the open menu or list.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "A labelled section; each card is a region named by its report. After a move the focus stays on the card, and its new place is said politely.",
+        "pattern": "list"
+      },
+      "category": "data",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "HomeReports"
+      },
+      "description": "The reports a person put on their Home, each a card with its first figures and chart: the person's own `ui.home.reports` setting, so they follow the person to every device. A card can be opened, refreshed, moved and removed, and reports can be added from a searchable list.",
+      "displayName": "Your reports",
+      "events": [],
+      "icon": "layout-dashboard",
+      "key": "kn.home-reports",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "Opens the list of reports to add.",
+            "id": "kn-home-reports-add"
+          },
+          {
+            "description": "Says what a move, an add or a removal did.",
+            "id": "kn-home-reports-announce"
+          },
+          {
+            "description": "One report: data-key its key.",
+            "id": "kn-home-reports-card"
+          },
+          {
+            "description": "A card whose report the person can no longer open.",
+            "id": "kn-home-reports-gone"
+          },
+          {
+            "description": "One report of the list.",
+            "id": "kn-home-reports-item"
+          },
+          {
+            "description": "Opens a card's menu.",
+            "id": "kn-home-reports-menu"
+          },
+          {
+            "description": "One entry of that menu.",
+            "id": "kn-home-reports-menu-{key}"
+          },
+          {
+            "description": "The list of reports to add.",
+            "id": "kn-home-reports-picker"
+          },
+          {
+            "description": "Its search field.",
+            "id": "kn-home-reports-search"
+          }
+        ],
+        "root": "kn-home-reports"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "On Load images, loads the blocked remote images.",
             "keys": "Enter, Space"
           }
@@ -16844,6 +16926,10 @@
             "id": "publish-view-button"
           },
           {
+            "description": "With `CREATE_REPORTS`, where the host has a report builder: starts a report of this list.",
+            "id": "report-on-list"
+          },
+          {
             "description": "A row; a click opens the detail route.",
             "id": "row-{index}"
           },
@@ -16918,7 +17004,7 @@
         ],
         "root": "record-list"
       },
-      "version": "1.16.0"
+      "version": "1.17.0"
     },
     {
       "a11y": {
@@ -17153,6 +17239,68 @@
         "root": "kn-record-pager"
       },
       "version": "1.1.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the report's inputs and blocks, the other reports and the question.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "The report is a region named by it; the others are a labelled list of links. The tab arrives without an announcement.",
+        "pattern": "none"
+      },
+      "category": "data",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "RecordReports"
+      },
+      "description": "The reports that take a record of this collection: one of them already filtered to this record, with its inputs, and the others as links. Where asking is switched on, a question about this kind of record. Shows nothing, and its tab is not there, while the reader has no such report. Must be inside a record detail.",
+      "displayName": "Record reports",
+      "events": [],
+      "icon": "file-chart-column",
+      "key": "kn.record-reports",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "One of them.",
+            "id": "kn-record-reports-link"
+          },
+          {
+            "description": "The other reports.",
+            "id": "kn-record-reports-more"
+          },
+          {
+            "description": "The question input and its note.",
+            "id": "kn-report-ask"
+          },
+          {
+            "description": "The question.",
+            "id": "kn-report-ask-input"
+          },
+          {
+            "description": "Sends the question.",
+            "id": "kn-report-ask-submit"
+          }
+        ],
+        "root": "kn-record-reports"
+      },
+      "version": "1.0.0"
     },
     {
       "a11y": {
@@ -17969,6 +18117,113 @@
         "root": "related-record"
       },
       "version": "1.1.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through its blocks, then to Open.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "A region named by the report, with the name as an h2 heading. A failed run is an alert.",
+        "pattern": "region"
+      },
+      "category": "data",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "Report"
+      },
+      "description": "A workspace report drawn on this page: its name, its blocks and when it was built, filtered by values the page gives it. Each reader sees only the records they may open. A reader who may not open the report, or a page without the value a parameter asks for, shows nothing.",
+      "displayName": "Report",
+      "events": [],
+      "icon": "file-chart-column",
+      "key": "kn.report",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "blocks": {
+            "description": "The ids of the nodes of the report's layout to show. Default: all of them.",
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Blocks",
+            "type": "array",
+            "uniqueItems": true,
+            "x-kn-order": 2
+          },
+          "compact": {
+            "default": false,
+            "description": "Only its first figures and its first chart, or the first rows of its first table.",
+            "title": "Compact",
+            "type": "boolean",
+            "x-kn-order": 3
+          },
+          "parameters": {
+            "additionalProperties": {
+              "description": "A value.",
+              "x-kn-bindable": true
+            },
+            "description": "The values of its parameters, by key, in the form a run takes them: a literal, or `{\"$route\": name}` for a parameter of one value. One left out keeps its default.",
+            "title": "Parameters",
+            "type": "object",
+            "x-kn-order": 1
+          },
+          "report": {
+            "description": "The name of a workspace report.",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Report",
+            "type": "string",
+            "x-kn-order": 0,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "reports"
+            }
+          }
+        },
+        "required": [
+          "report"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "When it was built, what was hidden, and Open.",
+            "id": "kn-report-embed-line"
+          },
+          {
+            "description": "The placeholder before the report is read.",
+            "id": "kn-report-embed-loading"
+          },
+          {
+            "description": "The link to the report's own page.",
+            "id": "kn-report-embed-open"
+          },
+          {
+            "description": "A run that failed, with Try again.",
+            "id": "kn-report-notice"
+          }
+        ],
+        "root": "kn-report"
+      },
+      "version": "1.0.0"
     },
     {
       "a11y": {
@@ -18797,6 +19052,123 @@
           }
         ],
         "root": "kn-report-schedule-runs"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the boxes, the switches, the limits, Save and the period.",
+            "keys": "Tab"
+          },
+          {
+            "action": "Ticks a box or turns a switch.",
+            "keys": "Space"
+          }
+        ],
+        "notes": "Each box is named by its profile and permission; an error is tied to its control; what Save did is announced in a status region; each table scrolls in its own frame.",
+        "pattern": "form"
+      },
+      "authorPermission": "CUSTOMIZE_APPLICATION",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "A table of profiles against the five report permissions, the switches for what a model is sent, the limits with the most each may be, the outside domains of report copies, and the slowest reports of the last 7 or 30 days. Each control writes the permission row or setting value that exists, with its own permission; Save writes the changed ones one after another, keeps what was saved and shows a refusal at its control. A built-in profile's boxes are off. A part the person may not read says so in its place; the slowest reports and the links need MANAGE_REPORTS.",
+      "displayName": "Reporting",
+      "events": [],
+      "icon": "chart-column",
+      "key": "kn.reporting-setup",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "profileRoute": {
+            "description": "The route a profile's name opens, with the profile's id as its id parameter.",
+            "title": "Profile page",
+            "type": "string",
+            "x-kn-order": 0,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "reportsRoute": {
+            "description": "The route of the link to all reports.",
+            "title": "All reports",
+            "type": "string",
+            "x-kn-order": 1,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "schedulesRoute": {
+            "description": "The route of the link to all schedules.",
+            "title": "All schedules",
+            "type": "string",
+            "x-kn-order": 2,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "authoring",
+      "testIds": {
+        "parts": [
+          {
+            "description": "Who can do what.",
+            "id": "reporting-access"
+          },
+          {
+            "description": "The profiles against the five permissions.",
+            "id": "reporting-access-table"
+          },
+          {
+            "description": "What a model is sent.",
+            "id": "reporting-ai"
+          },
+          {
+            "description": "The limits and the outside domains.",
+            "id": "reporting-limits"
+          },
+          {
+            "description": "Asks before personal data may be sent to the model.",
+            "id": "reporting-personal-dialog"
+          },
+          {
+            "description": "Writes the changed controls one after another.",
+            "id": "reporting-save"
+          },
+          {
+            "description": "The slowest reports.",
+            "id": "reporting-usage"
+          },
+          {
+            "description": "Nobody ran a report in the period.",
+            "id": "reporting-usage-empty"
+          },
+          {
+            "description": "The slowest reports, slowest first.",
+            "id": "reporting-usage-table"
+          }
+        ],
+        "root": "reporting"
       },
       "version": "1.0.0"
     },

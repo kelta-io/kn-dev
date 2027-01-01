@@ -388,6 +388,19 @@ Shallow checkout history is fetched explicitly or verification fails, never gues
   the core owns the file's life and the web host saves it (`files.save` of `/api/report-files/{id}/content`, `API_FILES`).
   The browser's own Print opens a dismissible line that names Download; it is not printed.
 
+## Reports in other places (kn-dev spec p11/07)
+
+- `kn.report`, `kn.record-reports` and `kn.home-reports` 1.0.0 (`src/report/{Report,RecordReports,HomeReports}.tsx`) draw a core
+  model and give its `target` to `NearReport.tsx`, which opens a session of its own once the place is 300 px from the screen.
+  `EmbeddedReport.tsx` holds `CoreView` and is the only part that does: a static import of it would put the view registry
+  into the package's root. The page inside is `kn.report-page` with `embed`: no head, no menu, no announcement.
+- None of the three may stand in a report's own layout (`check.ts` `REPORT_PLACES`), and kn-mcp's view app excludes them.
+- A record's tabs follow the model: what it lists after History stays after it.
+- `kn.record-list` 1.17.0 draws "Report on this list" when the model has `report`. The host's `buildReport` (kn-shell
+  `views/ReportFromList.tsx`) says what is left out, then keeps the report among the tab's drafts (`report-builder/handover.ts`);
+  the builder takes it up once, at `?from=list`, and offers an unsaved report that is there.
+- `testing/embedded.tsx` draws the nested sessions of a test or story from one recorded fixture.
+
 ## The report builder (kn-dev spec p11/04)
 
 - `kn.report-builder` 1.0.0 (`src/report-builder/`) is a lazy chunk of `@kn/blocks`; kn-mcp's view app excludes it and

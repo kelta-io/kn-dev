@@ -36,6 +36,7 @@ import { useRealtimeRegistry, useViewWatch } from '../realtime/provider.tsx';
 import { useShell } from '../shell/context.tsx';
 import shellCompiled from './compiled.json' with { type: 'json' };
 import { CORE_WASM } from './coreWasm.ts';
+import { type BegunReport, ReportFromList } from './ReportFromList.tsx';
 
 const TONES: Readonly<Record<string, ToastTone>> = {
   info: 'neutral',
@@ -248,6 +249,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
   const watches = useViewWatch();
   const [runtime, setRuntime] = useState<CoreRuntime | null>(null);
   const [asked, setAsked] = useState<Asked | null>(null);
+  const [begun, setBegun] = useState<BegunReport | null>(null);
   const [failed, setFailed] = useState<Error | null>(null);
   // The host reads the latest shell values; the core is made once per workspace mount.
   // Files an upload block's own input chose (its click is the gesture): the next pick takes them.
@@ -290,6 +292,8 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
           });
           setAsked({ prompt: prompt as Prompt, answer: resolve });
         }),
+      // To the builder, through the tab (kn-dev spec p11/07 R12).
+      buildReport: (definition, leftOut) => setBegun({ definition, leftOut }),
       realtimeSend: (frame) => realtime.send(frame),
       // The camera dialog, where the browser can read codes (kn-dev spec p2/45 R1).
       scan: webScan,
@@ -472,6 +476,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
             }}
           />
         )}
+        {begun === null ? null : <ReportFromList begun={begun} onDone={() => setBegun(null)} />}
       </UploadPickContext.Provider>
     </CoreRuntimeContext.Provider>
   );

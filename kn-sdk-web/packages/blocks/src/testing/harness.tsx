@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import {
   type BlocksDensity,
+  type BlocksEditing,
   type BlocksFallbacks,
   type BlocksNavigation,
   BlocksProvider,
@@ -90,6 +91,8 @@ export interface FakeBlocksProps {
   readonly moduleRoutes?: readonly ModuleRouteRef[] | undefined;
   readonly files?: Files | undefined;
   readonly density?: BlocksDensity | undefined;
+  /** Kept drafts and the question before leaving them; default none. */
+  readonly editing?: BlocksEditing | undefined;
   readonly children: ReactNode;
 }
 
@@ -104,6 +107,7 @@ export function FakeBlocks({
   moduleRoutes,
   files = NO_FILES,
   density,
+  editing,
   children,
 }: FakeBlocksProps): ReactNode {
   const [queries] = useState(
@@ -122,6 +126,7 @@ export function FakeBlocks({
           moduleRoutes={moduleRoutes}
           files={files}
           density={density}
+          editing={editing}
           {...(recordActions === undefined ? {} : { recordActions })}
         >
           {children}

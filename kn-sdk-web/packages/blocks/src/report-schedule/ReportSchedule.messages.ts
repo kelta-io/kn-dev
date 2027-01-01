@@ -281,6 +281,8 @@ export const reportScheduleMessages: Messages = {
   'blocks.reportSchedule.list.gotNone': 'Nobody sends you a report',
   'blocks.reportSchedule.list.gotNoneHelp': 'When someone does, you see it here and can stop it.',
   'blocks.reportSchedule.list.by': 'Sent by {name}',
+  'blocks.reportSchedule.list.byFlow': 'Sent by the flow {flow}',
+  'blocks.reportSchedule.list.whenFlowRuns': 'when the flow runs',
   'blocks.reportSchedule.list.someone': 'a former member',
   'blocks.reportSchedule.list.untitled': 'A report you cannot open',
   'blocks.reportSchedule.list.onCondition': 'only when a figure calls for it',

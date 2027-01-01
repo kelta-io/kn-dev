@@ -32,6 +32,18 @@ describe('the Scheduled tab (R30)', () => {
     expect(screen.queryByTestId(id('all'))).toBeNull();
   });
 
+  it('says which flow sends one', async () => {
+    open('mine', {
+      subscriptions: async () => ({
+        rows: [subscriptionOf('rfs_1', { flow: 'weekly-rounds', cron: null, timeZone: null })],
+        more: false,
+      }),
+    });
+    const got = await screen.findByTestId(id('subscription'));
+    expect(got.textContent).toContain('Sent by the flow weekly-rounds');
+    expect(got.textContent).toContain('when the flow runs');
+  });
+
   it('stops one, and gets it again', async () => {
     const { port } = open('mine');
     fireEvent.click(await screen.findByRole('button', { name: 'Stop getting Stock by venue' }));

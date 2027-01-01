@@ -243,3 +243,17 @@ describe('routeQuery history (kn-dev spec p8/28 R13)', () => {
     ).not.toThrow();
   });
 });
+
+describe('report.build (kn-dev spec p11/07 R12)', () => {
+  const built = effect({ kind: 'report.build', definition: { schemaVersion: 1 }, leftOut: ['The search'] });
+
+  it('hands the report and what it lacks to the host', () => {
+    const buildReport = vi.fn();
+    expect(execute(host({ buildReport }), built, signal())).toBeNull();
+    expect(buildReport).toHaveBeenCalledWith({ schemaVersion: 1 }, ['The search']);
+  });
+
+  it('does nothing on a host with no builder', () => {
+    expect(() => execute(host(), built, signal())).not.toThrow();
+  });
+});

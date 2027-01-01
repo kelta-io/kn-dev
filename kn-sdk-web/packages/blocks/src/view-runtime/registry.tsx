@@ -98,6 +98,12 @@ const LazyMap = lazy(async () => ({ default: (await import('../map/Map.tsx')).Ma
 const LazyPivot = lazy(async () => ({ default: (await import('../report/Pivot.tsx')).PivotNode }));
 const LazyReportAsk = lazy(async () => ({ default: (await import('../report/ReportAsk.tsx')).ReportAskNode }));
 const LazyReportPage = lazy(async () => ({ default: (await import('../report/ReportPage.tsx')).ReportPageNode }));
+// A report on another page, on a record and on Home (kn-dev spec p11/07): each opens its session by itself.
+const LazyReport = lazy(async () => ({ default: (await import('../report/Report.tsx')).ReportNode }));
+const LazyRecordReports = lazy(async () => ({
+  default: (await import('../report/RecordReports.tsx')).RecordReportsNode,
+}));
+const LazyHomeReports = lazy(async () => ({ default: (await import('../report/HomeReports.tsx')).HomeReportsNode }));
 
 /** Where a table part may stand. Anything else in a table gets the cells it needs (`Fit`). */
 export type TableRole = 'section' | 'row' | 'cell';
@@ -319,6 +325,27 @@ const IMPLEMENTATIONS: Readonly<
     Component: (node) => (
       <Suspense fallback={<Skeleton className="h-32 w-full" data-testid={`${node.testId}-pivot-loading`} />}>
         <LazyPivot {...(node as ViewComponentProps<never>)} />
+      </Suspense>
+    ),
+  },
+  'kn.home-reports': {
+    Component: (node) => (
+      <Suspense fallback={null}>
+        <LazyHomeReports {...(node as ViewComponentProps<never>)} />
+      </Suspense>
+    ),
+  },
+  'kn.record-reports': {
+    Component: (node) => (
+      <Suspense fallback={null}>
+        <LazyRecordReports {...(node as ViewComponentProps<never>)} />
+      </Suspense>
+    ),
+  },
+  'kn.report': {
+    Component: (node) => (
+      <Suspense fallback={null}>
+        <LazyReport {...(node as ViewComponentProps<never>)} />
       </Suspense>
     ),
   },

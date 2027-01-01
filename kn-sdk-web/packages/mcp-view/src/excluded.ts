@@ -23,6 +23,10 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   'kn.inbox': 'writes /api/notifications and /api/notify/inbox-reads',
   'kn.favorite-toggle': 'writes /api/me/ui-menus',
   'kn.menu-tree': 'writes /api/ui-menus/{id}',
+  'kn.home-reports': "writes the person's own setting ui.home.reports",
+  'kn.record-reports':
+    'opens reports of their own, asks a model the workspace pays for, and reads a list no request named',
+  'kn.report': 'a report inside a page is a session of its own; `show_report` draws one',
   'kn.report-ask': 'creates a draft report, and asks a model the workspace pays for',
   'kn.report-builder': 'writes reports',
   'kn.report-schedule': 'writes schedules that send messages',

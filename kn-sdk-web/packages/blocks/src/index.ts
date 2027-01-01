@@ -186,9 +186,13 @@ export {
 } from './record-page.tsx';
 export { RecordPagerNode as RecordPager } from './record-pager/RecordPager.tsx';
 export { RelatedRecordNode as RelatedRecord } from './related-record/RelatedRecord.tsx';
+export { HomeReportsNode as HomeReports } from './report/HomeReports.tsx';
 export { PivotNode as Pivot } from './report/Pivot.tsx';
+export { RecordReportsNode as RecordReports } from './report/RecordReports.tsx';
+export { ReportNode as Report } from './report/Report.tsx';
 export { ReportAskNode as ReportAsk } from './report/ReportAsk.tsx';
 export { ReportPageNode as ReportPage } from './report/ReportPage.tsx';
+export { HANDED_QUERY, handReport } from './report-builder/handover.ts';
 export { ReportBuilderBlock as ReportBuilder } from './report-builder/ReportBuilderBlock.tsx';
 export {
   ReportScheduleBlock as ReportSchedule,

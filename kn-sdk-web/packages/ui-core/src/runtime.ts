@@ -35,6 +35,20 @@ export type OpenTarget =
         | { readonly id: string }
         | { readonly draft: string }
         | {
+            /**
+             * A report on another page (kn-dev spec p11/07 R1): one run and nothing else, and no address.
+             * The block's model gives it whole.
+             */
+            readonly embed: {
+              readonly id: string;
+              readonly parameters: Readonly<Record<string, unknown>>;
+              readonly blocks?: readonly string[];
+              readonly compact?: boolean;
+              readonly inputs?: boolean;
+              readonly maxAgeSeconds?: number;
+            };
+          }
+        | {
             readonly given: {
               readonly page: Readonly<Record<string, unknown>>;
               readonly parameters?: Readonly<Record<string, unknown>>;

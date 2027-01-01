@@ -40,7 +40,7 @@ import { ColumnChooserPanel } from './ColumnChooser.tsx';
 import { FilterBuilderPanel } from './FilterBuilder.tsx';
 import { ListModeMenu } from './ListModePicker.tsx';
 import { apiErrorOf, CalendarBody, GalleryBody, KanbanBody, type Pager, SplitBody, TableBody } from './ModelBodies.tsx';
-import { BulkBar, BulkConfirm, BulkJob, ExportMenu, SelectionAnnouncer } from './Selection.tsx';
+import { BulkBar, BulkConfirm, BulkJob, ExportMenu, ReportButton, SelectionAnnouncer } from './Selection.tsx';
 import { isListMode } from './state.ts';
 import { ViewSelector } from './ViewSelector.tsx';
 
@@ -227,7 +227,7 @@ function PlainList({ model, dispatch }: { readonly model: Model; readonly dispat
       />
     );
   }
-  const exporting = model.export !== undefined;
+  const exporting = model.export !== undefined || model.report !== undefined;
   return (
     <>
       {(model.search ?? null) === null && filters.length === 0 && toolbar === undefined && !exporting ? null : (
@@ -239,6 +239,7 @@ function PlainList({ model, dispatch }: { readonly model: Model; readonly dispat
           {toolbar === undefined && !exporting ? null : (
             <div className="ml-auto flex flex-wrap items-center gap-2">
               <ExportMenu model={model} dispatch={dispatch} />
+              <ReportButton model={model} dispatch={dispatch} />
               {toolbar}
             </div>
           )}
@@ -581,6 +582,7 @@ function ViewsList({ model, dispatch }: { readonly model: Model; readonly dispat
               />
             )}
             <ExportMenu model={model} dispatch={dispatch} />
+            <ReportButton model={model} dispatch={dispatch} />
             {toolbar}
           </div>
         </Toolbar>

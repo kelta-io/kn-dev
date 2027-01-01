@@ -74,6 +74,12 @@ export interface Host {
    */
   recordAction?(session: string, node: string, key: string, record: Readonly<Record<string, unknown>>): void;
   /**
+   * Begins a report no one has saved, in the host's report builder (`report.build`, kn-dev spec p11/07
+   * R12): `leftOut` is what the list had and the report does not, to be said first. A host without a
+   * builder omits it, and does not name the capability `report-builder`.
+   */
+  buildReport?(definition: Readonly<Record<string, unknown>>, leftOut: readonly string[]): void;
+  /**
    * The `Scanner` port (kn-dev spec p2/45 R1): reads one code, `null` on a cancel. Offer
    * `scanner` in the context's capabilities only with it (the web's: `webScan`, where
    * `scannerAvailable()`).
@@ -431,6 +437,11 @@ export function execute(
     case 'recordAction': {
       const run = effect as { session: string; node: string; key: string; record: Readonly<Record<string, unknown>> };
       host.recordAction?.(run.session, run.node, run.key, run.record);
+      return null;
+    }
+    case 'report.build': {
+      const built = effect as unknown as { definition: Readonly<Record<string, unknown>>; leftOut: readonly string[] };
+      host.buildReport?.(built.definition, built.leftOut);
       return null;
     }
     case 'scanner.scan': {
