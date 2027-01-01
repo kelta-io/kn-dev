@@ -36,12 +36,10 @@ const report = (values: readonly object[], more: object = {}): Report =>
 const all = (...parts: readonly object[]) => ({ filter: { all: parts } });
 const is = (path: string, op: string, value: unknown) => ({ field: path, op, value });
 
-const schema = JSON.parse(
-  readFileSync(
-    join(import.meta.dirname, '../../../../../kn-protocol/schemas/metadata/metric-definition.v1.schema.json'),
-    'utf8',
-  ),
-) as { properties: { format: object }; $defs: { format: object } };
+const schema = JSON.parse(readFileSync(join(import.meta.dirname, 'metric-definition.v1.schema.json'), 'utf8')) as {
+  properties: { format: object };
+  $defs: { format: object };
+};
 // The format is the value's own, checked with the report it comes from; its schema is another file.
 const valid = new Ajv2020({ strict: false }).compile({ ...schema, $defs: { ...schema.$defs, format: {} } });
 

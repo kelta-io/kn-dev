@@ -303,7 +303,7 @@ not. What they found is fixed, each with a test but the last:
 | The same cases in a gate run, both topologies | | not run: `p11.yaml` joins the gate when `distribution.yaml` reaches Phase 11 |
 | The screens by eye | that stack, 1280 and 375 px, light and dark | the Reports tab, Home's cards, the setup page and the button on a list |
 | The Apple package's 316 tests, the render fixtures among them | macOS | pass |
-| The Apple screens in a simulator or on a device, a screen reader | | not tried |
+| The report screens of the iPhone app, a screen reader | | not seen: the app builds and starts in the simulator, but signing in there needs a person |
 | A question about a record, asked of a real model | | not tried: no model was called, and its quality is not scored |
 
 | Size | Before | After | Limit |
