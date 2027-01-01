@@ -203,8 +203,11 @@ jobs:
                   raise SystemExit(f'{gate_list} has no group {", ".join(unknown)}')
           grouped = '1' if isinstance(names, dict) else '0'
           reuse_target = os.environ.get('REUSE_TARGET', '')
-          if reuse_target and subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() != reuse_target:
-              raise SystemExit('split fixture evidence checkout differs from the authorized tests commit')
+          if reuse_target:
+              if phase != '5' or runs != '2' or groups or grouped == '1':
+                  raise SystemExit('split fixture evidence requires the ungrouped Phase 5 pair')
+              if subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() != reuse_target:
+                  raise SystemExit('split fixture evidence checkout differs from the authorized tests commit')
           topologies = ["split"] if reuse_target else ["all-in-one", "split"]
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               print(f'phase={phase}', f'run={run}', f'job={int(runs) * run + 45}', f'out={out}', f'runs={runs}',
