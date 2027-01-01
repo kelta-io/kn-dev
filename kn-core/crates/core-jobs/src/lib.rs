@@ -4,6 +4,7 @@
 //! - [`catalog`]: the `job-types` catalog as the scheduler and the runs read it (C2, C16).
 //! - [`hooks`]: the `scheduled-jobs` rules (cron, zone, type, timeout, `runAs`, the next slot) and
 //!   the `job-runs` rules (run now, overlap, no edits or deletes) (C3–C11, C16, C17).
+//! - [`clock`]: which slots of a row are due, for every table with a cron (kn-dev spec p11/06 R5).
 //! - [`scheduler`]: turns due slots into runs and queue jobs, one `TenantTx` per tenant (R3–R7,
 //!   C6, C7).
 //! - [`run`]: the `core.job-run` queue handler: a run from `QUEUED` to its final status, under the
@@ -13,6 +14,7 @@
 
 pub mod calendar_rescan;
 pub mod catalog;
+pub mod clock;
 pub mod cron;
 pub mod engine;
 pub mod hooks;

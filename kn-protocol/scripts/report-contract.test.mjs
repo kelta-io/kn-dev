@@ -258,3 +258,43 @@ test('a paper preview has at most three pages', () => {
   assert.equal(ask(preview({ definition: {}, pages: [1, 2, 3, 4] })), false)
   assert.equal(ask(preview({})), false)
 })
+
+// Kn-dev spec p11/06 §7: schedules, runs, deliveries, subscriptions.
+test('a schedule is asked for in the words of its form', () => {
+  const ask = named('report-schedule')
+  const schedule = (attributes) => ({ data: { type: 'report-schedules', attributes: { cron: '0 8 * * 1', timeZone: 'Europe/Berlin', ...attributes }, relationships: { report: { data: { type: 'reports', id: 'x' } } } } })
+  const above = { dataset: 'won', value: 'amount', is: 'above', amount: '1000.50' }
+  assert.ok(ask(schedule({})), JSON.stringify(ask.errors))
+  assert.ok(ask(schedule({ condition: above, channels: ['email', 'in-app'], attach: [{ format: 'pdf' }, { format: 'csv', dataset: 'won' }], recipients: [{ kind: 'user', id: 'a' }, { kind: 'profile', id: 'b' }, { kind: 'node', id: 'c', includeBelow: true }, { kind: 'chat', target: 'team' }] })), JSON.stringify(ask.errors))
+  assert.ok(ask(schedule({ data: 'copy', confirmed: true, recipients: [{ kind: 'address', address: 'someone@example.com' }] })), JSON.stringify(ask.errors))
+  for (const wrong of [
+    { channels: ['sms'] }, { channels: [] }, { attach: [{ format: 'html' }] }, { data: 'all' }, { onNonWorkingDay: 'later' },
+    { condition: { ...above, amount: 1000.5 } }, { condition: { ...above, is: 'equals' } }, { owner: 'x' }, { recipients: [{ kind: 'user' }] },
+  ]) assert.equal(ask(schedule(wrong)), false, JSON.stringify(wrong))
+})
+
+test('a run is asked for by its schedule, or as a test of a report, never with a recipient', () => {
+  const ask = named('report-schedule-run')
+  const run = (attributes, relationships) => ({ data: { type: 'report-schedule-runs', attributes, relationships } })
+  const schedule = { schedule: { data: { type: 'report-schedules', id: 'x' } } }
+  const report = { report: { data: { type: 'reports', id: 'x' } } }
+  assert.ok(ask(run({}, schedule)), JSON.stringify(ask.errors))
+  assert.ok(ask(run({ channels: ['email'], timeZone: 'UTC' }, report)), JSON.stringify(ask.errors))
+  assert.equal(ask(run({}, { ...schedule, ...report })), false)
+  assert.equal(ask(run({}, {})), false)
+  assert.equal(ask(run({ recipients: [{ kind: 'user', id: 'a' }] }, report)), false, 'a test goes to whoever asks')
+})
+
+test('a delivery has no figure, no address of a person and no time that would tell on them', () => {
+  const row = read('reporting/report-delivery.v1.schema.json').$defs.delivery.properties.attributes
+  assert.deepEqual(Object.keys(row.properties), ['kind', 'name', 'status', 'reason', 'refused', 'channels'])
+  assert.ok(row.properties.status.enum.includes('handled'))
+  assert.equal(row.additionalProperties, false)
+})
+
+test('a subscription can only be stopped or wanted again', () => {
+  const patch = named('report-subscription', '#/$defs/patch')
+  const body = (attributes) => ({ data: { type: 'report-subscriptions', id: 'x', attributes } })
+  for (const stopped of [true, false]) assert.ok(patch(body({ stopped })), JSON.stringify(patch.errors))
+  for (const wrong of [{}, { stopped: 'yes' }, { stopped: true, report: 'x' }]) assert.equal(patch(body(wrong)), false, JSON.stringify(wrong))
+})

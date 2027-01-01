@@ -19,6 +19,11 @@ const GAP: f64 = 14.0;
 const NARROWEST: f64 = 80.0 * 72.0 / 25.4;
 /// The palette and its patterns, as the theme defaults have them (kn-protocol `ui/`).
 const THEME: &str = include_str!("../theme-scale-defaults.json");
+/// The chart colors and patterns every page document names.
+pub(crate) fn palette() -> &'static Value {
+    &PALETTE
+}
+
 static PALETTE: LazyLock<Value> = LazyLock::new(|| {
     let theme: Value = serde_json::from_str(THEME).unwrap_or_default();
     let (colors, patterns) = (&theme["chart"]["light"], &theme["chart"]["patterns"]);
@@ -92,7 +97,7 @@ impl Page {
     }
 }
 
-fn children<'a>(node: &'a Value, slot: &str) -> &'a [Value] {
+pub(crate) fn children<'a>(node: &'a Value, slot: &str) -> &'a [Value] {
     node["slots"][slot].as_array().map_or(&[], Vec::as_slice)
 }
 
@@ -106,8 +111,25 @@ fn texts(list: &Value, name: &str) -> Vec<String> {
     list.filter_map(|one| one[name].as_str()).map(str::to_owned).collect()
 }
 
-fn kind(node: &Value) -> &str {
+pub(crate) fn kind(node: &Value) -> &str {
     node["key"].as_str().unwrap_or_default()
+}
+
+/// What a figure changed by, and against what.
+pub(crate) fn change(page: &Page, node: &Value) -> Option<String> {
+    let delta = node["model"].get("delta").filter(|delta| delta.is_object())?;
+    let amount = match delta["percentText"].as_str().filter(|_| delta["shown"] == "percent") {
+        Some(percent) => {
+            let sign = if delta["trend"] == "up" { "+" } else { "" };
+            page.say("blocks.stat.percent", &[("value", format!("{sign}{percent}").into())])
+        }
+        None => delta["absoluteText"].as_str()?.to_owned(),
+    };
+    let against = page
+        .prop(node, "compareLabel")
+        .map_or_else(|| page.say("blocks.stat.vsPrevious", &[]), str::to_owned);
+    let values = [("delta", amount.into()), ("against", against.into())];
+    Some(page.say("blocks.stat.delta", &values))
 }
 
 struct Flow<'a> {
@@ -227,7 +249,7 @@ impl Flow<'_> {
                     under.push(self.page.say("blocks.report.stopped.failed", &[]));
                 } else {
                     item["value"] = node["model"]["value"]["text"].clone();
-                    under.extend(self.change(node));
+                    under.extend(change(self.page, node));
                     under.extend(self.page.prop(node, "caption").map(str::to_owned));
                 }
                 if !under.is_empty() {
@@ -246,25 +268,6 @@ impl Flow<'_> {
         if !lines.is_empty() {
             out.push(note(lines));
         }
-    }
-
-    /// What a figure changed by, and against what.
-    fn change(&self, node: &Value) -> Option<String> {
-        let delta = node["model"].get("delta").filter(|delta| delta.is_object())?;
-        let amount = match delta["percentText"].as_str().filter(|_| delta["shown"] == "percent") {
-            Some(percent) => {
-                let sign = if delta["trend"] == "up" { "+" } else { "" };
-                self.page
-                    .say("blocks.stat.percent", &[("value", format!("{sign}{percent}").into())])
-            }
-            None => delta["absoluteText"].as_str()?.to_owned(),
-        };
-        let against = self
-            .page
-            .prop(node, "compareLabel")
-            .map_or_else(|| self.page.say("blocks.stat.vsPrevious", &[]), str::to_owned);
-        let values = [("delta", amount.into()), ("against", against.into())];
-        Some(self.page.say("blocks.stat.delta", &values))
     }
 
     fn pivot(&self, model: &Value) -> Value {

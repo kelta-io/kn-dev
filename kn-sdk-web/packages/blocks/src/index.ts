@@ -190,6 +190,11 @@ export { PivotNode as Pivot } from './report/Pivot.tsx';
 export { ReportAskNode as ReportAsk } from './report/ReportAsk.tsx';
 export { ReportPageNode as ReportPage } from './report/ReportPage.tsx';
 export { ReportBuilderBlock as ReportBuilder } from './report-builder/ReportBuilderBlock.tsx';
+export {
+  ReportScheduleBlock as ReportSchedule,
+  ReportScheduleListBlock as ReportScheduleList,
+  ReportScheduleRunsBlock as ReportScheduleRuns,
+} from './report-schedule/ReportScheduleBlocks.tsx';
 export { SearchBox, type SearchBoxProps } from './SearchBox.tsx';
 export { ScanInputNode as ScanInput } from './scan/ScanInput.tsx';
 export { SignatureInput, type SignatureInputProps } from './signature/SignatureInput.tsx';

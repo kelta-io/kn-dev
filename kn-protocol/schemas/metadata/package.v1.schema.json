@@ -20370,6 +20370,260 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Moves through the settings in the order they are read, then the two buttons.",
+                "keys": "Tab"
+              },
+              {
+                "action": "Choose among the options of one setting.",
+                "keys": "Arrow keys"
+              },
+              {
+                "action": "On a person who was found: adds them.",
+                "keys": "Enter"
+              }
+            ],
+            "notes": "The picture is not in the tab order: the report itself is one link away. Every refusal is said aloud.",
+            "pattern": "region"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "ReportSchedule"
+          },
+          "description": "Makes a schedule that sends a saved report, or changes one: when, only on a condition, who gets it and how it arrives, beside a picture of what they get. It can send a test to the person who makes it.",
+          "displayName": "Report schedule",
+          "events": [],
+          "icon": "calendar-clock",
+          "key": "kn.report-schedule",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "report": {
+                "description": "The id of the report a new schedule sends.",
+                "title": "Report",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              },
+              "schedule": {
+                "description": "The id of the schedule to change, in place of a report.",
+                "title": "Schedule",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              }
+            },
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "Finds a person, profile or part of the organization to add.",
+                "id": "kn-report-schedule-add"
+              },
+              {
+                "description": "Confirms sending one person's figures to others.",
+                "id": "kn-report-schedule-confirm"
+              },
+              {
+                "description": "What went wrong.",
+                "id": "kn-report-schedule-failure"
+              },
+              {
+                "description": "The next three times.",
+                "id": "kn-report-schedule-next"
+              },
+              {
+                "description": "What arrives, with the figures of now.",
+                "id": "kn-report-schedule-picture"
+              },
+              {
+                "description": "One recipient.",
+                "id": "kn-report-schedule-recipient"
+              },
+              {
+                "description": "Starts the schedule, or saves its changes.",
+                "id": "kn-report-schedule-start"
+              },
+              {
+                "description": "Sends a test to the person who makes it.",
+                "id": "kn-report-schedule-test"
+              },
+              {
+                "description": "A smaller part: a control of one setting.",
+                "id": "kn-report-schedule-{part}"
+              }
+            ],
+            "root": "kn-report-schedule"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the schedules and their buttons.",
+                "keys": "Tab"
+              }
+            ],
+            "pattern": "region"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "ReportScheduleList"
+          },
+          "description": "The reports a person sends and the ones they get, each of which they can stop. For the workspace: every schedule, without its report, for an administrator to stop.",
+          "displayName": "Report schedules",
+          "events": [],
+          "icon": "calendar-clock",
+          "key": "kn.report-schedule-list",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "scope": {
+                "default": "mine",
+                "description": "The reader’s own, or every one of the workspace (Manage Reports only).",
+                "enum": [
+                  "mine",
+                  "workspace"
+                ],
+                "title": "Schedules",
+                "x-kn-order": 0
+              }
+            },
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "One schedule in the list of the workspace.",
+                "id": "kn-report-schedules-registration"
+              },
+              {
+                "description": "One schedule the reader sends.",
+                "id": "kn-report-schedules-row"
+              },
+              {
+                "description": "Stops getting a report, or starts again.",
+                "id": "kn-report-schedules-stop"
+              },
+              {
+                "description": "Stops a schedule for everyone.",
+                "id": "kn-report-schedules-stop-all"
+              },
+              {
+                "description": "One report the reader gets.",
+                "id": "kn-report-schedules-subscription"
+              },
+              {
+                "description": "A smaller part: a group, a button or a dialog.",
+                "id": "kn-report-schedules-{part}"
+              }
+            ],
+            "root": "kn-report-schedules"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the buttons and the runs.",
+                "keys": "Tab"
+              },
+              {
+                "action": "On a run: shows or hides what happened for each person.",
+                "keys": "Enter"
+              }
+            ],
+            "pattern": "region"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "ReportScheduleRuns"
+          },
+          "description": "One schedule and its history: each run, and what happened for each person. It pauses, resumes, sends now, opens the settings and deletes.",
+          "displayName": "Report schedule runs",
+          "events": [],
+          "icon": "history",
+          "key": "kn.report-schedule-runs",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "schedule": {
+                "description": "The id of the schedule.",
+                "title": "Schedule",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              }
+            },
+            "required": [
+              "schedule"
+            ],
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "What happened for one person.",
+                "id": "kn-report-schedule-delivery"
+              },
+              {
+                "description": "Pauses the schedule.",
+                "id": "kn-report-schedule-pause"
+              },
+              {
+                "description": "Starts a paused schedule again.",
+                "id": "kn-report-schedule-resume"
+              },
+              {
+                "description": "One run; it opens to its deliveries.",
+                "id": "kn-report-schedule-run"
+              },
+              {
+                "description": "Sends it now.",
+                "id": "kn-report-schedule-send-now"
+              },
+              {
+                "description": "A smaller part: a button, a state or a dialog.",
+                "id": "kn-report-schedule-{part}"
+              }
+            ],
+            "root": "kn-report-schedule-runs"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Follows the link.",
                 "keys": "Enter"
               }
@@ -36206,6 +36460,538 @@
         {
           "audit": true,
           "category": "record",
+          "description": "Someone confirmed a schedule that sends figures from their own access to others (kn-dev spec p11/06 R22 to R24), new or changed. The target is the report; the actor is its owner. Details count whom it names and give the domains of outside addresses: never a title, a name, an address, a value or a figure.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "addresses": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "channels": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "domains": {
+                "items": {
+                  "maxLength": 253,
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              "groups": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "people": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "records": {
+                "type": "boolean"
+              },
+              "schedule": {
+                "format": "uuid",
+                "type": "string",
+                "x-kn-internal-id": true
+              }
+            },
+            "required": [
+              "schedule",
+              "people",
+              "groups",
+              "addresses",
+              "channels",
+              "domains",
+              "records"
+            ],
+            "type": "object"
+          },
+          "displayName": "Report copy scheduled",
+          "lane": "ordinary",
+          "name": "report.copy-scheduled",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p11/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.report.copy-scheduled"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A run began to send a copy of its owner's figures (kn-dev spec p11/06 R24). The target is the report; the actor is the owner. Details count its recipients and say whether rows of records are in a file of it: never a title, a name, an address, a value or a figure.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "addresses": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "channels": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "domains": {
+                "items": {
+                  "maxLength": 253,
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              "people": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "records": {
+                "type": "boolean"
+              },
+              "run": {
+                "format": "uuid",
+                "type": "string",
+                "x-kn-internal-id": true
+              },
+              "schedule": {
+                "format": "uuid",
+                "type": "string",
+                "x-kn-internal-id": true
+              }
+            },
+            "required": [
+              "schedule",
+              "run",
+              "people",
+              "addresses",
+              "channels",
+              "domains",
+              "records"
+            ],
+            "type": "object"
+          },
+          "displayName": "Report copy sent",
+          "lane": "ordinary",
+          "name": "report.copy-sent",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p11/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.report.copy-sent"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A run began whose messages take files of a report with them, for recipients who may export it (kn-dev spec p11/06 R13, R24). One entry per run, written before anyone's figures are read, so it says nothing about them. The target is the report; the actor is the schedule's owner.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "copy": {
+                "type": "boolean"
+              },
+              "formats": {
+                "items": {
+                  "enum": [
+                    "pdf",
+                    "xlsx",
+                    "csv"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 3,
+                "minItems": 1,
+                "type": "array"
+              },
+              "recipients": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "run": {
+                "format": "uuid",
+                "type": "string",
+                "x-kn-internal-id": true
+              }
+            },
+            "required": [
+              "run",
+              "formats",
+              "recipients",
+              "copy"
+            ],
+            "type": "object"
+          },
+          "displayName": "Report files scheduled",
+          "lane": "ordinary",
+          "name": "report.files-scheduled",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p11/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.report.files-scheduled"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A schedule of a report failed so many times in a row that it was paused (kn-dev spec p11/06 R15). Only the owner's own message and copies count; nothing here tells about another person's figures. The target is the report; the account is the owner.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "copy": {
+                "type": "boolean"
+              },
+              "failures": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "failures",
+              "copy"
+            ],
+            "type": "object"
+          },
+          "displayName": "Report delivery failed",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "login": {
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-kn-id-prefix": "oas"
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-kn-id-prefix": "org"
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-kn-id-prefix": "tnt"
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-kn-id-prefix": "usr"
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
+                    "properties": {
+                      "kind": {
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
+                      "type": {
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
+                      },
+                      "userId": {
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                        "type": "string",
+                        "x-kn-id-prefix": "usr"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "kind",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "copy": {
+                    "type": "boolean"
+                  },
+                  "failures": {
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "failures",
+                  "copy"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "report": "rpt",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push",
+                      "module-version",
+                      "tenant-module",
+                      "module-action",
+                      "attachment",
+                      "egress-host",
+                      "bulk-job",
+                      "collection",
+                      "document",
+                      "form-document",
+                      "org-node",
+                      "org-assignment",
+                      "org-assignment-node",
+                      "org-node-domain",
+                      "org-node-email-domain",
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key",
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call",
+                      "report"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-kn-id-prefix": "usr"
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
+          "lane": "ordinary",
+          "name": "report.delivery-failed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "readPermission": "MANAGE_REPORTS",
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p11/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.report.delivery-failed",
+          "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "record",
           "description": "A queued or running bulk record job was cancelled: no further row is written, rows already committed stay (kn-dev spec p6/09 C14, C16). The target is the bulk-jobs row; the actor is the cancelling user.",
           "detailsSchema": {
             "additionalProperties": false,
@@ -48308,6 +49094,18 @@
         {
           "category": "Data & Reporting",
           "dataActions": [],
+          "delegationGrantable": false,
+          "description": "Send figures from your own access to others: people who may not open them, chat channels and, where the workspace allows it, outside addresses (kn-dev spec p11/06 R21). Download Reports as Files is needed too. Nobody holds it at first.",
+          "displayName": "Send Report Copies",
+          "name": "SEND_REPORT_COPIES",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": false,
+          "sortOrder": 49
+        },
+        {
+          "category": "Data & Reporting",
+          "dataActions": [],
           "delegationGrantable": true,
           "description": "Make a report belong to the workspace, change and delete workspace reports, and arrange report folders (kn-dev spec p11/02 R5, R10, R14)",
           "displayName": "Publish Reports",
@@ -49879,6 +50677,65 @@
             "ref": "core.reports.edit"
           },
           "title": "Edit report"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "icon": "calendar-clock",
+          "name": "core.app.report-schedule",
+          "path": "/app/reports/:id/schedule",
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.reports.schedule"
+          },
+          "title": "Schedule and deliver"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "icon": "calendar-clock",
+          "name": "core.app.report-schedule-edit",
+          "path": "/app/reports/schedules/:id/edit",
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.reports.schedule-edit"
+          },
+          "title": "Edit schedule"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "icon": "calendar-clock",
+          "name": "core.app.report-schedule-runs",
+          "path": "/app/reports/schedules/:id",
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.reports.schedule-runs"
+          },
+          "title": "Runs and deliveries"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "icon": "calendar-clock",
+          "name": "core.app.report-schedules",
+          "path": "/app/reports/schedules",
+          "permissions": [
+            "MANAGE_REPORTS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.reports.schedules"
+          },
+          "title": "Report schedules"
         },
         {
           "area": "app",
@@ -61762,6 +62619,78 @@
         },
         {
           "area": "app",
+          "key": "core.reportMessage.because.above",
+          "locale": "en",
+          "text": "You get this because {figure} is above {amount}."
+        },
+        {
+          "area": "app",
+          "key": "core.reportMessage.because.above.any",
+          "locale": "en",
+          "text": "You get this because {figure} is above {amount} in at least one group."
+        },
+        {
+          "area": "app",
+          "key": "core.reportMessage.because.below",
+          "locale": "en",
+          "text": "You get this because {figure} is below {amount}."
+        },
+        {
+          "area": "app",
+          "key": "core.reportMessage.because.below.any",
+          "locale": "en",
+          "text": "You get this because {figure} is below {amount} in at least one group."
+        },
+        {
+          "area": "app",
+          "key": "core.reportMessage.because.fallsBy",
+          "locale": "en",
+          "text": "You get this because {figure} fell by {amount} or more."
+        },
+        {
+          "area": "app",
+          "key": "core.reportMessage.because.fallsBy.any",
+          "locale": "en",
+          "text": "You get this because {figure} fell by {amount} or more in at least one group."
+        },
+        {
+          "area": "app",
+          "key": "core.reportMessage.because.notEmpty",
+          "locale": "en",
+          "text": "You get this because there is something in the report."
+        },
+        {
+          "area": "app",
+          "key": "core.reportMessage.because.risesBy",
+          "locale": "en",
+          "text": "You get this because {figure} rose by {amount} or more."
+        },
+        {
+          "area": "app",
+          "key": "core.reportMessage.because.risesBy.any",
+          "locale": "en",
+          "text": "You get this because {figure} rose by {amount} or more in at least one group."
+        },
+        {
+          "area": "app",
+          "key": "core.reportMessage.test.doesNot",
+          "locale": "en",
+          "text": "The condition does not hold now, so a scheduled run would send nothing."
+        },
+        {
+          "area": "app",
+          "key": "core.reportMessage.test.holds",
+          "locale": "en",
+          "text": "The condition holds now, so a scheduled run would send this."
+        },
+        {
+          "area": "app",
+          "key": "core.reportMessage.test.unknown",
+          "locale": "en",
+          "text": "The condition cannot be checked on your figures, so a scheduled run would send nothing."
+        },
+        {
+          "area": "app",
           "key": "core.reports.library.all",
           "locale": "en",
           "text": "All reports"
@@ -62284,6 +63213,12 @@
         },
         {
           "area": "app",
+          "key": "core.reports.schedules.title",
+          "locale": "en",
+          "text": "Report schedules"
+        },
+        {
+          "area": "app",
           "key": "core.reports.tab.all",
           "locale": "en",
           "text": "All"
@@ -62299,6 +63234,12 @@
           "key": "core.reports.tab.mine",
           "locale": "en",
           "text": "Mine"
+        },
+        {
+          "area": "app",
+          "key": "core.reports.tab.scheduled",
+          "locale": "en",
+          "text": "Scheduled"
         },
         {
           "area": "app",
@@ -74081,6 +75022,34 @@
                               ]
                             },
                             "type": "kn.tab"
+                          },
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "scheduled",
+                            "kind": "component",
+                            "props": {
+                              "key": "scheduled",
+                              "label": {
+                                "$message": "core.reports.tab.scheduled"
+                              }
+                            },
+                            "slots": {
+                              "children": [
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "scheduled-list",
+                                  "kind": "component",
+                                  "props": {
+                                    "scope": "mine"
+                                  },
+                                  "slots": {},
+                                  "type": "kn.report-schedule-list"
+                                }
+                              ]
+                            },
+                            "type": "kn.tab"
                           }
                         ]
                       },
@@ -74186,6 +75155,185 @@
           "description": "The report builder over a saved report (kn-dev spec p11/04 R1).",
           "displayName": "Edit report",
           "name": "core.reports.edit",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "app",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.1.0",
+                "events": {},
+                "id": "page",
+                "kind": "component",
+                "props": {},
+                "slots": {
+                  "children": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "schedule",
+                      "kind": "component",
+                      "props": {
+                        "report": {
+                          "$route": "id"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.report-schedule"
+                    }
+                  ]
+                },
+                "type": "kn.page"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Makes a schedule that sends a saved report (kn-dev spec p11/06 R27).",
+          "displayName": "Schedule and deliver",
+          "name": "core.reports.schedule",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "app",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.1.0",
+                "events": {},
+                "id": "page",
+                "kind": "component",
+                "props": {},
+                "slots": {
+                  "children": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "schedule",
+                      "kind": "component",
+                      "props": {
+                        "schedule": {
+                          "$route": "id"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.report-schedule"
+                    }
+                  ]
+                },
+                "type": "kn.page"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Changes a schedule that sends a report (kn-dev spec p11/06 R27).",
+          "displayName": "Edit schedule",
+          "name": "core.reports.schedule-edit",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "app",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.1.0",
+                "events": {},
+                "id": "page",
+                "kind": "component",
+                "props": {},
+                "slots": {
+                  "children": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "runs",
+                      "kind": "component",
+                      "props": {
+                        "schedule": {
+                          "$route": "id"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.report-schedule-runs"
+                    }
+                  ]
+                },
+                "type": "kn.page"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "What a schedule sent, and to whom (kn-dev spec p11/06 R29).",
+          "displayName": "Runs and deliveries",
+          "name": "core.reports.schedule-runs",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "app",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.1.0",
+                "events": {},
+                "id": "page",
+                "kind": "component",
+                "props": {},
+                "slots": {
+                  "children": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "header",
+                      "kind": "component",
+                      "props": {
+                        "title": {
+                          "$message": "core.reports.schedules.title"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.page-header"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "schedules",
+                      "kind": "component",
+                      "props": {
+                        "scope": "workspace"
+                      },
+                      "slots": {},
+                      "type": "kn.report-schedule-list"
+                    }
+                  ]
+                },
+                "type": "kn.page"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Every schedule of the workspace, without the content of its report, for Manage Reports (kn-dev spec p11/06 R24).",
+          "displayName": "Report schedules",
+          "name": "core.reports.schedules",
           "published": true,
           "systemView": true
         },
@@ -98579,6 +99727,196 @@
             "minimum": 0,
             "type": "integer",
             "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "limits",
+          "default": 15,
+          "description": "A schedule of a report whose times come closer together is refused, and Send now keeps the same distance (kn-dev spec p11/06 R6, R29). A tenant or tier value may only raise the inherited one.",
+          "exposure": "admin",
+          "key": "reports.schedules.min-interval-minutes",
+          "label": "Minutes between two sendings of a report",
+          "schema": {
+            "maximum": 1440,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-least-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "limits",
+          "default": 20,
+          "description": "The schedules of reports one person may have (kn-dev spec p11/06 R32); `0` stops new ones. A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.schedules.max-per-user",
+          "label": "Report schedules per person",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 0,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "limits",
+          "default": 200,
+          "description": "The most people, addresses and channels one run of a schedule goes to, counted after profiles and org nodes are looked up; a run with more fails and says so (kn-dev spec p11/06 R32). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.schedules.max-recipients",
+          "label": "Recipients of a report schedule",
+          "schema": {
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "limits",
+          "default": 200,
+          "description": "The runs of one person's schedules in 24 hours, tests not counted; a time past it is skipped and says so (kn-dev spec p11/06 R32). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.schedules.max-runs-per-day",
+          "label": "Runs of report schedules per person per day",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "limits",
+          "default": 10,
+          "description": "How often one person may send themself a test of a schedule in an hour (kn-dev spec p11/06 R28). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.schedules.max-tests-per-hour",
+          "label": "Report tests per person per hour",
+          "schema": {
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "limits",
+          "default": 1,
+          "description": "How many messages of report schedules a workspace makes at the same time; each holds one of the places its flows use too (kn-dev spec p11/06 R8). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.deliveries.max-at-once",
+          "label": "Report deliveries worked on at once",
+          "schema": {
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reports",
+          "default": 120,
+          "description": "How long after its time a message of a schedule may still go out while the hourly limit holds it back; what is left then is not sent (kn-dev spec p11/06 R20). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.deliveries.max-delay-minutes",
+          "label": "Longest delay of a report delivery",
+          "schema": {
+            "maximum": 1440,
+            "minimum": 5,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "limits",
+          "default": 1073741824,
+          "description": "The bytes of all files of scheduled reports that wait for their mail; past it the next message waits, as at the hourly limit (kn-dev spec p11/06 R20, R32). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.deliveries.max-tenant-bytes",
+          "label": "Files of report deliveries kept per tenant",
+          "schema": {
+            "maximum": 107374182400,
+            "minimum": 1048576,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reports",
+          "default": true,
+          "description": "Whether mail of a report schedule holds figures, the picture, the summary and files (kn-dev spec p11/06 R18). Off: each mail is a title and a button, and the figures stay in Kelta.",
+          "exposure": "admin",
+          "key": "reports.deliveries.figures-in-mail",
+          "label": "Figures of reports in mail",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "reports",
+          "default": [],
+          "description": "The mail domains outside the workspace a copy of a report may go to (kn-dev spec p11/06 R25). Exact matches, no wildcards; empty: none. Taking one off holds from the next message on.",
+          "exposure": "admin",
+          "key": "reports.copies.allowed-domains",
+          "label": "Domains reports may be copied to",
+          "schema": {
+            "items": {
+              "maxLength": 253,
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array",
+            "uniqueItems": true
           }
         },
         {

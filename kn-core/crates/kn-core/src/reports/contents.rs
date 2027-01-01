@@ -3,6 +3,8 @@
 //! the renderer, the workbook or the CSV. **Security path.** Reading is async and in the person's
 //! snapshot; making is pure, slow for a long report, and runs apart from the requests.
 
+use std::sync::Arc;
+
 use axum::http::StatusCode;
 use core_api::Gate as _;
 use core_api::error::ApiError;
@@ -10,7 +12,7 @@ use core_authz::RecordGate;
 use core_metadata::message_templates::TENANT_LOCALE;
 use core_metadata::store::{self, Tx};
 use core_metadata::ui_messages::{self, Row};
-use core_report_files::{About, Given, Glyphs, NotWritten, Page, ReportWords, Sheet, say};
+use core_report_files::{About, Figure, Given, Glyphs, NotWritten, Page, ReportWords, Sheet, say};
 use core_reporting::facts::{Gathered, Rules};
 use core_reporting::model::Paper;
 use jiff::tz::TimeZone;
@@ -238,15 +240,16 @@ impl Most {
 }
 
 /// What a file is made from.
+#[derive(Clone)]
 pub(super) struct Contents {
     pub(super) title: String,
-    page: Value,
-    result: Value,
+    page: Arc<Value>,
+    result: Arc<Value>,
     /// The chosen values as they were given.
     given: Value,
     /// The names of the records among them.
     names: Map<String, Value>,
-    messages: Value,
+    messages: Arc<Value>,
     locale: String,
     person: String,
     brand: Option<String>,
@@ -314,10 +317,61 @@ pub(super) async fn named(ready: &mut Ready<'_, RecordGate>, id: Uuid, slug: &st
     })
 }
 
+/// One thing to be made of a run.
+pub(super) struct Part {
+    /// The file; `None` for the text of a message, which never holds a row of records (p11/06 R17).
+    pub(super) format: Option<Format>,
+    pub(super) choice: Choice,
+}
+
+impl Choice {
+    /// Nothing at all: a title and where it opens.
+    pub(super) fn nothing() -> Choice {
+        Choice {
+            datasets: Vec::new(),
+            left_out: Vec::new(),
+            records: false,
+        }
+    }
+
+    /// What the text of a message about the report that is `ready` shows: no list of records.
+    pub(super) fn shown(ready: &Ready<'_, RecordGate>) -> Result<Choice, ApiError> {
+        let sound = ready.checked.sound.as_ref().ok_or_else(broken)?;
+        let records = sound.records();
+        let (left_out, datasets) = sound.keys().into_iter().partition(|key| records.contains(key));
+        Ok(Choice {
+            datasets,
+            left_out,
+            records: false,
+        })
+    }
+}
+
+/// A run to make several things of.
+pub(super) struct Run<'a> {
+    pub(super) parts: &'a [Part],
+    /// One more dataset that runs, which no part needs.
+    pub(super) beside: Option<&'a str>,
+    /// The chosen values.
+    pub(super) given: &'a Map<String, Value>,
+    pub(super) ends: tokio::time::Instant,
+    pub(super) rules: Option<&'a Rules>,
+}
+
+/// What came of a [`Run`].
+pub(super) struct Ran {
+    /// One for each part, in their order.
+    pub(super) parts: Vec<Result<Contents, Problem>>,
+    /// `report-result.v1` of every dataset that ran.
+    pub(super) result: Arc<Value>,
+    pub(super) hash: String,
+    pub(super) gathered: Option<Gathered>,
+}
+
 /// Runs the datasets of `choice` of what is `ready`, and reads what stands around them. The
 /// snapshot closes with it.
 pub(super) async fn read(
-    mut ready: Ready<'_, RecordGate>,
+    ready: Ready<'_, RecordGate>,
     named: Named,
     choice: &Choice,
     given: &Map<String, Value>,
@@ -325,8 +379,40 @@ pub(super) async fn read(
     ends: tokio::time::Instant,
     rules: Option<&Rules>,
 ) -> Result<Read, Stopped> {
-    let (rows, problem) = Most::of(&ready.session.view).rows(format);
-    ready.facts.limits.max_records = rows;
+    let parts = [Part {
+        format: Some(format),
+        choice: choice.clone(),
+    }];
+    let run = Run {
+        parts: &parts,
+        beside: None,
+        given,
+        ends,
+        rules,
+    };
+    let ran = read_all(ready, named, run).await?;
+    let contents = ran.parts.into_iter().next().ok_or(Problem::Failed)??;
+    Ok(Read {
+        contents,
+        hash: ran.hash,
+        gathered: ran.gathered,
+    })
+}
+
+/// The dataset `key` of a result.
+fn dataset<'a>(result: &'a Value, key: &str) -> Option<&'a Value> {
+    result["datasets"]
+        .as_array()?
+        .iter()
+        .find(|dataset| dataset["key"] == *key)
+}
+
+/// Runs what the parts of `run` need, once, and reads what stands around them (p11/06 R9): a message
+/// and its files show the same figures.
+pub(super) async fn read_all(mut ready: Ready<'_, RecordGate>, named: Named, run: Run<'_>) -> Result<Ran, Stopped> {
+    let most = Most::of(&ready.session.view);
+    let limit = |part: &Part| part.format.map(|format| most.rows(format).0);
+    ready.facts.limits.max_records = run.parts.iter().filter_map(limit).max().unwrap_or(1);
     let Ready {
         mut session,
         checked,
@@ -335,28 +421,32 @@ pub(super) async fn read(
         hash,
     } = ready;
     let sound = checked.sound.as_ref().ok_or_else(broken)?;
-    let (page, _) = facts::page_without(&mut session.asks(), &definition, &mut facts, &choice.left_out).await?;
+    let mut pages: Vec<(&[String], core_reporting::Paged)> = Vec::new();
+    for part in run.parts {
+        let left_out = part.choice.left_out.as_slice();
+        if pages.iter().all(|(known, _)| *known != left_out) {
+            let (page, _) = facts::page_without(&mut session.asks(), &definition, &mut facts, left_out).await?;
+            pages.push((left_out, page));
+        }
+    }
     let around = around(&mut session.asks()).await?;
-    bound(&mut session, ends).await?;
-    let run = core_reporting::noting(sound, given, Some(&choice.datasets), &facts, &mut session, rules);
-    let (ran, gathered) = run.await.map_err(refused)?;
+    bound(&mut session, run.ends).await?;
+    let wanted = |key: &String| {
+        run.beside == Some(key.as_str()) || run.parts.iter().any(|part| part.choice.datasets.contains(key))
+    };
+    let asked: Vec<String> = sound.keys().into_iter().filter(wanted).collect();
+    let ran = core_reporting::noting(sound, run.given, Some(&asked), &facts, &mut session, run.rules);
+    let (ran, gathered) = ran.await.map_err(refused)?;
     if ran.timed_out {
         return Err(Problem::TimedOut.into());
     }
-    let datasets = ran.result["datasets"].as_array().map(Vec::as_slice).unwrap_or_default();
-    // A list that ends where the limit is, and not where its author ended it, is not all of it.
-    let is_cut = |dataset: &Value| {
-        let own = dataset["key"].as_str().and_then(|key| sound.own_limit(key));
-        dataset["more"] == json!(true) && own.is_none_or(|own| own > rows)
-    };
-    if datasets.iter().any(is_cut) {
-        return Err(problem.into());
-    }
-    let count = |dataset: &Value| dataset["rows"].as_array().map_or(0, Vec::len) as u64;
-    let rows = datasets.iter().map(count).sum();
     let used = ran.result["parameters"].clone();
     let unknown = around.messages["blocks.reference.unavailable"].clone();
-    let names = names(&mut session.asks(), &page.parameters, &used, &unknown).await?;
+    let parameters = pages
+        .first()
+        .map(|(_, page)| page.parameters.clone())
+        .unwrap_or_default();
+    let names = names(&mut session.asks(), &parameters, &used, &unknown).await?;
     let view = &session.view;
     let locale = around
         .locale
@@ -375,25 +465,69 @@ pub(super) async fn read(
         .view
         .with_nodes(path.unwrap_or_default())
         .get_or::<Option<String>>(BRAND, None);
-    Ok(Read {
-        contents: Contents {
-            page: page.json(&named.title, None, &[]),
-            title: named.title,
-            result: ran.result,
-            given: Value::Object(given.clone()),
-            names,
-            messages: around.messages,
-            locale,
-            person: around.person,
-            brand: brand.filter(|brand| !brand.trim().is_empty()),
-            address: named.address,
-            size: points(&size, paper.landscape),
-            paper,
-            left_out: !choice.left_out.is_empty(),
-            at: facts.clock.now,
-            zone: (facts.clock.time_zone, facts.clock.zone),
-            rows,
-        },
+    let result = Arc::new(ran.result);
+    let all = Contents {
+        page: Arc::new(Value::Null),
+        title: named.title,
+        result: Arc::clone(&result),
+        given: Value::Object(run.given.clone()),
+        names,
+        messages: Arc::new(around.messages),
+        locale,
+        person: around.person,
+        brand: brand.filter(|brand| !brand.trim().is_empty()),
+        address: named.address,
+        size: points(&size, paper.landscape),
+        paper,
+        left_out: false,
+        at: facts.clock.now,
+        zone: (facts.clock.time_zone.clone(), facts.clock.zone.clone()),
+        rows: 0,
+    };
+    let of = |part: &Part| -> Result<Contents, Problem> {
+        let chosen: Vec<&Value> = part
+            .choice
+            .datasets
+            .iter()
+            .filter_map(|key| dataset(&result, key))
+            .collect();
+        let count = |dataset: &Value| dataset["rows"].as_array().map_or(0, Vec::len) as u64;
+        if let Some(format) = part.format {
+            let (rows, problem) = most.rows(format);
+            // A list that ends where the limit is, and not where its author ended it, is not all of it.
+            let is_cut = |dataset: &&Value| {
+                let own = dataset["key"].as_str().and_then(|key| sound.own_limit(key));
+                count(dataset) > rows || (dataset["more"] == json!(true) && own.is_none_or(|own| own > rows))
+            };
+            if chosen.iter().any(is_cut) {
+                return Err(problem);
+            }
+        }
+        let page = pages
+            .iter()
+            .find(|(left_out, _)| *left_out == part.choice.left_out.as_slice());
+        let (_, page) = page.ok_or(Problem::Failed)?;
+        let own = if chosen.len() == asked.len() {
+            Arc::clone(&result)
+        } else {
+            let mut own = json!({"datasets": chosen});
+            for name in ["ranAt", "timeZone", "parameters"] {
+                own[name] = result[name].clone();
+            }
+            Arc::new(own)
+        };
+        Ok(Contents {
+            page: Arc::new(page.json(&all.title, None, &[])),
+            rows: chosen.iter().map(|dataset| count(dataset)).sum(),
+            result: own,
+            left_out: !part.choice.left_out.is_empty(),
+            ..all.clone()
+        })
+    };
+    let parts = run.parts.iter().map(of).collect();
+    Ok(Ran {
+        parts,
+        result,
         hash,
         gathered,
     })
@@ -565,7 +699,7 @@ impl Contents {
     fn workbook(&self, summary: Option<&Value>) -> Result<Vec<u8>, Problem> {
         let words = self.words();
         // Only the title, the chosen values and the summary of the page: its blocks stay empty.
-        let mut bare = self.result.clone();
+        let mut bare = (*self.result).clone();
         bare["datasets"] = json!([]);
         let page = self.open(&bare, summary)?;
         let summary = page.summary();
@@ -616,11 +750,7 @@ impl Contents {
 
     /// What `format` starts from: the page document for a PDF, the bytes themselves for the others.
     /// Off the request threads, a few at a time.
-    pub(super) async fn made(
-        self: std::sync::Arc<Self>,
-        format: Format,
-        summary: Option<Value>,
-    ) -> Result<Vec<u8>, Stopped> {
+    pub(super) async fn made(self: Arc<Self>, format: Format, summary: Option<Value>) -> Result<Vec<u8>, Stopped> {
         let place = MAKING.acquire().await.map_err(|error| ApiError::internal(&error))?;
         let made = tokio::task::spawn_blocking(move || {
             let _place = place;
@@ -632,5 +762,65 @@ impl Contents {
         });
         let made = made.await.map_err(|error| ApiError::internal(&error))?;
         made.map_err(Stopped::Problem)
+    }
+    /// The first figures of the page, the page of its first chart for the renderer, and the words of
+    /// `summary` (p11/06 R17).
+    pub(super) async fn brief(self: Arc<Self>, summary: Option<Value>) -> Result<Brief, Stopped> {
+        let place = MAKING.acquire().await.map_err(|error| ApiError::internal(&error))?;
+        let read = tokio::task::spawn_blocking(move || {
+            let _place = place;
+            let page = self.open(&self.result, summary.as_ref())?;
+            let summary = page.summary().map(|summary| {
+                let lines: Vec<&str> = std::iter::once(summary.text).chain(summary.notes).collect();
+                lines.join("\n\n")
+            });
+            Ok::<_, Problem>(Brief {
+                figures: page.figures(),
+                chart: page.chart().map(|chart| chart.to_string().into_bytes()),
+                summary,
+            })
+        });
+        let read = read.await.map_err(|error| ApiError::internal(&error))?;
+        read.map_err(Stopped::Problem)
+    }
+
+    /// From whose records it is.
+    pub(super) fn person(&self) -> &str {
+        &self.person
+    }
+
+    /// Words of the report's own catalog, in the person's language.
+    pub(super) fn said(&self, key: &str, values: &[(&str, Value)]) -> String {
+        say(&self.messages, &self.words(), key, values)
+    }
+
+    /// Where the report opens with the values this was made with.
+    pub(super) fn address(&self) -> Option<String> {
+        self.address.as_deref().map(|address| with_values(address, &self.given))
+    }
+}
+
+/// What of a page stands in a message.
+pub(super) struct Brief {
+    pub(super) figures: Vec<Figure>,
+    /// `report-render.v1` of the first chart alone.
+    pub(super) chart: Option<Vec<u8>>,
+    pub(super) summary: Option<String>,
+}
+
+/// `address` with the chosen values `given`, as the report's page reads them.
+pub(super) fn with_values(address: &str, given: &Value) -> String {
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    for (key, value) in given.as_object().into_iter().flatten() {
+        let text = core_report_files::address_text(value);
+        if !text.is_empty() {
+            query.append_pair(&format!("p.{key}"), &text);
+        }
+    }
+    let query = query.finish();
+    if query.is_empty() {
+        address.to_owned()
+    } else {
+        format!("{address}?{query}")
     }
 }

@@ -578,13 +578,22 @@ async fn delete_receipts(tx: &mut Tx<'_, '_>, user: Uuid) -> Result<(), WriteErr
     Ok(())
 }
 
-const DELETE_REPORT_TEXTS: [&str; 3] = [
+const DELETE_REPORT_TEXTS: [&str; 9] = [
     "DELETE FROM report_draft WHERE tenant_id = $1 AND user_id = $2",
     "DELETE FROM report_summary WHERE tenant_id = $1 AND user_id = $2",
     "DELETE FROM report_file WHERE tenant_id = $1 AND user_id = $2",
+    // What they sent goes with its runs; what others sent them keeps only that it did.
+    "DELETE FROM report_schedule WHERE tenant_id = $1 AND owner_id = $2",
+    "DELETE FROM report_schedule_gone WHERE tenant_id = $1 AND owner_id = $2",
+    "DELETE FROM report_schedule_recipient WHERE tenant_id = $1 AND user_id = $2",
+    "DELETE FROM report_delivery_part p WHERE p.tenant_id = $1 AND EXISTS \
+     (SELECT 1 FROM report_delivery d WHERE d.tenant_id = $1 AND d.id = p.delivery_id AND d.user_id = $2)",
+    "DELETE FROM report_condition_state WHERE tenant_id = $1 AND user_id = $2",
+    "DELETE FROM report_delivery_stop WHERE tenant_id = $1 AND (user_id = $2 OR owner_id = $2)",
 ];
 
-/// Deletes `user`'s drafts, summaries and files of reports (kn-dev specs p11/03 R27, R37; p11/05 R15).
+/// Deletes `user`'s drafts, summaries, files and schedules of reports (kn-dev specs p11/03 R27, R37;
+/// p11/05 R15; p11/06 R33).
 async fn delete_report_texts(tx: &mut Tx<'_, '_>, user: Uuid) -> Result<(), WriteError> {
     let Some(tenant) = tx.tenant() else {
         return Ok(());

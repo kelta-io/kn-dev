@@ -107,7 +107,8 @@ pub fn prepare(
 /// value, none for `no`; `message_id` (fixed when queued) is the Message-ID, else it is derived
 /// from the From domain. Every value is checked against its grammar again: a stored value outside
 /// it fails `RELAY_PROTOCOL`, never a header. `files` are attached (kn-dev spec p11/05 R21): what the
-/// mail itself may have, `max_bytes`, they do not use.
+/// mail itself may have, `max_bytes`, they do not use. One the text shows travels with the HTML in a
+/// `multipart/related` (RFC 2387), under its content id (kn-dev spec p11/06 R17).
 #[allow(clippy::too_many_arguments)]
 pub fn prepare_with(
     settings: &Settings<'_>,
@@ -203,24 +204,29 @@ pub fn prepare_with(
     let html = SinglePart::builder()
         .header(ContentType::TEXT_HTML)
         .body(rendered.html.expose().clone());
-    let words = rendered
-        .text
-        .as_ref()
-        .map(|text| MultiPart::alternative().singlepart(SinglePart::plain(text.expose().clone())));
-    let message = if files.is_empty() {
-        match words {
-            Some(words) => builder.multipart(words.singlepart(html)),
-            None => builder.singlepart(html),
-        }
+    let (shown, beside): (Vec<&File>, Vec<&File>) =
+        files.iter().partition(|file| file.shown_as.is_some());
+    let html = if shown.is_empty() {
+        Words::One(html)
     } else {
-        let mixed = match words {
-            Some(words) => MultiPart::mixed().multipart(words.singlepart(html)),
-            None => MultiPart::mixed().singlepart(html),
-        };
-        let all = files.iter().try_fold(mixed, |mixed, file| {
-            part(file).map(|part| mixed.singlepart(part))
-        })?;
-        builder.multipart(all)
+        let related = MultiPart::related().singlepart(html);
+        Words::Many(attach(related, &shown)?)
+    };
+    let words = match &rendered.text {
+        Some(text) => {
+            let plain = SinglePart::plain(text.expose().clone());
+            Words::Many(html.within(MultiPart::alternative().singlepart(plain)))
+        }
+        None => html,
+    };
+    let words = if beside.is_empty() {
+        words
+    } else {
+        Words::Many(attach(words.within(MultiPart::mixed().build()), &beside)?)
+    };
+    let message = match words {
+        Words::One(part) => builder.singlepart(part),
+        Words::Many(parts) => builder.multipart(parts),
     }
     .map_err(|_| Failure::Protocol)?;
     let room = files.iter().fold(settings.max_bytes, |room, file| {
@@ -235,12 +241,39 @@ pub fn prepare_with(
     })
 }
 
-/// `file` as a part of a mail, in base64 whatever it is, its name as RFC 2231 has it.
+/// A mail's words so far: its HTML alone, or that with what belongs to it.
+enum Words {
+    One(SinglePart),
+    Many(MultiPart),
+}
+
+impl Words {
+    /// These as the last part of `outer`.
+    fn within(self, outer: MultiPart) -> MultiPart {
+        match self {
+            Self::One(part) => outer.singlepart(part),
+            Self::Many(parts) => outer.multipart(parts),
+        }
+    }
+}
+
+fn attach(to: MultiPart, files: &[&File]) -> Result<MultiPart, Failure> {
+    files
+        .iter()
+        .try_fold(to, |to, file| part(file).map(|part| to.singlepart(part)))
+}
+
+/// `file` as a part of a mail, in base64 whatever it is, its name as RFC 2231 has it. One the text
+/// shows has a content id and no name to save it by.
 fn part(file: &File) -> Result<SinglePart, Failure> {
     let kind = ContentType::parse(file.media_type).map_err(|_| Failure::Protocol)?;
     let body = Body::new_with_encoding(file.bytes.clone(), ContentTransferEncoding::Base64)
         .map_err(|_| Failure::Protocol)?;
-    Ok(Attachment::new(file.name.clone()).body(body, kind))
+    let file = match file.shown_as {
+        Some(id) => Attachment::new_inline(id.to_owned()),
+        None => Attachment::new(file.name.clone()),
+    };
+    Ok(file.body(body, kind))
 }
 
 /// The bytes `file` may take in a mail: base64 in lines of 76, and its headers, whose name may be
@@ -497,6 +530,7 @@ pub(crate) mod tests {
             name: name.to_owned(),
             media_type: "text/csv; charset=utf-8",
             bytes: bytes.to_vec(),
+            shown_as: None,
         };
         let prepared = |settings: &Settings<'_>, files: &[File]| {
             prepare_with(
@@ -535,6 +569,75 @@ pub(crate) mod tests {
             matches!(prepared(&small, &files), Err(Failure::TooLarge)),
             "the room of a file is not the mail's"
         );
+    }
+    /// Kn-dev spec p11/06 R17: the picture travels with the HTML that shows it, in `multipart/related`
+    /// (RFC 2387) inside `multipart/alternative`, with no name; the files stay beside the words.
+    #[test]
+    fn a_shown_picture_is_related_to_the_html() {
+        let picture = File {
+            name: "Chart".to_owned(),
+            media_type: "image/png",
+            bytes: b"PICTURE".to_vec(),
+            shown_as: Some("chart"),
+        };
+        let paper = File {
+            name: "Won deals.pdf".to_owned(),
+            media_type: "application/pdf",
+            bytes: b"%PDF-1.7".to_vec(),
+            shown_as: None,
+        };
+        let mime = |files: &[File], text: bool| {
+            let mut words = rendered();
+            if !text {
+                words.text = None;
+            }
+            let mail = prepare_with(
+                &settings(),
+                &Secret::new("ada@example.com".to_owned()),
+                &words,
+                uuid::Uuid::nil(),
+                None,
+                &Headers::default(),
+                None,
+                files,
+            );
+            formatted(mail.unwrap())
+        };
+        let in_order = |mime: &str, parts: &[&str]| {
+            let mut at = 0;
+            for part in parts {
+                let found = mime[at..].find(part);
+                at += found.unwrap_or_else(|| panic!("no {part} after {at} in {mime}"));
+            }
+        };
+        let all = mime(&[paper, picture], true);
+        in_order(
+            &all,
+            &[
+                "multipart/mixed",
+                "multipart/alternative",
+                "text/plain",
+                "multipart/related",
+                "text/html",
+                "Content-ID: <chart>",
+                "image/png",
+                "application/pdf",
+            ],
+        );
+        assert!(all.contains("Content-Disposition: inline"), "{all}");
+        assert_eq!(all.matches("Content-Disposition: attachment;").count(), 1);
+        let picture = File {
+            name: "Chart".to_owned(),
+            media_type: "image/png",
+            bytes: b"PICTURE".to_vec(),
+            shown_as: Some("chart"),
+        };
+        let alone = mime(&[picture], false);
+        in_order(
+            &alone,
+            &["multipart/related", "text/html", "Content-ID: <chart>"],
+        );
+        assert!(!alone.contains("multipart/mixed"), "{alone}");
     }
     /// kn-dev spec p6/06 C13: a version 2 send's stored headers are written: From and its name,
     /// Reply-To, In-Reply-To, References, Auto-Submitted and the Message-ID fixed when queued;

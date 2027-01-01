@@ -6,7 +6,7 @@
 openapi: 3.1.0
 info:
   title: Kelta Next notify public pages
-  version: 1.0.0
+  version: 1.1.0
   description: |
     `/{slug}/notify/unsubscribe` takes the sealed token `t` of a bulk mail's `List-Unsubscribe`
     link (kn-dev spec p5/13 C7). `GET` and `HEAD` never write: they show a confirmation page whose
@@ -15,7 +15,15 @@ info:
     tenant's `email-suppressions` as `UNSUBSCRIBE`; a repeat answers the same and writes nothing
     new. The pages are the tenant's `notify.unsubscribe.*` message templates in the request's
     `Accept-Language`, sanitized; a failed template read serves a fixed English page with the same
-    status. Every page answer carries `Content-Type: text/html; charset=utf-8`,
+    status.
+
+    The link of a mail that is part of a report schedule (kn-dev spec p11/06 R19) is the same route
+    with a token of its own kind, which names the schedule and its recipient. `GET` shows
+    `notify.stop.confirm`; any `POST` asks core to stop that one schedule for that one recipient and
+    shows `notify.stop.done`. It writes no `email-suppressions` row, whatever happens: no other mail
+    stops, and when core does not answer the page is the `503`, with nothing done.
+
+    Every page answer carries `Content-Type: text/html; charset=utf-8`,
     `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`,
     `X-Robots-Tag: noindex` and `Content-Security-Policy: sandbox allow-forms; default-src 'none';
     style-src 'unsafe-inline'; img-src data:; form-action <this URL without its query>;
@@ -38,7 +46,7 @@ paths:
   /{slug}/notify/unsubscribe:
     parameters:
       - { name: slug, in: path, required: true, schema: { type: string } }
-      - { name: t, in: query, required: false, schema: { type: string, maxLength: 512 }, description: 'The unsubscribe token. Missing, tampered, of another tenant, or sealed with a key no longer in the field-key ring: `400`.' }
+      - { name: t, in: query, required: false, schema: { type: string, maxLength: 512 }, description: 'The token of an unsubscribe or of a report stop. Missing, tampered, of another tenant, or sealed with a key no longer in the field-key ring: `400`.' }
     get:
       operationId: unsubscribePage
       x-kn-tree: {scope: public}
@@ -60,13 +68,13 @@ paths:
     post:
       operationId: unsubscribe
       x-kn-tree: {scope: public}
-      summary: Unsubscribes the token's address (RFC 8058 one-click, or the page's form).
+      summary: Unsubscribes the token's address, or stops the one report it names (RFC 8058 one-click, or the page's form).
       requestBody:
         required: false
         content:
           application/x-www-form-urlencoded: { schema: { type: string, maxLength: 4096 } }
       responses:
-        '200': { description: Unsubscribed (also on a repeat)., content: { text/html: { schema: { type: string } } } }
+        '200': { description: 'Unsubscribed, or the report stopped (also on a repeat).', content: { text/html: { schema: { type: string } } } }
         '400': { description: The token is not valid here; nothing is written., content: { text/html: { schema: { type: string } } } }
         '413': { description: The body is over 4096 bytes; nothing is written. Empty body. }
         '503': { description: 'Core did not take the write. `Retry-After: 60`.', content: { text/html: { schema: { type: string } } } }

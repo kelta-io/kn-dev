@@ -1,14 +1,16 @@
 //! The other doors of the send (kn-dev spec p10/13 R27): the flow action `kn-notify.notify` and
-//! the port `kn-notify.send` v4 operation `notify`, and the port `kn-notify.deliveries` `report`
+//! the port `kn-notify.send` operation `notify` (from v4), and the port `kn-notify.deliveries` `report`
 //! (R46). Each answers `200` with `output` or a named `error`; a dependency failure is `503`.
 
 use core_api::ApiError;
+use kn_config::Secret;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use super::{Ctx, Failure, Input, api::input_from};
+use super::{CoreOnly, Ctx, Failure, Input, Purpose, api::input_from};
 use crate::api::{Api, unavailable};
-use crate::{attachments, core_client, ports, tools};
+use crate::attachments::{self, Reference};
+use crate::{core_client, ports, smtp, tools};
 
 /// The key core calls the action by, in the call's `action`.
 pub const ACTION: &str = "notify";
@@ -58,6 +60,7 @@ pub(super) fn input_of(
     parameters: &Value,
     variable_bytes: usize,
     idempotency_key: Option<String>,
+    core: CoreOnly,
 ) -> Result<Input, Value> {
     let Some(object) = parameters.as_object() else {
         return Err(error("Notify.Invalid", "type at /".to_owned()));
@@ -80,7 +83,7 @@ pub(super) fn input_of(
     if idempotency_key.is_some() && !attributes.contains_key("idempotencyKey") {
         attributes.insert("idempotencyKey".to_owned(), idempotency_key.into());
     }
-    input_from(attributes, recipient, variable_bytes)
+    input_from(attributes, recipient, variable_bytes, core)
         .map_err(|api| error("Notify.Invalid", pointer_cause(&api)))
 }
 
@@ -102,6 +105,7 @@ pub async fn action(
         &call.parameters,
         values.variable_bytes(),
         Some(call.idempotency_key()),
+        CoreOnly::default(),
     ) {
         Ok(input) => input,
         Err(answer) => return Ok(answer),
@@ -124,25 +128,84 @@ pub async fn action(
     }
 }
 
-/// The input of `call` without its files, and the files (kn-dev spec p11/05 R20, R23). They are
-/// core's alone to name: any other caller, and every earlier version, is refused.
-fn attached(call: &ports::Call) -> Result<(Value, Vec<attachments::Reference>), Value> {
+/// The members of `notify` that are core's alone, and the version each came with (kn-dev specs
+/// p11/05 R20, R23 and p11/06 R14, R19, R20, R25).
+const CORE_ONLY: [(&str, u64); 5] = [
+    (attachments::MEMBER, attachments::SINCE),
+    ("address", 6),
+    ("stop", 6),
+    ("purpose", 6),
+    ("unlisted", 6),
+];
+
+/// What a mail's own stop ends.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Stop {
+    kind: StopKind,
+    id: Uuid,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum StopKind {
+    ReportSchedule,
+}
+
+/// The input of `call` without the members that are core's alone, and those members. Any other
+/// caller that names one, and every version before it, is refused.
+fn core_only(call: &ports::Call) -> Result<(Value, CoreOnly), Value> {
     let mut parameters = call.input.expose().clone();
-    let Some(named) = parameters
-        .as_object_mut()
-        .and_then(|object| object.remove(attachments::MEMBER))
-    else {
-        return Ok((parameters, Vec::new()));
-    };
+    let mut core = CoreOnly::default();
     let is_core = matches!(&call.caller, ports::Caller::System(id) if id == attachments::CALLER);
-    if !is_core || call.version < attachments::SINCE {
-        return Err(error(
-            "Notify.Invalid",
-            "not allowed at /attachments".to_owned(),
-        ));
+    for (member, since) in CORE_ONLY {
+        let Some(named) = parameters
+            .as_object_mut()
+            .and_then(|object| object.remove(member))
+        else {
+            continue;
+        };
+        if !is_core || call.version < since {
+            return Err(error("Notify.Invalid", format!("not allowed at /{member}")));
+        }
+        read_core_only(&mut core, member, named, call.version)
+            .map_err(|cause| error("Notify.Invalid", cause))?;
     }
-    let files = attachments::parse(named).map_err(|cause| error("Notify.Invalid", cause))?;
-    Ok((parameters, files))
+    Ok((parameters, core))
+}
+
+fn read_core_only(
+    core: &mut CoreOnly,
+    member: &str,
+    named: Value,
+    version: u64,
+) -> Result<(), String> {
+    let wrong = |code: &str| format!("{code} at /{member}");
+    match (member, named) {
+        (attachments::MEMBER, files) => core.attachments = attachments::parse(files, version)?,
+        ("address", Value::String(address)) => {
+            if smtp::address(&address).is_none() {
+                return Err(wrong("format"));
+            }
+            core.address = Some(Secret::new(address));
+        }
+        ("stop", stop @ Value::Object(_)) => {
+            let Stop {
+                kind: StopKind::ReportSchedule,
+                id,
+            } = serde_json::from_value(stop).map_err(|_| wrong("format"))?;
+            core.stop = Some(id);
+        }
+        ("purpose", Value::String(purpose)) => {
+            if purpose != Purpose::ReportDelivery.as_str() {
+                return Err(wrong("format"));
+            }
+            core.purpose = Some(Purpose::ReportDelivery);
+        }
+        ("unlisted", Value::Bool(unlisted)) => core.unlisted = unlisted,
+        _ => return Err(wrong("type")),
+    }
+    Ok(())
 }
 
 /// `notify`: the port's operation. The call id is the idempotency key unless the input names one
@@ -159,22 +222,28 @@ pub async fn port_notify(
         .tenant(typed)
         .await
         .map_err(|_| unavailable())?;
-    let (parameters, attachments) = match attached(call) {
+    let (parameters, core) = match core_only(call) {
         Ok(split) => split,
         Err(answer) => return Ok(answer),
     };
-    let mut input = match input_of(
+    // A file made for a person of the workspace goes to that person, one of a delivery to an address
+    // too; no file goes to a chat.
+    let files = &core.attachments;
+    let recipient = parameters.get("recipient").is_some_and(|id| !id.is_null());
+    if files.iter().any(Reference::needs_user) && !recipient
+        || !files.is_empty() && !recipient && core.address.is_none()
+    {
+        return Ok(error("Notify.Invalid", "required at /recipient".to_owned()));
+    }
+    let input = match input_of(
         &parameters,
         values.variable_bytes(),
         Some(call.call_id.to_string()),
+        core,
     ) {
         Ok(input) => input,
         Err(answer) => return Ok(answer),
     };
-    if !attachments.is_empty() && input.recipient.is_none() {
-        return Ok(error("Notify.Invalid", "required at /recipient".to_owned()));
-    }
-    input.attachments = attachments;
     let (source, module, system) = match &call.caller {
         ports::Caller::System(id) => (id.as_str(), None, true),
         ports::Caller::Module(id) => (ports::SOURCE_MODULE, Some(id.as_str()), false),

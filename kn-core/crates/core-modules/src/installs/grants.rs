@@ -1192,6 +1192,8 @@ mod tests {
                 "OFFBOARD_ORG_NODES",
                 "OVERRIDE_SEAL",
                 "RUN_BULK_ACTIONS",
+                // Kn-dev spec p11/06 R21: sending one's own figures to others.
+                "SEND_REPORT_COPIES",
                 "VIEW_AUDIT",
                 "WRITE_AUDIT",
             ]

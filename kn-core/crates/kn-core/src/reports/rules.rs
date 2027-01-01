@@ -433,7 +433,7 @@ async fn exists(tx: &mut TenantTx<'_>, sql: &'static str, id: Uuid) -> Result<bo
 }
 
 /// R13: whether a share written at this binding may name the grantee, as R18 would have found it.
-async fn may_name(tx: &mut TenantTx<'_>, field: &str, id: Uuid) -> Result<bool, WriteError> {
+pub(super) async fn may_name(tx: &mut TenantTx<'_>, field: &str, id: Uuid) -> Result<bool, WriteError> {
     let (node, root) = (tx.node(), tx.is_root());
     let database = WriteError::Database;
     Ok(match field {

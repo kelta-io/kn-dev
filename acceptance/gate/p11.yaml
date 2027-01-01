@@ -50,6 +50,14 @@ suites:                                # in run order
   - { id: kn-reports-files-mail, dir: acceptance/automation, fixture: kn-automation, grep: "@p11-05", cases: 2, timeout: 900 }
   # The Download menu and the builder's PDF screen (p11/05).
   - { id: kn-reports-files-ui, dir: acceptance/ui-runtime, fixture: kn-ui-runtime, grep: "@p11-05", cases: 3, timeout: 1800 }
+  # A report on a schedule, and a copy of one's own figures (p11/06).
+  - { id: kn-reports-schedules, dir: acceptance/api, fixture: kn-api, grep: "@p11-06", cases: 10, timeout: 1800 }
+  # What a schedule sends, over real SMTP (p11/06).
+  - { id: kn-reports-schedules-mail, dir: acceptance/automation, fixture: kn-automation, grep: "@p11-06", cases: 4, timeout: 1800 }
+  # An assistant drafts a schedule (p11/06).
+  - { id: kn-reports-schedules-mcp, dir: acceptance/platform-modules, fixture: kn-platform-modules, grep: "@p11-06", cases: 1, timeout: 900 }
+  # The pages Schedule and deliver, Runs and deliveries, and the Scheduled tab (p11/06).
+  - { id: kn-reports-schedules-ui, dir: acceptance/ui-runtime, fixture: kn-ui-runtime, grep: "@p11-06", cases: 5, timeout: 1800 }
 exclude: []
 timeouts:                              # seconds, except run
   run: 120                             # minutes

@@ -64,14 +64,54 @@ pub(crate) async fn reach(
     row: Uuid,
     owner: Option<Uuid>,
 ) -> Result<Reach, WriteError> {
-    let internal = principal.user_type == INTERNAL;
+    let person = Person {
+        user: principal.user_id,
+        profile: principal.profile_id,
+        internal: principal.user_type == INTERNAL,
+        node: tx.node(),
+    };
+    reach_of(tx, sharing, &person, row, owner).await
+}
+
+/// Someone who is not asking, where they work (kn-dev spec p11/06 R3).
+#[derive(Clone, Copy, Debug)]
+pub struct Person {
+    /// The user.
+    pub user: Uuid,
+    /// The profile they work with there.
+    pub profile: Option<Uuid>,
+    /// Whether an internal user, and no portal user.
+    pub internal: bool,
+    /// The org node.
+    pub node: Uuid,
+}
+
+/// Whether `person` can open `row` of `owner`: [`reach`]'s one rule, for a word of advice before
+/// anything is read as them. The gate decides when it is.
+pub async fn opens(
+    tx: &mut TenantTx<'_>,
+    sharing: &Sharing,
+    person: &Person,
+    row: Uuid,
+    owner: Option<Uuid>,
+) -> Result<bool, WriteError> {
+    Ok(reach_of(tx, sharing, person, row, owner).await? != Reach::Nothing)
+}
+
+async fn reach_of(
+    tx: &mut TenantTx<'_>,
+    sharing: &Sharing,
+    person: &Person,
+    row: Uuid,
+    owner: Option<Uuid>,
+) -> Result<Reach, WriteError> {
     match owner {
-        None if internal => return Ok(Reach::Ownerless),
+        None if person.internal => return Ok(Reach::Ownerless),
         None => return Ok(Reach::Nothing),
-        Some(owner) if owner == principal.user_id => return Ok(Reach::Owner),
+        Some(owner) if owner == person.user => return Ok(Reach::Owner),
         Some(_) => {}
     }
-    let (tenant, node) = (tx.tenant().as_uuid(), internal.then(|| tx.node()));
+    let (tenant, node) = (tx.tenant().as_uuid(), person.internal.then_some(person.node));
     let quoted = |name: &str| format!("\"{}\"", name.replace('"', "\"\""));
     // The names are the system registry's, never a request's.
     let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
@@ -87,8 +127,8 @@ pub(crate) async fn reach(
     query.push(format!(" AND s.{} = ", quoted(&sharing.item_column)));
     query.push_bind(row);
     query.push(format!(" AND (s.{} = ", quoted(&sharing.user_column)));
-    query.push_bind(principal.user_id);
-    if let Some(profile) = principal.profile_id {
+    query.push_bind(person.user);
+    if let Some(profile) = person.profile {
         query.push(format!(" OR s.{} = ", quoted(&sharing.profile_column)));
         query.push_bind(profile);
     }

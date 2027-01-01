@@ -431,6 +431,7 @@ fn service_grantable_defaults_and_seeds() {
             "PUBLISH_REPORTS",
             "RUN_BULK_ACTIONS",
             "RUN_CALCULATIONS",
+            "SEND_REPORT_COPIES",
             "SHARE_REPORTS",
             "START_FORM_DOCUMENTS",
             "VIEW_AUDIT",
@@ -489,6 +490,7 @@ fn every_permission_declares_delegation_grantable() {
             "OFFBOARD_ORG_NODES",
             "OVERRIDE_SEAL",
             "RUN_BULK_ACTIONS",
+            "SEND_REPORT_COPIES",
             "VIEW_AUDIT",
             "WRITE_AUDIT",
         ]

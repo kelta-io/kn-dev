@@ -633,3 +633,471 @@ async fn files_are_cores_alone_to_name(pool: PgPoolOptions, connect: PgConnectOp
     drop(admin);
     stack.stop().await;
 }
+
+/// What a notification to a person by mail needs in `tenant`: the `email` channel and its relay.
+async fn mail_channel(stack: &Stack, tenant: Uuid) {
+    let mut admin = stack.store.tdb.admin().await;
+    sqlx::query(
+        "WITH channels AS (INSERT INTO public.notification_channel(id,tenant_id,key,display_name,addressing,parts,updated_at) \
+         VALUES(gen_random_uuid(),$1,'email','Email','user','[\"subject\",\"html\",\"text\"]',now())) \
+         INSERT INTO public.channel_provider(id,tenant_id,name,channel,kind,native,updated_at) \
+         VALUES(gen_random_uuid(),$1,'smtp','email','native','smtp',now())",
+    )
+    .bind(tenant)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+}
+
+async fn person(stack: &Stack, tenant: Uuid, email: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    let mut admin = stack.store.tdb.admin().await;
+    sqlx::query("INSERT INTO public.platform_user(id,tenant_id,email,user_type,status,updated_at) VALUES($1,$2,$3,'INTERNAL','ACTIVE',now())")
+        .bind(id)
+        .bind(tenant)
+        .bind(email)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    id
+}
+
+fn core_caller() -> From {
+    From {
+        claim: system_caller("kn-core"),
+        module: "kn-core",
+        ..identity()
+    }
+}
+
+/// One call of `op` in tenant a with `call_id` as its key; the answer.
+async fn op_as(
+    stack: &Stack,
+    from: &From,
+    (op, path): (&str, &str),
+    version: u64,
+    call_id: Uuid,
+    input: Value,
+) -> Value {
+    let mut body = body(from, call_id, input);
+    body["op"] = json!(op);
+    body["version"] = json!(version);
+    let response = stack
+        .native(&Native {
+            idempotency_key: Some(&call_id.to_string()),
+            caller: Some(from.claim.clone()),
+            ..Native::post(path, stack.core.a, &body)
+        })
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    serde_json::from_slice(&response.bytes().await.unwrap()).unwrap()
+}
+
+const NOTIFY: (&str, &str) = (OP_NOTIFY, NOTIFY_PATH);
+const STATUSES: (&str, &str) = (OP_STATUSES, STATUSES_PATH);
+
+async fn notify_as(stack: &Stack, from: &From, version: u64, input: Value) -> Value {
+    op_as(stack, from, NOTIFY, version, Uuid::now_v7(), input).await
+}
+
+fn refused(cause: &str) -> Value {
+    json!({"error": {"name": "Notify.Invalid", "cause": cause}})
+}
+
+/// A delivery of a report to `to`, as core sends one.
+fn delivery(to: Value) -> Value {
+    let id = Uuid::now_v7();
+    let mut input = json!({
+        "templateKey": "report.delivery",
+        "variables": {"report": "Won deals", "figures": [{"label": "Revenue", "value": "1,204"}],
+            "chart": true, "files": 1},
+        "stop": {"kind": "report-schedule", "id": Uuid::now_v7()},
+        "purpose": "report-delivery",
+        "unlisted": true,
+        "attachments": [
+            {"kind": "report-delivery", "id": id, "part": "chart", "name": "Chart"},
+            {"kind": "report-delivery", "id": id, "part": "pdf", "name": "Won deals.pdf"},
+        ],
+    });
+    for (key, value) in to.as_object().unwrap() {
+        input[key] = value.clone();
+    }
+    input
+}
+
+/// Kn-dev spec p11/06 R14, R19, R20, R25: what a delivery says is core's alone to say, from version 6,
+/// and each member has one shape.
+#[sqlx::test(migrations = false)]
+async fn a_deliverys_members_are_cores_alone(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = Stack::new(pool, connect).await;
+    let tenant = stack.core.a;
+    mail_channel(&stack, tenant).await;
+    let to = json!({"recipient": person(&stack, tenant, "ada@example.com").await});
+    let shopkeeper = principal(&stack, tenant).await;
+    let whole = delivery(to.clone());
+    for member in ["stop", "purpose", "unlisted", "address"] {
+        let mut input =
+            json!({"templateKey": "report.delivery", "variables": {"report": "Won deals"}});
+        if member == "address" {
+            input["address"] = json!("someone@example.com");
+        } else {
+            input["recipient"] = to["recipient"].clone();
+            input[member] = whole[member].clone();
+        }
+        let not_allowed = refused(&format!("not allowed at /{member}"));
+        for (from, version) in [(core_caller(), 5), (identity(), 6), (shop(shopkeeper), 6)] {
+            let answer = notify_as(&stack, &from, version, input.clone()).await;
+            assert_eq!(answer, not_allowed, "{} {version}", from.module);
+        }
+    }
+    let mut early = json!({"attachments": whole["attachments"]});
+    early["recipient"] = to["recipient"].clone();
+    early["templateKey"] = json!("report.delivery");
+    assert_eq!(
+        notify_as(&stack, &core_caller(), 5, early).await,
+        refused("format at /attachments/0")
+    );
+    let report_file = json!([{"kind": "report-file", "id": Uuid::now_v7(), "name": "a.pdf"}]);
+    for (change, cause) in [
+        (json!({"address": "nobody"}), "format at /address"),
+        (json!({"address": 7}), "type at /address"),
+        (json!({"stop": {"kind": "report"}}), "format at /stop"),
+        (json!({"stop": true}), "type at /stop"),
+        (json!({"purpose": "news"}), "format at /purpose"),
+        (json!({"unlisted": "yes"}), "type at /unlisted"),
+        (
+            json!({"attachments": report_file}),
+            "required at /recipient",
+        ),
+    ] {
+        let mut input = delivery(json!({"address": "someone@example.com"}));
+        for (key, value) in change.as_object().unwrap() {
+            input[key] = value.clone();
+        }
+        let answer = notify_as(&stack, &core_caller(), 6, input).await;
+        assert_eq!(answer, refused(cause), "{change}");
+    }
+    // Exactly one of a recipient, a target and an address, and only mail goes to an address.
+    for both in [
+        json!({"address": "someone@example.com", "recipient": to["recipient"]}),
+        json!({}),
+        json!({"address": "someone@example.com", "channels": ["push"]}),
+    ] {
+        let answer = notify_as(&stack, &core_caller(), 6, delivery(both.clone())).await;
+        assert_eq!(
+            answer["error"]["name"], "Notify.Invalid",
+            "{both}: {answer}"
+        );
+    }
+    assert!(rows(&stack).await.is_empty());
+    stack.stop().await;
+}
+
+/// Kn-dev spec p11/06 R14, R20: a mail to an address names no user, keeps its files and its stop, and
+/// is bulk mail: whatever suppression the address has, it gets none. To a person the mail is their
+/// own, so an opt-out from news does not stop it.
+#[sqlx::test(migrations = false)]
+async fn mail_to_an_address_is_suppressed_as_news_is(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let stack = Stack::new(pool, connect).await;
+    let tenant = stack.core.a;
+    mail_channel(&stack, tenant).await;
+    let input = delivery(json!({"address": "someone@example.com"}));
+    let call = Uuid::now_v7();
+    let sent = op_as(&stack, &core_caller(), NOTIFY, 6, call, input.clone()).await;
+    assert_eq!(
+        sent["output"]["deliveries"][0]["status"], "QUEUED",
+        "{sent}"
+    );
+    assert!(!sent.to_string().contains("someone@"), "{sent}");
+    // R28 of p10/13: the call's id is its key, for an address as for a person.
+    let again = op_as(&stack, &core_caller(), NOTIFY, 6, call, input.clone()).await;
+    assert_eq!(again["output"]["id"], sent["output"]["id"], "{again}");
+    let mut admin = stack.store.tdb.admin().await;
+    type Row = (
+        Option<Uuid>,
+        bool,
+        bool,
+        Option<Value>,
+        Option<Uuid>,
+        String,
+    );
+    let kept: Vec<Row> = sqlx::query_as("SELECT user_id, bulk, unlisted, attachments, stop_schedule_id, convert_from(body_html,'UTF8') FROM notify.email_message WHERE tenant_id=$1")
+        .bind(tenant)
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(kept.len(), 1, "a replay stores nothing");
+    let (user, bulk, unlisted, files, stop, html) = &kept[0];
+    assert_eq!((*user, *bulk, *unlisted), (None, true, true));
+    assert_eq!(files.as_ref(), Some(&input["attachments"]));
+    assert_eq!(json!(stop.unwrap()), input["stop"]["id"]);
+    // The link is minted for each attempt: only what stands for it is stored.
+    assert!(
+        html.contains(&format!("href=\"kn-stop-{}\"", stop.unwrap())),
+        "{html}"
+    );
+
+    let ada = person(&stack, tenant, "ada@example.com").await;
+    for (reason, address, to_person) in [
+        ("UNSUBSCRIBE", "SKIPPED", "QUEUED"),
+        ("COMPLAINT", "SKIPPED", "SKIPPED"),
+        ("BOUNCE", "SKIPPED", "SKIPPED"),
+    ] {
+        for email in ["someone@example.com", "ada@example.com"] {
+            let key = (tenant, email.to_owned());
+            let mut all = stack.core.suppressions.lock().unwrap();
+            all.insert(key, reason.to_owned());
+        }
+        for (to, expected) in [
+            (json!({"address": "Someone@Example.com"}), address),
+            (json!({"recipient": ada}), to_person),
+        ] {
+            let sent = notify_as(&stack, &core_caller(), 6, delivery(to.clone())).await;
+            let first = &sent["output"]["deliveries"][0];
+            assert_eq!(first["status"], expected, "{reason} {to}: {sent}");
+            let id = &sent["output"]["id"];
+            let input = json!({"notifications": [id]});
+            let states = op_as(&stack, &core_caller(), STATUSES, 6, Uuid::now_v7(), input).await;
+            let error = (expected == "SKIPPED").then_some("SUPPRESSED");
+            assert_eq!(
+                states["output"]["notifications"],
+                json!([{"id": id, "channels": [
+                    {"channel": "email", "status": expected, "error": error}]}]),
+                "{reason} {to}"
+            );
+        }
+    }
+    // One that goes out by no relay is a skipped row that names nobody.
+    sqlx::query("DELETE FROM public.channel_provider WHERE tenant_id=$1")
+        .bind(tenant)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let nobody = delivery(json!({"address": "other@example.com"}));
+    let sent = notify_as(&stack, &core_caller(), 6, nobody).await;
+    let first = &sent["output"]["deliveries"][0];
+    assert_eq!(first["skipReason"], "NO_PROVIDER", "{sent}");
+    drop(admin);
+    stack.stop().await;
+}
+
+/// Kn-dev spec p11/06 R11: a caller reads how its own notifications went, a system caller too, and
+/// nobody reads another's or an address.
+#[sqlx::test(migrations = false)]
+async fn statuses_of_my_notifications_only(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = Stack::new(pool, connect).await;
+    let tenant = stack.core.a;
+    mail_channel(&stack, tenant).await;
+    let ada = person(&stack, tenant, "ada@example.com").await;
+    let (mine, other) = (
+        shop(principal(&stack, tenant).await),
+        From {
+            module: "acc-other",
+            ..shop(principal(&stack, tenant).await)
+        },
+    );
+    let input =
+        json!({"recipient": ada, "templateKey": "case.opened", "variables": {"number": "7"}});
+    let mut ids = Vec::new();
+    for from in [&core_caller(), &mine, &identity()] {
+        let sent = notify_as(&stack, from, 4, input.clone()).await;
+        ids.push(sent["output"]["id"].clone());
+    }
+    let ask = json!({"notifications": ids});
+    let asked = async |from: &From| {
+        let answer = op_as(&stack, from, STATUSES, 6, Uuid::now_v7(), ask.clone()).await;
+        answer["output"]["notifications"].clone()
+    };
+    let one = |id: &Value, status: &str, error: Value| json!([{"id": id, "channels": [{"channel": "email", "status": status, "error": error}]}]);
+    assert_eq!(
+        asked(&core_caller()).await,
+        one(&ids[0], "QUEUED", json!(null))
+    );
+    assert_eq!(asked(&mine).await, one(&ids[1], "QUEUED", json!(null)));
+    assert_eq!(asked(&other).await, json!([]));
+
+    // What a relay said stays kn-notify's: the code alone is answered.
+    let mut admin = stack.store.tdb.admin().await;
+    sqlx::query("UPDATE notify.email_message SET status='FAILED', body_html=NULL, body_text=NULL, last_error='SMTP_PERMANENT: 550 ada@example.com unknown' WHERE notification_id=$1")
+        .bind(ids[0].as_str().unwrap().parse::<Uuid>().unwrap())
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(
+        asked(&core_caller()).await,
+        one(&ids[0], "FAILED", json!("SMTP_PERMANENT"))
+    );
+
+    for (version, input, cause) in [
+        (5, ask.clone(), "unknown at /notifications"),
+        (6, json!({"notifications": []}), "size at /notifications"),
+        (
+            6,
+            json!({"notifications": ["x"]}),
+            "format at /notifications/0",
+        ),
+        (
+            6,
+            json!({"notifications": [ids[0], ids[0]]}),
+            "unique at /notifications",
+        ),
+        (
+            6,
+            json!({"notifications": [ids[0]], "ids": [ids[0]]}),
+            "unknown at /ids",
+        ),
+    ] {
+        let answer = op_as(
+            &stack,
+            &core_caller(),
+            STATUSES,
+            version,
+            Uuid::now_v7(),
+            input,
+        )
+        .await;
+        assert_eq!(answer, refused(cause));
+    }
+    drop(admin);
+    stack.stop().await;
+}
+
+/// Kn-dev spec p11/06 R25: a delivery counts in its own budget and in no other, and nothing else
+/// counts in it. One past it stores nothing.
+#[sqlx::test(migrations = false)]
+async fn reports_have_their_own_budget(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = Stack::new_configured(pool, connect, |layers| {
+        layers.values.push(kn_settings::PlatformValue {
+            scope: kn_settings::Scope::Platform,
+            tier_id: None,
+            key: "notify.reports.max-sends-per-hour".to_owned(),
+            value: 2.into(),
+        });
+    })
+    .await;
+    let tenant = stack.core.a;
+    mail_channel(&stack, tenant).await;
+    let ada = person(&stack, tenant, "ada@example.com").await;
+    let shopkeeper = shop(principal(&stack, tenant).await);
+    let case =
+        json!({"recipient": ada, "templateKey": "case.opened", "variables": {"number": "7"}});
+    // Core's other mail is in no budget, a module's in the modules' (2 here).
+    for _ in 0..3 {
+        let sent = notify_as(&stack, &core_caller(), 6, case.clone()).await;
+        assert!(sent["output"]["id"].is_string(), "{sent}");
+    }
+    for _ in 0..2 {
+        let sent = notify_as(&stack, &shopkeeper, 6, case.clone()).await;
+        assert!(sent["output"]["id"].is_string(), "{sent}");
+    }
+    let call = Uuid::now_v7();
+    let input = delivery(json!({"recipient": ada}));
+    let first = op_as(&stack, &core_caller(), NOTIFY, 6, call, input.clone()).await;
+    assert!(first["output"]["id"].is_string(), "{first}");
+    let second = delivery(json!({"address": "someone@example.com"}));
+    let second = notify_as(&stack, &core_caller(), 6, second).await;
+    assert!(second["output"]["id"].is_string(), "{second}");
+    let before = rows(&stack).await.len();
+    let third = notify_as(
+        &stack,
+        &core_caller(),
+        6,
+        delivery(json!({"recipient": ada})),
+    )
+    .await;
+    assert_eq!(third["error"]["name"], "Notify.LimitExceeded", "{third}");
+    assert_eq!(rows(&stack).await.len(), before);
+    // A repeat of one that was sent is answered, and the other mail goes on.
+    let again = op_as(&stack, &core_caller(), NOTIFY, 6, call, input).await;
+    assert_eq!(again["output"]["id"], first["output"]["id"], "{again}");
+    let other = notify_as(&stack, &core_caller(), 6, case).await;
+    assert!(other["output"]["id"].is_string(), "{other}");
+    stack.stop().await;
+}
+
+/// Kn-dev spec p11/06 R14: that a delivery was sent at all can say what its recipient's records are, so
+/// neither admin log has it, in a list, a count or by its id. Its own recipient's inbox has it.
+#[sqlx::test(migrations = false)]
+async fn an_unlisted_message_is_in_no_log(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = Stack::new(pool, connect).await;
+    let tenant = stack.core.a;
+    mail_channel(&stack, tenant).await;
+    let mut admin = stack.store.tdb.admin().await;
+    sqlx::query(
+        "WITH channels AS (INSERT INTO public.notification_channel(id,tenant_id,key,display_name,addressing,parts,updated_at) \
+         VALUES(gen_random_uuid(),$1,'in-app','In-app','user','[\"title\",\"body\",\"route\"]',now())) \
+         INSERT INTO public.channel_provider(id,tenant_id,name,channel,kind,native,updated_at) \
+         VALUES(gen_random_uuid(),$1,'inbox','in-app','native','inbox',now())",
+    )
+    .bind(tenant)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    let reader = stack.core.user_a;
+    let mut ids = Vec::new();
+    for unlisted in [true, false] {
+        let mut input = delivery(json!({"recipient": reader}));
+        input["unlisted"] = json!(unlisted);
+        let sent = notify_as(&stack, &core_caller(), 6, input).await;
+        let notification: Uuid = sent["output"]["id"].as_str().unwrap().parse().unwrap();
+        let of = async |table: &str| -> Uuid {
+            let sql = format!("SELECT id FROM notify.{table} WHERE notification_id=$1");
+            let mut admin = stack.store.tdb.admin().await;
+            sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+                .bind(notification)
+                .fetch_one(&mut admin)
+                .await
+                .unwrap()
+        };
+        ids.push((of("email_message").await, of("channel_message").await));
+    }
+    *stack.core.permissions.lock().unwrap() = vec![
+        "VIEW_EMAIL_LOG".to_owned(),
+        "VIEW_NOTIFICATION_LOG".to_owned(),
+    ];
+    let get = async |path: String| {
+        let response = stack
+            .request(Method::GET, &path, tenant, reader, crate::api::AUDIENCE)
+            .send()
+            .await
+            .unwrap();
+        (response.status(), response.text().await.unwrap())
+    };
+    let [(hidden_mail, hidden_inbox), (mail, inbox)] = ids[..] else {
+        panic!("two notifications");
+    };
+    let (status, log) = get("/alpha/api/notify/email-messages".to_owned()).await;
+    assert_eq!(status, StatusCode::OK, "{log}");
+    let log: Value = serde_json::from_str(&log).unwrap();
+    assert_eq!(log["meta"]["page"]["total"], 1, "{log}");
+    assert_eq!(log["data"].as_array().unwrap().len(), 1);
+    let (status, log) = get("/alpha/api/notify/deliveries".to_owned()).await;
+    assert_eq!(status, StatusCode::OK, "{log}");
+    let log: Value = serde_json::from_str(&log).unwrap();
+    assert_eq!(log["data"].as_array().unwrap().len(), 2, "{log}");
+    for (kind, hidden, shown) in [
+        ("email-messages", hidden_mail, mail),
+        ("deliveries", hidden_mail, mail),
+        ("deliveries", hidden_inbox, inbox),
+    ] {
+        let one = |id: Uuid| format!("/alpha/api/notify/{kind}/{id}");
+        assert_eq!(get(one(shown)).await.0, StatusCode::OK, "{kind}");
+        assert_eq!(get(one(hidden)).await.0, StatusCode::NOT_FOUND, "{kind}");
+    }
+    let listed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM public.notification WHERE tenant_id=$1 AND recipient_id=$2",
+    )
+    .bind(tenant)
+    .bind(reader)
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(listed, 2, "both are in the person's own inbox");
+    drop(admin);
+    stack.stop().await;
+}

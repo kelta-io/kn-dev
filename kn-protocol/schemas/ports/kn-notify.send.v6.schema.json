@@ -1,0 +1,251 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ports/kn-notify.send.v6.schema.json",
+  "title": "Port kn-notify.send v6",
+  "description": "kn-notify's port `kn-notify.send`, version 6 (kn-dev spec p11/06 R11, R19, R20, R25): version 5 (`kn-notify.send.v5.schema.json`) unchanged, and `notify` takes `address`, `stop`, `purpose` and `unlisted`, an attachment may be a file of a report delivery, and `statuses` takes `notifications`. Like `attachments`, the new members of `notify` are for a call whose caller is exactly `kn-core`; from any other they are `Notify.Invalid` with `cause` `not allowed at /<member>`. A provider of version 6 serves versions 1 to 5 unchanged (p4/07 C1). Core does not check this schema (p4/07 D3). The root is the `send` input.",
+  "$ref": "kn-notify.send.v5.schema.json",
+  "$defs": {
+    "input": {
+      "$ref": "kn-notify.send.v5.schema.json#/$defs/input"
+    },
+    "output": {
+      "$ref": "kn-notify.send.v5.schema.json#/$defs/output"
+    },
+    "notifyInput": {
+      "type": "object",
+      "required": [
+        "templateKey"
+      ],
+      "additionalProperties": false,
+      "description": "Version 5's `notify` input and four members of core's. Exactly one of `recipient`, `target` and `address`. `attachments` needs `recipient` or `address`.",
+      "properties": {
+        "recipient": {
+          "$ref": "kn-notify.send.v5.schema.json#/$defs/notifyInput/properties/recipient"
+        },
+        "target": {
+          "$ref": "kn-notify.send.v5.schema.json#/$defs/notifyInput/properties/target"
+        },
+        "templateKey": {
+          "$ref": "kn-notify.send.v5.schema.json#/$defs/notifyInput/properties/templateKey"
+        },
+        "locale": {
+          "$ref": "kn-notify.send.v5.schema.json#/$defs/notifyInput/properties/locale"
+        },
+        "variables": {
+          "$ref": "kn-notify.send.v5.schema.json#/$defs/notifyInput/properties/variables"
+        },
+        "channels": {
+          "$ref": "kn-notify.send.v5.schema.json#/$defs/notifyInput/properties/channels"
+        },
+        "idempotencyKey": {
+          "$ref": "kn-notify.send.v5.schema.json#/$defs/notifyInput/properties/idempotencyKey"
+        },
+        "record": {
+          "$ref": "kn-notify.send.v5.schema.json#/$defs/notifyInput/properties/record"
+        },
+        "collapseKey": {
+          "$ref": "kn-notify.send.v5.schema.json#/$defs/notifyInput/properties/collapseKey"
+        },
+        "params": {
+          "$ref": "kn-notify.send.v5.schema.json#/$defs/notifyInput/properties/params"
+        },
+        "attachments": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "kn-notify.send.v5.schema.json#/$defs/attachment"
+              },
+              {
+                "$ref": "#/$defs/deliveryFile"
+              }
+            ]
+          }
+        },
+        "address": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254,
+          "description": "A mail address of nobody in the workspace. Only `email` goes there, and it is bulk mail: an address that unsubscribed, complained or bounced gets none."
+        },
+        "stop": {
+          "$ref": "#/$defs/stop"
+        },
+        "purpose": {
+          "const": "report-delivery",
+          "description": "Counts against `notify.reports.max-sends-per-hour` and nothing else."
+        },
+        "unlisted": {
+          "type": "boolean",
+          "description": "Leaves the message out of the mail log and the delivery log: that it was sent would tell something about its recipient's records."
+        }
+      }
+    },
+    "notifyOutput": {
+      "$ref": "kn-notify.send.v5.schema.json#/$defs/notifyOutput"
+    },
+    "statusesInput": {
+      "oneOf": [
+        {
+          "$ref": "kn-notify.send.v5.schema.json#/$defs/statusesInput"
+        },
+        {
+          "type": "object",
+          "required": [
+            "notifications"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "notifications": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "format": "uuid",
+                "x-kn-internal-id": true
+              },
+              "description": "Ids from the caller's own `notify` answers."
+            }
+          }
+        }
+      ]
+    },
+    "statusesOutput": {
+      "oneOf": [
+        {
+          "$ref": "kn-notify.send.v5.schema.json#/$defs/statusesOutput"
+        },
+        {
+          "type": "object",
+          "required": [
+            "notifications"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "notifications": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "channels"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "x-kn-internal-id": true
+                  },
+                  "channels": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "channel",
+                        "status",
+                        "error"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "channel": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "QUEUED",
+                            "SENDING",
+                            "SENT",
+                            "DELIVERED",
+                            "FAILED",
+                            "BOUNCED",
+                            "SKIPPED"
+                          ]
+                        },
+                        "error": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "description": "The caller's own notifications among the ids; never an address."
+            }
+          }
+        }
+      ]
+    },
+    "errorName": {
+      "$ref": "kn-notify.send.v5.schema.json#/$defs/errorName"
+    },
+    "deliveryFile": {
+      "type": "object",
+      "required": [
+        "kind",
+        "id",
+        "part",
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "report-delivery"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "x-kn-internal-id": true,
+          "description": "The delivery's id."
+        },
+        "part": {
+          "enum": [
+            "pdf",
+            "xlsx",
+            "csv",
+            "chart"
+          ],
+          "description": "Which of its files. `chart` is a PNG shown in the text, where the template says `cid:chart`."
+        },
+        "name": {
+          "$ref": "kn-notify.send.v5.schema.json#/$defs/attachment/properties/name"
+        }
+      },
+      "description": "A file made for one delivery of a report (`openapi/internal/reports.yaml`)."
+    },
+    "stop": {
+      "type": "object",
+      "required": [
+        "kind",
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "report-schedule"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "x-kn-internal-id": true
+        }
+      },
+      "description": "What the one-click stop of this mail ends, for its recipient alone. Other mail is left as it is."
+    }
+  },
+  "examples": [
+    {
+      "to": "ada@example.com",
+      "templateKey": "acc_shop.welcome"
+    }
+  ]
+}

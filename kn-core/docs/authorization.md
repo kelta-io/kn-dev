@@ -871,6 +871,21 @@ editable}`. `reports` is the first. No code names `reports` to decide access.
   an administrator `404`. Every read checks again the file's person, what they could see when it was made (the
   fingerprint of a kept result) and both permissions. `GET /internal/report-files/{tenantId}/{id}/content`, for
   kn-notify, rebuilds the person from the file's own row, runs the same checks, and answers one `404` for every refusal.
+- **A report on a schedule** (kn-dev spec p11/06) is read as each of its recipients, while nobody is there:
+  - The job acts for no one. Each message is made in the identity of its recipient at one place
+    (`calculations::acting::acting_at`): the place they used last, the schedule's place for its owner. Whether they
+    may open the report, `EXPORT_REPORTS` and `EXPORT_RECORDS` are asked then, and again each time kn-notify fetches
+    a file.
+  - **A condition is an oracle** for whoever writes the report and the line. So an owner never learns what became of a
+    message with another person's own figures: every one reads `handled`, but for what no record decides (`stopped`,
+    `switchedOff`, `left`, `noAccess` for whoever keeps the report), and no time, count or pause gives it away.
+  - **A copy** (`data: copy`) is the owner's own view, sent to people who may not open the report. It needs
+    `SEND_REPORT_COPIES` and `EXPORT_REPORTS` (rows of records also `EXPORT_RECORDS`) when it is saved, at each run and
+    at each fetch, and a confirmation by the person themself: a hash of the definition, recipients, values, files and
+    line. Anything else, an editor's change included, pauses it. An outside address needs its domain in
+    `reports.copies.allowed-domains` at each message.
+  - No seeded profile holds `SEND_REPORT_COPIES`. `MANAGE_REPORTS` stops any schedule
+    (`/api/admin/report-schedule-registrations`) and can neither start nor read one.
 - **`GET /api/admin/report-registrations`** (`MANAGE_REPORTS`, the root) says that every report exists,
   with its name and owner and no content. `GET /api/report-grantees` (`SHARE_REPORTS`) finds active
   people, profiles and nodes by name; below the root only people in the directory of the caller's

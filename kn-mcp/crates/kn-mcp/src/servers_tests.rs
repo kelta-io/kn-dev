@@ -84,10 +84,11 @@ fn every_tool_is_on_an_address() {
         let name = toolset["name"].as_str().unwrap();
         assert!(TOOLSETS.contains_key(name), "{name}");
     }
-    // The drafts are the admin address's, but for a share: its toolset is everyday work, and the
-    // person approves it as any draft (kn-dev spec p11/02 R44).
+    // The drafts are the admin address's, but for a report's share and schedule: their toolset is
+    // everyday work, and the person approves them as any draft (kn-dev specs p11/02 R44, p11/06 R31).
     for draft in operations::DRAFTS.iter() {
-        let expected = if draft.draft_name == "draft_share_report" {
+        let everyday = ["draft_create_report_schedule", "draft_share_report"];
+        let expected = if everyday.contains(&draft.draft_name.as_str()) {
             USER
         } else {
             ADMIN

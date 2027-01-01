@@ -372,6 +372,11 @@ impl RecordGate {
             .map(|tenant| Identity::run(tenant, actor, via))
     }
 
+    /// The scope of `tenant`, for work that names no one; `None` while it is not known or not routable.
+    pub fn tenant_scope(&self, tenant: kn_db::TenantId) -> Option<TenantScope> {
+        self.auth.routable(tenant).map(|tenant| tenant.scope())
+    }
+
     /// [`Self::run_identity`] bound to the org node and assignment a verified call named (kn-dev
     /// spec p9/03 R39: core's record-access check for a native module's route call): its
     /// transactions bind `binding`'s node, and the caller read checks the assignment live.

@@ -460,8 +460,8 @@ fn unknown_permission_name_is_refused() {
     assert!(known.contains("VIEW_SETUP") && known.contains("MANAGE_USERS") && known.contains("MANAGE_TENANTS"));
     assert_eq!(
         known.len(),
-        53,
-        "core's catalog: 47 grantable entries (spec p11/05 R17: EXPORT_REPORTS; spec p11/02 R45: SHARE_REPORTS, PUBLISH_REPORTS, MANAGE_REPORTS; spec p11/01 R45: CREATE_REPORTS; spec p6/17 R8: START_FORM_DOCUMENTS; spec p8/26 R9, R21: RUN_BULK_ACTIONS, EXPORT_RECORDS; spec p8/25 R11: MANAGE_RECORD_ENTRIES; spec p10/14 R38: IMPERSONATE_USERS, IMPERSONATE_USERS_WRITE; spec p10/13 R43: VIEW_NOTIFICATION_LOG; spec p10/16 R42: MANAGE_CONNECTORS, CALL_CONNECTORS, VIEW_CONNECTOR_LOG; spec p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; \
+        54,
+        "core's catalog: 48 grantable entries (spec p11/06 R21: SEND_REPORT_COPIES; spec p11/05 R17: EXPORT_REPORTS; spec p11/02 R45: SHARE_REPORTS, PUBLISH_REPORTS, MANAGE_REPORTS; spec p11/01 R45: CREATE_REPORTS; spec p6/17 R8: START_FORM_DOCUMENTS; spec p8/26 R9, R21: RUN_BULK_ACTIONS, EXPORT_RECORDS; spec p8/25 R11: MANAGE_RECORD_ENTRIES; spec p10/14 R38: IMPERSONATE_USERS, IMPERSONATE_USERS_WRITE; spec p10/13 R43: VIEW_NOTIFICATION_LOG; spec p10/16 R42: MANAGE_CONNECTORS, CALL_CONNECTORS, VIEW_CONNECTOR_LOG; spec p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; \
          p9/11 R25: VIEW_NODE_USAGE; p9/12 R22: OFFBOARD_ORG_NODES; p2/47 R9: OVERRIDE_SEAL; p10/03 R13: MANAGE_FX_RATES; p10/20 R20: MANAGE_CALENDARS; p10/07 R3: MANAGE_SNAPSHOTS; p10/06 R22: RUN_CALCULATIONS; p10/19 R21: VIEW_AUDIT, WRITE_AUDIT; p10/17 R26: VIEW_ANALYTICS and MANAGE_ANALYTICS; p10/12 R2: MANAGE_LLM_MODELS) and MANAGE_TENANTS"
     );
 }
@@ -517,7 +517,7 @@ fn grant_records_name_grantable_catalog_entries() {
 /// one. `MANAGE_APPROVALS` is admin-grade (kn-dev spec p3/11 C17); `BULK_RECORD_JOBS` is not
 /// setup-grade (kn-dev spec p6/09 C4: it admits a job, not a setup screen), nor are
 /// `GENERATE_DOCUMENTS` and `DELETE_DOCUMENTS` (kn-dev spec p6/12 C34: they act on records), nor
-/// `START_FORM_DOCUMENTS` (kn-dev spec p6/17 R8), `CREATE_REPORTS` (kn-dev spec p11/01 R45), the three report permissions of kn-dev spec p11/02, nor
+/// `START_FORM_DOCUMENTS` (kn-dev spec p6/17 R8), `CREATE_REPORTS` (kn-dev spec p11/01 R45), the three report permissions of kn-dev spec p11/02, `SEND_REPORT_COPIES` (kn-dev spec p11/06 R21), nor
 /// `VIEW_NODE_USAGE` (kn-dev spec p9/11 R25: a read of counts, which a node's own readers use).
 #[test]
 fn no_ordinary_profile_holds_a_setup_grade_permission() {
@@ -537,6 +537,7 @@ fn no_ordinary_profile_holds_a_setup_grade_permission() {
         "MANAGE_RECORD_ENTRIES",
         "MANAGE_REPORTS",
         "PUBLISH_REPORTS",
+        "SEND_REPORT_COPIES",
         "SHARE_REPORTS",
         "RUN_BULK_ACTIONS",
         "START_FORM_DOCUMENTS",

@@ -18,6 +18,11 @@ A `BOUNCE` stops every mail to the address; the other reasons stop bulk mail onl
 - The page wording is the tenant's `notify.unsubscribe.confirm`, `.done`, `.invalid` and
   `.unavailable` message templates (English defaults seeded; a tenant edits or adds a locale in
   setup). The body is sanitized and runs under a sandboxing CSP: no script ever runs.
+- The mail of a scheduled report carries a link of its own (kn-dev spec p11/06 R19): it stops that
+  one report for that one person, through core, and adds no suppression. Its pages are
+  `notify.stop.confirm` and `.done`. While core does not answer, the page is `503` and nothing
+  stops: the person can try again. A `COMPLAINT` stops reports to the address; an `UNSUBSCRIBE`
+  stops them only for an address of nobody in the workspace.
 - The edge applies the `notify-page` profile of `edge.response-headers`. A platform value stored
   before kn-edge's package 1.5.0 lacks it, and the route falls back to `api` (still safe). Add the
   profile to the stored value: copy it from the setting's default.

@@ -18,7 +18,7 @@ use super::vault::VaultStatusLine;
 pub const SCOPE: &str = "documents";
 
 /// Every sealed column: its table and its name, which are the slot's table and part.
-pub const COLUMNS: [(&str, &str); 9] = [
+pub const COLUMNS: [(&str, &str); 10] = [
     ("form_document", "answers"),
     ("form_review", "content"),
     ("form_review", "pdf"),
@@ -28,6 +28,7 @@ pub const COLUMNS: [(&str, &str); 9] = [
     ("report_draft", "content"),
     ("report_summary", "content"),
     ("report_file", "content"),
+    ("report_delivery_part", "content"),
 ];
 
 /// The binding's label.

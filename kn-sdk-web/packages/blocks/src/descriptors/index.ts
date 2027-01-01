@@ -60,6 +60,11 @@ import { relatedRecordDescriptor } from './related-record.ts';
 import { reportAskDescriptor } from './report-ask.ts';
 import { reportBuilderDescriptor } from './report-builder.ts';
 import { reportPageDescriptor } from './report-page.ts';
+import {
+  reportScheduleDescriptor,
+  reportScheduleListDescriptor,
+  reportScheduleRunsDescriptor,
+} from './report-schedule.ts';
 import { routeLinkDescriptor } from './route-link.ts';
 import { scanInputDescriptor } from './scan-input.ts';
 import { searchBoxDescriptor } from './search-box.ts';
@@ -139,6 +144,9 @@ export {
   reportAskDescriptor,
   reportBuilderDescriptor,
   reportPageDescriptor,
+  reportScheduleDescriptor,
+  reportScheduleListDescriptor,
+  reportScheduleRunsDescriptor,
   routeLinkDescriptor,
   scanInputDescriptor,
   searchBoxDescriptor,
@@ -244,6 +252,9 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   reportAskDescriptor,
   reportBuilderDescriptor,
   reportPageDescriptor,
+  reportScheduleDescriptor,
+  reportScheduleListDescriptor,
+  reportScheduleRunsDescriptor,
   // Kn-dev spec p8/28.
   drawerDescriptor,
   // Kn-dev spec p8/29.

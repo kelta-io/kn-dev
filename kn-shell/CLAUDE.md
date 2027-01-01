@@ -80,6 +80,10 @@ image sets none of them; it sends only `Kn-Script-Hashes`, which the edge reads 
 - A report's page (kn-dev spec p11/02): `pages/ReportPage.tsx` (route component `kn.report-page`, a lazy chunk) opens the core's `reportPage` target with the path's `id` and the address's query; the route `core.app.report-draft` (`/app/report-drafts/:id`, kn-dev spec p11/03 R41) is the same component with the prop `draft`. The core's `routeQuery` with history `parameters` replaces every `p.` parameter of the address and keeps the rest (`router/address.ts`), as a new entry, so Back returns to the values before. Tests `router/address.test.ts`, `pages/ReportPage.test.tsx`. The shell names the core's capability `save-files`, so the page has a Download menu (kn-dev spec p11/05 R27); `?file=<id>`, from a mail's link, offers that file.
 - The report builder (kn-dev spec p11/04): `/app/reports/new` and `/app/reports/:id/edit` are seeded views over `kn.report-builder` (`@kn/blocks`, a lazy chunk; B5 keeps it out of the end-user walk). The shell names the core's capability `report-builder`, asks before an address change or a closed tab drops unsaved work (`src/router/editing.tsx`, `shellEditing`), and sign-out clears the drafts kept in `sessionStorage` (`auth/keys.ts`, `auth/logout.ts`). The stage both builders use is `@kn/blocks/design`; `mfe/setup/src/blocks/builder/` holds only the view builder's side of it.
 
+- A report on a schedule (kn-dev spec p11/06): `/app/reports/:id/schedule`, `/app/reports/schedules/:id`, its `/edit` and, for
+  Manage Reports, `/app/reports/schedules` are seeded views over three lazy blocks of `@kn/blocks`; the library has a tab
+  Scheduled. The shell names the core's capability `report-schedules`. The page a mail's Stop link opens is kn-notify's own.
+
 - Nothing hardcoded (rule 1): pages come from `/api/ui-routes` and menus from the manifest's `ui-menus` rows; pages
   link by route name, never by path (`route-literal-dirs` in CI refuses a `/…` literal passed to
   `navigate()`, `to=` or `href=` in page code).

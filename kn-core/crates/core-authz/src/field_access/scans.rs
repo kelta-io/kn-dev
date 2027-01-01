@@ -688,7 +688,8 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-calendars/src/hooks.rs",
             "core-calendars/src/pg.rs",
             "core-calendars/src/rescan.rs",
-            "core-jobs/src/calendar_rescan.rs",
+            // Its slots, and kn-dev spec p11/06 R5's: the one clock of two tables, times alone.
+            "core-jobs/src/clock.rs",
             // Kn-dev spec p10/11 R40: after a publish, one read of the set's field and collection
             // names and whether it revalidates onPublish: config rows, never record data.
             "kn-core/src/defined_fields/revalidate.rs",
@@ -794,6 +795,23 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/reports/files.rs",
             "kn-core/src/reports/filing.rs",
             "kn-core/src/reports/mailing.rs",
+            // Kn-dev spec p11/06: a person's own schedules, runs and messages (always with the owner's or
+            // the recipient's id; a message sealed), the names of whom they go to and of the node one
+            // works at. A record's figures are read through the report engine.
+            "kn-core/src/reports/schedules.rs",
+            "kn-core/src/reports/schedules/admin.rs",
+            "kn-core/src/reports/schedules/api.rs",
+            "kn-core/src/reports/schedules/clock.rs",
+            "kn-core/src/reports/schedules/files.rs",
+            "kn-core/src/reports/schedules/opening.rs",
+            "kn-core/src/reports/schedules/reading.rs",
+            "kn-core/src/reports/schedules/recipients.rs",
+            "kn-core/src/reports/schedules/runs.rs",
+            "kn-core/src/reports/schedules/sending.rs",
+            "kn-core/src/reports/schedules/settling.rs",
+            "kn-core/src/reports/schedules/store.rs",
+            "kn-core/src/reports/schedules/subscriptions.rs",
+            "kn-core/src/reports/schedules/turns.rs",
             // Kn-dev spec p11/04 R6 to R8: what a report said before, to its owner alone or, a
             // workspace report's, to a publisher at the root; it holds no record's figure.
             "kn-core/src/reports/versions.rs",

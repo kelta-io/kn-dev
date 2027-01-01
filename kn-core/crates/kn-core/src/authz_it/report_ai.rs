@@ -105,7 +105,8 @@ impl World {
         // The grants and the settings take a moment to arrive.
         for n in 0..=200 {
             let (status, body) = w.call(Method::GET, "report-options", None).await;
-            if status == StatusCode::OK && body["data"]["attributes"] == json!({"ask": true, "summaries": true}) {
+            let options = &body["data"]["attributes"];
+            if status == StatusCode::OK && options["ask"] == true && options["summaries"] == true {
                 break;
             }
             assert!(n < 200, "never converged: {body}");

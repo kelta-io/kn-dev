@@ -2923,8 +2923,9 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
     // p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; p9/11 R25: VIEW_NODE_USAGE;
     // p9/12: OFFBOARD_ORG_NODES; p8/25 R12: MANAGE_RECORD_ENTRIES; p8/26: RUN_BULK_ACTIONS, EXPORT_RECORDS;
     // p6/17 R8: START_FORM_DOCUMENTS; p11/01 R45: CREATE_REPORTS;
-    // p11/02 R21: SHARE_REPORTS, PUBLISH_REPORTS, MANAGE_REPORTS; p11/05 R17: EXPORT_REPORTS.
-    assert_eq!(entries.len(), 58);
+    // p11/02 R21: SHARE_REPORTS, PUBLISH_REPORTS, MANAGE_REPORTS; p11/05 R17: EXPORT_REPORTS;
+    // p11/06 R21: SEND_REPORT_COPIES, which no seeded profile holds.
+    assert_eq!(entries.len(), 59);
     let platform_only: Vec<&str> = entries
         .iter()
         .filter(|e| e["attributes"]["platformOnly"] == json!(true))
@@ -3176,8 +3177,8 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
     let system = body["data"]["attributes"]["systemPermissions"].as_object().unwrap();
     assert_eq!(
         system.len(),
-        58,
-        "55 grantable entries (p11/05 R17: EXPORT_REPORTS; spec p10/14 R38: IMPERSONATE_USERS, IMPERSONATE_USERS_WRITE; the p10 permissions besides; kn-dev spec p5/12 C15: MANAGE_EMAIL_RELAY; p6/03: MANAGE_SANDBOXES; p6/10: MANAGE_EGRESS; p6/09: BULK_RECORD_JOBS; p6/12: GENERATE_DOCUMENTS, DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH; p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; p9/11 R25: VIEW_NODE_USAGE; p9/12: OFFBOARD_ORG_NODES; p8/25 R12: MANAGE_RECORD_ENTRIES; p6/17 R8: START_FORM_DOCUMENTS; p11/01 R45: CREATE_REPORTS; p11/02 R21: SHARE_REPORTS, PUBLISH_REPORTS, MANAGE_REPORTS) and MANAGE_TENANTS: {system:?}"
+        59,
+        "56 grantable entries (p11/06 R21: SEND_REPORT_COPIES; p11/05 R17: EXPORT_REPORTS; spec p10/14 R38: IMPERSONATE_USERS, IMPERSONATE_USERS_WRITE; the p10 permissions besides; kn-dev spec p5/12 C15: MANAGE_EMAIL_RELAY; p6/03: MANAGE_SANDBOXES; p6/10: MANAGE_EGRESS; p6/09: BULK_RECORD_JOBS; p6/12: GENERATE_DOCUMENTS, DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH; p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; p9/11 R25: VIEW_NODE_USAGE; p9/12: OFFBOARD_ORG_NODES; p8/25 R12: MANAGE_RECORD_ENTRIES; p6/17 R8: START_FORM_DOCUMENTS; p11/01 R45: CREATE_REPORTS; p11/02 R21: SHARE_REPORTS, PUBLISH_REPORTS, MANAGE_REPORTS) and MANAGE_TENANTS: {system:?}"
     );
     assert_eq!(system["VIEW_ALL_DATA"], json!(true));
     assert_eq!(system["MANAGE_USERS"], json!(false));

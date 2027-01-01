@@ -64,6 +64,7 @@ fn row<'a>(
         sent_by: None,
         record: None,
         org_node: None,
+        unlisted: false,
     }
 }
 
@@ -317,7 +318,14 @@ async fn a_key_replays_its_first_answer(pool: PgPoolOptions, connect: PgConnectO
             .is_none()
     );
     let id = Uuid::now_v7();
-    store::record(&mut t, id, "flow", Some("k1")).await.unwrap();
+    let sent = store::Sent {
+        id,
+        source: "flow",
+        module: None,
+        key: Some("k1"),
+        purpose: None,
+    };
+    store::record(&mut t, &sent).await.unwrap();
     store::finish(&mut t, id, &json!({"id": id})).await.unwrap();
     assert_eq!(
         store::replay(&mut t, "flow", "k1", 24).await.unwrap(),
@@ -331,13 +339,13 @@ async fn a_key_replays_its_first_answer(pool: PgPoolOptions, connect: PgConnectO
     );
     // R51: the rolling hour's count of the source.
     assert!(
-        store::rate_delay(&mut t, "flow", 1)
+        store::rate_delay(&mut t, store::Counted::Source("flow"), 1)
             .await
             .unwrap()
             .is_some()
     );
     assert!(
-        store::rate_delay(&mut t, "flow", 5)
+        store::rate_delay(&mut t, store::Counted::Source("flow"), 5)
             .await
             .unwrap()
             .is_none()
@@ -631,6 +639,12 @@ fn a_flows_wire_ids_name_the_recipient_and_the_record() {
     let wire = kn_wire_id::encode(kn_wire_id::Prefix::parse("usr").unwrap(), id);
     let parameters = json!({"templateKey": "record.task_assigned", "recipient": wire,
         "record": {"type": "orders", "id": wire}, "variables": {"title": "t"}});
-    let input = crate::notifications::ops::input_of(&parameters, 16_384, None).unwrap();
+    let input = crate::notifications::ops::input_of(
+        &parameters,
+        16_384,
+        None,
+        crate::notifications::CoreOnly::default(),
+    )
+    .unwrap();
     assert_eq!(input.record, Some(("orders".to_owned(), id)));
 }

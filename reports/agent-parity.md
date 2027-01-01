@@ -10,14 +10,14 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-446 operations, 126 system collections.
+460 operations, 126 system collections.
 
 | Agent path | Operations |
 |---|---|
+| never (refused) | 116 |
 | tool read | 112 |
-| never (refused) | 105 |
 | never (platform) | 60 |
-| tool plan | 37 |
+| tool plan | 40 |
 | never (caller-credential) | 32 |
 | tool write | 23 |
 | config read | 18 |
@@ -525,7 +525,10 @@ tool serves it.
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
 | GET | `/api/admin/report-registrations` | listReportRegistrations | never (refused) |  | Kn-dev spec p11/02 R44: MANAGE_REPORTS is not delegation-grantable. |
+| GET | `/api/admin/report-schedule-registrations` | listReportScheduleRegistrations | never (refused) |  | Kn-dev spec p11/06 R24: MANAGE_REPORTS is not delegation-grantable. |
+| PATCH | `/api/admin/report-schedule-registrations/{id}` | stopReportSchedule | never (refused) |  | Kn-dev spec p11/06 R24: MANAGE_REPORTS is not delegation-grantable. |
 | POST | `/api/report-checks` | checkReport | tool read |  | Checks a report definition; stores nothing and reads no records. No tool of its own: a preview answers the same problems. |
+| GET | `/api/report-deliveries` | listReportDeliveries | never (refused) |  | Kn-dev spec p11/06 R1, R13: a schedule says whom its owner sends what, so only the owner themself reads it. |
 | POST | `/api/report-drafts` | createReportDraft | never (refused) |  | Kn-dev spec p11/03 R19: an assistant has a model of its own; it calls preview_report. |
 | GET | `/api/report-drafts/{id}` | getReportDraft | never (refused) |  | Kn-dev spec p11/03 R19: a draft is for the person who asked. |
 | PATCH | `/api/report-drafts/{id}` | cancelReportDraft | never (refused) |  | Kn-dev spec p11/03 R19: a draft is for the person who asked. |
@@ -544,10 +547,21 @@ tool serves it.
 | GET | `/api/report-runs/{id}` | getReportRun | never (platform) |  | The generic read of report-runs: get_record reads it. |
 | PATCH | `/api/report-runs/{id}` | cancelReportRun | never (platform) |  | Kn-dev spec p11/02 R44: an agent runs reports live, so it has no run to stop. |
 | GET | `/api/report-runs/{id}/result` | getReportRunResult | never (platform) |  | Kn-dev spec p11/02 R44: an agent runs reports live, and a live run answers its result. |
+| POST | `/api/report-schedule-previews` | previewReportSchedule | never (refused) |  | Kn-dev spec p11/06 R27: it fills the schedule form; an assistant drafts a schedule as a plan. |
+| GET | `/api/report-schedule-runs` | listReportScheduleRuns | never (refused) |  | Kn-dev spec p11/06 R1, R13: a schedule says whom its owner sends what, so only the owner themself reads it. |
+| POST | `/api/report-schedule-runs` | runReportSchedule | never (refused) |  | Kn-dev spec p11/06 R28, R31: it sends mail at once, so only the person themself asks for it. |
+| GET | `/api/report-schedule-runs/{id}` | getReportScheduleRun | never (refused) |  | Kn-dev spec p11/06 R1, R13: a schedule says whom its owner sends what, so only the owner themself reads it. |
+| GET | `/api/report-schedules` | listReportSchedules | never (refused) |  | Kn-dev spec p11/06 R1, R13: a schedule says whom its owner sends what, so only the owner themself reads it. |
+| POST | `/api/report-schedules` | createReportSchedule | tool plan | reports | Drafts sending you or others a report on a schedule; you approve it in Kelta. |
+| GET | `/api/report-schedules/{id}` | getReportSchedule | never (refused) |  | Kn-dev spec p11/06 R1, R13: a schedule says whom its owner sends what, so only the owner themself reads it. |
+| PATCH | `/api/report-schedules/{id}` | changeReportSchedule | tool plan |  | Drafts a change of one of your report schedules; you approve it in Kelta. In no toolset, so no tool of its own. |
+| DELETE | `/api/report-schedules/{id}` | deleteReportSchedule | tool plan |  | Drafts the removal of one of your report schedules; you approve it in Kelta. In no toolset, so no tool of its own. |
 | GET | `/api/report-shares` | listReportShares | never (platform) |  | The generic list of report-shares: list_records reads it. |
 | POST | `/api/report-shares` | shareReport | tool plan | reports | Drafts sharing one of your reports; you approve it in Kelta. |
 | GET | `/api/report-sources` | listReportSources | never (refused) |  | Kn-dev spec p11/04 R2: what a person picks a new report's subject from; an assistant has list_collections and list_metric_definitions. |
 | GET | `/api/report-sources/{collection}` | getReportSource | tool read |  | One collection as a report may use it: fields, choices, metrics. No tool of its own: describe_report_format answers it. |
+| GET | `/api/report-subscriptions` | listReportSubscriptions | never (refused) |  | Kn-dev spec p11/06 R30: it is the person's own list of what reaches them, and a page of Kelta shows it. |
+| PATCH | `/api/report-subscriptions/{id}` | changeReportSubscription | never (refused) |  | Kn-dev spec p11/06 R19: only the person themself stops a report that comes to them, or lets it come again. |
 | GET | `/api/report-summaries/{id}` | getReportSummary | never (refused) |  | Kn-dev spec p11/03 R30: a summary is for the page; an assistant has the figures. |
 | POST | `/api/report-transfers` | transferReport | tool plan |  | Kn-dev spec p11/02 R44: no toolset, so no tool: a report is given away in Kelta. |
 | GET | `/api/report-versions` | listReportVersions | never (refused) |  | Kn-dev spec p11/04 R7: an earlier version may name what its owner took out, so only the owner themself reads one. |

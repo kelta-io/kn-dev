@@ -840,7 +840,7 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
             )
         })
         .collect();
-    let groups: [(&str, &[&str]); 16] = [
+    let groups: [(&str, &[&str]); 17] = [
         (
             "one person's own, sealed for them and reached by their id alone: a question about data, and the \
              summary of a run (kn-dev spec p11/03 R27, R37)",
@@ -850,6 +850,21 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
             "a report as a file, sealed for the one person it was made for and reached by its id alone \
              (kn-dev spec p11/05 R15)",
             &["report_file"],
+        ),
+        (
+            "a person's schedules of reports, whom they name, their runs and messages, and who stopped one: \
+             reached by their owner's or their recipient's id alone; a message's figures are sealed and read \
+             through the report engine as the one who gets them (kn-dev spec p11/06 R1, R9)",
+            &[
+                "report_condition_state",
+                "report_delivery",
+                "report_delivery_part",
+                "report_delivery_stop",
+                "report_schedule",
+                "report_schedule_gone",
+                "report_schedule_recipient",
+                "report_schedule_run",
+            ],
         ),
         (
             "a report run's sealed result: one person's, reached only through their run (kn-dev spec \

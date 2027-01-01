@@ -1,0 +1,19 @@
+id: core.reports.schedules
+name: "A report arrives by itself, on a schedule, each reader with their own figures"
+area: core
+decision: change
+decisionSource: reviewed
+why: "The reference had a scheduled export without recipients. Here a person schedules a report for themselves or for others, each reads their own records, and everyone can stop it (Craig, 2026-12-30; specs/p11/06-delivery.md)"
+target: { repo: kn-core, phase: 11 }
+status: complete
+owns: []
+docs:
+  - "kn-dev:kn-core/docs/runbooks/reports.md"
+  - "kn-dev:kn-core/docs/authorization.md"
+tests:
+  - "kn-dev:acceptance/api/tests/reports/schedules.spec.ts"
+  - "kn-dev:acceptance/automation/tests/report-delivery.spec.ts"
+  - "kn-dev:acceptance/ui-runtime/tests/report-schedule.spec.ts"
+  - "kn-dev:acceptance/platform-modules/tests/mcp-operations.spec.ts › P11.06 kn-mcp drafts a schedule"
+notes: |
+  built: slice p11/06 (security slice): `report-schedules`, `report-schedule-runs`, `report-deliveries` and `report-subscriptions`, the second table on `core-jobs`' clock, the jobs `core.report.deliver` and `core.report.settle`, kn-notify's port version 6 with `stop`, `unlisted` and a budget of its own, the pages Schedule and deliver and Runs and deliveries, the tab Scheduled, and the tool `draft_create_report_schedule`.

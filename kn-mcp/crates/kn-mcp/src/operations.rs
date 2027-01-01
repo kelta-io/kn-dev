@@ -28,7 +28,7 @@
 //! and `structuredContent` `{mediaType, bytes}`; its bytes are bounded at
 //! `floor(max-result-bytes × 3 / 4)` (p8/05 C5).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 
@@ -1238,6 +1238,22 @@ pub fn collection_in_security_area(name: &str) -> bool {
         .any(|area| area.collections.iter().any(|c| c == name))
 }
 
+/// The toolsets whose tools are listed smaller than the install's `max-listed-tool-bytes`: their
+/// `maxToolBytes` (kn-dev spec p11/01 R47a).
+static TOOL_BYTES: LazyLock<BTreeMap<String, usize>> = LazyLock::new(|| {
+    serde_json::from_str::<Value>(TOOLSETS)
+        .ok()
+        .as_ref()
+        .and_then(|doc| doc["toolsets"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|set| {
+            let most = usize::try_from(set["maxToolBytes"].as_u64()?).ok()?;
+            Some((set["name"].as_str()?.to_owned(), most))
+        })
+        .collect()
+});
+
 /// The toolset names of kn-protocol's `toolsets.json`, in order (C7).
 pub static TOOLSET_NAMES: LazyLock<Vec<String>> = LazyLock::new(|| {
     serde_json::from_str::<Value>(TOOLSETS)
@@ -1631,7 +1647,8 @@ fn definition(listed: &Listed) -> Definition {
             "annotations": op.annotations(),
         })
     };
-    Definition::fixed(head, listed.checked.clone())
+    let most = op.toolset.as_ref().and_then(|set| TOOL_BYTES.get(set));
+    Definition::fixed(head, listed.checked.clone()).within(most.copied())
 }
 
 /// The request of `op` with `arguments` (checked against its schema already, C5).

@@ -1,7 +1,6 @@
 //! `core.reports.retention` (kn-dev spec p11/02 R7, R28, R32): deletes runs older than
 //! `reports.runs.retention-days`, and each kept result, draft, summary and file (p11/05 R15) once its
-//! time is over. A waiting or running
-//! run stays.
+//! time is over; the runs of schedules with them (p11/06 R12). A waiting or running run stays.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,6 +37,13 @@ const SUMMARIES: &str = "DELETE FROM report_summary WHERE tenant_id = $1 AND id 
 const FILES: &str = "DELETE FROM report_file WHERE tenant_id = $1 AND id IN \
      (SELECT id FROM report_file WHERE tenant_id = $1 AND expires_at <= $2::text::timestamptz LIMIT $3)";
 
+/// What a message held (p11/06 R9), and a schedule's runs with their deliveries.
+const PARTS: &str = "DELETE FROM report_delivery_part WHERE tenant_id = $1 AND id IN \
+     (SELECT id FROM report_delivery_part WHERE tenant_id = $1 AND expires_at <= $2::text::timestamptz LIMIT $3)";
+const DELIVERED: &str = "DELETE FROM report_schedule_run WHERE tenant_id = $1 AND id IN \
+     (SELECT id FROM report_schedule_run WHERE tenant_id = $1 AND created_at < $2::text::timestamptz \
+         AND NOT going LIMIT $3)";
+
 /// The type's handler.
 pub(crate) struct ReportsRetention {
     db: Db,
@@ -61,7 +67,9 @@ impl ReportsRetention {
             (DRAFTS, now),
             (SUMMARIES, now),
             (FILES, now),
+            (PARTS, now),
             (OLD, cutoff),
+            (DELIVERED, cutoff),
         ] {
             let mut more = true;
             for _ in 0..ROUNDS {

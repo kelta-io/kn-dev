@@ -371,6 +371,20 @@ impl Api {
         values: &Values,
         refuse_secrets: bool,
     ) -> Result<Prepared, ApiError> {
+        self.render_stoppable(send, tenant, values, refuse_secrets, None)
+            .await
+    }
+    /// [`Api::render`] of a mail its recipient can stop (kn-dev spec p11/06 R19): `stop` stands in
+    /// the parts for the link each attempt mints, as the template's variable [`STOP_URL`], over
+    /// whatever the caller said that is.
+    pub(crate) async fn render_stoppable(
+        &self,
+        send: &admission::Send,
+        tenant: &core_client::Tenant,
+        values: &Values,
+        refuse_secrets: bool,
+        stop: Option<&str>,
+    ) -> Result<Prepared, ApiError> {
         let candidates = locale::candidates(
             send.locale.as_deref(),
             &values.user_locale(),
@@ -428,6 +442,11 @@ impl Api {
             send.variables.expose(),
             values.regex_limit(),
         )?;
+        let mut variables = send.variables.expose().clone();
+        if let (Some(stop), Some(object)) = (stop, variables.as_object_mut()) {
+            object.insert(STOP_URL.to_owned(), stop.into());
+        }
+        let variables = Secret::new(variables);
         let rendered = template::render(
             template::Sources {
                 subject: &variant.subject,
@@ -444,7 +463,7 @@ impl Api {
                 )
                 .named(brand.name.as_deref()),
                 recipient: &send.recipient,
-                variables: send.variables.expose(),
+                variables: variables.expose(),
             },
             kn_template::Limits {
                 fuel: values.fuel(),
@@ -501,15 +520,29 @@ impl Api {
         bulk: bool,
         values: &Values,
     ) -> Result<Option<core_client::Reason>, ApiError> {
+        self.suppression_that(tenant, recipient, values, |reason| reason.stops(bulk))
+            .await
+    }
+    /// [`Api::suppression`], for mail with a rule of its own about which reason `stops` it.
+    pub(crate) async fn suppression_that(
+        &self,
+        tenant: Uuid,
+        recipient: &Secret<String>,
+        values: &Values,
+        stops: impl FnOnce(core_client::Reason) -> bool,
+    ) -> Result<Option<core_client::Reason>, ApiError> {
         let address = recipient.expose().to_ascii_lowercase();
         let reason = self
             .core
             .suppression(tenant, &address, values.core_timeout())
             .await
             .map_err(|_| unavailable())?;
-        Ok(reason.filter(|reason| reason.stops(bulk)))
+        Ok(reason.filter(|reason| stops(*reason)))
     }
 }
+/// The template variable that holds the link that stops what the mail is part of.
+pub const STOP_URL: &str = "stopUrl";
+
 /// A rendered send (`Api::render`).
 pub(crate) struct Prepared {
     /// The variant's locale.

@@ -63,6 +63,11 @@ import { FavoritesNode, RecentItemsNode } from '../record-links/RecordLinks.tsx'
 import { RecordPagerNode } from '../record-pager/RecordPager.tsx';
 import { RelatedRecordNode } from '../related-record/RelatedRecord.tsx';
 import { ReportBuilderBlock } from '../report-builder/ReportBuilderBlock.tsx';
+import {
+  ReportScheduleBlock,
+  ReportScheduleListBlock,
+  ReportScheduleRunsBlock,
+} from '../report-schedule/ReportScheduleBlocks.tsx';
 import { ScanInputNode } from '../scan/ScanInput.tsx';
 import { SliderInputNode } from '../slider/SliderInput.tsx';
 import { SplitViewNode } from '../split-view/SplitView.tsx';
@@ -325,6 +330,9 @@ const IMPLEMENTATIONS: Readonly<
     ),
   },
   'kn.report-builder': { Component: ReportBuilderBlock },
+  'kn.report-schedule': { Component: ReportScheduleBlock },
+  'kn.report-schedule-list': { Component: ReportScheduleListBlock },
+  'kn.report-schedule-runs': { Component: ReportScheduleRunsBlock },
   'kn.report-page': {
     Component: (node) => (
       <Suspense fallback={<Skeleton className="h-32 w-full" data-testid={`${node.testId}-report-loading`} />}>

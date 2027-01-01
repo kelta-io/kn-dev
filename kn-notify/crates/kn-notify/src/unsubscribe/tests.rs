@@ -289,3 +289,69 @@ async fn no_address_or_token_in_logs(pool: PgPoolOptions, connect: PgConnectOpti
         assert!(!text.contains(secret), "{secret} was logged");
     }
 }
+
+/// Kn-dev spec p11/06 R19: the link of a report's mail stops one schedule for one recipient. Opening it
+/// changes nothing; the button and the mail program's one click ask core; the address is never
+/// suppressed, and when core does not answer the page says so and nothing else is done.
+#[sqlx::test(migrations = false)]
+async fn a_stop_names_one_schedule(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = Stack::new(pool, connect).await;
+    let (tenant, schedule, person) = (stack.core.a, Uuid::now_v7(), Uuid::now_v7());
+    let path = |user: Option<Uuid>| {
+        let token = token::seal_stop(&stack.api.keys, tenant, schedule, user, ADDRESS).unwrap();
+        format!("/alpha/notify/unsubscribe?t={token}")
+    };
+    let call = async |method: Method, path: &str, tenant: Uuid| {
+        let response = stack.public(method, path, tenant);
+        body(
+            response
+                .body("List-Unsubscribe=One-Click")
+                .send()
+                .await
+                .unwrap(),
+        )
+        .await
+    };
+    for method in [Method::GET, Method::HEAD] {
+        let (status, headers, text) = call(method.clone(), &path(Some(person)), tenant).await;
+        assert_eq!(status, 200);
+        assert_eq!(headers["cache-control"], "no-store");
+        if method == Method::GET {
+            assert!(text.contains("Only this report stops."), "{text}");
+            assert!(text.contains("<form method=\"post\">"), "{text}");
+        }
+    }
+    assert!(stack.core.stops.lock().unwrap().is_empty());
+
+    stack.core.records_down.store(true, Ordering::SeqCst);
+    let (status, headers, text) = call(Method::POST, &path(Some(person)), tenant).await;
+    assert_eq!(
+        (status.as_u16(), &headers["retry-after"]),
+        (503, &"60".parse().unwrap())
+    );
+    assert!(!text.contains("has stopped"), "{text}");
+    stack.core.records_down.store(false, Ordering::SeqCst);
+    assert!(stack.core.stops.lock().unwrap().is_empty());
+
+    for user in [Some(person), None] {
+        let (status, _, text) = call(Method::POST, &path(user), tenant).await;
+        assert_eq!(status, 200);
+        assert!(text.contains("This report has stopped for you."), "{text}");
+        assert!(!text.contains("<form"), "{text}");
+    }
+    assert_eq!(
+        *stack.core.stops.lock().unwrap(),
+        [
+            json!({"tenantId": tenant, "scheduleId": schedule, "userId": person}),
+            json!({"tenantId": tenant, "scheduleId": schedule, "address": ADDRESS}),
+        ]
+    );
+    // A link of another workspace is no link here.
+    let other = path(None).replace("/alpha/", "/beta/");
+    let (status, ..) = call(Method::POST, &other, stack.core.b).await;
+    assert_eq!(status, 400);
+    assert_eq!(stack.core.stops.lock().unwrap().len(), 2);
+    assert!(stack.core.upserts.lock().unwrap().is_empty());
+    assert!(stack.core.suppressions.lock().unwrap().is_empty());
+    stack.stop().await;
+}

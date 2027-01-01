@@ -11,7 +11,7 @@ const FILES: &str = "report-files";
 const PREVIEWS: &str = "report-paper-previews";
 
 /// A count, and a list of the records it counts.
-fn totals_and_list() -> Value {
+pub(super) fn totals_and_list() -> Value {
     json!({"schemaVersion": 1, "datasets": [
         {"key": "jobs", "title": "Jobs", "collection": JOBS, "values": [{"key": "count", "fn": "count"}]},
         {"key": "each", "title": "Each job", "collection": JOBS, "kind": "records", "fields": [{"key": "title", "field": "title"}]},
@@ -28,7 +28,7 @@ fn list_only() -> Value {
 type Bytes = (StatusCode, reqwest::header::HeaderMap, Vec<u8>);
 
 impl World {
-    async fn grant(&self, profile: &str, permission: &str) {
+    pub(super) async fn grant(&self, profile: &str, permission: &str) {
         let t = &self.h.b;
         let profile = self.h.profile(t, profile).await;
         let grant = json!({"profileId": profile, "permissionName": permission});
@@ -37,7 +37,7 @@ impl World {
     }
 
     /// Waits until `user` holds `permission`, or does not.
-    async fn holds(&self, user: Uuid, permission: &str, held: bool) {
+    pub(super) async fn holds(&self, user: Uuid, permission: &str, held: bool) {
         let t = &self.h.b;
         for _ in 0..200 {
             let (_, body) = self.h.get(&format!("/{}/api/me/permissions", t.slug), t, user).await;
@@ -50,7 +50,7 @@ impl World {
     }
 
     /// Both permissions for the authors and the readers.
-    async fn exporters(&self, permissions: &[&str]) {
+    pub(super) async fn exporters(&self, permissions: &[&str]) {
         for permission in permissions {
             self.grant("Report authors", permission).await;
             self.grant("Report readers", permission).await;
@@ -61,7 +61,7 @@ impl World {
         }
     }
 
-    async fn setting(&self, key: &str, value: Value) {
+    pub(super) async fn setting(&self, key: &str, value: Value) {
         let t = &self.h.b;
         let body = json!({"data": {"type": "setting-values",
             "attributes": {"key": key, "scope": "tenant", "value": value}}});
@@ -71,7 +71,7 @@ impl World {
         tokio::time::sleep(Duration::from_millis(600)).await;
     }
 
-    async fn saved(&self, name: &str, definition: Value) -> String {
+    pub(super) async fn saved(&self, name: &str, definition: Value) -> String {
         let mut body = report(name);
         body["data"]["attributes"]["definition"] = definition;
         let (status, body) = self.call(self.owner, None, Method::POST, REPORTS, Some(body)).await;

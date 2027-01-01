@@ -323,12 +323,18 @@ pub(crate) mod fake {
         on().then(|| format!("%PDF-1.7 {items}").into_bytes())
     }
 
-    /// A report of one page.
-    pub(crate) fn report(pdf: Vec<u8>) -> core_wasm::render::ReportOutput {
+    /// A report of one page, as its picture too with `images`.
+    pub(crate) fn report(pdf: Vec<u8>, images: bool) -> core_wasm::render::ReportOutput {
+        let page = core_wasm::render::Page {
+            number: 1,
+            width: 612,
+            height: 792,
+            png: b"\x89PNG\r\n a page".to_vec(),
+        };
         core_wasm::render::ReportOutput {
             pdf: Some(pdf),
             page_count: 1,
-            pages: Vec::new(),
+            pages: if images { vec![page] } else { Vec::new() },
             warnings: Vec::new(),
         }
     }

@@ -8,6 +8,10 @@ import type { Report } from '../report-builder/types.ts';
 import compiled from '../view-runtime/compiled.json' with { type: 'json' };
 import { CoreRuntimeContext } from '../view-runtime/runtime.ts';
 import { resultOf } from './reportBuilder.ts';
+import { RESULT } from './reportSchedule.ts';
+
+/** What the saved report was run with, each time. */
+export const askedRuns: unknown[] = [];
 
 const answer = (status: number, body: unknown) => ({ status, headers: {}, body });
 
@@ -23,6 +27,14 @@ const host = {
       const { definition } = (body as { data: { attributes: { definition: Report } } }).data.attributes;
       return answer(200, {
         data: { type: 'report-previews', id: '0190a0c0-0000-7000-8000-0000000000f1', attributes: figures(definition) },
+      });
+    }
+    if (method === 'POST' && path === '/api/report-runs') {
+      // The page of a schedule's picture runs its saved report.
+      askedRuns.push((body as { data: { attributes: { parameters?: unknown } } }).data.attributes.parameters);
+      return answer(200, {
+        data: { type: 'report-runs', id: 'run_1', attributes: { status: 'completed', mode: 'live' } },
+        included: [{ type: 'report-results', id: 'run_1', attributes: RESULT }],
       });
     }
     return answer(404, { errors: [{ status: '404', code: 'NOT_FOUND', title: 'Not found' }] });

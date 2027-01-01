@@ -9,6 +9,7 @@ import { BASE, FakePlatform, fakeRuntime, jsonApi, ORIGIN, SLUG, token } from '.
 import { browserLogin, cli } from '../testing/seed.ts';
 import { MAX_FILE_BYTES } from './config/apply.ts';
 import { requestDigest } from './operationPlan.ts';
+import { cronWords } from './scheduleWords.ts';
 
 const PICKLIST = 'global-picklists';
 const REQUEST = { deletes: [{ type: PICKLIST, key: 'p' }] };
@@ -122,6 +123,7 @@ function planRow(input: { operation: string; parameters: Record<string, unknown>
     refreshSandbox: { method: 'POST', path: '/api/admin/sandboxes/{id}/refreshes' },
     applyConfigTree: { method: 'POST', path: '/api/admin/config/applies' },
     applyTenantModulePlan: { method: 'POST', path: '/api/tenant-module-applies' },
+    createReportSchedule: { method: 'POST', path: '/api/report-schedules' },
   };
   const contract = tool[input.operation] ?? { method: 'POST', path: '/api/nowhere' };
   return {
@@ -354,6 +356,65 @@ describe('kelta approve <plan-id> (kn-dev spec p8/06 R13)', () => {
     expect(shown).toContain('request:   POST /acme/user-invitations');
     expect(shown).toContain(`/data/attributes/userId: users ${INVITEE}  pat@example.com`);
     expect(shown).toContain("type the plan id's first 8 characters");
+  });
+
+  it('says in words what a drafted report schedule does (kn-dev spec p11/06 R31)', async () => {
+    const report = 'rpt_02yb4sKqZ7iC5QyHlF1h8X';
+    const draft = (attributes: Record<string, unknown>) => ({
+      operation: 'createReportSchedule',
+      parameters: {},
+      body: {
+        data: {
+          type: 'report-schedules',
+          attributes: { cron: '0 8 * * 1', timeZone: 'Europe/Berlin', ...attributes },
+          relationships: { report: { data: { type: 'reports', id: report } } },
+        },
+      },
+    });
+    const alone = await planWorld(planRow(draft({})));
+    alone.rt.typed = 'no';
+    expect(await cli(alone.rt, ['approve', PLAN_ID])).toBe(1);
+    expect(alone.rt.captured.err).toContain(
+      'every Monday at 08:00, in the time zone "Europe/Berlin".\n  To you alone.',
+    );
+    expect(alone.rt.captured.err).toContain('Everyone gets their own figures');
+    expect(alone.sent).toEqual([]);
+
+    const copy = await planWorld(
+      planRow(
+        draft({
+          data: 'copy',
+          confirmed: true,
+          recipients: [
+            { kind: 'user', id: INVITEE },
+            { kind: 'address', address: 'pat@example.com' },
+          ],
+          attach: [{ format: 'pdf' }],
+          condition: { dataset: 'sales', value: 'revenue', is: 'below', amount: '100' },
+        }),
+      ),
+    );
+    copy.rt.typed = 'no';
+    expect(await cli(copy.rt, ['approve', PLAN_ID])).toBe(1);
+    const shown = copy.rt.captured.err;
+    expect(shown).toContain(`    "pat@example.com" (${INVITEE})\n    the outside address "pat@example.com"`);
+    expect(shown).toContain('A COPY OF YOURS: it shows figures from YOUR records');
+    expect(shown).toContain('With files: PDF.');
+    expect(shown).toContain('Only when the total of "revenue" in "sales" is below "100".');
+  });
+
+  it('cron expressions in words, and as written when they are none of the usual ones', () => {
+    const cases: [string, string][] = [
+      ['5 * * * *', 'every hour, at 05 past'],
+      ['0 8 * * *', 'every day at 08:00'],
+      ['30 7 * * 1-5', 'every weekday (Monday to Friday) at 07:30'],
+      ['0 9 1 * *', 'on day 1 of every month at 09:00'],
+      ['0 9 1 1,4,7,10 *', 'on day 1 of January, April, July and October at 09:00'],
+      ['@weekly', 'every Sunday at 00:00'],
+      ['*/15 * * * *', 'at the times of the cron expression "*/15 * * * *"'],
+      ['0 9 1 * 1', 'at the times of the cron expression "0 9 1 * 1"'],
+    ];
+    for (const [cron, words] of cases) expect(cronWords(cron)).toBe(words);
   });
 
   it('--reject and --list', async () => {

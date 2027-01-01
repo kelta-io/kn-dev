@@ -12,6 +12,7 @@ mod builder;
 mod files;
 mod moves;
 mod runs;
+mod schedules;
 mod versions;
 
 const REPORTS: &str = "reports";

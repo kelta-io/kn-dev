@@ -94,6 +94,14 @@ struct WebSubscription {
     #[serde(deserialize_with = "secret")]
     auth: Secret<String>,
 }
+/// Whom a report schedule stops for (kn-dev spec p11/06 R19).
+pub enum StopFor<'a> {
+    /// A user of the tenant.
+    User(Uuid),
+    /// An address of nobody in the tenant.
+    Address(&'a Secret<String>),
+}
+
 /// Why core gave no file for a mail (kn-dev spec p11/05 R22).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileError {
@@ -1024,17 +1032,49 @@ impl Client {
         timeout: Duration,
         max: usize,
     ) -> Result<(String, Vec<u8>), FileError> {
-        let mut url = self
-            .url(&[
-                "internal",
-                "report-files",
-                &tenant.to_string(),
-                &id.to_string(),
-                "content",
-            ])
-            .map_err(|_| FileError::Unavailable)?;
-        url.query_pairs_mut()
-            .append_pair("recipient", &recipient.to_string());
+        let url = self.url(&[
+            "internal",
+            "report-files",
+            &tenant.to_string(),
+            &id.to_string(),
+            "content",
+        ]);
+        self.file(url, Some(recipient), timeout, max).await
+    }
+    /// The file `part` of the report delivery `id` of `tenant`, as [`Client::report_file`] reads one
+    /// (kn-dev spec p11/06 R20): for the user `recipient`, or `None` for the address the delivery
+    /// itself names, which core knows and this call does not repeat.
+    pub async fn report_delivery_file(
+        &self,
+        tenant: Uuid,
+        id: Uuid,
+        part: crate::attachments::Part,
+        recipient: Option<Uuid>,
+        timeout: Duration,
+        max: usize,
+    ) -> Result<(String, Vec<u8>), FileError> {
+        let url = self.url(&[
+            "internal",
+            "report-deliveries",
+            &tenant.to_string(),
+            &id.to_string(),
+            "files",
+            part.as_str(),
+        ]);
+        self.file(url, recipient, timeout, max).await
+    }
+    async fn file(
+        &self,
+        url: Result<Url, Error>,
+        recipient: Option<Uuid>,
+        timeout: Duration,
+        max: usize,
+    ) -> Result<(String, Vec<u8>), FileError> {
+        let mut url = url.map_err(|_| FileError::Unavailable)?;
+        if let Some(recipient) = recipient {
+            url.query_pairs_mut()
+                .append_pair("recipient", &recipient.to_string());
+        }
         let read = async {
             let response = self
                 .http
@@ -1446,6 +1486,41 @@ impl Client {
         });
         let answer: Option<Upserted> = self.post(url, &body, timeout, RECORDS_RESPONSE_MAX).await?;
         Ok(answer.map(|answer| answer.outcome))
+    }
+    /// Asks core to stop the schedule `schedule` for `recipient` alone (kn-dev spec p11/06 R19).
+    /// Anything but core's `204` is an error: nothing else is ever done instead.
+    pub async fn stop_report_schedule(
+        &self,
+        tenant: Uuid,
+        schedule: Uuid,
+        recipient: &StopFor<'_>,
+        timeout: Duration,
+    ) -> Result<(), Error> {
+        if timeout.is_zero() {
+            return Err(Error::Arguments);
+        }
+        let url = self.url(&["internal", "report-schedule-stops"])?;
+        let mut body = serde_json::json!({"tenantId": tenant, "scheduleId": schedule});
+        match recipient {
+            StopFor::User(user) => body["userId"] = user.to_string().into(),
+            StopFor::Address(address) => body["address"] = address.expose().as_str().into(),
+        }
+        let asked = self
+            .http
+            .post(url)
+            .bearer_auth(self.token.expose())
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(serde_json::to_vec(&body).map_err(|_| Error::Arguments)?)
+            .send();
+        let response = tokio::time::timeout(timeout, asked)
+            .await
+            .map_err(|_| Error::Timeout)?
+            .map_err(|_| Error::Transport)?;
+        if response.status() == reqwest::StatusCode::NO_CONTENT {
+            Ok(())
+        } else {
+            Err(Error::Status)
+        }
     }
 }
 

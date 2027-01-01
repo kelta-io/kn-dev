@@ -1,0 +1,18 @@
+id: core.reports.alerts
+name: "A report is sent only when a figure crosses a line"
+area: core
+decision: change
+decisionSource: reviewed
+why: "Kelta Next only. The line is judged on each reader's own figures, and nobody else learns on which side they are (Craig, 2026-12-30; specs/p11/06-delivery.md)"
+target: { repo: kn-core, phase: 11 }
+status: complete
+owns: []
+docs:
+  - "kn-dev:kn-core/docs/runbooks/reports.md"
+  - "kn-dev:kn-core/docs/authorization.md"
+tests:
+  - "kn-dev:acceptance/api/tests/reports/schedules.spec.ts"
+  - "kn-dev:acceptance/automation/tests/report-delivery.spec.ts"
+  - "kn-dev:acceptance/ui-runtime/tests/report-schedule.spec.ts"
+notes: |
+  built: slice p11/06 (security slice): a schedule's `condition` (`above`, `below`, `risesBy`, `fallsBy`, `notEmpty`; always or on a change), `core_reporting::condition`, its state per person.
