@@ -78,6 +78,7 @@ import {
   wizardDescriptor,
   wizardStepDescriptor,
 } from './pages.ts';
+import { reportingSetupDescriptor } from './reporting.ts';
 import { routeTargetDescriptor, setupTabsDescriptor } from './routes.ts';
 import { sandboxesDescriptor } from './sandboxes.ts';
 import { usersApiTokensDescriptor } from './users-api-tokens.ts';
@@ -180,4 +181,6 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   moduleResourcesDescriptor,
   deadLetterReplayDescriptor,
   deadLetterDiscardDescriptor,
+  // Spec p11/07: the Reporting page.
+  reportingSetupDescriptor,
 ];

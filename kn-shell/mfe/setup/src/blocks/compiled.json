@@ -1683,6 +1683,34 @@
       "pattern": "form"
     },
     "events": [],
+    "key": "kn.reporting-setup",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "profileRoute": {
+          "type": "string"
+        },
+        "reportsRoute": {
+          "type": "string"
+        },
+        "schedulesRoute": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "form"
+    },
+    "events": [],
     "key": "kn.route-target",
     "props": {
       "additionalProperties": false,

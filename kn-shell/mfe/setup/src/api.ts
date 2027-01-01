@@ -92,6 +92,8 @@ export const ORG_NODE_PROVISIONS = 'org-node-provisions';
 // Kn-dev spec p9/07 R20, R34: the invitation block's profile choices and its one command.
 export const ASSIGNABLE_PROFILES = 'assignable-profiles';
 export const ORG_NODE_INVITATIONS = 'org-node-invitations';
+// Kn-dev spec p11/07 R26: how long each report took, for the Reporting page.
+export const REPORT_USAGE_PATH: `/api/${string}` = '/api/admin/report-usage';
 // The config types whose attributes hold formulas, and the surface each one's are checked for
 // (`formula-check.v1`'s `usedBy`, kn-dev spec p8/40 R53). A type without one keeps plain text.
 export const FORMULA_SURFACES = {
