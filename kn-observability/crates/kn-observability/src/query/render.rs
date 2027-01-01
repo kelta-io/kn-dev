@@ -355,6 +355,9 @@ pub mod promql {
         Auth,
         /// `="429"`.
         RateLimited,
+        /// `!="101"`: every request but an upgraded connection (a WebSocket), whose span lasts as
+        /// long as the connection is open. Latency leaves those out (spec p5/18 C4).
+        NotUpgraded,
     }
 
     impl Status {
@@ -364,6 +367,7 @@ pub mod promql {
                 Self::Server => "=~\"5..\"",
                 Self::Auth => "=~\"401|403\"",
                 Self::RateLimited => "=\"429\"",
+                Self::NotUpgraded => "!=\"101\"",
             }
         }
     }

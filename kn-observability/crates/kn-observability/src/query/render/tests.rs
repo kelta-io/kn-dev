@@ -650,7 +650,11 @@ mod promql_tests {
 
     fn rendered(scope: &TenantScope, filters: Filters<'_>) -> Vec<String> {
         let calls = promql::selector(scope, "traces_spanmetrics_calls_total", filters).unwrap();
-        let bucket = promql::selector(scope, "traces_spanmetrics_latency_bucket", filters).unwrap();
+        let latency = Filters {
+            status: Some(Status::NotUpgraded),
+            ..filters
+        };
+        let bucket = promql::selector(scope, "traces_spanmetrics_latency_bucket", latency).unwrap();
         let mut out = vec![
             promql::sum(Function::Increase, &calls, 3600, &[Label::Status]),
             promql::sum(
@@ -795,6 +799,32 @@ mod promql_tests {
             );
         }
         assert!(promql::selector(&scope, "ns:metric_total", Filters::default()).is_ok());
+    }
+
+    #[test]
+    fn not_upgraded_is_every_status_but_101() {
+        let scope = scope();
+        let query = promql::selector(
+            &scope,
+            "m",
+            Filters {
+                route: Some("realtime.socket"),
+                status: Some(Status::NotUpgraded),
+                ..Filters::default()
+            },
+        )
+        .unwrap();
+        check(&query, &scope);
+        let Node::Selector(selector) = parse(&query) else {
+            panic!("{query}")
+        };
+        let status = selector
+            .matchers
+            .iter()
+            .find(|m| m.name == promql::STATUS)
+            .unwrap();
+        assert_eq!(status.op, Op::NotEqual, "{query}");
+        assert_eq!(status.value, "101", "{query}");
     }
 
     #[test]

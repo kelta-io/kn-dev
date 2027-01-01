@@ -515,7 +515,8 @@ impl Metrics {
     }
 
     /// The six queries of a summary or an endpoint table: the counts by status, the latency's
-    /// `_sum` and `_count`, and the three quantiles, each by the tenant and `labels` (C4).
+    /// `_sum` and `_count`, and the three quantiles, each by the tenant and `labels` (C4). The
+    /// latency queries leave out upgraded connections, which the counts keep.
     fn six(
         scope: &TenantScope,
         names: &Names,
@@ -530,12 +531,14 @@ impl Metrics {
         let grouped = !labels.is_empty();
         let mut by_status = labels.to_vec();
         by_status.push(Label::Status);
-        let selector = |metric: &str| promql::selector(scope, metric, filters(filter, None));
+        let latency = |metric: &str| {
+            promql::selector(scope, metric, filters(filter, Some(Status::NotUpgraded)))
+        };
         let mut queries = vec![
             Query {
                 promql: promql::sum(
                     Function::Increase,
-                    &selector(&names.calls)?,
+                    &promql::selector(scope, &names.calls, filters(filter, None))?,
                     window,
                     &by_status,
                 ),
@@ -546,7 +549,7 @@ impl Metrics {
                 },
             },
             Query {
-                promql: promql::sum(Function::Increase, &selector(&names.sum)?, window, labels),
+                promql: promql::sum(Function::Increase, &latency(&names.sum)?, window, labels),
                 shape,
                 required: Required {
                     method: grouped,
@@ -554,7 +557,7 @@ impl Metrics {
                 },
             },
             Query {
-                promql: promql::sum(Function::Increase, &selector(&names.count)?, window, labels),
+                promql: promql::sum(Function::Increase, &latency(&names.count)?, window, labels),
                 shape,
                 required: Required {
                     method: grouped,
@@ -562,7 +565,7 @@ impl Metrics {
                 },
             },
         ];
-        let bucket = selector(&names.bucket)?;
+        let bucket = latency(&names.bucket)?;
         for quantile in Quantile::ALL {
             queries.push(Query {
                 promql: promql::quantile(quantile, &bucket, window, labels),
@@ -713,12 +716,13 @@ impl Metrics {
             SeriesMetric::ServerErrors => Some(Status::Server),
             SeriesMetric::AuthFailures => Some(Status::Auth),
             SeriesMetric::RateLimited => Some(Status::RateLimited),
-            SeriesMetric::Requests | SeriesMetric::Latency => None,
+            SeriesMetric::Latency => Some(Status::NotUpgraded),
+            SeriesMetric::Requests => None,
         };
         let mut queries = Vec::new();
         let mut quantiles = Vec::new();
         if filter.metric == SeriesMetric::Latency {
-            let bucket = promql::selector(scope, &names.bucket, filters(&filter.base, None))?;
+            let bucket = promql::selector(scope, &names.bucket, filters(&filter.base, status))?;
             for quantile in &filter.quantiles {
                 quantiles.push(Some(*quantile));
                 queries.push(Query {

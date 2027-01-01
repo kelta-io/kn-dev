@@ -411,7 +411,7 @@ components:
     latencyMs:
       type: object
       required: [avg, p50, p95, p99]
-      description: 'Milliseconds, three decimals; `null` with no requests in the window (C7).'
+      description: 'Milliseconds, three decimals; `null` with no requests in the window (C7). Upgraded connections (status 101, a WebSocket) count as requests but have no latency (C4).'
       properties:
         avg: { type: [number, 'null'] }
         p50: { type: [number, 'null'] }
