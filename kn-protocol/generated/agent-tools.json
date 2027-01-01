@@ -23964,7 +23964,8 @@
                   "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/datum"
                 },
                 "label": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "In the caller's language. A date or a period (`bucket`) has none: a client writes its `value` by the column's unit."
                 },
                 "to": {
                   "type": [
@@ -24424,7 +24425,8 @@
               "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/datum"
             },
             "label": {
-              "type": "string"
+              "type": "string",
+              "description": "In the caller's language. A date or a period (`bucket`) has none: a client writes its `value` by the column's unit."
             },
             "to": {
               "type": [

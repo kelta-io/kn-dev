@@ -49,6 +49,43 @@ fn statement_count_is_bounded() {
     );
 }
 
+/// R35: how a date reads is its reader's, so its key has no label, cut into periods or not. A number
+/// range has its own.
+#[test]
+fn a_date_has_no_label() {
+    let world = sales(&json!({}));
+    let keys = |key: Value| {
+        let result = world.run(&one(&json!({"rows": [key]})), &json!({})).unwrap();
+        let rows = result["datasets"][0]["rows"].as_array().unwrap().clone();
+        let keys: Vec<Value> = rows.iter().filter_map(|row| row["keys"].get(0).cloned()).collect();
+        assert!(!keys.is_empty());
+        keys
+    };
+    for field in ["closedOn", "seenAt"] {
+        for unit in [
+            json!("week"),
+            json!("month"),
+            json!("quarter"),
+            json!("year"),
+            Value::Null,
+        ] {
+            let mut key = json!({"key": "d", "field": field});
+            if !unit.is_null() {
+                key["bucket"] = unit.clone();
+            }
+            for key in keys(key) {
+                // An empty group is words, not a date.
+                assert!(
+                    key["value"].is_null() || key.get("label").is_none(),
+                    "{field} {unit}: {key}"
+                );
+            }
+        }
+    }
+    let ranges = keys(json!({"key": "a", "field": "score", "bucket": {"edges": ["10", "50"]}}));
+    assert!(ranges.iter().any(|key| key["label"] == "10 – 50"), "{ranges:?}");
+}
+
 /// R38: past the setting nothing is served, not a part.
 #[test]
 fn too_many_groups_is_no_table() {

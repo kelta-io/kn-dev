@@ -822,12 +822,14 @@ impl<'a> DataWords<'a> {
             return (self.say)("blocks.report.key.empty", &[]);
         }
         if let Some(unit) = column.get("bucket").and_then(Value::as_str) {
-            return crate::models::chart_axes::bucket_label(
-                value,
-                unit,
-                self.time_zone,
-                self.locale,
-            );
+            let text = value.as_str().unwrap_or_default();
+            // The key is the period's start where the run cut it, which may be another zone than
+            // the page's: a day or longer is named by the date it is written with.
+            let start = match unit {
+                "minute" | "hour" => text,
+                _ => text.split_once('T').map_or(text, |(day, _)| day),
+            };
+            return crate::normalize::bucket_label(start, unit, self.time_zone, self.locale);
         }
         self.datum_text(column, value)
     }
