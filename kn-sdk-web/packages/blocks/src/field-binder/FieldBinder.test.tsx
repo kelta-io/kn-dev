@@ -8,6 +8,10 @@ import { sampleServer } from '../testing/harness.tsx';
 import { renderBlock } from '../testing/render.tsx';
 import type { FieldBinderProps } from './FieldBinder.tsx';
 import { FieldBinder } from './LazyFieldBinder.tsx';
+// The component loads these as lazy chunks: loaded here, a query's wait never spends its time on them.
+import './FieldBinder.tsx';
+import './FieldPicker.tsx';
+import './ValueEditor.tsx';
 
 function Host({ initial, ...props }: { readonly initial?: unknown } & Partial<FieldBinderProps>) {
   const [value, setValue] = useState<unknown>(initial);

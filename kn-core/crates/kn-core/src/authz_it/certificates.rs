@@ -27,7 +27,10 @@ pub(super) fn acme() -> Acme {
     }
 }
 
+/// The certificates job of a test's own, over `transport`. The process's scheduled one has no ACME
+/// configured and would mirror `NONE` onto the domains, so it is taken off the clock.
 pub(super) async fn certificates(h: &Harness, transport: Arc<dyn Transport>, acme: Option<Acme>) -> Certificates {
+    h.off_the_clock(&["domain-certificates"]).await;
     let tenants = TenantRegistry::new(h.db.clone());
     tenants.load().await.unwrap();
     let keys = crate::testing::test_field_keys_on(&h.db);

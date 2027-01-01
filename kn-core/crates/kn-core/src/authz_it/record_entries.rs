@@ -244,6 +244,7 @@ async fn an_assignee_completes_a_task_above_their_node(pool: PgPoolOptions, conn
 #[sqlx::test(migrations = false)]
 async fn erasures_and_the_sweep_remove_entries(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
+    h.off_the_clock(&["record-entries-sweep"]).await;
     let world = world(&h).await;
     let record = job(&h, h.b.uuid()).await;
     let other = job(&h, h.b.uuid()).await;

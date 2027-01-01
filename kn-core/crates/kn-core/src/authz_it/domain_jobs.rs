@@ -16,7 +16,7 @@ use crate::domains::Domains;
 use crate::domains::jobs::{DomainChecks, RELEASED_KIND};
 
 /// A harness whose platform resolvers are one [`FakeDns`], and the scheduled run of
-/// `core.domain-checks` switched off so only a case's own sweeps run.
+/// `core.domain-checks` taken off the clock so only a case's own sweeps run.
 pub(crate) struct World {
     pub(crate) h: Harness,
     pub(crate) dns: FakeDns,
@@ -33,11 +33,7 @@ impl World {
         let mut settings = vec![("domains.dns.resolvers", resolvers.as_str())];
         settings.extend_from_slice(more);
         let h = Harness::with_settings(pool, connect, &settings).await;
-        let mut admin = h.tdb.admin().await;
-        sqlx::query("UPDATE scheduled_job SET active = false WHERE job_type = 'core.domain-checks'")
-            .execute(&mut admin)
-            .await
-            .unwrap();
+        h.off_the_clock(&["domain-checks"]).await;
         Self { h, dns }
     }
 

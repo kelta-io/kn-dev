@@ -392,6 +392,7 @@ pub(crate) mod bodies {
     /// R26: retention deletes a settled call older than `llm.calls.keep-days` and keeps a fresh one.
     pub(crate) async fn retention_deletes_old_calls(pool: PgPoolOptions, connect: PgConnectOptions) {
         let f = fixture(pool, connect, &[]).await;
+        f.h.off_the_clock(&["llm-calls-retention"]).await;
         publish(&f, "p", json!({})).await;
         f.api.answer("/v1/chat/completions", answer(r#"{"a":"x"}"#, 1, 1));
         let flow = flow(&f, "ask", params()).await;

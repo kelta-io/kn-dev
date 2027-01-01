@@ -714,6 +714,7 @@ async fn retention_deletes_old_documents_and_attempts(pool: PgPoolOptions, conne
         ],
     )
     .await;
+    h.off_the_clock(&["documents-retention"]).await;
     let record = invoice(&h).await;
     let number = field_id(&h, "invoices", "number").await;
     let old = store(&h, &record, None, Some(number), None).await;

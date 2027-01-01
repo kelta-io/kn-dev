@@ -8,6 +8,9 @@ import { FakeBlocks, sampleServer } from '../testing/harness.tsx';
 import fixture from './conformance/kn.pivot.json' with { type: 'json' };
 import filed from './conformance/kn.report-page.download.json' with { type: 'json' };
 import summarized from './conformance/kn.report-page.summary.json' with { type: 'json' };
+// The component loads these as lazy chunks: loaded here, a query's wait never spends its time on them.
+import './Pivot.tsx';
+import './ReportPage.tsx';
 
 type Answer = { readonly input: { readonly result: { readonly body: Record<string, unknown> } } };
 const answer = (step: number, of: { readonly steps: readonly unknown[] } = fixture): Record<string, unknown> =>

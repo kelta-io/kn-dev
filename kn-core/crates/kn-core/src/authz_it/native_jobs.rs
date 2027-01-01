@@ -95,6 +95,8 @@ async fn a_native_job_is_called_at_its_address(pool: PgPoolOptions, connect: PgC
         native,
     )
     .await;
+    h.off_the_clock(&["email-log-retention"]).await;
+    seen.lock().unwrap().clear();
     let run = run_now(&h).await;
     let done = finished(&h, &run).await;
     assert_eq!(done["status"], json!("SUCCEEDED"), "{done}");
