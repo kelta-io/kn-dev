@@ -117,7 +117,7 @@ server's validator is the authority. What follows is new or finishes them.
 
 | What | Why |
 |---|---|
-| The 25 `JSON` fields with no schema: `ui-routes.permissions`; `oidc-providers.acrValues`; `scheduled-jobs.fanOut`; `analytics-schemas.{views, policy}`; `connectors.{operations, operationSettings, allowedCallers, retry, limits, record, inbound}`; `llm-models.{defaults, limits, pricing}`; `llm-prompts.{variables, outputSchema, parameters}`; `seal-rules.{operations, allowedFields}`; `snapshot-specs.{params, settings, config, records}`; `message-templates.channels` | Each needs a contract first (rule 9), and the server then checks writes by it. Q1. |
+| The 25 `JSON` fields with no schema: `ui-routes.permissions`; `oidc-providers.acrValues`; `scheduled-jobs.fanOut`; `analytics-schemas.{views, policy}`; `connectors.{operations, operationSettings, allowedCallers, retry, limits, record, inbound}`; `llm-models.{defaults, limits, pricing}`; `llm-prompts.{variables, outputSchema, parameters}`; `seal-rules.{operations, allowedFields}`; `snapshot-specs.{params, settings, config, records}`; `message-templates.channels` | Each needs a contract first (rule 9), and the server then checks writes by it. The next slice (Q1). |
 | Work days and days of the month in a calendar stay JSON text | Same reason. Their help text shows an example. |
 | Words for the values of an `enum` | The value is what the API, the config files and the help text use. p8/22 §4 left it out too. |
 | Hiding fields that do not fit the chosen kind (a password method's provider) | System collections have no `applicableWhen`, and it is a write rule as well as a display rule (p8/13). It belongs to the sign-in and integration screens. |
@@ -131,7 +131,8 @@ For Craig. Each with a recommendation.
 - **Q1. Should the 25 fields without a schema be in this slice?** *No: make them the next one.* They
   cover most of connectors, LLM models and prompts, seal rules, analytics and snapshots, so those
   forms improve only in part here. But each schema becomes a server rule, and connector settings are a
-  security path. Keeping them apart lets this repair ship sooner.
+  security path. Keeping them apart lets this repair ship sooner. **Decided (Craig, 2027-01-01): as
+  recommended.**
 - **Q2. Are the names and places of the four new entries right (R23)?** *As written.* "Record buttons"
   and "Shared picklists" are the words an admin would look for; the types stay `ui-record-actions`
   and `global-picklists`.
