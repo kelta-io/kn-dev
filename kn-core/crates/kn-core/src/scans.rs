@@ -703,7 +703,8 @@ fn one_report_checker() {
         ["kn-core/src/reports/facts.rs"]
     );
     // The check and the preview, a saved report's save, page, runs and drills, a question's
-    // proposals (p11/03) and the comparison that says what moved a figure.
+    // proposals (p11/03) and the comparison that says what moved a figure, the reports that take a
+    // record (p11/07 R7) and a package's plan (p11/07 R19): each as the caller.
     assert_eq!(
         calls(&["facts::", "check("].concat()),
         [
@@ -715,6 +716,8 @@ fn one_report_checker() {
             "kn-core/src/reports/drivers.rs",
             "kn-core/src/reports/extension.rs",
             "kn-core/src/reports/extension.rs",
+            "kn-core/src/reports/extension.rs",
+            "kn-core/src/reports/packaged.rs",
         ]
     );
     // Nothing else makes a checked definition.
