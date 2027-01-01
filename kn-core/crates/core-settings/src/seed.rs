@@ -229,6 +229,8 @@ mod tests {
         ("reports.runs.retention-days", r#"90"#, "P T N", "admin", false),
         ("reports.max-per-user", r#"200"#, "P T N", "admin", false),
         ("reports.max-shares", r#"50"#, "P T N", "admin", false),
+        // Kn-dev spec p11/04 R6.
+        ("reports.versions.max-per-report", r#"50"#, "P T N", "admin", false),
         ("reports.grantees.max-per-minute", r#"60"#, "P T N", "admin", false),
         // Kn-dev spec p11/03 R15 to R17.
         ("reports.ai.drafts", r#"false"#, "N", "admin", false),
@@ -1889,6 +1891,7 @@ mod tests {
             ("reports.runs.retention-days", 1, 730, 90),
             ("reports.max-per-user", 1, 5000, 200),
             ("reports.max-shares", 1, 500, 50),
+            ("reports.versions.max-per-report", 1, 500, 50),
             ("reports.grantees.max-per-minute", 5, 600, 60),
         ] {
             let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));

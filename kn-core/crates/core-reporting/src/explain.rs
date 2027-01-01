@@ -62,14 +62,17 @@ pub fn explain(definition: &Value, facts: &Facts, known: &Known) -> Reading {
         .datasets
         .iter()
         .map(|dataset| {
+            let at = dataset.pointer.as_str();
             let rows = match &dataset.body {
-                Body::Groups(groups) => teller.groups(groups),
-                Body::Records(records) => teller.records(records),
-                Body::Blend(blend) => teller.blend(blend),
+                Body::Groups(groups) => teller.groups(at, groups),
+                Body::Records(records) => teller.records(at, records),
+                Body::Blend(blend) => teller.blend(at, blend),
             };
             let rows: Vec<Value> = rows
                 .into_iter()
-                .map(|(kind, text)| json!({"kind": kind, "text": text.chars().take(ROW).collect::<String>()}))
+                .map(|(kind, text, pointer)| {
+                    json!({"kind": kind, "text": text.chars().take(ROW).collect::<String>(), "pointer": pointer})
+                })
                 .collect();
             json!({"dataset": dataset.key, "title": dataset.title.as_ref().unwrap_or(&dataset.key), "rows": rows})
         })
@@ -82,7 +85,8 @@ pub fn explain(definition: &Value, facts: &Facts, known: &Known) -> Reading {
     }
 }
 
-type Rows = Vec<(&'static str, String)>;
+/// The kind, the words, and the pointer of the entry they speak of (kn-dev spec p11/04 R12).
+type Rows = Vec<(&'static str, String, String)>;
 
 struct Teller<'a> {
     asking: Asking<'a>,
@@ -226,13 +230,17 @@ impl<'a> Teller<'a> {
     }
 
     /// A dataset's own filter: a range of dates is its period, every other part a row of its own.
-    fn conditions(&mut self, root: &Scoped, filter: Option<&Filter>, rows: &mut Rows) {
-        let parts: Vec<&Filter> = match filter {
+    fn conditions(&mut self, at: &str, root: &Scoped, filter: Option<&Filter>, rows: &mut Rows) {
+        let parts: Vec<(String, &Filter)> = match filter {
             None => return,
-            Some(Filter::All(parts)) => parts.iter().collect(),
-            Some(other) => vec![other],
+            Some(Filter::All(parts)) => parts
+                .iter()
+                .enumerate()
+                .map(|(i, part)| (format!("{at}/filter/all/{i}"), part))
+                .collect(),
+            Some(other) => vec![(format!("{at}/filter"), other)],
         };
-        for part in parts {
+        for (pointer, part) in parts {
             let period = match part {
                 Filter::Condition(condition) if Operator::parse(&condition.op).is_none() => Some(condition),
                 _ => None,
@@ -243,10 +251,11 @@ impl<'a> Teller<'a> {
                     rows.push((
                         "period",
                         self.say("period", &[("field", &found.label), ("range", &range)]),
+                        pointer,
                     ));
                 }
             } else if let Some(text) = self.filter(root, part, false) {
-                rows.push(("filter", text));
+                rows.push(("filter", text, pointer));
             }
         }
     }
@@ -355,11 +364,18 @@ impl<'a> Teller<'a> {
                 }
                 None => text,
             };
-            rows.push(("measure", text));
+            rows.push(("measure", text, value.pointer.clone()));
         }
     }
 
-    fn order(&mut self, sort: &[Sort], names: &BTreeMap<String, String>, limit: Option<Limit>, rows: &mut Rows) {
+    fn order(
+        &mut self,
+        at: &str,
+        sort: &[Sort],
+        names: &BTreeMap<String, String>,
+        limit: Option<Limit>,
+        rows: &mut Rows,
+    ) {
         for term in sort {
             if let Some(name) = names.get(&term.by) {
                 let way = if term.descending {
@@ -367,36 +383,37 @@ impl<'a> Teller<'a> {
                 } else {
                     "smallestFirst"
                 };
-                rows.push(("order", self.say(way, &[("field", name)])));
+                rows.push(("order", self.say(way, &[("field", name)]), term.pointer.clone()));
             }
         }
         if let Some(limit) = limit {
             let way = if limit.other { "firstOther" } else { "first" };
-            rows.push(("order", self.say(way, &[("number", &limit.rows.to_string())])));
+            let text = self.say(way, &[("number", &limit.rows.to_string())]);
+            rows.push(("order", text, format!("{at}/limit")));
         }
     }
 
-    fn groups(&mut self, groups: &Groups) -> Rows {
+    fn groups(&mut self, at: &str, groups: &Groups) -> Rows {
         let mut rows = Rows::new();
         let Some(root) = self.asking.collection(&groups.collection) else {
             return rows;
         };
         self.measures(Some(root), &groups.values, &mut rows);
         for key in &groups.rows {
-            rows.extend(self.split(root, key).map(|text| ("split", text)));
+            rows.extend(self.split(root, key).map(|text| ("split", text, key.pointer.clone())));
         }
         for key in &groups.columns {
             if let Some(field) = self.split(root, key) {
-                rows.push(("split", self.say("across", &[("field", &field)])));
+                rows.push(("split", self.say("across", &[("field", &field)]), key.pointer.clone()));
             }
         }
-        self.conditions(root, groups.filter.as_ref(), &mut rows);
+        self.conditions(at, root, groups.filter.as_ref(), &mut rows);
         if let Some(compare) = groups.compare {
             let name = match compare {
                 Compare::Previous => "compare.previous",
                 Compare::PreviousYear => "compare.previousYear",
             };
-            rows.push(("comparison", self.say(name, &[])));
+            rows.push(("comparison", self.say(name, &[]), format!("{at}/compare")));
         }
         let mut names = BTreeMap::new();
         for key in groups.rows.iter().chain(&groups.columns) {
@@ -408,11 +425,11 @@ impl<'a> Teller<'a> {
                     .map(|name| (value.key.clone(), name)),
             );
         }
-        self.order(&groups.sort, &names, groups.limit, &mut rows);
+        self.order(at, &groups.sort, &names, groups.limit, &mut rows);
         rows
     }
 
-    fn records(&mut self, records: &Records) -> Rows {
+    fn records(&mut self, at: &str, records: &Records) -> Rows {
         let mut rows = Rows::new();
         let Some(root) = self.asking.collection(&records.collection) else {
             return rows;
@@ -431,14 +448,15 @@ impl<'a> Teller<'a> {
         rows.push((
             "columns",
             self.say("records", &[("collection", &Self::named(root)), ("fields", &fields)]),
+            format!("{at}/fields"),
         ));
-        self.conditions(root, records.filter.as_ref(), &mut rows);
+        self.conditions(at, root, records.filter.as_ref(), &mut rows);
         let limit = records.limit.map(|rows| Limit { rows, other: false });
-        self.order(&records.sort, &names, limit, &mut rows);
+        self.order(at, &records.sort, &names, limit, &mut rows);
         rows
     }
 
-    fn blend(&mut self, blend: &model::Blend) -> Rows {
+    fn blend(&mut self, at: &str, blend: &model::Blend) -> Rows {
         let mut rows = Rows::new();
         self.measures(None, &blend.values, &mut rows);
         let member = |key: &String| self.read.datasets.iter().find(|other| other.key == *key);
@@ -465,7 +483,7 @@ impl<'a> Teller<'a> {
         let first = titles.first().cloned().unwrap_or_default();
         let name = if blend.first_only { "joinFirst" } else { "join" };
         let names = [("datasets", datasets.as_str()), ("field", &field), ("first", &first)];
-        rows.push(("join", self.say(name, &names)));
+        rows.push(("join", self.say(name, &names), format!("{at}/of")));
         rows
     }
 }

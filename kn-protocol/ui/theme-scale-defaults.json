@@ -9,6 +9,16 @@
   "radius": { "none": 0, "sm": 4, "md": 6, "lg": 8 },
   "chart": {
     "light": ["#4f46e5", "#0e7490", "#c2410c", "#15803d", "#be185d", "#7c3aed", "#a16207", "#475569"],
-    "dark": ["#818cf8", "#22d3ee", "#fb923c", "#4ade80", "#f472b6", "#c4b5fd", "#facc15", "#94a3b8"]
+    "dark": ["#818cf8", "#22d3ee", "#fb923c", "#4ade80", "#f472b6", "#c4b5fd", "#facc15", "#94a3b8"],
+    "patterns": [
+      {"size": 8, "width": 0, "path": ""},
+      {"size": 8, "width": 1.5, "path": "M-2,2L2,-2M0,8L8,0M6,10L10,6"},
+      {"size": 8, "width": 1.5, "path": "M-2,6L2,10M0,0L8,8M6,-2L10,2"},
+      {"size": 8, "width": 1.5, "path": "M0,4L8,4"},
+      {"size": 8, "width": 1.5, "path": "M4,0L4,8"},
+      {"size": 8, "width": 1, "path": "M0,4L8,4M4,0L4,8"},
+      {"size": 8, "width": 1, "path": "M0,8L8,0M0,0L8,8"},
+      {"size": 8, "width": 3.5, "path": "M4,4h0"}
+    ]
   }
 }

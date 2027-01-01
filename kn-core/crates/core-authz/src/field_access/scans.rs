@@ -784,6 +784,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/reports/drafts.rs",
             "kn-core/src/reports/summaries.rs",
             "kn-core/src/reports/summarizing.rs",
+            // Kn-dev spec p11/04 R6 to R8: what a report said before, to its owner alone or, a
+            // workspace report's, to a publisher at the root; it holds no record's figure.
+            "kn-core/src/reports/versions.rs",
             // Kn-dev spec p6/03: the sandbox routes and runs read the sandbox tenant's first
             // user, its edition and its inherited values; nothing is served but the row.
             "core-authz/src/sandboxes.rs",

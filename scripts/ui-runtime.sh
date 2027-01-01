@@ -46,7 +46,7 @@ RUNNER_IMAGE="${KN_UI_RUNNER_IMAGE:-kn-ui-runtime-runner:local}"
 SECRETS=/run/kn-gate/fixtures.env
 # The highest phase with a case in the suite: a case of a later phase's slice would skip
 # (acceptance/support/slices.ts), and a skip fails this run.
-SUITE_PHASE=10
+SUITE_PHASE=11
 STACK=(compose.yaml compose/overlays/test.yaml compose/overlays/p2.yaml compose/minio.yaml
   compose/overlays/gate.yaml compose/overlays/p2.gate.yaml compose/overlays/ui-runtime.yaml)
 

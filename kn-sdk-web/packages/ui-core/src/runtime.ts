@@ -3,6 +3,7 @@
  * `TreeStore` per open session. A renderer opens a session, reads its store and sends events; it
  * never sees an effect. Sessions are the core's (`s<n>`), learnt from the open's own patch.
  */
+import type { ChartGeometry, ChartShape, ChartSuggestion } from './chart.ts';
 import { type CoreHandle, createDriver, type Driver } from './driver.ts';
 import type { Host, RouteHistory } from './host/index.ts';
 import { TreeStore } from './store.ts';
@@ -37,6 +38,8 @@ export type OpenTarget =
             readonly given: {
               readonly page: Readonly<Record<string, unknown>>;
               readonly parameters?: Readonly<Record<string, unknown>>;
+              /** Figures the host already has (`report-result.v1`): nothing runs before a change. */
+              readonly result?: Readonly<Record<string, unknown>>;
             } & ({ readonly id: string } | { readonly definition: Readonly<Record<string, unknown>> });
           };
       readonly params?: Readonly<Record<string, string>>;
@@ -72,6 +75,10 @@ export interface CoreExports {
   defaultRecordView?(definition: string, body: string): string;
   /** A view template filled against a definition's attributes, as JSON (kn-dev spec p8/33 R7). */
   fillViewTemplate?(template: string, kind: string, definition: string): string;
+  /** A chart model's pixels at a size, as JSON (kn-dev spec p11/04 R31). */
+  chartGeometry?(model: string, width: number, height: number): string;
+  /** The charts that fit a data set, as JSON (kn-dev spec p11/04 R23). */
+  chartSuggest?(shape: string): string;
 }
 
 /** What a fill left out: a node whose selector or optional block gave nothing. */
@@ -151,6 +158,32 @@ export class CoreRuntime {
     return JSON.parse(
       this.core.fillViewTemplate(JSON.stringify(template), kind, JSON.stringify(definition)),
     ) as ViewTemplateFill;
+  }
+
+  /** The pixels of a `kn.chart` model at a size (kn-dev spec p11/04 R31): one copy, `kn-chart`'s. */
+  chartGeometry(model: unknown, size: { readonly width: number; readonly height: number }): ChartGeometry {
+    if (this.core.chartGeometry === undefined) throw new Error('ui core: no chartGeometry');
+    return JSON.parse(this.core.chartGeometry(JSON.stringify(model), size.width, size.height)) as ChartGeometry;
+  }
+
+  /** The charts that fit a data set of `shape`, best first (kn-dev spec p11/04 R23). */
+  chartSuggest(shape: ChartShape): ChartSuggestion {
+    if (this.core.chartSuggest === undefined) throw new Error('ui core: no chartSuggest');
+    return JSON.parse(this.core.chartSuggest(JSON.stringify(shape))) as ChartSuggestion;
+  }
+
+  /**
+   * The report an open `{reportPage: {given}}` session draws changed (kn-dev spec p11/04 R20): the
+   * reader's values, the blocks' state and, when only the layout changed, the figures stay.
+   */
+  reportDefinition(
+    session: string,
+    page: Readonly<Record<string, unknown>>,
+    definition: Readonly<Record<string, unknown>>,
+  ): void {
+    if (this.stores.has(session)) {
+      this.driver.send({ kind: 'reportDefinition', session, page, definition } as unknown as CoreInput);
+    }
   }
 
   /** Opens a session and answers its id and store; the store already holds the first tree. */

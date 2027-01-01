@@ -358,3 +358,23 @@ fn projected() {
     let states: Vec<&Value> = page.datasets.iter().map(|dataset| &dataset["status"]).collect();
     assert_eq!(states, ["noAccess", "noAccess"]);
 }
+
+/// Kn-dev spec p11/04 R28: dots stand at two values, so a reader who may see only one of them gets
+/// the table and not a chart that could draw nothing.
+#[test]
+fn a_scatter_needs_both_its_values() {
+    let mut dots = chart(&["n", "sum"]);
+    let props = dots["props"].as_object_mut().unwrap();
+    props.insert("kind".to_owned(), json!("scatter"));
+    props.remove("seriesBy");
+    let definition = laid(&[dots, listed("list")]);
+    let all = sales(&json!({}));
+    assert_eq!(problems(&all, &definition), Vec::<String>::new());
+    assert_eq!(drawn(&all, &definition), ["chart", "data-table"]);
+    let no_money = sales(&json!({"scopes": {"deals": {"hidden": ["amount"]}}}));
+    assert_eq!(drawn(&no_money, &definition), ["pivot", "data-table"]);
+    // Bars with one value left still say something true.
+    let mut bars = definition;
+    bars["layout"]["nodes"][0]["props"]["kind"] = json!("bar");
+    assert_eq!(drawn(&no_money, &bars), ["chart", "data-table"]);
+}

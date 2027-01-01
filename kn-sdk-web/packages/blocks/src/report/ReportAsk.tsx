@@ -4,8 +4,9 @@
  * sends it and says what the model sees; this draws the model and sends the events back.
  */
 import type { RenderModelReportAsk, RenderModelReportPageAsk } from '@kn/protocol';
-import { Button, Field, Textarea } from '@kn/ui';
+import { Button, Field, Icon, Textarea } from '@kn/ui';
 import { type ReactNode, type Ref, useId } from 'react';
+import { RouteLink } from '../context.tsx';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 
 type Dispatch = ViewComponentProps['dispatch'];
@@ -76,15 +77,27 @@ export function AskForm({
   );
 }
 
-/** `kn.report-ask`, above the library's list. */
+/** `kn.report-ask`, above the library's list: the question, and the builder's own start (kn-dev spec p11/04 R1). */
 export function ReportAskNode({ model, dispatch }: ViewComponentProps<RenderModelReportAsk>): ReactNode {
-  if (model === undefined || model === null || (model.ask === null && model.setup === null)) return null;
+  if (model === undefined || model === null) return null;
+  const { ask, setup, create } = model;
+  if (ask === null && setup === null && create === null) return null;
   return (
-    <div data-testid="kn-report-ask-block">
-      {model.ask === null ? null : <AskForm ask={model.ask} dispatch={dispatch} />}
-      {model.setup === null ? null : (
+    <div data-testid="kn-report-ask-block" className="flex flex-col gap-3">
+      {create === null ? null : (
+        <div className="flex justify-end">
+          <Button asChild testId="kn-report-create" variant={ask === null ? 'primary' : 'secondary'}>
+            <RouteLink route={create.link.route} params={create.link.params} query={create.link.query}>
+              <Icon name="plus" />
+              {create.label}
+            </RouteLink>
+          </Button>
+        </div>
+      )}
+      {ask === null ? null : <AskForm ask={ask} dispatch={dispatch} />}
+      {setup === null ? null : (
         <p data-testid="kn-report-ask-setup" className="m-0 text-muted-fg text-sm">
-          {model.setup}
+          {setup}
         </p>
       )}
     </div>

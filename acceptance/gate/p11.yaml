@@ -40,6 +40,10 @@ suites:                                # in run order
   - { id: kn-reports-ai-mcp, dir: acceptance/platform-modules, fixture: kn-platform-modules, grep: "@p11-03", cases: 4, timeout: 900 }
   # The question, the draft page and the summary (p11/03).
   - { id: kn-reports-ai-ui, dir: acceptance/ui-runtime, fixture: kn-ui-runtime, grep: "@p11-03", cases: 11, timeout: 1800 }
+  # A report's earlier versions, and what the builder begins with (p11/04).
+  - { id: kn-reports-builder, dir: acceptance/api, fixture: kn-api, grep: "@p11-04", cases: 4, timeout: 900 }
+  # The builder's two screens and the chart kinds (p11/04).
+  - { id: kn-reports-builder-ui, dir: acceptance/ui-runtime, fixture: kn-ui-runtime, grep: "@p11-04", cases: 19, timeout: 1800 }
 exclude: []
 timeouts:                              # seconds, except run
   run: 120                             # minutes

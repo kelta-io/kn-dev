@@ -266,6 +266,9 @@ async fn transfer(state: &Records, ctx: &Context, head: &RequestHead, bytes: &[u
         )
         .with_meta(Map::from_iter([("suggestion".to_owned(), json!(suggestion))])));
     }
+    let earlier = super::versions::earlier(&mut tx, asked.report)
+        .await
+        .map_err(|error| internal(&error))?;
     let removed = shares(&mut tx, asked.report, gets)
         .await
         .map_err(|error| internal(&error))?;
@@ -343,6 +346,7 @@ async fn transfer(state: &Records, ctx: &Context, head: &RequestHead, bytes: &[u
             "to": asked.word,
             "dryRun": asked.dry_run,
             "removedShares": removed,
+            "removedVersions": earlier,
             "warnings": warnings,
         },
         "relationships": {"report": {"data": {"type": REPORTS, "id": asked.wire}}},

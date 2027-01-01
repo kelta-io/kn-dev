@@ -6,11 +6,11 @@
  * (`ReportAsk.tsx`) and a draft's conversation beside the report (`ReportDraft.tsx`).
  */
 import type { RenderModelReportPage, RenderModelReportPageDrill } from '@kn/protocol';
-import { Button, cn, Dialog, Icon, LiveRegion, Menu, Skeleton, toast, useT } from '@kn/ui';
-import { type ReactNode, useContext } from 'react';
+import { Button, cn, Dialog, Icon, LiveRegion, Menu, Skeleton, Tooltip, toast, useT } from '@kn/ui';
+import { type ReactNode, useContext, useId } from 'react';
 import { RouteLink } from '../context.tsx';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
-import { ChildNodeContext } from '../view-runtime/runtime.ts';
+import { ChildNodeContext, ReportHeadContext } from '../view-runtime/runtime.ts';
 import { Change } from './Pivot.tsx';
 import { AskForm } from './ReportAsk.tsx';
 import { QuestionDialog, ShareDialog } from './ReportDialogs.tsx';
@@ -34,6 +34,7 @@ const ACTION_ICON: Readonly<Record<string, string>> = {
   save: 'save',
   saveChanges: 'save',
   saveAsNew: 'copy-plus',
+  edit: 'pencil',
 };
 
 /** What a draft's page is for: the one action that keeps it. */
@@ -73,6 +74,71 @@ function NoticeBar({ notice, dispatch }: { readonly notice: Notice; readonly dis
   );
 }
 
+/** One button of the bar: a link for an action that is a page of its own, off with its reason when it may not run. */
+function BarAction({
+  action,
+  busy,
+  dispatch,
+}: {
+  readonly action: RenderModelReportPage['actions'][number];
+  readonly busy: boolean;
+  readonly dispatch: Dispatch;
+}): ReactNode {
+  const reasonId = useId();
+  const variant = PRIMARY.has(action.key) ? 'primary' : 'secondary';
+  const label = (
+    <>
+      <Icon name={ACTION_ICON[action.key] ?? 'circle'} />
+      {action.label}
+    </>
+  );
+  if (action.link !== undefined) {
+    return (
+      <Button asChild testId="kn-report-action" variant={variant}>
+        <RouteLink
+          data-key={action.key}
+          route={action.link.route}
+          params={action.link.params}
+          query={action.link.query}
+        >
+          {label}
+        </RouteLink>
+      </Button>
+    );
+  }
+  if (action.disabled !== undefined) {
+    return (
+      <>
+        <Tooltip content={action.disabled.reason}>
+          <Button
+            testId="kn-report-action"
+            data-key={action.key}
+            variant={variant}
+            aria-disabled="true"
+            aria-describedby={reasonId}
+          >
+            {label}
+          </Button>
+        </Tooltip>
+        <span id={reasonId} className="sr-only">
+          {action.disabled.reason}
+        </span>
+      </>
+    );
+  }
+  return (
+    <Button
+      testId="kn-report-action"
+      data-key={action.key}
+      variant={variant}
+      aria-busy={action.key === 'refresh' && busy ? true : undefined}
+      onClick={() => dispatch('action', { key: action.key })}
+    >
+      {label}
+    </Button>
+  );
+}
+
 function Head({ model, dispatch }: { readonly model: RenderModelReportPage; readonly dispatch: Dispatch }): ReactNode {
   const bar = model.actions.filter((action) => action.place === 'bar');
   const menu = model.actions.filter((action) => action.place === 'menu');
@@ -90,17 +156,7 @@ function Head({ model, dispatch }: { readonly model: RenderModelReportPage; read
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {bar.map((action) => (
-          <Button
-            key={action.key}
-            testId="kn-report-action"
-            data-key={action.key}
-            variant={PRIMARY.has(action.key) ? 'primary' : 'secondary'}
-            aria-busy={action.key === 'refresh' && model.busy ? true : undefined}
-            onClick={() => dispatch('action', { key: action.key })}
-          >
-            <Icon name={ACTION_ICON[action.key] ?? 'circle'} />
-            {action.label}
-          </Button>
+          <BarAction key={action.key} action={action} busy={model.busy} dispatch={dispatch} />
         ))}
         {menu.length === 0 ? null : (
           <Menu
@@ -321,6 +377,7 @@ function pageAddress(): string {
 /** `kn.report-page`, the root of a saved report's page. */
 export function ReportPageNode({ model, slots, dispatch }: ViewComponentProps<RenderModelReportPage>): ReactNode {
   const t = useT();
+  const head = useContext(ReportHeadContext);
   if (model === undefined || model === null) {
     return <Skeleton testId="kn-report-loading" className="h-48 w-full" />;
   }
@@ -367,7 +424,7 @@ export function ReportPageNode({ model, slots, dispatch }: ViewComponentProps<Re
       aria-busy={model.busy}
       className="flex min-w-0 flex-col gap-4"
     >
-      <Head model={model} dispatch={dispatch} />
+      {head === undefined ? <Head model={model} dispatch={dispatch} /> : head}
       <LiveRegion message={model.busy ? t('blocks.report.busy') : (model.built ?? '')} />
       {/* Said once, when it is complete: the regions stay, so a new text is a change in them. */}
       <LiveRegion message={summary?.text ?? ''} />

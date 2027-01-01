@@ -2,6 +2,8 @@
 import type { FormulaCheckRequest } from '@kn/sdk';
 
 export type FormulaUsedBy = NonNullable<FormulaCheckRequest['data']['attributes']['usedBy']>;
+/** Also a report's calculated value (kn-dev spec p11/04 R15), which `formula-checks` does not judge. */
+export type FormulaSurface = FormulaUsedBy | 'report-value';
 
 /** Where a formula may read through a relationship. */
 const RELATED: ReadonlySet<FormulaUsedBy> = new Set([

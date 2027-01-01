@@ -2,11 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.report-ask.v1.schema.json",
   "title": "kn.report-ask render model v1",
-  "description": "The `model` of a `kn.report-ask` node (kn-dev spec p11/03 R40, R42): the question that becomes a draft report. Both members are `null` when the reader cannot ask and has nothing to set: the renderer then draws nothing. Events: `question {value}`, `ask`.",
+  "description": "The `model` of a `kn.report-ask` node (kn-dev spec p11/03 R40, R42): the question that becomes a draft report. All members are `null` when the reader cannot ask, has nothing to set and cannot make a report: the renderer then draws nothing. Events: `question {value}`, `ask`.",
   "type": "object",
   "required": [
     "ask",
-    "setup"
+    "setup",
+    "create"
   ],
   "additionalProperties": false,
   "properties": {
@@ -26,6 +27,30 @@
         "null"
       ],
       "description": "What is still to set, for a reader who may set it."
+    },
+    "create": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "label",
+            "link"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "link": {
+              "$ref": "kn.record-list.v1.schema.json#/$defs/link"
+            }
+          }
+        }
+      ],
+      "description": "**New report** (kn-dev spec p11/04 R1): null where the host has no report builder or the reader may not make a report."
     }
   }
 }

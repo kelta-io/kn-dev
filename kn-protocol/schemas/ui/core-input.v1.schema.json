@@ -10,6 +10,7 @@
     { "$ref": "#/$defs/routeQuery" },
     { "$ref": "#/$defs/close" },
     { "$ref": "#/$defs/resize" },
+    { "$ref": "#/$defs/reportDefinition" },
     { "$ref": "#/$defs/context" },
     { "$ref": "#/$defs/manifest" },
     { "$ref": "#/$defs/messages" },
@@ -253,6 +254,18 @@
       "additionalProperties": false,
       "description": "Closes a session (R42): one `cancel` per pending effect, its holds released, `view.unsubscribe` sent when it has a watch.",
       "properties": { "kind": { "const": "close" }, "session": { "$ref": "render-tree.v1.schema.json#/$defs/sessionId" } }
+    },
+    "reportDefinition": {
+      "type": "object",
+      "required": ["kind", "session", "page", "definition"],
+      "additionalProperties": false,
+      "description": "The report of a `reportPage` session that was opened with `given.definition`, as its author changed it (kn-dev spec p11/04 R20). The reader's choices and the state of the blocks that are still there stay. When only the layout changed, the figures stay too and nothing runs. A page the core cannot draw, and any other session, changes nothing.",
+      "properties": {
+        "kind": { "const": "reportDefinition" },
+        "session": { "$ref": "render-tree.v1.schema.json#/$defs/sessionId" },
+        "page": { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-page.v1.schema.json" },
+        "definition": { "type": "object" }
+      }
     },
     "resize": {
       "type": "object",

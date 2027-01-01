@@ -1,6 +1,6 @@
 //! `kn.chart`'s axes (kn-dev spec p2/43 R16, R19, p2/46 R48): the ticks of `chart/layout.ts`
 //! without its pixels. The core does not know the plot's size (R51: geometry is the renderer's), so
-//! the model holds every choice the size would pick from:
+//! the model holds every choice the size would pick from (kn-chart picks, kn-dev spec p11/04 R31):
 //! - `xAxis`: the bucket (the answer's `timeBucket`, else the smallest gap between instants), one
 //!   label per x value (a time axis formats each for the bucket in the view's zone) and `steps`,
 //!   tick index lists finest first: every x value, then each calendar step whose boundaries give
@@ -201,7 +201,7 @@ fn nice_step(span: f64, count: usize) -> f64 {
 }
 
 /// `Number(value.toPrecision(12))`: float noise off a tick value.
-fn clean(value: f64) -> f64 {
+pub(crate) fn clean(value: f64) -> f64 {
     format!("{value:.11e}").parse().unwrap_or(value)
 }
 
@@ -241,8 +241,8 @@ pub(crate) fn with_axes(
     zone_name: &str,
     locale: &dyn Locale,
 ) {
-    let kind = props.get("kind").and_then(Value::as_str).unwrap_or("bar");
-    let stacked = props.get("stacked").and_then(Value::as_bool) == Some(true) && kind != "line";
+    let percent = model["stacked"] == "percent";
+    let stacked = percent || model["stacked"] == true;
     let xs = model["xValues"].as_array().cloned().unwrap_or_default();
     let count = xs.len();
     let times: Option<Vec<f64>> = xs.iter().map(|x| x["time"].as_f64()).collect();
@@ -280,7 +280,17 @@ pub(crate) fn with_axes(
         .iter()
         .filter(|one| !hidden.iter().any(|id| one["id"] == id.as_str()))
         .collect();
+    // Kn-dev spec p11/04 R29: a line across a percent chart or a ring says nothing.
+    let reference = match props.get("reference") {
+        Some(asked) if !percent && model["kind"] != "share" => {
+            crate::models::chart_kinds::reference(asked, props, &shown, stacked, count)
+        }
+        _ => None,
+    };
     let (mut low, mut high) = (0.0f64, 0.0f64);
+    if let Some(at) = reference.as_ref().and_then(|one| one["value"].as_f64()) {
+        (low, high) = (low.min(at), high.max(at));
+    }
     let mut positive = vec![0.0f64; count];
     let mut negative = vec![0.0f64; count];
     for one in &shown {
@@ -300,7 +310,18 @@ pub(crate) fn with_axes(
             }
         }
     }
-    if stacked {
+    if percent {
+        for i in 0..count {
+            let whole = positive[i] - negative[i];
+            if whole > 0.0 {
+                low = low.min(negative[i] / whole);
+                high = high.max(positive[i] / whole);
+            }
+        }
+        // A column of a percent chart is whole.
+        high = if high > 0.0 { 1.0 } else { high };
+        low = if low < 0.0 { -1.0 } else { low };
+    } else if stacked {
         for i in 0..count {
             low = low.min(negative[i]);
             high = high.max(positive[i]);
@@ -309,15 +330,62 @@ pub(crate) fn with_axes(
     if high == low {
         high = low + 1.0;
     }
-    let format = shown
-        .first()
-        .and_then(|one| one.get("format"))
+    let format = if percent {
+        crate::models::chart_kinds::percent_format(0)
+    } else {
+        axis_format(shown.first().and_then(|one| one.get("format")))
+    };
+    let shares = percent
+        .then(|| crate::models::chart_kinds::shares(&series, hidden, count, zone_name, locale));
+    let reference = reference.map(|mut one| {
+        let text = format_value(&one["value"], Some(&format), zone_name, locale);
+        one["text"] = Value::from(text);
+        one
+    });
+    let scales = scales_of(low, high, &format, zone_name, locale);
+    if let Some(across) = model.get("across") {
+        let values = across["values"].as_array().into_iter().flatten();
+        let (mut from, mut to) = (0.0f64, 0.0f64);
+        for value in values.filter_map(Value::as_f64) {
+            (from, to) = (from.min(value), to.max(value));
+        }
+        if to == from {
+            to = from + 1.0;
+        }
+        let format = axis_format(across.get("format"));
+        model["xScales"] = scales_of(from, to, &format, zone_name, locale);
+    }
+    if let (Some(shares), Some(all)) = (shares, model["series"].as_array_mut()) {
+        for (one, shares) in all.iter_mut().zip(shares) {
+            one["shares"] = shares;
+        }
+    }
+    if let Some(reference) = reference {
+        model["reference"] = reference;
+    }
+    model["hidden"] = Value::Array(hidden.iter().map(|id| Value::from(id.as_str())).collect());
+    model["xAxis"] = x_axis;
+    model["yScales"] = scales;
+    // Kn-dev spec p8/36 R39: horizontal bars have no value axis, so each is measured in the exact
+    // domain, not a nice one.
+    if crate::models::chart::is_horizontal(props) {
+        model["orientation"] = Value::from("horizontal");
+        model["domain"] = object([("min", js_value(low)), ("max", js_value(high))]);
+    }
+}
+
+fn axis_format(format: Option<&Value>) -> Value {
+    format
         .filter(|format| format.is_object())
         .cloned()
-        .unwrap_or_else(|| object([("kind", Value::from("number"))]));
+        .unwrap_or_else(|| object([("kind", Value::from("number"))]))
+}
+
+/// The ticks of a value axis over `low..high`, for each tick count 2 to 8.
+fn scales_of(low: f64, high: f64, format: &Value, zone_name: &str, locale: &dyn Locale) -> Value {
     // An `integer` axis ticks on whole numbers only: a step below 1 would label two ticks alike.
     let whole = format["kind"] == "integer";
-    let scales: Vec<Value> = (2..=8)
+    let scales = (2..=8)
         .map(|ticks| {
             let step = nice_step(high - low, ticks);
             let step = if whole { step.max(1.0) } else { step };
@@ -328,7 +396,7 @@ pub(crate) fn with_axes(
             let values: Vec<Value> = (from..=to)
                 .map(|k| {
                     let value = js_value(clean(k as f64 * step));
-                    let label = format_value(&value, Some(&format), zone_name, locale);
+                    let label = format_value(&value, Some(format), zone_name, locale);
                     object([("value", value), ("label", Value::from(label))])
                 })
                 .collect();
@@ -340,15 +408,7 @@ pub(crate) fn with_axes(
             ])
         })
         .collect();
-    model["hidden"] = Value::Array(hidden.iter().map(|id| Value::from(id.as_str())).collect());
-    model["xAxis"] = x_axis;
-    model["yScales"] = Value::Array(scales);
-    // Kn-dev spec p8/36 R39: horizontal bars have no value axis, so each is measured in the exact
-    // domain, not a nice one.
-    if crate::models::chart::is_horizontal(props) {
-        model["orientation"] = Value::from("horizontal");
-        model["domain"] = object([("min", js_value(low)), ("max", js_value(high))]);
-    }
+    Value::Array(scales)
 }
 
 fn steps_json(steps: Vec<Vec<usize>>) -> Value {

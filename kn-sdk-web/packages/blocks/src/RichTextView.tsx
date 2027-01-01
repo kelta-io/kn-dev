@@ -55,7 +55,7 @@ function Inlines({ children, links }: { readonly children: readonly RichTextInli
         href={inline.href}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-primary underline-offset-4 hover:underline"
+        className="text-primary underline underline-offset-4"
       >
         {texts}
       </a>

@@ -19,7 +19,7 @@ import sys
 from typing import Callable, List
 
 ROOT = Path(__file__).resolve().parents[1]
-ROOTS = ('kn-ui-core', 'kn-ui-core-wasm')
+ROOTS = ('kn-chart', 'kn-ui-core', 'kn-ui-core-wasm')
 FORBIDDEN = ('tokio', 'mio', 'socket2', 'hyper', 'reqwest', 'ring', 'rustls', 'getrandom', 'uuid')
 
 

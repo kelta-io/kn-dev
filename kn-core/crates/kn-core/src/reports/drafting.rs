@@ -11,7 +11,6 @@ use core_api::error::ApiError;
 use core_flows::errors::{FlowError, TIMEOUT};
 use core_metadata::message_templates::TENANT_LOCALE;
 use core_reporting::ask::{self, Catalog, Question, Sent};
-use core_reporting::explain::{Known, explain};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use kn_db::TenantTx;
@@ -139,16 +138,7 @@ impl Checks<'_> {
         {
             map.remove("layout");
         }
-        let mut labels = Known::default();
-        made.reading = loop {
-            let reading = explain(&whole, &known, &labels);
-            if reading.needs.is_empty() && reading.labels.is_empty() {
-                break reading.datasets;
-            }
-            facts::read(&mut asks, &reading.needs, &mut known).await?;
-            let read = facts::labels(&mut asks, &reading.labels).await?;
-            labels.take(reading.labels, read);
-        };
+        made.reading = facts::reading(&mut asks, &whole, &mut known).await?;
         made.definition = Some(whole);
         Ok(Ok(made))
     }

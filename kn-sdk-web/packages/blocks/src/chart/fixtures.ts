@@ -1,5 +1,5 @@
-/** Synthetic chart models for the geometry tests and bench (not exported from the package). */
-import type { ReadyChart } from './layout.ts';
+/** Synthetic chart models for the bench (not exported from the package). */
+import type { ReadyChart } from './model.ts';
 
 const HOUR = 3_600_000;
 const START = Date.UTC(2026, 2, 1);
@@ -29,6 +29,8 @@ export function wideModel(seriesCount: number, pointCount: number, xType: 'time'
   const all = Array.from({ length: pointCount }, (_, i) => i);
   return {
     data: 'ready',
+    kind: 'line',
+    stacked: false,
     series,
     xValues,
     truncated: null,

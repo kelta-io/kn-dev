@@ -130,7 +130,8 @@ export function describeDescriptors(options: DescriptorSuiteOptions): void {
     describe('default test ids match testIds', () => {
       // K4: blocks render without a testId prop; every id a story renders is the root, a part, or
       // one the story (or its providers) passes. A view node (`meta.nodes`) takes the view's
-      // `view-node-<id>` and derives its ids from it, so those are passed and it has no default root.
+      // `view-node-<id>` and derives its ids from it, so those are passed and it has no default root;
+      // a story that draws a whole view has the runtime's own frame around its nodes too.
       const providers = (options.providerSources ?? []).map(literalIds);
       for (const [path, story] of Object.entries(options.stories)) {
         const keys = storyComponents(story) ?? [];
@@ -149,7 +150,7 @@ export function describeDescriptors(options: DescriptorSuiteOptions): void {
           ]);
           const literals = [literalIds(options.storySources[path] ?? ''), ...providers];
           const passed = (id: string): boolean =>
-            (nodes.size > 0 && id.startsWith('view-node-')) ||
+            (nodes.size > 0 && /^view-(node-|frame-|runtime$)/.test(id)) ||
             literals.some(({ exact, prefixes }) => exact.has(id) || prefixes.some((prefix) => id.startsWith(prefix)));
           const seen = new Set<string>();
           for (const [name, value] of Object.entries(story)) {

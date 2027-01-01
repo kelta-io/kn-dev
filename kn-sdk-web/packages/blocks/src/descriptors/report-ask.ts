@@ -8,7 +8,7 @@ export const reportAskDescriptor: ComponentDescriptor = {
     "An input for a question in plain words; sending it opens a draft report the workspace's model writes. Shows only for a person who may create reports where asking is switched on. A person who may set that up sees what is still to set; everyone else sees nothing.",
   category: 'data',
   icon: 'message-circle-question-mark',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -48,6 +48,7 @@ export const reportAskDescriptor: ComponentDescriptor = {
       { id: 'kn-report-ask-input', description: 'The question.' },
       { id: 'kn-report-ask-setup', description: 'What is still to set, for a person who may set it.' },
       { id: 'kn-report-ask-submit', description: 'Sends the question.' },
+      { id: 'kn-report-create', description: 'Starts a report in the builder.' },
     ],
   },
   a11y: {

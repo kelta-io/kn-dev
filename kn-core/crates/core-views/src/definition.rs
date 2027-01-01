@@ -1382,6 +1382,8 @@ const DATE_RANGE_ENTRIES: [&str; 5] = [
 /// - a `date-range` initializer's entries are written by no other initializer of the view
 ///   (`VIEW_STATE_ASSIGNMENT`, R31), and its `defaultPreset` is one of its `presets` (R29);
 /// - `kn.chart`'s `seriesBy` splits exactly one measure (`VIEW_PROP_INVALID`, R13);
+/// - a literal `kn.text` `content` is a rich text document (`VIEW_PROP_INVALID`, kn-dev spec
+///   p11/04 R33: the one check is `kn-rich-text`'s);
 /// - `kn.interval-tree`'s `move` (kn-dev spec p8/31 R13, R14: [`crate::interval_tree`]);
 /// - `kn.record-form`'s `fieldControls` give no `value` to a derived field the user cannot edit
 ///   (`VIEW_PROP_INVALID`, kn-dev spec p8/16 R26; server-only: the client lacks the fields).
@@ -1421,12 +1423,38 @@ fn component_rules(descriptor: &Descriptor, props: Option<&Value>, at: &str, wal
     if VALUE_INPUTS.contains(&descriptor.key.as_str()) {
         value_input_rules(&descriptor.key, props, at, walk);
     }
+    if descriptor.key == "kn.text"
+        && let Some(Err(_)) = props.get("content").map(kn_rich_text::check)
+    {
+        walk.report.error(
+            "VIEW_PROP_INVALID",
+            child(at, "content"),
+            "The text is not a rich text document",
+        );
+    }
+    let measures = props.get("measures").and_then(Value::as_array).map(Vec::len);
+    let scatter = props.get("kind").and_then(Value::as_str) == Some("scatter");
+    // Kn-dev spec p11/04 R28: dots stand at two values, and none of them is a write's.
+    if descriptor.key == "kn.chart" && scatter {
+        if measures.is_some_and(|count| count != 2) {
+            walk.report.error(
+                "VIEW_PROP_INVALID",
+                child(at, "measures"),
+                "A scatter chart has exactly two measures",
+            );
+        }
+        if props.contains_key("points") {
+            walk.report.error(
+                "VIEW_PROP_INVALID",
+                child(at, "points"),
+                "A scatter chart takes no single points",
+            );
+        }
+    }
     if descriptor.key == "kn.chart"
+        && !scatter
         && props.contains_key("seriesBy")
-        && props
-            .get("measures")
-            .and_then(Value::as_array)
-            .is_some_and(|measures| measures.len() > 1)
+        && measures.is_some_and(|count| count > 1)
     {
         walk.report.error(
             "VIEW_PROP_INVALID",

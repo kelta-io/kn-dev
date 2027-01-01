@@ -234,6 +234,63 @@ export class UiCore {
     }
 }
 if (Symbol.dispose) UiCore.prototype[Symbol.dispose] = UiCore.prototype.free;
+
+/**
+ * The geometry of a `kn.chart` model at a size, as JSON (kn-dev spec p11/04 R31): the plot, ticks,
+ * marks and paths. Pure: it needs no core.
+ * @param {string} model
+ * @param {number} width
+ * @param {number} height
+ * @returns {string}
+ */
+export function chartGeometry(model, width, height) {
+    let deferred5_0;
+    let deferred5_1;
+    try {
+        const val2 = +width;
+        const val3 = +height;
+        const ptr0 = passStringToWasm0(model, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.chartGeometry(ptr0, len0, val2, val3);
+        var ptr4 = ret[0];
+        var len4 = ret[1];
+        if (ret[3]) {
+            ptr4 = 0; len4 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred5_0 = ptr4;
+        deferred5_1 = len4;
+        return getStringFromWasm0(ptr4, len4);
+    } finally {
+        wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
+    }
+}
+
+/**
+ * Which charts fit a data set of `shape`, best first, as JSON (kn-dev spec p11/04 R23).
+ * @param {string} shape
+ * @returns {string}
+ */
+export function chartSuggest(shape) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const ptr0 = passStringToWasm0(shape, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.chartSuggest(ptr0, len0);
+        var ptr2 = ret[0];
+        var len2 = ret[1];
+        if (ret[3]) {
+            ptr2 = 0; len2 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,

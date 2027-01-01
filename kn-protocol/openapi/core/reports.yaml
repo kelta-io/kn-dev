@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: Kelta Next reports
-  version: 1.2.0
+  version: 1.3.0
   description: |
-    Reports (kn-dev specs p11/01 to p11/03): one definition (`schemas/reporting/report.v1`),
+    Reports (kn-dev specs p11/01 to p11/04): one definition (`schemas/reporting/report.v1`),
     checked and run as the person who asks. Every number counts only the records its reader could
     list, in the root collection and in every related one. A saved report is a row of the system
     collection `reports`, read and written by the generic record routes
@@ -38,6 +38,11 @@ paths:
         `kn://docs/reports` before writing one. A field or a collection the caller may not read is
         reported with the same words as one that does not exist. Nothing about the number of
         records is in the answer. A valid definition is answered with its `page` as well. A broken envelope is 400. Cache-Control is no-store.
+
+        With `forBuilder: true` (kn-dev spec p11/04 R12, R19, R21) the answer also has `reading` (what
+        each data set reads, in words, each row with the pointer of the part it reads), `fixes` on a
+        problem that has a way out, `stops` (what helps a data set whose run stopped) and `blocks` (each
+        data set's automatic blocks in a form a layout may hold).
       requestBody:
         required: true
         content:
@@ -485,6 +490,31 @@ paths:
         '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/report-sources:
+    get:
+      operationId: listReportSources
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/04 R2: what a person picks a new report's subject from; an assistant has list_collections and list_metric_definitions."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'What a report may be about (kn-dev spec p11/04 R2).'
+      description: |
+        Needs `CREATE_REPORTS`. The collections the caller may read and a report can start from, each
+        with the metrics on it. The platform's own collections are left out. Nothing is counted, and
+        nothing says what is left out.
+      responses:
+        '200':
+          description: The sources, by name.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-source-list.v1.schema.json' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
   /api/report-sources/{collection}:
     get:
       operationId: getReportSource
@@ -497,6 +527,8 @@ paths:
         detail column, the date fields (the default one first) and the metrics on the collection. A
         field the caller may not read is not there, and nothing says so. A collection that is unknown,
         closed to the caller or not one a report can start from is 404 `COLLECTION_NOT_FOUND`.
+        `start`, on the collection and on each metric, is a whole definition to begin a report with
+        (kn-dev spec p11/04 R2): over this year by month of the default date, else one figure.
       parameters:
       - name: collection
         in: path
@@ -512,6 +544,71 @@ paths:
           content:
             application/vnd.api+json:
               schema: { $ref: '../../schemas/reporting/report-source.v1.schema.json' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/report-versions:
+    get:
+      operationId: listReportVersions
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/04 R7: an earlier version may name what its owner took out, so only the owner themself reads one."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'The versions of one report, newest first (kn-dev spec p11/04 R7).'
+      description: |
+        `filter[report]` is required. Each save that changes the title, the description or the definition
+        keeps a version. Only the report's owner reads them, and those of a workspace report whoever
+        holds `PUBLISH_REPORTS` at the root; to anyone else, and for a report that is not there, 404.
+        A stand-in (an assistant, an app) gets 403. No definition is in the list.
+      parameters:
+      - name: filter[report]
+        in: query
+        required: true
+        schema: { type: string, minLength: 1 }
+      - $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber'
+      - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: One page of versions, at most 50.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-version.v1.schema.json#/$defs/list' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/report-versions/{id}:
+    get:
+      operationId: getReportVersion
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/04 R7: an earlier version may name what its owner took out, so only the owner themself reads one."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'One version of a report, with its definition (kn-dev spec p11/04 R7).'
+      description: |
+        Read by the same people as the list. A version that is no longer kept, or that is not the
+        caller's to read, is 404 with the same words.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 64 }
+      responses:
+        '200':
+          description: The version.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-version.v1.schema.json' }
         '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }

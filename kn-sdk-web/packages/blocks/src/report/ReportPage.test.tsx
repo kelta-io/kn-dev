@@ -204,3 +204,27 @@ it('waits for its model', () => {
   draw(undefined);
   expect(screen.getByTestId('kn-report-loading')).toBeTruthy();
 });
+
+describe('the way to the builder (kn-dev spec p11/04 R1)', () => {
+  const withEdit = (edit: object): RenderModelReportPage => {
+    const model = at(page, 4);
+    const others = model.actions.filter(({ key }) => key !== 'edit');
+    return { ...model, actions: [{ key: 'edit', label: 'Edit', place: 'bar', ...edit }, ...others] } as never;
+  };
+
+  it('is a link', () => {
+    draw(withEdit({ link: { route: 'core.app.report-edit', params: { id: 'rpt_1' } } }));
+    const edit = screen.getByRole('link', { name: 'Edit' });
+    expect(edit).toHaveAttribute('href');
+    expect(edit).toHaveAttribute('data-testid', 'kn-report-action');
+  });
+
+  it('is off with its reason when a part of the report is kept from the person', () => {
+    const dispatch = draw(withEdit({ disabled: { reason: 'It reads what you may not see.' } }));
+    const edit = screen.getByRole('button', { name: 'Edit' });
+    expect(edit).toHaveAttribute('aria-disabled', 'true');
+    expect(edit).toHaveAccessibleDescription('It reads what you may not see.');
+    fireEvent.click(edit);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+});

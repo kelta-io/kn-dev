@@ -18,6 +18,7 @@ import type { ComponentDescriptor } from '@kn/protocol';
 import { DESCRIPTORS as BLOCKS } from '../packages/blocks/src/descriptors/index.ts';
 import { mediaReviewMessages } from '../packages/blocks/src/MediaReview.messages.ts';
 import { blocksMessages } from '../packages/blocks/src/messages.ts';
+import { reportBuilderMessages } from '../packages/blocks/src/report-builder/ReportBuilder.messages.ts';
 import { DESCRIPTORS as UI } from '../packages/ui/src/descriptors/index.ts';
 import { uiMessages } from '../packages/ui/src/messages.ts';
 
@@ -151,7 +152,7 @@ export const MESSAGES_PATH = 'packages/blocks/src/view-runtime/messages.json';
 
 /** The content of {@link MESSAGES_PATH}. */
 export function messagesJson(): string {
-  return canonicalPretty({ ...uiMessages, ...blocksMessages, ...mediaReviewMessages });
+  return canonicalPretty({ ...uiMessages, ...blocksMessages, ...mediaReviewMessages, ...reportBuilderMessages });
 }
 
 /** Each generated file besides the catalogs, with its content. */

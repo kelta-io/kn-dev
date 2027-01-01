@@ -62,6 +62,7 @@ import { RecordComposerNode } from '../record-composer/RecordComposer.tsx';
 import { FavoritesNode, RecentItemsNode } from '../record-links/RecordLinks.tsx';
 import { RecordPagerNode } from '../record-pager/RecordPager.tsx';
 import { RelatedRecordNode } from '../related-record/RelatedRecord.tsx';
+import { ReportBuilderBlock } from '../report-builder/ReportBuilderBlock.tsx';
 import { ScanInputNode } from '../scan/ScanInput.tsx';
 import { SliderInputNode } from '../slider/SliderInput.tsx';
 import { SplitViewNode } from '../split-view/SplitView.tsx';
@@ -69,6 +70,7 @@ import { StagePathNode } from '../stage-path/StagePath.tsx';
 import { StatNode } from '../stat/Stat.tsx';
 import { TextInputNode } from '../TextInput.tsx';
 import { TagInputNode } from '../tags/TagInput.tsx';
+import { TextNode } from '../text/Text.tsx';
 import { TimelineNode } from '../timeline/Timeline.tsx';
 import { ToggleInputNode } from '../toggle/ToggleInput.tsx';
 import { UploadButtonNode } from '../upload-button/UploadButton.tsx';
@@ -273,6 +275,7 @@ const IMPLEMENTATIONS: Readonly<
   'kn.record-input': { Component: RecordInputNode as never },
   // Charts, KPI tiles and date ranges (kn-dev spec p2/43): the test ids are the spec's, under the node's.
   'kn.chart': { Component: ChartNode as never },
+  'kn.text': { Component: TextNode as never },
   'kn.stat': { Component: StatNode as never },
   'kn.date-range-input': { Component: DateRangeInputNode as never },
   // The value inputs (kn-dev spec p2/45 §B, §F): a state entry or a form field, the core's model.
@@ -321,6 +324,7 @@ const IMPLEMENTATIONS: Readonly<
       </Suspense>
     ),
   },
+  'kn.report-builder': { Component: ReportBuilderBlock },
   'kn.report-page': {
     Component: (node) => (
       <Suspense fallback={<Skeleton className="h-32 w-full" data-testid={`${node.testId}-report-loading`} />}>

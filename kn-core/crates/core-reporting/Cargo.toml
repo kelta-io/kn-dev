@@ -21,6 +21,7 @@ core-formula.workspace = true
 core-metadata.workspace = true
 core-model.workspace = true
 core-query.workspace = true
+kn-chart.workspace = true
 core-views.workspace = true
 futures.workspace = true
 jiff.workspace = true

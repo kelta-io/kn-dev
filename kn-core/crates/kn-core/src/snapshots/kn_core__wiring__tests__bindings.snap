@@ -398,6 +398,7 @@ report-shares delete-guard report-rules
 reports defaults report-rules
 reports validator report-rules
 reports validator reference-guard
+reports effect report-rules
 reports delete-guard reference-guard
 reports delete-guard report-rules
 retention-policies validator erasure

@@ -202,9 +202,17 @@
                         }
                       }
                     }
+                  },
+                  "start": {
+                    "type": "object",
+                    "description": "A `report.v1` definition to begin a report with (kn-dev spec p11/04 R2)."
                   }
                 }
               }
+            },
+            "start": {
+              "type": "object",
+              "description": "A `report.v1` definition to begin a report with (kn-dev spec p11/04 R2)."
             }
           }
         },

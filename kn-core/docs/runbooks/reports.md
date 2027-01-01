@@ -58,6 +58,16 @@ The three packaged prompts are `metadata/system/records/llm-prompts.json`. After
 3. read `reports/p11/ask-quality.md` and commit it with the recordings. CI replays them
    (`core_reporting::ask::quality::replay`) and never calls a model.
 
+## Versions (kn-dev spec p11/04)
+
+Table `report_version`, one row per save that changes the title, the description or the definition.
+
+- "An older version is gone": the newest `reports.versions.max-per-report` are kept, and the cut is made at a
+  report's next save. Publishing, taking back or handing over a report deletes every version but the present one,
+  on purpose; so do the owner's anonymizing and an erasure. None can be brought back.
+- "I cannot see the versions" from someone who can edit the report: expected. Only the owner can.
+- A version may fail today's check (a field was deleted). It can still be opened in the builder and repaired.
+
 ## Stored results
 
 - `report_run_result` holds each result sealed under the workspace's data key of the purpose `documents`.

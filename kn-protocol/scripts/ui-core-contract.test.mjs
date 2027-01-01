@@ -15,7 +15,7 @@ const read = (path) => JSON.parse(readFileSync(join(root, path), 'utf8'))
 const BASE = 'https://schemas.kelta.io/kn-protocol/schemas/ui/'
 const CORE = ['render-tree', 'render-patch', 'core-input', 'core-effect', 'render-fixture', 'ui-theme-tokens']
 const RENDER = 'ui/conformance/render'
-const REFERENCED = ['relative-value', 'value-format', 'view']
+const REFERENCED = ['relative-value', 'value-format', 'view', 'rich-text']
 const REPORTING = ['report-page']
 
 // Keys whose ready fixture needs the key's model or the block's own reads: they come with the

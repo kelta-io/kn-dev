@@ -841,6 +841,12 @@
               {
                 "id": "ready",
                 "op": "add",
+                "path": "/model/kind",
+                "value": "bar"
+              },
+              {
+                "id": "ready",
+                "op": "add",
                 "path": "/model/orientation",
                 "value": "horizontal"
               },
@@ -877,6 +883,12 @@
                     ]
                   }
                 ]
+              },
+              {
+                "id": "ready",
+                "op": "add",
+                "path": "/model/stacked",
+                "value": false
               },
               {
                 "id": "ready",
@@ -1198,6 +1210,7 @@
                     },
                     "empty": false,
                     "hidden": [],
+                    "kind": "bar",
                     "orientation": "horizontal",
                     "series": [
                       {
@@ -1228,6 +1241,7 @@
                         ]
                       }
                     ],
+                    "stacked": false,
                     "summary": {
                       "first": {
                         "empty": false,
@@ -1657,6 +1671,7 @@
                     },
                     "empty": false,
                     "hidden": [],
+                    "kind": "bar",
                     "orientation": "horizontal",
                     "series": [
                       {
@@ -1687,6 +1702,7 @@
                         ]
                       }
                     ],
+                    "stacked": false,
                     "summary": {
                       "first": {
                         "empty": false,

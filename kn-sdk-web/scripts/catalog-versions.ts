@@ -92,6 +92,17 @@ function names(list: unknown, key: string): Set<string> {
   return new Set(Array.isArray(list) ? list.filter(isObject).map((item) => String(item[key])) : []);
 }
 
+/**
+ * The values a prop takes, when they can be listed: its `enum`, or a boolean's two (kn-dev spec
+ * p11/04 R26: a boolean that takes one more value is widened).
+ */
+function valuesOf(prop: Json, types: ReadonlySet<string> | null): string[] | null {
+  if (Array.isArray(prop.enum)) {
+    return prop.enum.map((value) => JSON.stringify(value));
+  }
+  return types?.size === 1 && types.has('boolean') ? ['false', 'true'] : null;
+}
+
 /** The breaking changes from `before` to `after`, each a sentence. */
 export function breakingChanges(before: ComponentDescriptor, after: ComponentDescriptor): string[] {
   const found: string[] = [];
@@ -109,7 +120,7 @@ export function breakingChanges(before: ComponentDescriptor, after: ComponentDes
     }
     if (Array.isArray(next.enum)) {
       const allowed = new Set(next.enum.map((value) => JSON.stringify(value)));
-      const was = Array.isArray(prop.enum) ? prop.enum.map((value) => JSON.stringify(value)) : null;
+      const was = valuesOf(prop, oldTypes);
       if (was === null || was.some((value) => !allowed.has(value))) {
         found.push(`prop ${path}'s enum narrowed`);
       }

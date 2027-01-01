@@ -2,8 +2,8 @@
 
 > **Status:** 🟡 Plan accepted by Craig, 2026-12-30, with all seven recommendations (§16). R1,
 > [`01-report-engine.md`](01-report-engine.md), is built and merged; R2, [`02-reports-and-sharing.md`](02-reports-and-sharing.md),
-> is built and merged; R4, [`03-ai.md`](03-ai.md), is built and waits for Craig's review of the PR; the spec of R3, [`04-builder.md`](04-builder.md),
-> is approved for building once R4 is merged; the spec of R5, [`05-paper-and-files.md`](05-paper-and-files.md), is approved for
+> is built and merged; R4, [`03-ai.md`](03-ai.md),
+> is built and merged; R3, [`04-builder.md`](04-builder.md), is built and waits for Craig's review of the PR; the spec of R5, [`05-paper-and-files.md`](05-paper-and-files.md), is approved for
 > building once R3 is merged; the spec of R6, [`06-delivery.md`](06-delivery.md), is approved for building once R5 is merged;
 > the spec of R7, [`07-everywhere.md`](07-everywhere.md), is approved for building once R6 is merged.
 > A different session builds each slice.
@@ -306,8 +306,8 @@ kn-notify gains attachments (it has none): references to stored files, fetched a
 | Excel | `rust_xlsxwriter`: one sheet per dataset with real numbers, dates and formats, plus a sheet naming the filters, the time and the person. Text starting with `=`, `+`, `-` or `@` is written as text |
 | CSV | One dataset, same escaping |
 
-**Charts are drawn once.** Chart geometry is TypeScript today (`blocks/src/chart/layout.ts`), so paper cannot use it. It moves
-to Rust in `kn-ui-core`, used by the web and Typst, with the existing pictures as the proof that nothing moved. Apple keeps
+**Charts are drawn once.** Chart geometry is Rust (`kn-ui-core/crates/kn-chart`, since R3), used by the web and, from R5, by
+Typst; the TypeScript it replaced wrote the vectors that prove nothing moved. Apple keeps
 Swift Charts over the same model ([R3](04-builder.md) R31).
 
 **New blocks:** `kn.pivot` (sticky headers, subtotals, shading, keyboard grid), `kn.report` (a saved report on any page), and on

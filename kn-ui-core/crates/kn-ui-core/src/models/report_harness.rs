@@ -192,8 +192,32 @@ pub(crate) fn open(server: Server, query: Value, size: &str) -> Page {
 
 /// Opens what `input` names.
 pub(crate) fn open_as(server: Server, input: Value) -> Page {
+    open_in(server, input, manifest(), context())
+}
+
+/// [`open_as`] where the host can draw the report builder and the reader makes reports (kn-dev
+/// spec p11/04 R1).
+pub(crate) fn open_building(server: Server, input: Value) -> Page {
+    let (mut manifest, mut context) = (manifest(), context());
+    context["capabilities"] = json!(["report-builder"]);
+    manifest["principal"]["permissions"]["systemPermissions"]["CREATE_REPORTS"] = json!(true);
+    if let Some(routes) = manifest["routes"].as_array_mut() {
+        for (name, path) in [
+            ("core.app.report-new", "/app/reports/new"),
+            ("core.app.report-edit", "/app/reports/:id/edit"),
+        ] {
+            routes.push(
+                json!({"name": name, "area": "app", "path": path, "permissions": ["CREATE_REPORTS"],
+                "target": {"kind": "view", "ref": "core.reports.edit"}}),
+            );
+        }
+    }
+    open_in(server, input, manifest, context)
+}
+
+fn open_in(server: Server, input: Value, manifest: Value, context: Value) -> Page {
     let mut page = Page {
-        core: UiCore::new(&catalog(), manifest(), context()),
+        core: UiCore::new(&catalog(), manifest, context),
         server,
         effects: Vec::new(),
         inputs: Vec::new(),

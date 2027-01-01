@@ -3873,6 +3873,18 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/report-sources",
+      "method": "GET",
+      "operationId": "listReportSources",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/report-sources/{collection}",
       "method": "GET",
       "operationId": "getReportSource",
@@ -3900,6 +3912,30 @@
       "pattern": "/api/report-transfers",
       "method": "POST",
       "operationId": "transferReport",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-versions",
+      "method": "GET",
+      "operationId": "listReportVersions",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-versions/{id}",
+      "method": "GET",
+      "operationId": "getReportVersion",
       "file": "openapi/core/reports.yaml",
       "tree": {
         "scope": "reach"

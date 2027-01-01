@@ -63,6 +63,7 @@ import { SplitViewNode } from '../../blocks/src/split-view/SplitView.tsx';
 import { StatNode } from '../../blocks/src/stat/Stat.tsx';
 import { TextInputNode } from '../../blocks/src/TextInput.tsx';
 import { TagInputNode } from '../../blocks/src/tags/TagInput.tsx';
+import { TextNode } from '../../blocks/src/text/Text.tsx';
 import { TimelineNode } from '../../blocks/src/timeline/Timeline.tsx';
 import { ToggleInputNode } from '../../blocks/src/toggle/ToggleInput.tsx';
 import type { ViewRegistry, ViewRegistryEntry } from '../../blocks/src/view-runtime/registry.tsx';
@@ -206,6 +207,7 @@ export const NODES: Readonly<Record<string, ViewRegistryEntry['Component']>> = {
   'kn.choice-input': ChoiceInputNode as never,
   'kn.record-input': RecordInputNode as never,
   'kn.chart': ChartNode as never,
+  'kn.text': TextNode as never,
   'kn.stat': StatNode as never,
   'kn.date-range-input': DateRangeInputNode as never,
   'kn.toggle-input': ToggleInputNode as never,

@@ -486,3 +486,30 @@ describe('writing a formula (kn-dev spec p8/40 R18–R20)', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 });
+
+describe('report-value (kn-dev spec p11/04 R15)', () => {
+  it('names and check: the values by their words, the problems its caller gives, and no request of its own', async () => {
+    const server = sampleServer();
+    const onChange = vi.fn();
+    renderBlock(
+      <FormulaEditor
+        usedBy="report-value"
+        value={{ expression: 'amount', returnType: 'NUMBER' }}
+        onChange={onChange}
+        fieldSchema={{ amount: { type: 'NUMBER', nullable: true } }}
+        fieldLabels={{ amount: 'Total of Amount' }}
+        problems={['A value reads only the ones before it.']}
+      />,
+      // No CUSTOMIZE_APPLICATION: writing a report does not need it.
+      { server, permissions: { ...ALL_ALLOWED, systemPermissions: {} } } as never,
+    );
+    const input = screen.getByRole('textbox');
+    expect(input).toBeInvalid();
+    expect(input).toHaveAccessibleDescription(/A value reads only the ones before it\./);
+    fireEvent.change(input, { target: { value: 'amount / 2' } });
+    expect(onChange).toHaveBeenCalledWith({ expression: 'amount / 2', returnType: 'NUMBER' });
+    fireEvent.click(screen.getByTestId('formula-insert-field'));
+    expect(await screen.findByText('Total of Amount')).toBeInTheDocument();
+    expect(checks(server)).toHaveLength(0);
+  });
+});

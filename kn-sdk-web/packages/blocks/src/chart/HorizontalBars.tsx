@@ -6,37 +6,14 @@
  */
 import { cn } from '@kn/ui';
 import type { ReactNode } from 'react';
-import type { ReadyChart } from './layout.ts';
-
-export interface HorizontalBar {
-  readonly index: number;
-  readonly xIndex: number;
-  /** Fractions of the domain, 0 to 1. */
-  readonly start: number;
-  readonly size: number;
-}
-
-/** One row's bars: side by side for several series, end to end when stacked. */
-export function horizontalBars(model: ReadyChart, xIndex: number, stacked: boolean): readonly HorizontalBar[] {
-  const { min, max } = model.domain ?? { min: 0, max: 1 };
-  const span = max - min || 1;
-  const hidden = new Set(model.hidden);
-  let above = 0;
-  let below = 0;
-  return model.series.flatMap((series, index) => {
-    const value = series.values[xIndex] ?? null;
-    if (value === null || hidden.has(series.id)) return [];
-    const from = !stacked ? 0 : value >= 0 ? above : below;
-    if (value >= 0) above += value;
-    else below += value;
-    const low = Math.min(from, from + value);
-    return [{ index, xIndex, start: (low - min) / span, size: Math.abs(value) / span }];
-  });
-}
+import type { ChartGeometry, ReadyChart } from './model.ts';
+import { PATTERNED, type Patterns } from './Patterns.tsx';
 
 export function HorizontalBars({
   model,
-  stacked,
+  rows,
+  reference,
+  patterns,
   testId,
   fills,
   text,
@@ -46,21 +23,25 @@ export function HorizontalBars({
   onChoose,
 }: {
   readonly model: ReadyChart;
-  readonly stacked: boolean;
+  /** The bars of each x value, in fractions of the domain. */
+  readonly rows: NonNullable<ChartGeometry['rows']>;
+  /** The reference line's place in the domain. */
+  readonly reference: number | undefined;
+  readonly patterns: Patterns;
   readonly testId: string;
   readonly fills: readonly string[];
   readonly text: (xIndex: number) => string;
   readonly valueText: (seriesIndex: number, xIndex: number) => string;
   readonly cursor: number | null;
   readonly onCursor: (xIndex: number) => void;
-  readonly onChoose: (xIndex: number) => void;
+  readonly onChoose: (xIndex: number, series?: string) => void;
 }): ReactNode {
   return (
     <div className="grid grid-cols-[minmax(4rem,30%)_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-xs">
       {model.xValues.map((value, xIndex) => {
-        const bars = horizontalBars(model, xIndex, stacked);
+        const bars = rows[xIndex] ?? [];
         // Stacked bars share one line, so their values stand together at its end.
-        const lines = stacked ? [bars] : bars.map((bar) => [bar]);
+        const lines = model.stacked === false ? bars.map((bar) => [bar]) : [bars];
         return (
           // biome-ignore lint/a11y/noStaticElementInteractions: the pointer twin of the chart's keyboard cursor (p2/43 R18, R20)
           // biome-ignore lint/a11y/useKeyWithClickEvents: the chart itself takes the keys
@@ -91,10 +72,28 @@ export function HorizontalBars({
                         aria-hidden="true"
                         className={cn('absolute inset-y-0 h-full', fills[bar.index % fills.length])}
                         style={{ insetInlineStart: `${bar.start * 100}%`, width: `${bar.size * 100}%` }}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onChoose(xIndex, model.series[bar.index]?.id);
+                        }}
                       >
-                        <rect width="100%" height="100%" rx="2" />
+                        <rect
+                          width="100%"
+                          height="100%"
+                          rx="2"
+                          className={patterns.has(bar.index) ? PATTERNED : undefined}
+                          style={patterns.style(bar.index)}
+                        />
                       </svg>
                     ))}
+                    {reference === undefined ? null : (
+                      <span
+                        aria-hidden="true"
+                        data-testid={`${testId}-reference`}
+                        className="absolute -inset-y-1 border-fg border-s border-dashed"
+                        style={{ insetInlineStart: `${reference * 100}%` }}
+                      />
+                    )}
                     <span
                       data-testid={`${testId}-value`}
                       className="absolute inset-y-0 whitespace-nowrap ps-1.5 text-fg leading-4 tabular-nums"

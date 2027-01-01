@@ -111,11 +111,18 @@ pub(crate) struct ReportState {
     pub(crate) opened: BTreeMap<String, BTreeSet<String>>,
 }
 
+/// The part of a definition that decides its figures.
+fn data_of(definition: &Option<Value>) -> Option<Value> {
+    let mut data = definition.clone()?;
+    data.as_object_mut()?.remove("layout");
+    Some(data)
+}
+
 fn attribute<'a>(resource: &'a Value, name: &str) -> &'a Value {
     &resource["attributes"][name]
 }
 
-fn list_of<'a>(value: &'a Value, name: &str) -> &'a [Value] {
+pub(crate) fn list_of<'a>(value: &'a Value, name: &str) -> &'a [Value] {
     value
         .get(name)
         .and_then(Value::as_array)
@@ -181,6 +188,20 @@ impl ReportState {
             Some(form) => Ok(Some(form)),
             None if self.result.is_none() => Ok(None),
             None => Err(()),
+        }
+    }
+
+    /// Takes over what the page showed before its author changed it (kn-dev spec p11/04 R20): the
+    /// opened rows, and the figures when the data part is the same.
+    pub(crate) fn keep(&mut self, before: Self) {
+        self.opened = before.opened;
+        if before.result.is_some() && data_of(&before.definition) == data_of(&self.definition) {
+            self.result = before.result;
+            self.forms = before.forms;
+            self.received = before.received;
+            // A run that was still out is asked for again.
+            self.sent = Some(before.shown.clone());
+            self.shown = before.shown;
         }
     }
 
@@ -1122,6 +1143,18 @@ fn key_column<'a>(dataset: &'a Value, key: &str) -> Option<&'a Value> {
         .iter()
         .flat_map(|name| list_of(dataset, name))
         .find(|column| str_of(column, "key") == Some(key))
+}
+
+/// Whether the first value a chart draws adds up (kn-dev spec p11/04 R27): the server says so of a
+/// report's; `None` over any other source.
+pub(crate) fn additive_of(controller: &Controller, props: &Map<String, Value>) -> Option<bool> {
+    let dataset = dataset_of(controller, props.get("source")?.as_str()?)?;
+    let dataset = controller.report.as_ref()?.dataset(dataset)?;
+    let value = props.get("measures")?.get(0)?["value"].as_array()?.last()?;
+    let column = list_of(dataset, "values")
+        .iter()
+        .find(|column| &column["key"] == value)?;
+    Some(column["additive"] == true)
 }
 
 /// The bucket of the key a chart's `x` reads, when it is one of time.

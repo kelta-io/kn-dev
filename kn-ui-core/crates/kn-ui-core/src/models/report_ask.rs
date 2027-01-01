@@ -9,7 +9,8 @@ use crate::controller::{Controller, Env};
 use crate::display::message;
 use crate::io::{Io, Reply};
 use crate::json::{object, str_of};
-use crate::models::report_page::{code_of, get, write};
+use crate::models::record_list::link;
+use crate::models::report_page::{NEW_ROUTE, builds, code_of, get, write};
 
 /// The library's block.
 pub(crate) const KEY: &str = "kn.report-ask";
@@ -263,6 +264,12 @@ pub(crate) fn model(controller: &Controller, node: &str, env: &Env<'_>) -> Value
         .cloned()
         .unwrap_or(Value::Null);
     let asks = options["ask"] == true && !env.read_only;
+    // The builder's first page (kn-dev spec p11/04 R1), beside the question or in its place.
+    let new = if builds(controller, env) {
+        link(env, Some(NEW_ROUTE), Map::new())
+    } else {
+        Value::Null
+    };
     object([
         (
             "ask",
@@ -278,6 +285,20 @@ pub(crate) fn model(controller: &Controller, node: &str, env: &Env<'_>) -> Value
                 Value::Null
             } else {
                 missing(&options, env)
+            },
+        ),
+        (
+            "create",
+            if new.is_object() {
+                object([
+                    (
+                        "label",
+                        Value::from(message(env, "blocks.report.ask.create", &[])),
+                    ),
+                    ("link", new),
+                ])
+            } else {
+                Value::Null
             },
         ),
     ])

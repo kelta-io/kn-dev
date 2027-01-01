@@ -9,6 +9,7 @@ description = "The view definition validator (spec p2/29)"
 
 [dependencies]
 core-formula = { path = "../core-formula" }
+kn-rich-text.workspace = true
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 serde.workspace = true
 serde_json.workspace = true

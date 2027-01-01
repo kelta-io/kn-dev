@@ -1,7 +1,7 @@
 // The runtime context on its own (kn-dev spec p2/46 R36): the shell mounts it at boot, and a module
 // of its own keeps the view registry and every block it imports out of the shell's entry graph (B5).
 import type { CoreRuntime } from '@kn/ui-core';
-import { type ComponentType, createContext } from 'react';
+import { type ComponentType, createContext, type ReactNode } from 'react';
 
 /** The runtime a host gives every view of its workspace (one `UiCore`, R36). */
 export const CoreRuntimeContext = createContext<CoreRuntime | null>(null);
@@ -19,3 +19,9 @@ export const ChildNodeContext = createContext<ComponentType<{ readonly id: strin
  * own close button does. Null outside a drawer. A `kn.record-form`'s `cancel {close: true}` uses it.
  */
 export const DrawerCloseContext = createContext<(() => void) | null>(null);
+
+/**
+ * What stands in place of a report page's own head (kn-dev spec p11/04 R25): the report builder's
+ * title, which is edited where it stands. Undefined everywhere else: the page draws its own.
+ */
+export const ReportHeadContext = createContext<ReactNode>(undefined);

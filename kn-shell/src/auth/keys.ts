@@ -30,6 +30,11 @@ export const returnToKey = (slug: string): string => `kelta_auth_return_to:${slu
 export const loginAttemptsKey = (slug: string): string => `kelta_auth_login_attempts:${slug}`;
 /** `sessionStorage`: set by sign-out, cleared by a successful sign-in. */
 export const justLoggedOutKey = (slug: string): string => `kelta_auth_just_logged_out:${slug}`;
+/**
+ * `sessionStorage`: the start of every draft a page of this tab keeps (kn-dev spec p11/04 R4). A draft
+ * can name what its author may read, so sign-out clears them all.
+ */
+export const draftPrefix = (slug: string): string => `kelta_draft:${slug}:`;
 /** `sessionStorage`: the `state` whose code this tab already exchanged. */
 export const CALLBACK_PROCESSED_KEY = 'kelta_auth_callback_processed';
 
@@ -53,6 +58,16 @@ export function writeKey(storage: Storage, key: string, value: string): void {
 export function removeKey(storage: Storage, key: string): void {
   try {
     storage.removeItem(key);
+  } catch {
+    // Nothing stored, nothing to remove.
+  }
+}
+
+/** Removes every key that starts with `prefix`. */
+export function removeKeys(storage: Storage, prefix: string): void {
+  try {
+    const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
+    for (const key of keys) if (key?.startsWith(prefix)) storage.removeItem(key);
   } catch {
     // Nothing stored, nothing to remove.
   }

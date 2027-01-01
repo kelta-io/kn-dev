@@ -98,12 +98,26 @@ pub async fn call(api: &dyn Api, arguments: &Value) -> ToolResult {
                 .ok_or(ApiError::Answer)
         });
     match read {
-        Ok(card) => ToolResult::ok(Value::Object(fitted(card))),
+        Ok(card) => ToolResult::ok(Value::Object(fitted(without_starts(card)))),
         Err(error) => platform_error(error, MAX_ANSWER_BYTES, &Over::hint(CARD_HINT)),
     }
 }
 
 const CARD_HINT: &str = "Read the collection with describe_collection.";
+
+/// `card` without what the builder begins with (kn-dev spec p11/04 R2): an assistant writes its own.
+fn without_starts(mut card: Map<String, Value>) -> Map<String, Value> {
+    card.remove("start");
+    let metrics = card.get_mut("metrics").and_then(Value::as_array_mut);
+    for metric in metrics
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object_mut)
+    {
+        metric.remove("start");
+    }
+    card
+}
 
 fn size_of(card: &Map<String, Value>) -> usize {
     serde_json::to_vec(card).map_or(usize::MAX, |bytes| bytes.len())
@@ -413,6 +427,12 @@ mod tests {
         assert_eq!(result.structured, served);
         assert!(result.structured.get("format").is_none());
         assert_eq!(sent, ["GET report-sources/deals"]);
+
+        // Kn-dev spec p11/04 R2: what the builder begins with is no part of an assistant's card.
+        let mut with_starts = served.clone();
+        with_starts["start"] = json!({"schemaVersion": 1, "datasets": []});
+        with_starts["metrics"][0]["start"] = json!({"schemaVersion": 1, "datasets": []});
+        assert_eq!(card_of(with_starts).await.0.structured, served);
 
         let tenant = tenant();
         tenant.change(|rows| {

@@ -61,10 +61,12 @@ import { manifestProblem, satisfies } from '../src/boot/bundles.ts';
 export const END_USER_JS_BUDGET = 1_471_208;
 
 /**
- * Facades no end-user page imports: the view runtime's is reached only by the setup bundle, on a
- * setup route, so it stays with the lazy runtime chunk outside the walk (spec p2/35 R22).
+ * Facades no end-user page imports: the view runtime's and the builders' stage (kn-dev spec p11/04
+ * R24) are reached only by the setup bundle, on a setup route, so they stay with lazy chunks outside
+ * the walk (spec p2/35 R22). The report builder's own chunk, which a member may open, imports the
+ * stage too, and is as lazy.
  */
-const SETUP_ONLY_FACADES = new Set(['@kn/blocks/view-runtime']);
+const LAZY_FACADES = new Set(['@kn/blocks/design', '@kn/blocks/view-runtime']);
 
 /** The lazy pages of the end-user walk: `shell.app-home` and the `kn.record-*` blocks. */
 export const END_USER_PAGES = ['src/pages/AppHome.tsx', 'src/pages/blocks.tsx'];
@@ -371,7 +373,7 @@ export function checkBundles({ dist, info, budget = END_USER_JS_BUDGET, sentinel
     }
   }
   for (const [specifier, facade] of Object.entries(shell.facades)) {
-    if (facade.file !== undefined && !SETUP_ONLY_FACADES.has(specifier)) {
+    if (facade.file !== undefined && !LAZY_FACADES.has(specifier)) {
       walk(facade.file, graph);
     }
   }

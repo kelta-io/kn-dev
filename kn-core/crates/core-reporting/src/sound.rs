@@ -121,6 +121,15 @@ pub(crate) enum Cut {
 pub(crate) struct ValueOf {
     pub shown: Shown,
     pub what: What,
+    /// Its cells add up to the figure of all of them: a count or a sum (kn-dev spec p11/04 R27).
+    pub additive: bool,
+}
+
+impl What {
+    /// Whether the figures of separate groups add up to the figure of all.
+    pub(crate) fn additive(&self) -> bool {
+        matches!(self, What::Plain(plain) if matches!(plain.function, Function::Count | Function::Sum))
+    }
 }
 
 #[derive(Clone, Debug)]

@@ -620,6 +620,7 @@ id for the purge (R46, `purge_covers_every_node_table`).
 | `report_run_result` | A background run's result (`id` is the run's): `result`, sealed under the tenant's data key of purpose `documents`, `fingerprint` (the access it was built with), `expires_at` |
 | `report_draft` | One question of Ask (kn-dev spec p11/03 R19, R27): `user_id`, `status`, `reason`, `content` (the question, the proposal and its text, sealed under the tenant's data key of purpose `documents` for this row), `fingerprint`, `expires_at`. No generic route reaches it |
 | `report_summary` | The words about one run (p11/03 R37): `user_id`, `run_id`, `status`, `content` (the facts and the sentences, sealed as above), `fingerprint`, `expires_at` |
+| `report_version` | What a report said after one save (migration 0451, kn-dev spec p11/04 R6): `report_id` (`ON DELETE CASCADE`), `number` (unique per report), `title`, `description`, `definition` jsonb, `owner_id` (the report's, copied), `saved_by` (null for a package), `created_at` (when it was saved). Its owner's alone; no generic route reaches it |
 
 `org_root_write_*` admits an owned row from a binding below the root, and no other.
 

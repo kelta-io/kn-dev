@@ -615,6 +615,9 @@ async fn a_stand_in_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
         (Method::PATCH, draft, Some(cancelled)),
         (Method::GET, summary, None),
         (Method::POST, RUNS.to_owned(), Some(run.clone())),
+        // Kn-dev spec p11/04 R7: what the person took out of their report is theirs too.
+        (Method::GET, format!("report-versions?filter[report]={report}"), None),
+        (Method::GET, format!("report-versions/{}", Uuid::now_v7()), None),
     ];
     for (method, rest, body) in asks {
         let (status, body) = w.staff(method.clone(), &rest, body).await;
@@ -663,6 +666,8 @@ async fn an_assistant_is_refused(pool: PgPoolOptions, connect: PgConnectOptions)
         (Method::PATCH, format!("{DRAFTS}/{id}"), Some(cancelled)),
         (Method::GET, format!("{SUMMARIES}/{id}"), None),
         (Method::POST, RUNS.to_owned(), Some(run)),
+        (Method::GET, format!("report-versions?filter[report]={id}"), None),
+        (Method::GET, format!("report-versions/{id}"), None),
     ] {
         let (status, body) = f
             .delegated(b.admin, via, method.clone(), &api_path(b, &rest), body)

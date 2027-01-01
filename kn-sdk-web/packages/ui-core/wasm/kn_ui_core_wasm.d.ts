@@ -50,11 +50,24 @@ export class UiCore {
     tree(session: string): string | undefined;
 }
 
+/**
+ * The geometry of a `kn.chart` model at a size, as JSON (kn-dev spec p11/04 R31): the plot, ticks,
+ * marks and paths. Pure: it needs no core.
+ */
+export function chartGeometry(model: string, width: number, height: number): string;
+
+/**
+ * Which charts fit a data set of `shape`, best first, as JSON (kn-dev spec p11/04 R23).
+ */
+export function chartSuggest(shape: string): string;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_uicore_free: (a: number, b: number) => void;
+    readonly chartGeometry: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+    readonly chartSuggest: (a: number, b: number) => [number, number, number, number];
     readonly uicore_defaultRecordView: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly uicore_fillViewTemplate: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];
     readonly uicore_handle: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];

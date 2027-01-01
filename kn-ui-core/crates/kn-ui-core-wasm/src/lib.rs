@@ -78,6 +78,19 @@ fn parse(json: &str, what: &str) -> Result<Value, JsError> {
     serde_json::from_str(json).map_err(|_| JsError::new(&format!("{what} is not JSON")))
 }
 
+/// The geometry of a `kn.chart` model at a size, as JSON (kn-dev spec p11/04 R31): the plot, ticks,
+/// marks and paths. Pure: it needs no core.
+#[wasm_bindgen(js_name = chartGeometry)]
+pub fn chart_geometry(model: &str, width: f64, height: f64) -> Result<String, JsError> {
+    Ok(kn_chart::geometry(&parse(model, "the model")?, width, height).to_json())
+}
+
+/// Which charts fit a data set of `shape`, best first, as JSON (kn-dev spec p11/04 R23).
+#[wasm_bindgen(js_name = chartSuggest)]
+pub fn chart_suggest(shape: &str) -> Result<String, JsError> {
+    Ok(kn_chart::suggest_json(&parse(shape, "the shape")?).to_string())
+}
+
 /// One workspace's core (R36).
 #[wasm_bindgen]
 pub struct UiCore {

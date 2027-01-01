@@ -782,7 +782,8 @@
                 "kn.grid",
                 "kn.section",
                 "kn.tabs",
-                "kn.tab"
+                "kn.tab",
+                "kn.text"
               ]
             }
           },

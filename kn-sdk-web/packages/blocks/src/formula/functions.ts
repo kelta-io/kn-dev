@@ -1,6 +1,6 @@
 /** The functions the formula editor offers (kn-dev spec p8/40 R21): kn-protocol `ui/formula-functions.json`. */
 import catalog from './functions.json' with { type: 'json' };
-import type { FormulaUsedBy } from './surfaces.ts';
+import type { FormulaSurface } from './surfaces.ts';
 
 export interface FunctionArgument {
   readonly name: string;
@@ -22,7 +22,7 @@ export interface FormulaFunction {
 
 export const FORMULA_FUNCTIONS: readonly FormulaFunction[] = catalog.functions;
 
-export const functionsFor = (usedBy: FormulaUsedBy): readonly FormulaFunction[] =>
+export const functionsFor = (usedBy: FormulaSurface): readonly FormulaFunction[] =>
   FORMULA_FUNCTIONS.filter((entry) => entry.availableOn?.includes(usedBy) !== false);
 
 /** `IF(condition, then, else)`; an optional argument in brackets, a repeated one with an ellipsis. */

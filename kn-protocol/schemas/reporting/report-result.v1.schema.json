@@ -111,6 +111,10 @@
         "collection": {
           "type": "string",
           "description": "`reference` only: the collection of the record."
+        },
+        "additive": {
+          "type": "boolean",
+          "description": "A value only: its cells add up to the figure of all of them, so a client may stack them or draw them as shares (kn-dev spec p11/04 R27). Absent is no."
         }
       }
     },

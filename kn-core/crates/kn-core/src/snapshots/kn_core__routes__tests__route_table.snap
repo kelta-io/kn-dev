@@ -241,12 +241,15 @@ GET /{slug}/api/report-runs/{id}/result
 POST /{slug}/api/report-drills
 POST /{slug}/api/report-drivers
 GET /{slug}/api/report-sources/{collection}
+GET /{slug}/api/report-sources
 GET /{slug}/api/report-options
 POST /{slug}/api/report-drafts
 GET /{slug}/api/report-drafts/{id}
 PATCH /{slug}/api/report-drafts/{id}
 GET /{slug}/api/report-summaries/{id}
 POST /{slug}/api/report-transfers
+GET /{slug}/api/report-versions
+GET /{slug}/api/report-versions/{id}
 GET /{slug}/api/report-grantees
 GET /{slug}/api/admin/report-registrations
 POST /{slug}/api/org-node-provisions

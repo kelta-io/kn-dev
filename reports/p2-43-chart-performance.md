@@ -17,6 +17,7 @@ time-bucketed `_aggregate` over the dev stack's seed. Copy them here from that r
 ## What the build shows today
 
 - **No chart library.** `@kn/blocks`' `package.json` names none (`descriptors.test.ts › package.json
-  has none`); the chart is inline SVG from `chart/layout.ts`.
+  has none`); the chart is inline SVG, its geometry from the `kn-chart` crate in the core's
+  WASM (kn-dev spec p11/04 R31; `chart/layout.ts` before).
 - **Bounded DOM.** A line or area series is one `path` element at any point count; bars are capped
   by `maxPoints` (default 500, at most 1,000) × `maxSeries` (default 8, at most 12).

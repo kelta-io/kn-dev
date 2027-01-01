@@ -339,6 +339,10 @@
     "propsSchema": {
       "additionalProperties": false,
       "properties": {
+        "drill": {
+          "default": false,
+          "type": "boolean"
+        },
         "height": {
           "default": "md",
           "enum": [
@@ -353,7 +357,9 @@
           "enum": [
             "bar",
             "line",
-            "area"
+            "area",
+            "share",
+            "scatter"
           ],
           "type": "string"
         },
@@ -537,6 +543,23 @@
           "minItems": 1,
           "type": "array"
         },
+        "reference": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "enum": [
+                "average"
+              ]
+            }
+          ]
+        },
+        "referenceLabel": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
         "rows": {
           "items": {
             "type": [
@@ -584,7 +607,11 @@
         },
         "stacked": {
           "default": false,
-          "type": "boolean"
+          "enum": [
+            false,
+            true,
+            "percent"
+          ]
         },
         "title": {
           "maxLength": 200,
@@ -645,7 +672,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.3.0"
+    "version": "1.4.0"
   },
   {
     "events": [],
@@ -5174,6 +5201,32 @@
     "slots": [],
     "surface": "runtime",
     "version": "1.1.0"
+  },
+  {
+    "events": [],
+    "key": "kn.text",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "content"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
   },
   {
     "events": [],

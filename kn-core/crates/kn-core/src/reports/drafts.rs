@@ -202,7 +202,7 @@ async fn served(
         Some(zone) => (content.time_zone.clone(), zone),
         None => own_zone(&mut session.asks()).await?,
     };
-    let (paged, checked) = facts::page(&mut session.asks(), view, definition, zone).await?;
+    let (paged, checked, _) = facts::page(&mut session.asks(), view, definition, zone).await?;
     // It passed as this caller when it was made. One that no longer does is not served (R24).
     if !checked.valid() || hides(&checked) {
         return Err(outdated());

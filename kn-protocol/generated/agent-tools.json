@@ -6990,7 +6990,7 @@
         }
       },
       "summary": "Check a report definition (kn-dev spec p11/01 R19-R23).",
-      "description": "Needs `CREATE_REPORTS`. Answers `201` with every problem at its JSON pointer into the\ndefinition; `valid` is false when one is an `error`. The format is `report.v1`; read\n`kn://docs/reports` before writing one. A field or a collection the caller may not read is\nreported with the same words as one that does not exist. Nothing about the number of\nrecords is in the answer. A valid definition is answered with its `page` as well. A broken envelope is 400. Cache-Control is no-store.",
+      "description": "Needs `CREATE_REPORTS`. Answers `201` with every problem at its JSON pointer into the\ndefinition; `valid` is false when one is an `error`. The format is `report.v1`; read\n`kn://docs/reports` before writing one. A field or a collection the caller may not read is\nreported with the same words as one that does not exist. Nothing about the number of\nrecords is in the answer. A valid definition is answered with its `page` as well. A broken envelope is 400. Cache-Control is no-store.\n\nWith `forBuilder: true` (kn-dev spec p11/04 R12, R19, R21) the answer also has `reading` (what\neach data set reads, in words, each row with the pointer of the part it reads), `fixes` on a\nproblem that has a way out, `stops` (what helps a data set whose run stopped) and `blocks` (each\ndata set's automatic blocks in a form a layout may hold).",
       "parameters": [],
       "body": {
         "mediaType": "application/vnd.api+json",
@@ -7199,7 +7199,7 @@
         }
       },
       "summary": "What a report over one collection may name (kn-dev spec p11/03 R3).",
-      "description": "Needs `CREATE_REPORTS`. The fields and paths the caller may use as a key, a value, a filter or a\ndetail column, the date fields (the default one first) and the metrics on the collection. A\nfield the caller may not read is not there, and nothing says so. A collection that is unknown,\nclosed to the caller or not one a report can start from is 404 `COLLECTION_NOT_FOUND`.",
+      "description": "Needs `CREATE_REPORTS`. The fields and paths the caller may use as a key, a value, a filter or a\ndetail column, the date fields (the default one first) and the metrics on the collection. A\nfield the caller may not read is not there, and nothing says so. A collection that is unknown,\nclosed to the caller or not one a report can start from is 404 `COLLECTION_NOT_FOUND`.\n`start`, on the collection and on each metric, is a whole definition to begin a report with\n(kn-dev spec p11/04 R2): over this year by month of the default date, else one figure.",
       "parameters": [
         {
           "name": "collection",
@@ -21990,6 +21990,10 @@
                 "definition": {
                   "type": "object",
                   "description": "A `report.v1` document; the tool `describe_report_format` gives the format. One that breaks it is answered with its problems."
+                },
+                "forBuilder": {
+                  "type": "boolean",
+                  "description": "Also answer `reading`, `blocks`, `stops` and each problem's `fixes` (kn-dev spec p11/04 R12, R19, R21)."
                 }
               }
             }
@@ -22080,6 +22084,73 @@
                     "page": {
                       "$ref": "schemas/reporting/report-page.v1.schema.json#",
                       "description": "The page of a definition that is valid, as the caller sees it (kn-dev spec p11/03 R6). Its title is the first dataset's; it has no actions."
+                    },
+                    "reading": {
+                      "type": "array",
+                      "description": "`forBuilder` only: what each data set reads, in words.",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "key",
+                          "title",
+                          "rows"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "rows": {
+                            "type": "array",
+                            "items": {
+                              "$ref": "schemas/reporting/report-check.v1.schema.json#/$defs/readingRow"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "blocks": {
+                      "type": "object",
+                      "description": "`forBuilder` only: each data set's automatic blocks by its key, as a definition's `layout` has them. Only when the definition is valid.",
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": "object"
+                        }
+                      }
+                    },
+                    "stops": {
+                      "type": "array",
+                      "description": "`forBuilder` only: what helps a data set whose run stops.",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "dataset",
+                          "status",
+                          "fixes"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "dataset": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "enum": [
+                              "tooLarge",
+                              "timedOut"
+                            ]
+                          },
+                          "fixes": {
+                            "type": "array",
+                            "items": {
+                              "$ref": "schemas/reporting/report-check.v1.schema.json#/$defs/fix"
+                            }
+                          }
+                        }
+                      }
                     }
                   }
                 }
@@ -22118,6 +22189,13 @@
             },
             "hint": {
               "type": "string"
+            },
+            "fixes": {
+              "type": "array",
+              "description": "`forBuilder` only.",
+              "items": {
+                "$ref": "schemas/reporting/report-check.v1.schema.json#/$defs/fix"
+              }
             }
           }
         },
@@ -22191,6 +22269,10 @@
             "collection": {
               "type": "string",
               "description": "`reference` only: the collection of the record."
+            },
+            "additive": {
+              "type": "boolean",
+              "description": "A value only: its cells add up to the figure of all of them, so a client may stack them or draw them as shares (kn-dev spec p11/04 R27). Absent is no."
             }
           }
         },
@@ -22234,6 +22316,75 @@
               "items": {
                 "$ref": "schemas/reporting/report-check.v1.schema.json#/$defs/column"
               }
+            }
+          }
+        },
+        "fix": {
+          "type": "object",
+          "description": "A way out of a problem (kn-dev spec p11/04 R19).",
+          "required": [
+            "label",
+            "edits"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "edits": {
+              "type": "array",
+              "minItems": 1,
+              "description": "RFC 6902 operations on the definition that was sent.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "op",
+                  "path",
+                  "value"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "add",
+                      "replace"
+                    ]
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "value": {}
+                }
+              }
+            }
+          }
+        },
+        "readingRow": {
+          "type": "object",
+          "required": [
+            "kind",
+            "text"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "measure",
+                "split",
+                "period",
+                "comparison",
+                "filter",
+                "order",
+                "columns",
+                "join"
+              ]
+            },
+            "text": {
+              "type": "string"
+            },
+            "pointer": {
+              "type": "string",
+              "description": "The entry of the definition it speaks of, as a JSON pointer."
             }
           }
         }
@@ -22309,6 +22460,10 @@
         "collection": {
           "type": "string",
           "description": "`reference` only: the collection of the record."
+        },
+        "additive": {
+          "type": "boolean",
+          "description": "A value only: its cells add up to the figure of all of them, so a client may stack them or draw them as shares (kn-dev spec p11/04 R27). Absent is no."
         }
       }
     },
@@ -22355,6 +22510,46 @@
         }
       }
     },
+    "schemas/reporting/report-check.v1.schema.json#/$defs/fix": {
+      "type": "object",
+      "description": "A way out of a problem (kn-dev spec p11/04 R19).",
+      "required": [
+        "label",
+        "edits"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "edits": {
+          "type": "array",
+          "minItems": 1,
+          "description": "RFC 6902 operations on the definition that was sent.",
+          "items": {
+            "type": "object",
+            "required": [
+              "op",
+              "path",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "enum": [
+                  "add",
+                  "replace"
+                ]
+              },
+              "path": {
+                "type": "string"
+              },
+              "value": {}
+            }
+          }
+        }
+      }
+    },
     "schemas/reporting/report-check.v1.schema.json#/$defs/problem": {
       "type": "object",
       "required": [
@@ -22386,6 +22581,42 @@
         },
         "hint": {
           "type": "string"
+        },
+        "fixes": {
+          "type": "array",
+          "description": "`forBuilder` only.",
+          "items": {
+            "$ref": "schemas/reporting/report-check.v1.schema.json#/$defs/fix"
+          }
+        }
+      }
+    },
+    "schemas/reporting/report-check.v1.schema.json#/$defs/readingRow": {
+      "type": "object",
+      "required": [
+        "kind",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "measure",
+            "split",
+            "period",
+            "comparison",
+            "filter",
+            "order",
+            "columns",
+            "join"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "pointer": {
+          "type": "string",
+          "description": "The entry of the definition it speaks of, as a JSON pointer."
         }
       }
     },
@@ -23352,6 +23583,10 @@
         "summary": {
           "type": "boolean",
           "description": "The report asks for a summary (kn-dev spec p11/03 R29): run it with `summary: true` when `report-options` says summaries work. Absent is false."
+        },
+        "editWithheld": {
+          "const": true,
+          "description": "The caller may change this report, but it names something they may not read, so its definition is not served to them (kn-dev spec p11/04 R1)."
         }
       }
     },
@@ -23642,6 +23877,10 @@
             "collection": {
               "type": "string",
               "description": "`reference` only: the collection of the record."
+            },
+            "additive": {
+              "type": "boolean",
+              "description": "A value only: its cells add up to the figure of all of them, so a client may stack them or draw them as shares (kn-dev spec p11/04 R27). Absent is no."
             }
           }
         },
@@ -24106,6 +24345,10 @@
         "collection": {
           "type": "string",
           "description": "`reference` only: the collection of the record."
+        },
+        "additive": {
+          "type": "boolean",
+          "description": "A value only: its cells add up to the figure of all of them, so a client may stack them or draw them as shares (kn-dev spec p11/04 R27). Absent is no."
         }
       }
     },
@@ -26050,6 +26293,7 @@
                     "to",
                     "dryRun",
                     "removedShares",
+                    "removedVersions",
                     "warnings"
                   ],
                   "additionalProperties": false,
@@ -26095,6 +26339,11 @@
                           }
                         }
                       }
+                    },
+                    "removedVersions": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "How many earlier versions the transfer deletes: a new owner does not get them (kn-dev spec p11/04 R8)."
                     }
                   }
                 },

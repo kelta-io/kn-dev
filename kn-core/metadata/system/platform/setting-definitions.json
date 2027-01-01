@@ -740,6 +740,25 @@
       "exposure": "admin"
     },
     {
+      "key": "reports.versions.max-per-report",
+      "label": "Versions kept of one report",
+      "description": "How many versions of a saved report are kept, the present one included (kn-dev spec p11/04 R6). The oldest go first, at the report's next save. A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "reports.max-shares",
       "label": "Shares of one report",
       "description": "The most people, profiles and org nodes one report may be shared with (kn-dev spec p11/02 R32). One more is `409 QUOTA_EXCEEDED`. A tenant or tier value may only lower the inherited one.",

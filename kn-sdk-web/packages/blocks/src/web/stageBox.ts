@@ -1,7 +1,7 @@
 // A node's rectangle on the stage (spec p2/35 R29). The runtime draws every node inside a
 // `display: contents` wrapper, which has no box of its own: it measures as an empty rectangle at
 // the window's corner. A node's box is therefore the box around what its wrapper draws.
-import type { Box } from './stageDrop.ts';
+import type { Box } from '../design/stageDrop.ts';
 
 const empty = (box: Box): boolean => box.right - box.left <= 0 && box.bottom - box.top <= 0;
 

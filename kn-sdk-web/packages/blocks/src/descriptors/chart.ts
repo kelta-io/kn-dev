@@ -1,15 +1,15 @@
 import type { ComponentDescriptor } from '@kn/sdk';
 import { RESULT_PATH, STATE_NAME, VALUE_FORMAT } from './format-prop.ts';
 
-/** `kn.chart`: a bar, line or area chart of one view source (kn-dev spec p2/43 R13–R22). */
+/** `kn.chart`: a bar, line, area, share or scatter chart of one view source (kn-dev spec p2/43 R13–R22, p11/04 R26–R30). */
 export const chartDescriptor: ComponentDescriptor = {
   key: 'kn.chart',
   displayName: 'Chart',
   description:
-    "A bar, line or area chart of one view source's result, by paths: the rows, each row's x value and up to eight measures, or one series per key. It always has a data table, and a chosen bar or point can narrow another block through view state.",
+    "A bar, line, area, share or scatter chart of one view source's result, by paths: the rows, each row's x value and up to eight measures, or one series per key. It always has a data table, and a chosen bar or point can narrow another block through view state.",
   category: 'data',
   icon: 'chart-column',
-  version: '1.3.0',
+  version: '1.4.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -36,7 +36,15 @@ export const chartDescriptor: ComponentDescriptor = {
         'x-kn-source': true,
         'x-kn-order': 1,
       },
-      kind: { type: 'string', title: 'Kind', enum: ['bar', 'line', 'area'], default: 'bar', 'x-kn-order': 2 },
+      kind: {
+        type: 'string',
+        title: 'Kind',
+        enum: ['bar', 'line', 'area', 'share', 'scatter'],
+        default: 'bar',
+        description:
+          'share: one measure that adds up, as the parts of a ring; drawn as bars when it cannot be one. scatter: one point per row, the first measure across and the second up.',
+        'x-kn-order': 2,
+      },
       rows: {
         ...RESULT_PATH,
         title: 'Rows',
@@ -93,9 +101,9 @@ export const chartDescriptor: ComponentDescriptor = {
         'x-kn-order': 10,
       },
       stacked: {
-        type: 'boolean',
         title: 'Stacked',
-        description: 'Bar and area only.',
+        enum: [false, true, 'percent'],
+        description: 'Bar and area only. percent: each value as its part of the whole.',
         default: false,
         'x-kn-order': 11,
       },
@@ -138,6 +146,27 @@ export const chartDescriptor: ComponentDescriptor = {
           "options: x values follow the picklist's option order, then unknown values, then none. Nothing changes for a field that is not a picklist.",
         'x-kn-order': 18,
       },
+      reference: {
+        title: 'Reference line',
+        description: 'A line at a number, or at the average of the values drawn.',
+        anyOf: [{ type: 'number' }, { enum: ['average'] }],
+        'x-kn-order': 19,
+      },
+      referenceLabel: {
+        type: 'string',
+        title: 'Reference label',
+        description: 'What the reference line is, such as a goal. Default: the average, or the number.',
+        maxLength: 200,
+        'x-kn-bindable': true,
+        'x-kn-order': 20,
+      },
+      drill: {
+        type: 'boolean',
+        title: 'Open records',
+        description: 'In a report: choosing a point opens the records behind it.',
+        default: false,
+        'x-kn-order': 21,
+      },
     },
   },
   events: [{ name: 'select', description: 'A bar or point was chosen.', payloadSchema: null }],
@@ -145,17 +174,22 @@ export const chartDescriptor: ComponentDescriptor = {
   testIds: {
     root: 'kn-chart',
     parts: [
+      { id: 'kn-chart-axes', description: "A scatter's two values, by name." },
       { id: 'kn-chart-cursor', description: "The keyboard cursor's line." },
       { id: 'kn-chart-empty', description: 'No rows, or every value missing.' },
       { id: 'kn-chart-error', description: 'The source failed, with Retry.' },
+      { id: 'kn-chart-instead', description: 'Why bars are drawn and not the kind asked for.' },
       { id: 'kn-chart-legend', description: 'The legend, with two or more series.' },
       { id: 'kn-chart-legend-item', description: 'A legend entry: hides or shows its series.' },
       { id: 'kn-chart-loading', description: 'The placeholder at the final size while the source reads.' },
       { id: 'kn-chart-mark', description: 'A bar or point target; data-x is its raw key.' },
+      { id: 'kn-chart-part', description: "A share's part: its name, percent and value." },
       { id: 'kn-chart-readout', description: "The polite live region: the cursor's x value and series values." },
-      { id: 'kn-chart-series', description: 'One series: a path, or the group of its bars.' },
+      { id: 'kn-chart-reference', description: 'The reference line.' },
+      { id: 'kn-chart-series', description: 'One series: a path, or the group of its bars or points.' },
       { id: 'kn-chart-table', description: 'The data table: visually hidden until shown.' },
       { id: 'kn-chart-table-toggle', description: 'Show or hide the data table.' },
+      { id: 'kn-chart-total', description: "A share's total." },
       { id: 'kn-chart-truncated', description: 'The caption when more series or x values exist than are drawn.' },
     ],
   },
@@ -165,7 +199,7 @@ export const chartDescriptor: ComponentDescriptor = {
       { keys: 'Tab', action: 'Focuses the chart: one tab stop.' },
       { keys: 'Left, Right', action: 'Moves the cursor to the previous or next x value.' },
       { keys: 'Home, End', action: 'Moves the cursor to the first or last x value.' },
-      { keys: 'Enter', action: "Chooses the cursor's x value." },
+      { keys: 'Enter', action: "Chooses the cursor's x value, or opens its records." },
     ],
     notes:
       'A figure captioned by its title. The drawing is role="img", named from the data: kind, series, point count and x range. A polite live region reads the x value under the cursor. Line series differ by dash pattern, and the same series are always in a data table.',

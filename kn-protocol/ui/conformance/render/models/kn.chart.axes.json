@@ -937,6 +937,12 @@
               {
                 "id": "trend",
                 "op": "add",
+                "path": "/model/kind",
+                "value": "area"
+              },
+              {
+                "id": "trend",
+                "op": "add",
                 "path": "/model/series",
                 "value": [
                   {
@@ -1002,6 +1008,12 @@
                     ]
                   }
                 ]
+              },
+              {
+                "id": "trend",
+                "op": "add",
+                "path": "/model/stacked",
+                "value": true
               },
               {
                 "id": "trend",
@@ -1327,6 +1339,7 @@
                     "data": "ready",
                     "empty": false,
                     "hidden": [],
+                    "kind": "area",
                     "series": [
                       {
                         "empty": false,
@@ -1391,6 +1404,7 @@
                         ]
                       }
                     ],
+                    "stacked": true,
                     "summary": {
                       "first": {
                         "empty": false,
@@ -1945,6 +1959,12 @@
               {
                 "id": "status",
                 "op": "add",
+                "path": "/model/kind",
+                "value": "bar"
+              },
+              {
+                "id": "status",
+                "op": "add",
                 "path": "/model/series",
                 "value": [
                   {
@@ -1966,6 +1986,12 @@
                     ]
                   }
                 ]
+              },
+              {
+                "id": "status",
+                "op": "add",
+                "path": "/model/stacked",
+                "value": false
               },
               {
                 "id": "status",
@@ -2266,6 +2292,7 @@
                     "data": "ready",
                     "empty": false,
                     "hidden": [],
+                    "kind": "area",
                     "series": [
                       {
                         "empty": false,
@@ -2330,6 +2357,7 @@
                         ]
                       }
                     ],
+                    "stacked": true,
                     "summary": {
                       "first": {
                         "empty": false,
@@ -2652,6 +2680,7 @@
                     "data": "ready",
                     "empty": false,
                     "hidden": [],
+                    "kind": "bar",
                     "series": [
                       {
                         "empty": false,
@@ -2672,6 +2701,7 @@
                         ]
                       }
                     ],
+                    "stacked": false,
                     "summary": {
                       "first": {
                         "empty": false,
@@ -3240,6 +3270,7 @@
                     "hidden": [
                       "s0"
                     ],
+                    "kind": "area",
                     "series": [
                       {
                         "empty": false,
@@ -3304,6 +3335,7 @@
                         ]
                       }
                     ],
+                    "stacked": true,
                     "summary": {
                       "first": {
                         "empty": false,
@@ -3642,6 +3674,7 @@
                     "data": "ready",
                     "empty": false,
                     "hidden": [],
+                    "kind": "bar",
                     "series": [
                       {
                         "empty": false,
@@ -3662,6 +3695,7 @@
                         ]
                       }
                     ],
+                    "stacked": false,
                     "summary": {
                       "first": {
                         "empty": false,
@@ -3993,6 +4027,7 @@
                     "hidden": [
                       "s0"
                     ],
+                    "kind": "area",
                     "series": [
                       {
                         "empty": false,
@@ -4057,6 +4092,7 @@
                         ]
                       }
                     ],
+                    "stacked": true,
                     "summary": {
                       "first": {
                         "empty": false,
@@ -4395,6 +4431,7 @@
                     "data": "ready",
                     "empty": false,
                     "hidden": [],
+                    "kind": "bar",
                     "series": [
                       {
                         "empty": false,
@@ -4415,6 +4452,7 @@
                         ]
                       }
                     ],
+                    "stacked": false,
                     "summary": {
                       "first": {
                         "empty": false,
@@ -4746,6 +4784,7 @@
                     "hidden": [
                       "s0"
                     ],
+                    "kind": "area",
                     "series": [
                       {
                         "empty": false,
@@ -4810,6 +4849,7 @@
                         ]
                       }
                     ],
+                    "stacked": true,
                     "summary": {
                       "first": {
                         "empty": false,
@@ -5148,6 +5188,7 @@
                     "data": "ready",
                     "empty": false,
                     "hidden": [],
+                    "kind": "bar",
                     "series": [
                       {
                         "empty": false,
@@ -5168,6 +5209,7 @@
                         ]
                       }
                     ],
+                    "stacked": false,
                     "summary": {
                       "first": {
                         "empty": false,
@@ -5639,6 +5681,7 @@
                     "data": "ready",
                     "empty": false,
                     "hidden": [],
+                    "kind": "area",
                     "series": [
                       {
                         "empty": false,
@@ -5703,6 +5746,7 @@
                         ]
                       }
                     ],
+                    "stacked": true,
                     "summary": {
                       "first": {
                         "empty": false,
@@ -6025,6 +6069,7 @@
                     "data": "ready",
                     "empty": false,
                     "hidden": [],
+                    "kind": "bar",
                     "series": [
                       {
                         "empty": false,
@@ -6045,6 +6090,7 @@
                         ]
                       }
                     ],
+                    "stacked": false,
                     "summary": {
                       "first": {
                         "empty": false,

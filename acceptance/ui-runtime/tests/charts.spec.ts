@@ -16,6 +16,7 @@ import type { Page } from '@playwright/test';
 import { forSlice } from '../support/slices';
 import { createView, definition, dropView, expect, heading, signIn, path, test, type Json } from '../support/runtime';
 import { createCollection, createRecord, dropCollection, type OwnedCollection } from '../support/config';
+import { axeFindings } from '../support/reports';
 
 const HOUR = 3_600_000;
 const access = { canRead: true, canCreate: true, canEdit: true, canDelete: true };
@@ -256,6 +257,53 @@ test.describe('P8.36 chart labels and order', forSlice('p8/36'), () => {
       await expect(list).toContainText('Second');
       await expect(list).toContainText('Fourth');
       await expect(list).not.toContainText('Third');
+    } finally {
+      if (made !== null) await dropView(request, made.id);
+      await dropCollection(request, own);
+    }
+  });
+});
+
+test.describe('P11.04 chart kinds', forSlice('p11/04'), () => {
+  // R26–R30: the kinds a published view draws from its own source; a report's are in report-builder-layout.spec.ts.
+  test('share, scatter, stacked to 100% and a reference line', async ({ page, request }) => {
+    const own = await createCollection(request, [
+      { name: 'title', type: 'STRING' }, { name: 'region', type: 'STRING' }, { name: 'size', type: 'INTEGER' }, { name: 'days', type: 'INTEGER' },
+    ], access);
+    let made: { id: string; name: string } | null = null;
+    const measures = (...names: Array<readonly [string, string]>): Json[] => names.map(([field, label]) => ({ value: ['sum', field], label }));
+    const chart = (id: string, props: Json): Json => node(id, 'kn.chart', { source: 'regions', rows: ['data', 'attributes', 'groups'], x: ['key', 'region'], ...props });
+    try {
+      for (const [region, size, days] of [['North', 30, 10], ['South', 10, 30], ['West', 20, 20]] as const) {
+        await createRecord(request, own.name, { title: region, region, size, days });
+      }
+      made = await createView(request, {
+        ...definition([
+          chart('ring', { title: 'Who has what', kind: 'share', measures: measures(['size', 'Size']) }),
+          chart('dots', { title: 'Size and days', kind: 'scatter', measures: measures(['size', 'Size'], ['days', 'Days']) }),
+          chart('parts', { title: 'Parts', kind: 'bar', stacked: 'percent', measures: measures(['size', 'Size'], ['days', 'Days']) }),
+          chart('line', { title: 'Against a goal', kind: 'bar', measures: measures(['size', 'Size']), reference: 25, referenceLabel: 'Goal' }),
+        ]),
+        sources: { regions: { kind: 'aggregate', collection: own.name, groupBy: ['region'], sumOf: ['size', 'days'] } },
+      });
+      await signIn(page);
+      await page.goto(path(made.name));
+      const ring = page.getByTestId('view-node-ring');
+      await expect(ring.getByTestId('kn-chart-part')).toHaveCount(3);
+      await expect(ring.getByTestId('kn-chart-total')).toContainText('60');
+      await expect(ring.getByTestId('kn-chart-part').first()).toContainText('50');
+      await expect(page.getByTestId('view-node-dots').getByTestId('kn-chart-mark')).toHaveCount(3);
+      await expect(page.getByTestId('view-node-dots').getByTestId('kn-chart-axes')).toContainText('Days');
+      await expect(page.getByTestId('view-node-parts').getByRole('img')).toContainText('100');
+      await expect(page.getByTestId('view-node-line').getByTestId('kn-chart-reference')).toBeVisible();
+      await expect(page.getByTestId('view-node-line').getByTestId('kn-chart-table')).toContainText('Goal');
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme });
+        expect(await axeFindings(page)).toEqual([]);
+      }
+      // Parts are told apart by pattern where colors are not the theme's.
+      await page.emulateMedia({ forcedColors: 'active' });
+      await expect(ring.locator('svg pattern').first()).toBeAttached();
     } finally {
       if (made !== null) await dropView(request, made.id);
       await dropCollection(request, own);

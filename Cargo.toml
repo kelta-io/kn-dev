@@ -99,6 +99,7 @@ jiff = {version = "0.2"}
 jsonschema = {version = "=0.60.2", default-features = false}
 kn-audit = {path = "kn-sdk-rust/crates/kn-audit"}
 kn-config = {path = "kn-sdk-rust/crates/kn-config"}
+kn-chart = {path = "kn-ui-core/crates/kn-chart"}
 kn-core = {path = "kn-core/crates/kn-core"}
 kn-db = {path = "kn-sdk-rust/crates/kn-db"}
 kn-edge = {path = "kn-edge/crates/kn-edge"}

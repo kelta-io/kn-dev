@@ -11,6 +11,7 @@ use core_query::EngineError;
 use core_query::aggregate::{AUTO_MAX_BUCKETS, AVG_SCALE, MONEY_ROUNDING, WEEK_START};
 use core_query::report::{Extent, Group, Groups, Pick, Records, Row, Scoped, Top};
 use core_reporting::access::{Clock, Facts, Limits, Needs};
+use core_reporting::explain::{Known, explain};
 use core_reporting::run::Answer;
 use core_reporting::{Checked, Labels, Paged, Reads, Stopped};
 use jiff::tz::TimeZone;
@@ -60,7 +61,7 @@ pub(super) async fn page<R: Decides>(
     view: &View,
     definition: &Value,
     zone: (String, TimeZone),
-) -> Result<(Paged, Checked), ApiError> {
+) -> Result<(Paged, Checked, Facts), ApiError> {
     let mut facts = facts(asks, view, zone);
     let (mut paged, checked) = loop {
         let (paged, checked) = core_reporting::page(definition, &facts);
@@ -72,7 +73,25 @@ pub(super) async fn page<R: Decides>(
     let asked: Vec<Labels> = paged.options.iter().map(|(_, labels)| labels.clone()).collect();
     let labels = labels(asks, &asked).await?;
     paged.label(labels);
-    Ok((paged, checked))
+    Ok((paged, checked, facts))
+}
+
+/// What `definition` reads, in words, one entry per dataset (kn-dev spec p11/03 R23).
+pub(super) async fn reading<R: Decides>(
+    asks: &mut Asks<'_, '_, R>,
+    definition: &Value,
+    known: &mut Facts,
+) -> Result<Vec<Value>, ApiError> {
+    let mut told = Known::default();
+    loop {
+        let reading = explain(definition, known, &told);
+        if reading.needs.is_empty() && reading.labels.is_empty() {
+            return Ok(reading.datasets);
+        }
+        read(asks, &reading.needs, known).await?;
+        let read = labels(asks, &reading.labels).await?;
+        told.take(reading.labels, read);
+    }
 }
 
 /// Nothing read yet: the limits and the reader's clock.
