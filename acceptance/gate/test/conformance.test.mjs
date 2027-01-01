@@ -299,6 +299,11 @@ esac`);
         const seeded = path.join(dir, `seeded-kn-conformance-${target}`);
         assert.equal(readFileSync(path.join(seeded, "internal-token"), "utf8"), "twin-token");
         const own = JSON.parse(readFileSync(path.join(MODULES, "conformance", "inputs", `${target}.json`), "utf8"));
+        assert.deepEqual(
+          own,
+          JSON.parse(readFileSync(path.join(GATE_DIR, "..", "..", target, "crates", target, "kn-conformance.json"), "utf8")),
+          `${target}'s gate fixtures match the native module's canonical conformance fixtures`,
+        );
         assert.deepEqual(JSON.parse(readFileSync(path.join(seeded, "fixtures.json"), "utf8")), { ...own, tenant: { id: TENANT, slug: "gate-a" } });
         assert.deepEqual(
           JSON.parse(readFileSync(path.join(seeded, "manifest", "kn-module.json"), "utf8")),

@@ -35,6 +35,11 @@
         "method": "GET",
         "query": "sort=-p95&page%5Bsize%5D=5"
       }
+    },
+    "analytics-dashboard": {
+      "request": {
+        "method": "GET"
+      }
     }
   }
 }
