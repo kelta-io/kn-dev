@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/kelta-io/kn-dev/acceptance/gate/schema/gate-result.schema.json",
   "title": "Gate result (gate.json)",
-  "description": "A phase gate's result (kn-dev spec p1/12, 'Results', R20). Written by `verdict.mjs merge` from the run verdicts (`#/$defs/run`, each run's verdict.json); read by kn-dev's inventory/gen/parity.py. A gate passes when every topology passed (two consecutive passing runs in one job) on one distribution.yaml hash and one kn-acceptance commit, and no exclusion of those runs waits for approval. A case tagged for a later phase's slice is out by rule (`later`), not by an exclusion.",
+  "description": "A phase gate's result (kn-dev spec p1/12, 'Results', R20). Written by `verdict.mjs merge` from the run verdicts (`#/$defs/run`, each run's verdict.json); read by kn-dev's inventory/gen/parity.py. A gate passes when every topology passed (two consecutive passing runs in one job) on one distribution.yaml hash and one kn-acceptance commit (or the verified Phase 5 split-only fixture binding), and no exclusion of those runs waits for approval. A case tagged for a later phase's slice is out by rule (`later`), not by an exclusion.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "kind", "phase", "passed", "reasons", "generatedAt", "distribution", "commits", "topologies", "runs"],
@@ -53,6 +53,24 @@
         }
       }
     },
+    "splitFixtureReuse": {
+      "description": "Phase 5 split-only native fixture evidence binding (p5/23 R4a). The original official receipts are unchanged and carry their own tests commits.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["baseCommit", "targetCommit", "paths", "distributionSha256", "listSha256", "previous", "split"],
+      "properties": {
+        "baseCommit": { "$ref": "#/$defs/sha" },
+        "targetCommit": { "$ref": "#/$defs/sha" },
+        "paths": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": { "enum": ["acceptance/modules/conformance/inputs/kn-mcp.json", "acceptance/modules/conformance/inputs/kn-observability.json"] }
+        },
+        "distributionSha256": { "$ref": "#/$defs/sha256" },
+        "listSha256": { "$ref": "#/$defs/sha256" },
+        "previous": { "$ref": "#/$defs/officialJob" },
+        "split": { "$ref": "#/$defs/officialJob" }
+      }
+    },
     "runs": {
       "description": "Every run verdict the merge read (from this attempt's jobs and earlier gate.json files), deduplicated by topology, workflow run, attempt and run number.",
       "type": "array",
@@ -80,6 +98,15 @@
       "properties": {
         "knDev": { "$ref": "#/$defs/sha" },
         "knAcceptance": { "$ref": "#/$defs/sha", "description": "Only in runs recorded before the suites moved to kn-dev acceptance/ (the Phase 1 gate): the kn-acceptance commit the suites came from." }
+      }
+    },
+    "officialJob": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runId", "attempt"],
+      "properties": {
+        "runId": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+        "attempt": { "type": "integer", "minimum": 1 }
       }
     },
     "workflow": {

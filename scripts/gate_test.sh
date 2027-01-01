@@ -289,14 +289,17 @@ import sys, yaml
 jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
 strategy = jobs["topology"]["strategy"]
 assert strategy["max-parallel"] == 1, strategy
-assert strategy["matrix"]["topology"] == ["all-in-one", "split"], strategy
+assert strategy["matrix"]["topology"] == "${{ fromJSON(needs.plan.outputs.topologies) }}", strategy
+plan = next(s for s in jobs["plan"]["steps"] if s.get("id") == "plan")
+assert 'topologies = ["split"] if reuse_target else ["all-in-one", "split"]' in plan["run"], plan
+assert jobs["plan"]["outputs"]["topologies"] == "${{ steps.plan.outputs.topologies }}"
 upload = [s for s in jobs["topology"]["steps"] if "upload-artifact" in str(s.get("uses", ""))][0]["with"]
 phase = "${{ needs.plan.outputs.phase }}"
 assert upload["name"] == "p" + phase + "-gate-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.topology }}", upload
 assert upload["path"] == "${{ needs.plan.outputs.out }}/${{ matrix.topology }}/", upload
 report = jobs["report"]
 assert report.get("permissions", {}).get("actions") == "read", report.get("permissions")
-download = [s for s in report["steps"] if "download-artifact" in str(s.get("uses", ""))][0]["with"]
+download = next(s for s in report["steps"] if s.get("name") == "Download the runs of every attempt")["with"]
 assert download.get("run-id") == "${{ github.run_id }}", download
 assert download.get("github-token") == "${{ github.token }}", download
 assert download.get("pattern") == "p" + phase + "-gate-${{ github.run_id }}-*", download
@@ -305,6 +308,37 @@ assert final["name"] == "p" + phase + "-gate-${{ github.run_id }}-${{ github.run
 PY
 }
 check "gate.yml: topologies run serially and report reads every attempt's runs (D7)" workflow_check
+
+# R4a: the exceptional path is independently authorized before selecting split,
+# and downloads the exact earlier pair and the current split attempt only.
+split_fixture_workflow_check() {
+  "$REAL_PY" - "$ROOT/.github/workflows/gate.yml" <<'PY'
+import sys, yaml
+doc = yaml.safe_load(open(sys.argv[1]))
+inputs = doc.get("on", doc.get(True))["workflow_dispatch"]["inputs"]
+assert inputs["reuse_all_in_one"]["default"] == inputs["tests_commit"]["default"] == ""
+jobs = doc["jobs"]
+plan = jobs["plan"]
+assert plan["permissions"]["actions"] == "read"
+authorize = next(s for s in plan["steps"] if s.get("id") == "reuse")
+assert "workflow_dispatch" in authorize["if"] and "inventory/gen/split_fixture_evidence.py authorize" in authorize["run"]
+assert plan["outputs"]["tests_commit"] == "${{ steps.reuse.outputs.target }}"
+checkout = next(s for s in jobs["topology"]["steps"] if "actions/checkout" in str(s.get("uses", "")))
+assert checkout["with"]["ref"] == "${{ needs.plan.outputs.tests_commit || github.sha }}"
+report = {s.get("name"): s for s in jobs["report"]["steps"]}
+assert "inventory/gen/split_fixture_evidence.py authorize" in report["Reauthorize the split fixture source proof"]["run"]
+prior = report["Download the original official all-in-one pair"]["with"]
+assert prior["name"] == "p5-gate-${{ needs.plan.outputs.reuse_run }}-${{ needs.plan.outputs.reuse_attempt }}-all-in-one"
+assert prior["run-id"] == "${{ needs.plan.outputs.reuse_run }}" and prior["github-token"] == "${{ github.token }}"
+fresh = report["Download this official split attempt"]["with"]
+assert fresh["name"] == "p5-gate-${{ github.run_id }}-${{ github.run_attempt }}-split"
+assert fresh["run-id"] == "${{ github.run_id }}" and fresh["github-token"] == "${{ github.token }}"
+assert report["Download the runs of every attempt"]["if"] == "needs.plan.outputs.reuse_run == ''"
+assert '--split-fixture-reuse "$RUNNER_TEMP/split-fixture-evidence.json"' in report["Merge the verdicts"]["run"]
+assert 'test "$TOPOLOGY_RESULT" = success' in report["Merge the verdicts"]["run"]
+PY
+}
+check "gate.yml: Phase 5 split fixture reuse proves source, binds official attempts and selects split alone (R4a)" split_fixture_workflow_check
 
 # The out-of-tree repositories' read-only deploy keys (KN_BILLING_DEPLOY_KEY, KN_ALERTING_DEPLOY_KEY,
 # KN_SUPPORT_DEPLOY_KEY, KN_CAMPAIGNS_DEPLOY_KEY, KN_SDK_RUST_DEPLOY_KEY; spec p4/12 C29, p6/11 C7,

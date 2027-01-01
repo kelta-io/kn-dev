@@ -198,3 +198,24 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
   `reports/p1-parity.md` (one state per topology for each Phase 1 row; `deferred:` notes; the
   client-visible §3 changes). The `parity` workflow regenerates it and fails on a hand edit, on
   a gate that did not pass, or on a red or untested row.
+
+### Phase 5 split-only native fixture reuse
+
+When a completed official Phase 5 dispatch has a green all-in-one pair and a failed
+split job, the reviewed R4a binding can retain the all-in-one pair for a canonical
+MCP or Observability split-only fixture correction. Keep the target test commit
+limited to the two eligible fixture input files and keep it reachable. Merge the
+reviewed verifier changes separately. Dispatch the current reviewed workflow on
+`main`, passing the target tests commit explicitly:
+
+```sh
+gh workflow run gate.yml --ref main -f phase=5 -f runs=2 \
+  -f reuse_all_in_one='RUN_ID/ATTEMPT' -f tests_commit='TARGET_SHA' \
+  -f runner='RUNNER_LABEL'
+```
+
+The plan rejects any other changed source, differing distribution or gate list, or
+unqualified prior job. It schedules one split topology with both fresh formal runs.
+The report downloads the two official artifacts, retains their original verdicts,
+and adds the Git-checked `splitFixtureReuse` proof. Inventory parity rechecks this
+proof from the retained commits. See [p5/23 R4a and C14a](../../specs/p5/23-gate-run.md).

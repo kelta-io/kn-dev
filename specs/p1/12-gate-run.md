@@ -501,7 +501,7 @@ The gate's rules. Nothing here is behavior of today's Kelta.
 | R4 | The gate cases of a run are resolved before it starts (`playwright test --list`, the probe counts) and recorded; a resolved gate case absent from the results fails the run. | this spec |
 | R5 | An excluded case's outcome is recorded and does not count. | this spec |
 | R6 | A topology passes after two consecutive passing runs in one job, each from fresh volumes, on one `distribution.yaml` hash and one kn-acceptance commit. A failed run ends the job; nothing reruns a single case or suite. | ROADMAP → Verification ("twice in a row") |
-| R7 | The gate passes when both topologies passed on the same `distribution.yaml` hash and kn-acceptance commit. | ROADMAP → Phase 1 ("both topologies") |
+| R7 | The gate passes when both topologies passed on the same `distribution.yaml` hash and kn-acceptance commit. Phase 5 has the narrow, independently source-proved split-only fixture binding in spec p5/23 R4a. | ROADMAP → Phase 1 ("both topologies") |
 | R8 | Every suite runs with `KN_PHASE=1` and `KN_SLICES` unset; the runner refuses a set `KN_SLICES`. | this spec |
 | R9 | *Retired 2026-11-02 (no `@contract` cases, spec ops/acceptance-in-kn-dev).* `@contract` gate cases come only from suites in `CONTRACT_SUITES`, and the preflight fails unless the pinned kn-acceptance commit's `contract` check is green. | kn-acceptance README (a `@contract` test passes on today's Kelta first) |
 | R10 | The all-in-one gate stack is `compose.yaml` + `compose/overlays/test.yaml` + `compose/overlays/gate.yaml`: `kn` ×2 and kn-shell from the pinned images. | ROADMAP → Application architecture |
