@@ -1045,16 +1045,18 @@ async fn an_unlisted_message_is_in_no_log(pool: PgPoolOptions, connect: PgConnec
         input["unlisted"] = json!(unlisted);
         let sent = notify_as(&stack, &core_caller(), 6, input).await;
         let notification: Uuid = sent["output"]["id"].as_str().unwrap().parse().unwrap();
-        let of = async |table: &str| -> Uuid {
-            let sql = format!("SELECT id FROM notify.{table} WHERE notification_id=$1");
+        let of = async |sql: &'static str| -> Uuid {
             let mut admin = stack.store.tdb.admin().await;
-            sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            sqlx::query_scalar(sql)
                 .bind(notification)
                 .fetch_one(&mut admin)
                 .await
                 .unwrap()
         };
-        ids.push((of("email_message").await, of("channel_message").await));
+        ids.push((
+            of("SELECT id FROM notify.email_message WHERE notification_id=$1").await,
+            of("SELECT id FROM notify.channel_message WHERE notification_id=$1").await,
+        ));
     }
     *stack.core.permissions.lock().unwrap() = vec![
         "VIEW_EMAIL_LOG".to_owned(),

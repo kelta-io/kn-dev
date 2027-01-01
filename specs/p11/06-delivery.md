@@ -317,7 +317,7 @@ something to see.
 | Size | Before | After | Limit |
 |---|---|---|---|
 | The core's WASM, raw | 4,444,103 | 4,449,942 | 4,718,592 |
-| The core's WASM, brotli | 1,123,723 | 1,125,946 | 1,258,291 |
+| The core's WASM, brotli | 1,123,723 | 1,125,771 | 1,258,291 |
 | The end-user pages' scripts | 1,430,354 | 1,433,436 | 1,471,208 |
 | The MCP view app, raw | 3,195,774 | 3,202,056 | 5,242,880 |
 | The MCP view app, brotli | 1,860,797 | 1,864,463 | 2,097,152 |

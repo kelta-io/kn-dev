@@ -9,7 +9,7 @@
     "kn_ui_core_wasm_bg.wasm.d.ts": "3b0f64a656cc3deb9f508fa04ab5d539a8841f79ae8e8c4357ab3d18e06c5551"
   },
   "wasmBytes": 4449942,
-  "wasmBrotliBytes": 1125946,
+  "wasmBrotliBytes": 1125771,
   "glueBytes": 19858,
   "renderFixtures": 267,
   "renderSteps": 2175
