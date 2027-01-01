@@ -14,21 +14,33 @@ import { FakeBlocks, sampleServer } from './testing/harness.tsx';
 import { useOpened } from './testing/opened.ts';
 import { fixtureNode, readable } from './testing/reportFixture.ts';
 
-/** What a report draws inside: the page's own nodes, as the core drew them. */
-const INSIDE = [
-  'kn.report-page',
-  'kn.stat',
-  'kn.chart',
-  'kn.pivot',
-  'kn.date-range-input',
-  'kn.choice-input',
-  'kn.text-input',
-];
-
 /** Keyboard and ARIA notes: the descriptors' `a11y` (Ladle's descriptor panel, spec p2/09 K6). */
 export default {
   title: 'blocks/ReportPlaces',
-  meta: { components: ['kn.report', 'kn.record-reports', 'kn.home-reports', ...INSIDE], nodes: INSIDE },
+  meta: {
+    components: [
+      'kn.report',
+      'kn.record-reports',
+      'kn.home-reports',
+      'kn.report-page',
+      'kn.stat',
+      'kn.chart',
+      'kn.pivot',
+      'kn.date-range-input',
+      'kn.choice-input',
+      'kn.text-input',
+    ],
+    // What a report draws inside: the page's own nodes, as the core drew them.
+    nodes: [
+      'kn.report-page',
+      'kn.stat',
+      'kn.chart',
+      'kn.pivot',
+      'kn.date-range-input',
+      'kn.choice-input',
+      'kn.text-input',
+    ],
+  },
 } satisfies StoryDefault;
 
 const node = {
