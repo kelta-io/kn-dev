@@ -8,7 +8,7 @@
 //! its server connection. The connection is outside the pool, so the work has the whole pool, one
 //! connection included.
 
-use std::pin::pin;
+use std::pin::Pin;
 use std::time::Duration;
 
 use sqlx::{Connection as _, Executor as _, PgConnection};
@@ -39,8 +39,15 @@ impl Db {
     /// The lock's connection failing. While `work` runs, `work` is dropped (its open transaction
     /// rolls back) and the error is answered, since another process may hold the lock by then; so
     /// `work` must be safe to rerun.
-    pub async fn exclusively<F: Future>(&self, label: &'static str, key: i64, work: F) -> Result<F::Output> {
-        self.exclusively_with(label, key, HEARTBEAT, work).await
+    pub fn exclusively<F: Future>(
+        &self,
+        label: &'static str,
+        key: i64,
+        work: F,
+    ) -> impl Future<Output = Result<F::Output>> {
+        // Boxed here, before any future holds it: each `async fn` that took `work` by value would
+        // add its whole size to its own, and a long job's future then overflows its caller's stack.
+        self.exclusively_with(label, key, HEARTBEAT, Box::pin(work))
     }
 
     pub(crate) async fn exclusively_with<F: Future>(
@@ -48,7 +55,7 @@ impl Db {
         label: &'static str,
         key: i64,
         heartbeat: Duration,
-        work: F,
+        mut work: Pin<Box<F>>,
     ) -> Result<F::Output> {
         let limit = self.timeouts().platform(label).acquire;
         let mut conn = within(limit, PgConnection::connect_with(&self.connect_options())).await?;
@@ -60,7 +67,6 @@ impl Db {
             }
             tokio::time::sleep(RETRY).await;
         }
-        let mut work = pin!(work);
         let output = loop {
             tokio::select! {
                 output = &mut work => break output,

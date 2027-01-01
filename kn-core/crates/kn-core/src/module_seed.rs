@@ -82,10 +82,15 @@ fn one(problem: impl std::fmt::Display) -> Vec<String> {
 /// seeder reads the distribution set, registers its module in it and installs the set's package
 /// hash, over many transactions: two at once could each install a set without the other's module,
 /// and the last one's hash would be one that no serving process computes.
-async fn alone<T>(db: &Db, work: impl Future<Output = Result<T, Vec<String>>>) -> Result<T, Vec<String>> {
-    db.exclusively(TX, SEED_LOCK, work)
-        .await
-        .map_err(|e| one(format!("the module seed's lock: {e}")))?
+///
+/// Not an `async fn`: `exclusively` boxes `work` at once, so a seeder's large future is not copied
+/// into its callers' (a debug build's test threads have 2 MB of stack).
+fn alone<T>(
+    db: &Db,
+    work: impl Future<Output = Result<T, Vec<String>>>,
+) -> impl Future<Output = Result<T, Vec<String>>> {
+    let run = db.exclusively(TX, SEED_LOCK, work);
+    async move { run.await.map_err(|e| one(format!("the module seed's lock: {e}")))? }
 }
 
 /// The modules a seeder registers, built when its step runs.

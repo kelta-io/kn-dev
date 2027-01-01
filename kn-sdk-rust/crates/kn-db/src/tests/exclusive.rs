@@ -73,7 +73,7 @@ async fn a_lost_exclusive_lock_fails_the_run(pool: PgPoolOptions, connect: PgCon
         quote_identifier(f.tdb.app_role())
     );
     f.tdb.admin().await.execute(AssertSqlSafe(limit)).await.unwrap();
-    let work = || tokio::time::sleep(Duration::from_millis(1200));
+    let work = || Box::pin(tokio::time::sleep(Duration::from_millis(1200)));
     let db = f.single();
     db.exclusively_with(LABEL, KEY, Duration::from_millis(100), work())
         .await
@@ -81,4 +81,20 @@ async fn a_lost_exclusive_lock_fails_the_run(pool: PgPoolOptions, connect: PgCon
     db.exclusively_with(LABEL, KEY, Duration::from_secs(60), work())
         .await
         .unwrap_err();
+}
+
+/// The work is on the heap: its size adds nothing to the caller's future, and so to its stack.
+#[sqlx::test(migrations = false)]
+async fn an_exclusive_run_is_small_whatever_its_work(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fixture(pool, connect).await;
+    let db = f.single();
+    let work = async {
+        let held = [1_u8; 64 * 1024];
+        tokio::task::yield_now().await;
+        held.iter().map(|n| usize::from(*n)).sum::<usize>()
+    };
+    assert!(size_of_val(&work) >= 64 * 1024);
+    let run = db.exclusively(LABEL, KEY, work);
+    assert!(size_of_val(&run) < 8 * 1024, "{} bytes", size_of_val(&run));
+    assert_eq!(run.await.unwrap(), 64 * 1024);
 }
