@@ -27,6 +27,7 @@ import { mcpServe } from './commands/mcp/serve.ts';
 import { list, remove, rename, show, use } from './commands/profile.ts';
 import { QUOTA_COMMANDS } from './commands/quotas.ts';
 import { records } from './commands/records/index.ts';
+import { REPORT_COMMANDS } from './commands/reports/index.ts';
 import { SANDBOX_COMMANDS } from './commands/sandbox.ts';
 import { sdkTypes } from './commands/sdk.ts';
 import { TENANT_COMMANDS } from './commands/tenants.ts';
@@ -57,6 +58,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
   approve,
   records,
   ...FLOW_RUN_COMMANDS,
+  ...REPORT_COMMANDS,
   ...USER_COMMANDS,
   ...TOKEN_COMMANDS,
   ...QUOTA_COMMANDS,
@@ -79,6 +81,7 @@ export const GROUPS: Record<string, string> = {
   auth: 'Sign in and out, and show the session',
   profile: 'Manage profiles (one tenant each)',
   'flow-runs': 'Start, read, cancel and retry flow runs',
+  reports: 'List, run, export and check reports',
   users: 'Invitations, password resets, claim links and sign-in history (list and edit users with kelta records)',
   tokens: "Personal access tokens: your own, or with --user a user's",
   quotas: "The tenant's quotas; a platform admin sets them per tenant",

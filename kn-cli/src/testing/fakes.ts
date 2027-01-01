@@ -228,6 +228,7 @@ export function fakeRuntime(
       },
     },
     now: () => now,
+    timeZone: () => 'Europe/Berlin',
     sleep: async (ms) => {
       now += ms;
       await new Promise((resolve) => setImmediate(resolve));

@@ -1,10 +1,11 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
 import { BASE, ISSUER, ORIGIN } from '../testing/fakes.ts';
+import { installReports, REPORT } from '../testing/reports.ts';
 import { cli } from '../testing/seed.ts';
 import { world } from '../testing/world.ts';
 
@@ -17,6 +18,10 @@ describe('public API only (kn-dev spec p5/21 C1)', () => {
     fake.flows.push({ id: 'f1', name: 'job' });
     fake.runs.set('run-1', { attributes: { status: 'WAITING' }, relationships: {} });
     const out = path.join(mkdtempSync(path.join(tmpdir(), 'kn-cli-routes-')), 'link');
+    installReports(fake);
+    const pdf = path.join(mkdtempSync(path.join(tmpdir(), 'kn-cli-routes-')), 'report.pdf');
+    const definition = path.join(mkdtempSync(path.join(tmpdir(), 'kn-cli-routes-')), 'definition.json');
+    writeFileSync(definition, '{}');
     const runs: string[][] = [
       ['records', 'list', 'accounts'],
       ['records', 'get', 'accounts', record.id],
@@ -29,6 +34,10 @@ describe('public API only (kn-dev spec p5/21 C1)', () => {
       ['flow-runs', 'get', 'run-1', '--steps'],
       ['flow-runs', 'cancel', 'run-1', '--yes'],
       ['flow-runs', 'retry', 'run-1'],
+      ['reports', 'list', '--mine'],
+      ['reports', 'run', REPORT],
+      ['reports', 'export', REPORT, '--format', 'pdf', '--out', pdf],
+      ['reports', 'check', definition],
       ['users', 'invite', USER],
       ['users', 'reset-password', USER, '--yes'],
       ['users', 'claim-link', USER, '--out', out, '--yes'],

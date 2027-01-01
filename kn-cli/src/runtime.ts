@@ -80,6 +80,8 @@ export interface Runtime {
   keychain: Keychain;
   process: ProcessPort;
   now(): number;
+  /** The machine's time zone, an IANA name; null when it has none. */
+  timeZone(): string | null;
   sleep(ms: number): Promise<void>;
   random(bytes: number): Uint8Array;
 }
