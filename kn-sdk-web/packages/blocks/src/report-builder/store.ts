@@ -18,6 +18,7 @@ import {
 } from './draft.ts';
 import { sendable } from './filters.ts';
 import { automaticBlocks, blocksOf, fitted, idsIn, namedPage, setLayout, withBlocks } from './layout.ts';
+import type { NewMetric } from './metric-from-value.ts';
 import { type ChipPlace, datasetAt, type Edit, type Refusal } from './model.ts';
 import { breakBefore, NO_PAPER, Paper, type PaperState } from './paper.ts';
 import { type BuilderPort, isGone, isStale, type Loaded, NotEditable } from './port.ts';
@@ -564,6 +565,17 @@ export class BuilderStore {
       return null;
     } finally {
       this.asked.delete(collection);
+    }
+  }
+
+  /** Adds a metric (kn-dev spec p11/07 R14), and reads its collection's card again: that lists it from now on. */
+  async saveMetric(metric: NewMetric): Promise<void> {
+    await this.deps.port.createMetric(metric);
+    try {
+      const card = await this.deps.port.card(metric.collection);
+      this.set({ cards: new Map(this.value.cards).set(metric.collection, card) });
+    } catch {
+      // It is saved all the same; the list shows it when the builder is opened again.
     }
   }
 

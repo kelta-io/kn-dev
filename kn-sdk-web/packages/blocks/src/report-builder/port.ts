@@ -1,6 +1,7 @@
 // Everything the builder asks the server (kn-dev spec p11/04), over `@kn/sdk`'s client.
 import { type ApiClient, ApiError } from '@kn/sdk';
 import type { Written } from './draft.ts';
+import type { NewMetric } from './metric-from-value.ts';
 import type { PaperPages, PaperPort } from './paper.ts';
 import type { RunPort } from './run.ts';
 import type { Card, Checked, Report, Result } from './types.ts';
@@ -63,6 +64,8 @@ export interface BuilderPort extends RunPort, PaperPort {
   draft(id: string, signal?: AbortSignal): Promise<Draft>;
   /** The person wants no answer any more. */
   stop(id: string): Promise<void>;
+  /** Adds a metric to the workspace (kn-dev spec p11/07 R14). */
+  createMetric(metric: NewMetric): Promise<void>;
 }
 
 interface Resource<A> {
@@ -192,6 +195,9 @@ export function builderPort(api: ApiClient, timeZone?: string): BuilderPort {
     async stop(id) {
       const data = { type: 'report-drafts', id, attributes: { status: 'cancelled' } };
       await api.patch(`/api/report-drafts/${segment(id)}`, { data });
+    },
+    async createMetric(metric) {
+      await api.post('/api/metrics', { data: { type: 'metrics', attributes: metric } });
     },
   };
 }
