@@ -218,6 +218,18 @@ async fn tenant_matcher_holds_against_the_real_backends() {
         }
         tokio::time::sleep(Duration::from_secs(3)).await;
     }
+    // `filter[service]` reads the label Loki makes of the resource's `service.name`.
+    for (service, found) in [("kn-core", true), ("kn-edge", false)] {
+        let mut filter = log_filter();
+        filter.service = Some(service.to_owned());
+        let rows = backends
+            .logs(&scope_a, &filter, &page(10))
+            .await
+            .unwrap()
+            .rows;
+        assert_eq!(!rows.is_empty(), found, "{service}");
+        assert!(rows.iter().all(|r| r.service.as_deref() == Some(service)));
+    }
     // Every hostile filter keeps the tenant matcher: tenant b's request never shows.
     for hostile in [
         "\" || true || \"",

@@ -486,6 +486,63 @@ mod tests {
         }
     }
 
+    /// The first HTTP request `listener` gets, head and body, answered `200`.
+    fn one_request(listener: &std::net::TcpListener) -> Vec<u8> {
+        use std::io::{Read as _, Write as _};
+
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let mut request = Vec::new();
+        let mut chunk = [0_u8; 4096];
+        loop {
+            let n = stream.read(&mut chunk).unwrap();
+            assert!(n > 0, "the request ended early");
+            request.extend_from_slice(&chunk[..n]);
+            let Some(head) = request.windows(4).position(|w| w == b"\r\n\r\n") else {
+                continue;
+            };
+            let length: usize = String::from_utf8_lossy(&request[..head])
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse().unwrap())
+                })
+                .unwrap();
+            if request.len() >= head + 4 + length {
+                break;
+            }
+        }
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+            .unwrap();
+        request
+    }
+
+    #[test]
+    fn otlp_logs_name_their_service() {
+        // Kn-dev spec p5/17 C6: without `service.name` Loki files a record under
+        // `unknown_service`.
+        use opentelemetry::logs::{Logger as _, LoggerProvider as _};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = url::Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let server = std::thread::spawn(move || one_request(&listener));
+        let provider = logger_provider(&endpoint, "kn-test", "1.2.3").unwrap();
+        let logger = provider.logger("scope");
+        logger.emit(logger.create_log_record());
+        provider.shutdown_with_timeout(Duration::from_secs(10)).unwrap();
+        let request = server.join().unwrap();
+        assert!(request.starts_with(b"POST /v1/logs "));
+        // Protobuf strings are their UTF-8 bytes.
+        for text in ["service.name", "kn-test", "service.version", "1.2.3"] {
+            assert!(
+                request.windows(text.len()).any(|w| w == text.as_bytes()),
+                "{text} is in the OTLP body"
+            );
+        }
+    }
+
     #[test]
     fn log_filter_reloads_on_change() {
         let count = Arc::new(AtomicUsize::new(0));

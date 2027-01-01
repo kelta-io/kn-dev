@@ -2,6 +2,7 @@
 //! also a log record, beside the stdout line. A record carries its span's trace and span ids, its
 //! level as `severity_text`/`severity_number`, its target, its fields as attributes, the tenant of
 //! its span ([`crate::tenant`]) and, for a [`tenant_event!`](crate::tenant_event), `kn.visible`.
+//! Every export names the process's resource (`service.name`, `service.version`), as its spans do.
 //!
 //! The queue in front of the exporter is bounded ([`QUEUE`] records): when it is full the oldest
 //! record is dropped and `kn_telemetry_logs_dropped_total` counts it. One exporter thread sends
@@ -16,6 +17,7 @@ use std::time::{Duration, SystemTime};
 use opentelemetry::logs::{AnyValue, LogRecord as _, Logger as _, LoggerProvider as _, Severity};
 use opentelemetry::trace::TraceFlags;
 use opentelemetry::{InstrumentationScope, Key};
+use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::error::OTelSdkResult;
 use opentelemetry_sdk::logs::{LogBatch, LogExporter, LogProcessor, SdkLogRecord, SdkLogger, SdkLoggerProvider};
 use tracing::field::{Field, Visit};
@@ -58,6 +60,8 @@ struct Queue {
     records: Mutex<VecDeque<(SdkLogRecord, InstrumentationScope)>>,
     ready: Condvar,
     closed: AtomicBool,
+    /// The provider's resource, until the exporter thread hands it to the exporter.
+    resource: Mutex<Option<Resource>>,
 }
 
 impl Queue {
@@ -86,6 +90,11 @@ impl Queue {
         records.drain(..n).collect()
     }
 
+    /// The resource set since the last call, if any.
+    fn take_resource(&self) -> Option<Resource> {
+        self.resource.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+
     fn is_empty(&self) -> bool {
         self.records.lock().unwrap_or_else(PoisonError::into_inner).is_empty()
     }
@@ -101,7 +110,7 @@ pub(crate) struct QueueProcessor {
 
 impl QueueProcessor {
     /// A processor with its exporter thread.
-    pub(crate) fn start<E: LogExporter + 'static>(exporter: E, capacity: usize) -> Self {
+    pub(crate) fn start<E: LogExporter + 'static>(mut exporter: E, capacity: usize) -> Self {
         let queue = Arc::new(Queue::default());
         let worker = queue.clone();
         let thread = std::thread::Builder::new()
@@ -109,6 +118,12 @@ impl QueueProcessor {
             .spawn(move || {
                 loop {
                     let batch = worker.take();
+                    // Read after the batch: the provider sets the resource before it makes a
+                    // logger, so the exporter holds it before the first record goes out. The lock
+                    // is released before the export.
+                    if let Some(resource) = worker.take_resource() {
+                        exporter.set_resource(&resource);
+                    }
                     if !batch.is_empty() {
                         let refs: Vec<(&SdkLogRecord, &InstrumentationScope)> =
                             batch.iter().map(|(r, s)| (r, s)).collect();
@@ -133,6 +148,11 @@ impl QueueProcessor {
 impl LogProcessor for QueueProcessor {
     fn emit(&self, data: &mut SdkLogRecord, instrumentation: &InstrumentationScope) {
         self.queue.push(data.clone(), instrumentation.clone(), self.capacity);
+    }
+
+    /// The exporter lives on its thread, which picks the resource up before its next export.
+    fn set_resource(&mut self, resource: &Resource) {
+        *self.queue.resource.lock().unwrap_or_else(PoisonError::into_inner) = Some(resource.clone());
     }
 
     fn force_flush(&self) -> OTelSdkResult {
@@ -349,6 +369,45 @@ mod tests {
         assert_eq!(attribute(event, "attempts"), Some(&AnyValue::Int(2)));
         assert_eq!(event.body(), Some(&AnyValue::String("job run finished".into())));
         assert_eq!(attribute(&records[1].record, "kn.visible"), None);
+    }
+
+    /// An exporter that records, per export, the resource it held then.
+    #[derive(Debug)]
+    struct Recording {
+        resource: Option<Resource>,
+        exports: std::sync::mpsc::Sender<Option<Resource>>,
+    }
+
+    impl LogExporter for Recording {
+        async fn export(&self, _: LogBatch<'_>) -> OTelSdkResult {
+            let _ = self.exports.send(self.resource.clone());
+            Ok(())
+        }
+
+        fn set_resource(&mut self, resource: &Resource) {
+            self.resource = Some(resource.clone());
+        }
+    }
+
+    #[test]
+    fn exporter_has_the_resource_before_its_first_export() {
+        let (exports, received) = std::sync::mpsc::channel();
+        let exporter = Recording {
+            resource: None,
+            exports,
+        };
+        let resource = crate::resource("kn-test", "1.2.3");
+        let provider = SdkLoggerProvider::builder()
+            .with_resource(resource.clone())
+            .with_log_processor(QueueProcessor::start(exporter, QUEUE))
+            .build();
+        let logger = provider.logger("test");
+        logger.emit(logger.create_log_record());
+        provider.shutdown().unwrap();
+        let held = received.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(held.as_ref(), Some(&resource));
+        let name = held.unwrap().get(&Key::new("service.name"));
+        assert_eq!(name.map(|v| v.to_string()).as_deref(), Some("kn-test"));
     }
 
     #[test]
