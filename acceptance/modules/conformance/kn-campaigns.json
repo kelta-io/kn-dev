@@ -1,7 +1,7 @@
 {
   "target": "kn-campaigns",
-  "moduleVersion": "0.1.1",
-  "description": "kn-campaigns (kn-dev spec p6/08), an http module, against kn-campaigns-conformance (kn-dev spec p6/11 C6, C9), which names no service of the stack: it calls only the platform, which the kit plays. No module route, UI, wasm component, async action, subscription, port or http route. The outcomes are its own conformance.yml report at v0.1.1 (run 48100376536, kit 0.45.0), with version.ui become version.no-ui, as the gate's kit reports a version that ships no UI code (kn-dev spec p4/16 C11).",
+  "moduleVersion": "0.1.2",
+  "description": "kn-campaigns (kn-dev spec p6/08), an http module, against kn-campaigns-conformance (kn-dev spec p6/11 C6, C9), which names no service of the stack: it calls only the platform, which the kit plays. No module route, UI, wasm component, async action, subscription, port or http route. The outcomes are its own conformance.yml report at the v0.1.2 release commit (run 53166349229, kit 0.48.1).",
   "checks": {
     "version.manifest-schema": "passed",
     "version.digests": "passed",
@@ -91,12 +91,12 @@
     "route.principal-token": "the version has no route that declares principal",
     "route.principal-token-binding": "the version has no route that declares principal",
     "route.principal-token-undeclared": "the version has no required http route",
-    "connector.envelope-validated": "the version provides no connector",
-    "connector.idempotent-replay": "the version provides no connector",
-    "connector.key-conflict": "the version provides no connector",
-    "connector.error-names": "the version provides no connector",
-    "connector.timeout-inside": "the version provides no connector",
-    "connector.no-canary": "the version provides no connector",
-    "connector.inbound-fields": "the version provides no connector"
+    "connector.envelope-validated": "the version provides no connector port",
+    "connector.idempotent-replay": "the version provides no connector port",
+    "connector.key-conflict": "the version provides no connector port",
+    "connector.error-names": "the version provides no connector port",
+    "connector.timeout-inside": "the version provides no connector port",
+    "connector.no-canary": "the version provides no connector port",
+    "connector.inbound-fields": "the version provides no connector port"
   }
 }

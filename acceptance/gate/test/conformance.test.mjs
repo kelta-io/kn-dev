@@ -338,7 +338,7 @@ esac`);
         ["kn-alerting", "0.4.0", 45, 22],
         ["kn-billing", "0.6.2", 53, 14],
         ["kn-support", "0.4.1", 42, 22],
-        ["kn-campaigns", "0.1.1", 41, 26],
+        ["kn-campaigns", "0.1.2", 41, 26],
       ]) {
         const own = file(target);
         assert.equal(own.target, target);
