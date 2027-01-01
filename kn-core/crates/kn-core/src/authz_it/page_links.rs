@@ -30,9 +30,11 @@ const CURSOR_PAGES: &[&str] = &[
 ];
 
 /// The query a list needs besides the page: search takes its text, a record's documents name
-/// the record and so do its forms (kn-dev spec p6/17), node usage names the node whose children it lists (kn-dev spec p9/11 R24).
-fn required_query(path: &str, record: &str, root: &str) -> String {
+/// the record and so do its forms (kn-dev spec p6/17), node usage names the node whose children it lists (kn-dev spec p9/11 R24),
+/// a report's versions name the report (kn-dev spec p11/04 R7).
+fn required_query(path: &str, record: &str, root: &str, report: &str) -> String {
     match path {
+        "/{slug}/api/report-versions" => format!("&filter[report]={report}"),
         "/{slug}/api/org-node-usage" => format!("&filter[parent][eq]={root}"),
         "/{slug}/api/_search" => "&filter[text]=a".to_owned(),
         "/{slug}/api/documents" | "/{slug}/api/form-documents" => {
@@ -91,6 +93,12 @@ async fn every_list_route_refuses_page_or_links_it(pool: PgPoolOptions, connect:
     let (status, body) = h.post(&h.a, h.a.admin, COLLECTION, json!({"title": "one"})).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let record = body["data"]["id"].as_str().unwrap().to_owned();
+    let definition = json!({"schemaVersion": 1, "datasets": [
+        {"key": "all", "title": "All", "collection": COLLECTION, "values": [{"key": "n", "fn": "count"}]}]});
+    let named = json!({"displayName": "All", "definition": definition});
+    let (status, body) = h.post(&h.a, h.a.admin, "reports", named).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let report = body["data"]["id"].as_str().unwrap().to_owned();
     // The root's id is the tenant's (kn-dev spec p9/01).
     let root = h.registry.prefixes().wire("org-nodes", &h.a.uuid().to_string());
     let table = include_str!("../snapshots/kn_core__routes__tests__route_table.snap");
@@ -108,7 +116,10 @@ async fn every_list_route_refuses_page_or_links_it(pool: PgPoolOptions, connect:
         };
         let (status, body) = h
             .get(
-                &format!("{concrete}?page[size]=1{}", required_query(path, &record, &root)),
+                &format!(
+                    "{concrete}?page[size]=1{}",
+                    required_query(path, &record, &root, &report)
+                ),
                 &h.a,
                 h.a.admin,
             )
@@ -140,6 +151,7 @@ async fn every_list_route_refuses_page_or_links_it(pool: PgPoolOptions, connect:
         "/{slug}/api/_search",
         "/{slug}/api/documents",
         "/{slug}/api/form-documents",
+        "/{slug}/api/report-versions",
         "/{slug}/api/agent-views",
         "/{slug}/api/admin/config/applies",
         "/{slug}/api/admin/config/audit",
