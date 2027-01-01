@@ -258,7 +258,7 @@ impl Chart<'_> {
     }
 
     fn drawing(&self, width: f64, height: f64, marks: Vec<Value>) -> Value {
-        json!({"kind": "chart", "alt": self.alt(), "width": width, "height": height, "marks": marks})
+        rounded(json!({"kind": "chart", "alt": self.alt(), "width": width, "height": height, "marks": marks}))
     }
 
     /// The names under the axis. A screen leaves some out, because a pointer finds them; paper has
@@ -470,6 +470,23 @@ impl Chart<'_> {
         }
         let high = if beside { side.max(y) } else { y - 8.0 };
         self.drawing(if beside { left + wide } else { width }, high, marks)
+    }
+}
+
+/// With every number to a thousandth of a point. Machines differ in the last digit of a sine, and the
+/// same report is the same document on all of them.
+fn rounded(value: Value) -> Value {
+    match value {
+        Value::Number(number) if number.is_f64() => {
+            let number = number.as_f64().unwrap_or_default();
+            json!((number * 1000.0).round() / 1000.0 + 0.0)
+        }
+        Value::Array(items) => items.into_iter().map(rounded).collect(),
+        Value::Object(members) => members
+            .into_iter()
+            .map(|(name, member)| (name, rounded(member)))
+            .collect(),
+        other => other,
     }
 }
 
