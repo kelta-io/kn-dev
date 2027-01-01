@@ -52,8 +52,14 @@ impl Catalog for Fixture {
     }
     /// One report, `revenue`, with the parameter `region` (kn-dev spec p11/07 R2).
     fn report(&self, name: &str) -> Option<Reported> {
-        (name == "revenue").then(|| Reported {
-            parameters: Some(vec!["region".to_owned()]),
+        let parameters: &[&str] = match name {
+            "revenue" => &["region"],
+            // The corpus's own.
+            "sales" => &["period", "account"],
+            _ => return None,
+        };
+        Some(Reported {
+            parameters: Some(parameters.iter().map(|&each| each.to_owned()).collect()),
         })
     }
     /// `collections.name`, and the corpus's `tickets` (kn-dev spec p2/43 R11).

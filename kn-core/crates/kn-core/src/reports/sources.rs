@@ -173,6 +173,24 @@ async fn read<R: Decides>(
     Ok(Some(card))
 }
 
+/// Whether the caller can start a report from `collection`.
+pub(super) async fn is_source<R: Decides>(
+    asks: &mut Asks<'_, '_, R>,
+    view: &View,
+    zone: (String, TimeZone),
+    collection: &str,
+) -> Result<bool, ApiError> {
+    let mut known = facts::facts(asks, view, zone);
+    let wanted = Wanted {
+        collection,
+        metrics: &[],
+        depth: 1,
+        through: false,
+        leave_out_personal: false,
+    };
+    Ok(read(asks, &mut known, wanted).await?.is_some())
+}
+
 /// The cards of every collection the caller can start a report from, as a question sends them, and
 /// the facts they rest on.
 pub(super) async fn catalog<R: Decides>(

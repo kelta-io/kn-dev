@@ -34,7 +34,7 @@ use super::extension::hides;
 use super::rules::REPORTS;
 use super::runs::{commit, mark, write};
 use super::{CREATE_REPORTS, Definition, Records, answered, facts, internal, malformed, member, no_report};
-use super::{drafting, invalid, own_zone, ready, sent, session, zone_of};
+use super::{drafting, invalid, own_zone, ready, sent, session, sources, zone_of};
 use crate::form_documents::seal::{REPORT_DRAFT, Sealer};
 use crate::metric_definitions::Session;
 
@@ -64,6 +64,10 @@ pub(super) struct Content {
     pub(super) question: String,
     pub(super) earlier: Vec<String>,
     pub(super) time_zone: String,
+    /// The collection one of whose records it is about (kn-dev spec p11/07 R8). Which record is not
+    /// told.
+    #[serde(default)]
+    pub(super) about: Option<String>,
     /// The saved report it changes.
     report: Option<Uuid>,
     previous: Option<Uuid>,
@@ -387,6 +391,28 @@ async fn base(
     Ok(ready.definition)
 }
 
+/// The collection `about` names, when the caller can start a report from it. Like the sources' own
+/// answer it does not say whether a name is unknown or closed to them.
+async fn subject(
+    state: &Records,
+    identity: &Identity,
+    user: Uuid,
+    view: &View,
+    about: &Value,
+) -> Result<String, ApiError> {
+    let only = about.as_object().filter(|own| own.len() == 1);
+    let name = only.and_then(|own| own.get("collection")?.as_str()).unwrap_or_default();
+    let mut session = session(state, identity.clone(), user, view.clone(), DRAFTS).await?;
+    let zone = own_zone(&mut session.asks()).await?;
+    if !sources::is_source(&mut session.asks(), view, zone, name).await? {
+        return Err(malformed(
+            "/data/attributes/about",
+            "Name a collection that a report can start from.",
+        ));
+    }
+    Ok(name.to_owned())
+}
+
 async fn ask(state: &Records, ctx: &Context, head: &RequestHead, bytes: &[u8]) -> Result<Response, ApiError> {
     let (identity, user, view) = member(state, head).await?;
     ai::in_person(&identity)?;
@@ -401,7 +427,7 @@ async fn ask(state: &Records, ctx: &Context, head: &RequestHead, bytes: &[u8]) -
     let mut sent = sent(
         bytes,
         Target::Create(DRAFTS),
-        &["question", "definition", "timeZone"],
+        &["question", "definition", "timeZone", "about"],
         &[("report", REPORTS), ("previous", DRAFTS)],
     )?;
     let question = sent.attributes.remove("question");
@@ -419,10 +445,12 @@ async fn ask(state: &Records, ctx: &Context, head: &RequestHead, bytes: &[u8]) -
             known.to_owned()
         }
     };
+    let about = sent.attributes.remove("about");
     let mut content = Content {
         question,
         earlier: Vec::new(),
         time_zone,
+        about: None,
         report: None,
         previous: None,
         base: None,
@@ -436,7 +464,17 @@ async fn ask(state: &Records, ctx: &Context, head: &RequestHead, bytes: &[u8]) -
         sent.named.remove("previous"),
     );
     match change {
-        (None, None, None) => {}
+        (None, None, None) => {
+            if let Some(about) = &about {
+                content.about = Some(subject(state, &identity, user, &view, about).await?);
+            }
+        }
+        _ if about.is_some() => {
+            return Err(malformed(
+                "/data/attributes/about",
+                "Only a new report can be about a collection's records.",
+            ));
+        }
         (Some(report), None, None) => {
             let id = state.stored_id(REPORTS, &report).ok_or_else(no_report)?;
             content.base = Some(base(state, &identity, user, &view, Definition::Saved(id)).await?);
@@ -453,6 +491,10 @@ async fn ask(state: &Records, ctx: &Context, head: &RequestHead, bytes: &[u8]) -
                 served(state, identity.clone(), user, &view, &row, &before, made).await?;
             }
             let drafted = made.and_then(|made| made.definition.clone());
+            // An answer to what the model asked back is still about the same.
+            if drafted.is_none() {
+                content.about.clone_from(&before.about);
+            }
             content.base = match drafted.or_else(|| before.base.clone()) {
                 Some(definition) => Some(base(state, &identity, user, &view, Definition::Given(definition)).await?),
                 None => None,

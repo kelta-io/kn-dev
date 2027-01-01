@@ -82,6 +82,7 @@ fn asked(text: &str) -> Question<'_> {
         earlier: &[],
         locale: "en_US",
         instructions: "",
+        about: None,
     }
 }
 
@@ -333,4 +334,43 @@ fn nothing_private_is_sent() {
     assert!(!text.contains("region") || !text.contains("account.region"), "{text}");
     let open = Catalog::new(cards(&world, false, 2)).whole(usize::MAX).unwrap();
     assert!(json!(open).to_string().contains("account.region"));
+}
+
+/// Kn-dev spec p11/07 R8: on a record's page the report begins with that record, and every figure of
+/// it is of that record.
+#[test]
+fn a_question_about_a_record() {
+    let own = |parameter: Value, condition: Value| {
+        json!({"parameters": [parameter], "datasets": [
+            {"key": "deals", "collection": "deals", "filter": {"all": [condition]}},
+            {"key": "both", "kind": "blend", "of": ["deals"]},
+        ]})
+    };
+    let choice = json!({"key": "account", "type": "reference", "collection": "accounts", "required": true});
+    let uses = json!({"field": "account", "op": "eq", "value": {"param": "account"}});
+    assert_eq!(off_topic(&own(choice.clone(), uses.clone()), "accounts"), None);
+    let everyone = json!({"field": "stage", "op": "eq", "value": "won"});
+    let mut optional = choice.clone();
+    optional["required"] = json!(false);
+    for (parameter, condition) in [(choice.clone(), everyone), (optional, uses.clone())] {
+        assert!(off_topic(&own(parameter, condition), "accounts").is_some());
+    }
+    assert!(off_topic(&own(choice, uses), "contacts").is_some());
+    assert!(off_topic(&json!({"datasets": []}), "accounts").is_some());
+    // The model is told the collection, in the question's own words; without one, only the question.
+    let world = sales(&json!({}));
+    let (_, facts) = world.check(&definition());
+    let said = |about| {
+        let question = Question {
+            about,
+            ..asked("Who owes us?")
+        };
+        variables(question, &[], &Sent::default(), &facts)["question"].clone()
+    };
+    assert_eq!(said(None), "\"Who owes us?\"");
+    let said = said(Some("accounts"));
+    assert!(
+        said.as_str().unwrap().contains("one record of the collection"),
+        "{said}"
+    );
 }
