@@ -18,8 +18,10 @@ struct ReportPageNode: View {
     var body: some View {
         if let model = node.model, model.object != nil {
             let compact = model["compact"]?.bool == true
+            let embed = model["embed"] ?? .null
             VStack(alignment: .leading, spacing: 16) {
-                ReportHead(model: model, send: send)
+                // On another page the place has the heading (kn-dev spec p11/07 R1).
+                if embed.object == nil { ReportHead(model: model, send: send) }
                 ForEach(model["notices"]?.array ?? [], id: \.["key"]) { ReportNotice(notice: $0, send: send) }
                 if let draft = model["draft"], draft.object != nil {
                     // Beside each other where the page is wide enough (kn-dev spec p11/03 R41).
@@ -36,6 +38,7 @@ struct ReportPageNode: View {
                     report(model, compact: compact)
                     if let ask = model["ask"], ask.object != nil { ReportAsk(ask: ask, send: send) }
                 }
+                if embed.object != nil { ReportFoot(embed: embed, session: session) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .sheet(isPresented: open(model["dialog"], close: { send("close", nil) })) {
@@ -63,7 +66,8 @@ struct ReportPageNode: View {
                     }
                 }
             }
-            .onChange(of: spoken(model)) { _, text in say(text) }
+            // Several reports may stand on one page: only a page of its own says that it is built.
+            .onChange(of: embed.object == nil ? spoken(model) : "") { _, text in say(text) }
             // Once, when it is complete (kn-dev spec p11/03 R36, R41).
             .onChange(of: model["summary"]?["text"]?.string) { _, text in say(text ?? "") }
             .onChange(of: model["draft"]?["progress"]?.string ?? model["draft"]?["message"]?["text"]?.string) { _, text in say(text ?? "") }
