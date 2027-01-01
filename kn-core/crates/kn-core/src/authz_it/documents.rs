@@ -854,7 +854,7 @@ async fn document_flow(h: &Harness, name: &str, parameters: Value) -> String {
 }
 
 /// Runs `flow` as `user` with `input` to its end: the run's attributes.
-async fn run_flow(h: &Harness, flow: &str, user: Uuid, input: Value) -> Value {
+pub(super) async fn run_flow(h: &Harness, flow: &str, user: Uuid, input: Value) -> Value {
     let body = json!({"data": {"type": "flow-runs", "attributes": {"input": input},
         "relationships": {"flow": {"data": {"type": "flows", "id": flow}}}}});
     start_run(h, user, body).await
@@ -882,7 +882,7 @@ async fn start_run(h: &Harness, user: Uuid, body: Value) -> Value {
     panic!("the run {id} did not end");
 }
 
-fn error_name(run: &Value) -> &str {
+pub(super) fn error_name(run: &Value) -> &str {
     run["error"]["name"].as_str().unwrap_or_default()
 }
 

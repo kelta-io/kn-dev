@@ -138,7 +138,8 @@ pub fn edges_of_item(
 /// so its node `type`s are read here. Whether each component exists and may be placed is the view
 /// validator's (`VIEW_INVALID`); the graph adds restrict-delete and the dependants answer. A
 /// `flow.launch` action's literal `flow` is an edge to `flows` too (kn-dev spec p3/12 C13), and a
-/// `metric` source's `metric` one to `metrics` (kn-dev spec p8/09 R18).
+/// `metric` source's `metric` one to `metrics` (kn-dev spec p8/09 R18), and a `kn.report`'s `report`
+/// one to `reports` (kn-dev spec p11/07 R2).
 pub fn view_edges(from: &NodeId, item: &serde_json::Map<String, serde_json::Value>) -> Vec<Edge> {
     fn nodes(list: &serde_json::Value, path: &str, out: &mut Vec<(String, String)>) {
         let Some(list) = list.as_array() else { return };
@@ -200,12 +201,21 @@ pub fn view_edges(from: &NodeId, item: &serde_json::Map<String, serde_json::Valu
             }
         }
     }
+    let reports: Vec<(String, String)> = item
+        .get("definition")
+        .map(core_views::report_blocks)
+        .into_iter()
+        .flatten()
+        .map(|(path, name)| (format!("/definition{path}"), name.to_owned()))
+        .collect();
+    let reports = reports.into_iter().map(|(path, key)| (path, "reports", key));
     let components = found.into_iter().map(|(path, key)| (path, "components", key));
     let flows = flows.into_iter().map(|(path, key)| (path, "flows", key));
     let metrics = metrics.into_iter().map(|(path, key)| (path, "metrics", key));
     let mut edges: Vec<Edge> = components
         .chain(flows)
         .chain(metrics)
+        .chain(reports)
         .map(|(path, kind, key)| Edge {
             from: from.clone(),
             to: NodeId::new(kind, &key),

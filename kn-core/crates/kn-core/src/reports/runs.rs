@@ -1,7 +1,7 @@
 //! A saved report run by whoever opens it (kn-dev spec p11/02 R7, R26–R28). **Security path.**
 //!
-//! - `POST /{slug}/api/report-runs`: `live` answers the figures with the run and keeps none of them;
-//!   `background` queues [`super::background`]'s job.
+//! - `POST /{slug}/api/report-runs`: `live` answers the figures with the run and keeps none of them,
+//!   or, asked with `maxAgeSeconds`, for a few minutes ([`super::reuse`]); `background` queues [`super::background`]'s job.
 //! - `GET /{slug}/api/report-runs[/{id}]`: the generic reads, of the caller's own runs.
 //! - `PATCH /{slug}/api/report-runs/{id}`: stops a waiting or running one.
 //! - `GET /{slug}/api/report-runs/{id}/result`: a background run's result, for the person who ran it,
@@ -35,6 +35,8 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::concurrency::{Limits, Runs, busy};
+use super::facts::{Cost, Counted};
+use super::reuse::{self, Hit, Mark};
 use super::rules::{REPORTS, RUNS};
 use super::summaries::{self, Noted};
 use super::{Asked, Definition, Ready, Records, ai, answered, background, bound, broken, internal, live_until};
@@ -139,6 +141,8 @@ struct Run {
     started_at: Option<String>,
     duration_ms: Option<i32>,
     datasets: Json<Value>,
+    database_ms: Option<i32>,
+    rows_read: Option<i64>,
     definition_hash: String,
     result_until: Option<String>,
     created_at: String,
@@ -147,7 +151,7 @@ struct Run {
 
 const RUN: &str = "SELECT id, report_id, user_id, mode, status, parameters, \
      to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS started_at, duration_ms, \
-     datasets, definition_hash, \
+     datasets, database_ms, rows_read, definition_hash, \
      to_char(result_until AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS result_until, \
      to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS created_at, \
      to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS updated_at \
@@ -197,6 +201,8 @@ fn resource(state: &Records, ctx: &Context, run: &Run, answers: bool) -> Value {
             "startedAt": run.started_at,
             "durationMs": run.duration_ms,
             "datasets": run.datasets,
+            "databaseMs": run.database_ms,
+            "rowsRead": run.rows_read,
             "definitionHash": run.definition_hash,
             "resultUntil": run.result_until,
             "createdAt": run.created_at,
@@ -235,6 +241,8 @@ struct New<'a> {
     hash: &'a str,
     /// What a background run needs to run again as its person.
     request: Option<Value>,
+    /// What it cost; `None` for one that has not run.
+    cost: Option<Cost>,
 }
 
 /// Logs the run that the file of a report was made from, and answers its id (kn-dev spec p11/05 R14).
@@ -257,6 +265,7 @@ pub(super) async fn filed(
         datasets: read.contents.ended(),
         hash: &read.hash,
         request: None,
+        cost: Some(read.cost),
     };
     Ok(insert(tx, new).await?.id)
 }
@@ -265,8 +274,8 @@ pub(super) async fn filed(
 async fn insert(tx: &mut TenantTx<'_>, new: New<'_>) -> Result<Run, ApiError> {
     let stored = sqlx::query(
         "INSERT INTO report_run (id, tenant_id, report_id, user_id, mode, status, parameters, started_at, \
-         duration_ms, datasets, definition_hash, request, created_by, updated_by) \
-         SELECT $2, $1, id, $4, $5, $6, $7, $8::text::timestamptz, $9, $10, $11, $12, $4, $4 \
+         duration_ms, datasets, definition_hash, request, database_ms, rows_read, created_by, updated_by) \
+         SELECT $2, $1, id, $4, $5, $6, $7, $8::text::timestamptz, $9, $10, $11, $12, $13, $14, $4, $4 \
          FROM report WHERE tenant_id = $1 AND id = $3",
     )
     .bind(tx.tenant().as_uuid())
@@ -281,6 +290,8 @@ async fn insert(tx: &mut TenantTx<'_>, new: New<'_>) -> Result<Run, ApiError> {
     .bind(Json(new.datasets))
     .bind(new.hash)
     .bind(new.request.map(Json))
+    .bind(new.cost.map(Cost::database_ms))
+    .bind(new.cost.map(Cost::rows_read))
     .execute(tx.conn())
     .await
     .map_err(|error| internal(&error))?;
@@ -329,7 +340,7 @@ async fn run(
     let mut sent = sent(
         bytes,
         Target::Create(RUNS),
-        &["parameters", "timeZone", "datasets", "mode", "summary"],
+        &["parameters", "timeZone", "datasets", "mode", "summary", "maxAgeSeconds"],
         &[("report", REPORTS)],
     )?;
     let queued = match sent.attributes.remove("mode") {
@@ -346,6 +357,15 @@ async fn run(
     if summary {
         ai::in_person(&identity)?;
     }
+    let max_age = reuse::max_age(sent.attributes.remove("maxAgeSeconds"), &view)?;
+    if max_age.is_some() && (queued || summary) {
+        return Err(malformed(
+            "/data/attributes/maxAgeSeconds",
+            "Only a live run without a summary can answer with figures from before.",
+        ));
+    }
+    // Kn-dev spec p11/07 R5: one who asks for the person keeps nothing and gets nothing kept.
+    let max_age = max_age.filter(|_| !ai::is_stand_in(&identity));
     let asked = Asked::read(sent.attributes)?;
     let named = sent
         .named
@@ -357,20 +377,35 @@ async fn run(
     }
     let tenant = state.gate().scope(&identity).id();
     let reader = identity.clone();
-    let (ran, hash, noted, began_at, took) = measured(tenant, async {
+    let (done, began_at, took) = measured(tenant, async {
         // As a preview: the place before the transaction, and the transaction gone with this block,
         // so the row below is written after the snapshot closed.
         let _place = runs.enter(tenant, user, &Limits::of(&view)).await?;
         let ends = live_until(&view);
         let (began, clock) = (jiff::Timestamp::now(), std::time::Instant::now());
-        let (ran, hash, noted) = figures(state, reader, user, &view, report, &asked, summary, ends).await?;
+        let wants = Wants { summary, max_age, ends };
+        let done = figures(state, reader, user, &view, report, &asked, wants).await?;
         let took = i32::try_from(clock.elapsed().as_millis()).unwrap_or(i32::MAX);
-        let timed_out = ran.timed_out;
-        Ok(((ran, hash, noted, began, took), timed_out))
+        let timed_out = matches!(&done, Figures::Ran(done) if done.0.ran.timed_out);
+        Ok(((done, began, took), timed_out))
     })
     .await?;
+    let (Finished { ran, hash, cost, .. }, noted, mark) = match done {
+        Figures::Kept(hit) => return again(state, ctx, &identity, user, hit).await,
+        Figures::Ran(done) => *done,
+    };
+    let id = Uuid::now_v7();
+    // Sealed before the transaction: its key may have to be fetched.
+    let sealed = match mark.filter(|_| reuse::is_whole(&ran.result)) {
+        Some(mark) => {
+            let sealer = Sealer::of(state.engine(), tenant)?;
+            let result = ran.result.to_string();
+            Some((mark, sealer.sealed(REPORT_RESULT, id, result.as_bytes()).await?))
+        }
+        None => None,
+    };
     let new = New {
-        id: Uuid::now_v7(),
+        id,
         report,
         user,
         mode: "live",
@@ -380,9 +415,14 @@ async fn run(
         datasets: ended(&ran.result),
         hash: &hash,
         request: None,
+        cost: Some(cost),
     };
     let mut tx = write(state, &identity).await?;
-    let row = insert(&mut tx, new).await?;
+    let mut row = insert(&mut tx, new).await?;
+    if let Some((mark, sealed)) = sealed {
+        reuse::keep(&mut tx, id, &mark, &sealed).await?;
+        row = own(&mut tx, id, user).await?;
+    }
     commit(tx).await?;
     // The figures never wait for the words, nor fail with them (kn-dev spec p11/03 R30).
     let summary = match noted {
@@ -402,9 +442,49 @@ async fn run(
     Ok(began(ctx, StatusCode::CREATED, data, Some(included)))
 }
 
-/// The figures of the saved report `report` as `user`, the hash of what ran and, when `summary` is
-/// asked for and there will be one, what it is made from.
-#[allow(clippy::too_many_arguments)]
+/// `200` with the run `hit` came from, and its figures (kn-dev spec p11/07 R5).
+async fn again(
+    state: &Records,
+    ctx: &Context,
+    identity: &Identity,
+    user: Uuid,
+    hit: Hit,
+) -> Result<Response, ApiError> {
+    let tenant = state.gate().scope(identity).id();
+    let plain = Sealer::of(state.engine(), tenant)?
+        .open(REPORT_RESULT, hit.run, &hit.sealed)
+        .await?;
+    let attributes: Value = serde_json::from_slice(plain.expose()).map_err(|error| ApiError::internal(&error))?;
+    let row = {
+        let mut tx = write(state, identity).await?;
+        own(&mut tx, hit.run, user).await?
+    };
+    let included = json!({"type": RESULTS, "id": state.wire_id(RUNS, row.id), "attributes": attributes});
+    Ok(began(
+        ctx,
+        StatusCode::OK,
+        resource(state, ctx, &row, true),
+        Some(included),
+    ))
+}
+
+/// What a live run is asked for beside its figures.
+struct Wants {
+    summary: bool,
+    /// How old figures may be, in seconds.
+    max_age: Option<u64>,
+    ends: tokio::time::Instant,
+}
+
+/// What came of a live run.
+enum Figures {
+    /// Someone asked the same a moment ago.
+    Kept(Hit),
+    /// It ran; with what its summary is made from when there will be one, and what it is kept as.
+    Ran(Box<(Finished, Option<Noted>, Option<Mark>)>),
+}
+
+/// The figures of the saved report `report` as `user`.
 async fn figures(
     state: &Records,
     identity: Identity,
@@ -412,9 +492,8 @@ async fn figures(
     view: &View,
     report: Uuid,
     asked: &Asked,
-    summary: bool,
-    ends: tokio::time::Instant,
-) -> Result<(core_reporting::Ran, String, Option<Noted>), ApiError> {
+    wants: Wants,
+) -> Result<Figures, ApiError> {
     let assignment = state.gate().bound(&identity).map(|(_, assignment)| assignment);
     let mut ready = ready(
         state,
@@ -426,16 +505,23 @@ async fn figures(
         RUNS,
     )
     .await?;
-    let plan = match summary {
+    let mark = match wants.max_age {
+        Some(seconds) => match reuse::look(&mut ready, report, assignment, asked, seconds).await? {
+            (_, Some(hit)) => return Ok(Figures::Kept(hit)),
+            (mark, None) => Some(mark),
+        },
+        None => None,
+    };
+    let plan = match wants.summary {
         true => summaries::plan(&mut ready, view, report, assignment).await?,
         false => None,
     };
     let rules = plan.as_ref().map(|plan| &plan.rules);
-    let done = finish(ready, &asked.parameters, asked.datasets.as_deref(), ends, rules).await?;
+    let mut done = finish(ready, &asked.parameters, asked.datasets.as_deref(), wants.ends, rules).await?;
     let noted = plan
-        .zip(done.gathered)
+        .zip(done.gathered.take())
         .and_then(|(plan, gathered)| plan.noted(gathered));
-    Ok((done.ran, done.hash, noted))
+    Ok(Figures::Ran(Box::new((done, noted, mark))))
 }
 
 /// A run that answered.
@@ -444,6 +530,7 @@ pub(super) struct Finished {
     pub(super) hash: String,
     /// What a summary is made from, for the rules given.
     gathered: Option<Gathered>,
+    pub(super) cost: Cost,
 }
 
 /// Runs what is `ready` and closes its snapshot.
@@ -463,10 +550,16 @@ pub(super) async fn finish(
     } = ready;
     let sound = checked.sound.as_ref().ok_or_else(broken)?;
     bound(&mut session, ends).await?;
-    let (ran, gathered) = core_reporting::noting(sound, parameters, datasets, &facts, &mut session, rules)
+    let mut reads = Counted::new(&mut session);
+    let (ran, gathered) = core_reporting::noting(sound, parameters, datasets, &facts, &mut reads, rules)
         .await
         .map_err(refused)?;
-    Ok(Finished { ran, hash, gathered })
+    Ok(Finished {
+        ran,
+        hash,
+        gathered,
+        cost: reads.cost,
+    })
 }
 
 /// R27: what would refuse the run refuses it here; the rest waits in the queue.
@@ -531,6 +624,7 @@ async fn queue(
         datasets: json!([]),
         hash: &hash,
         request: Some(json!({"timeZone": zone, "datasets": asked.datasets})),
+        cost: None,
     };
     let row = insert(&mut tx, new).await?;
     let job = NewJob::new(background::KIND, json!({"run": row.id})).with_policy(background::policy(view));
@@ -696,6 +790,7 @@ async fn kept(state: &Records, ctx: &Context, head: &RequestHead, id: &str) -> R
 /// was erased. A run that waits or is under way would store one from before, so it fails.
 pub(crate) async fn forget_results(tx: &mut TenantTx<'_>) -> Result<(), sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
+    reuse::forget(tx).await?;
     ai::forget(tx).await?;
     super::versions::forget(tx).await?;
     super::files::forget(tx).await?;
@@ -706,8 +801,8 @@ pub(crate) async fn forget_results(tx: &mut TenantTx<'_>) -> Result<(), sqlx::Er
         .await?;
     sqlx::query(
         "UPDATE report_run SET status = CASE WHEN status IN ('queued', 'running') THEN 'failed' ELSE status END, \
-         result_until = NULL, request = NULL, updated_at = now() \
-         WHERE tenant_id = $1 AND mode = 'background' AND (status IN ('queued', 'running') OR result_until IS NOT NULL)",
+         result_until = NULL, reuse_key = NULL, request = NULL, updated_at = now() \
+         WHERE tenant_id = $1 AND (status IN ('queued', 'running') OR result_until IS NOT NULL)",
     )
     .bind(tenant)
     .execute(tx.conn())

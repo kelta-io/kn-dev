@@ -11,11 +11,11 @@ use uuid::Uuid;
 
 use super::super::rules::REPORTS;
 use super::files::Mark;
-use super::form::{Data, Recipient, What, domain};
-use super::opening::{self, Stop, is_off, mails, rights};
+use super::form::{Data, domain};
+use super::opening::{self, Stop, mails, rights};
 use super::reading::{self, Kept, Reader};
 use super::recipients::{self, Owner, Reached, Report, Who};
-use super::store::{self, Schedule};
+use super::terms::{self, Terms};
 use super::turns::{DeliverHandler, Delivery, Ended, Failed, Run, ended};
 use super::{MAX_RECIPIENTS, domains, notices};
 
@@ -65,18 +65,17 @@ pub(super) async fn delivery_of(
 }
 
 /// What a message is still sent on.
-pub(super) struct Standing {
-    pub(super) schedule: Option<Schedule>,
-    pub(super) what: What,
-    pub(super) report: Report,
+struct Standing {
+    terms: Terms,
+    report: Report,
     /// The one who gets it, where they work now.
-    pub(super) one: Reached,
+    one: Reached,
     /// Whether mail to them was refused when this was asked.
     refused: bool,
 }
 
 /// Whether the message to `who` may still go (R9, R19, R21, R23, R25); an inner `Err` is how it ends.
-pub(super) async fn stands(
+async fn stands(
     h: &DeliverHandler,
     job: &Job,
     view: &View,
@@ -84,40 +83,30 @@ pub(super) async fn stands(
     who: &Who,
 ) -> Result<Result<Standing, Ended>, Failed> {
     let records = &h.documents.records;
-    let (schedule, recipients) = {
+    let terms = {
         let mut tx = h.begin(job).await?;
-        match run.schedule_id {
-            Some(id) => (store::any(&mut tx, id).await?, store::recipients(&mut tx, id).await?),
-            None => (None, vec![Recipient::User(run.owner_id)]),
+        terms::of(&mut tx, run).await?
+    };
+    let terms = match terms {
+        Ok(terms) => terms,
+        Err(off) => {
+            off.paused()?;
+            return Ok(Err(Ended::not_sent("paused")));
         }
     };
-    if run.schedule_id.is_some() && schedule.is_none() {
-        // Deleted: so are its rows.
-        return Ok(Err(Ended::not_sent("paused")));
-    }
-    if schedule.as_ref().is_some_and(|schedule| is_off(run, schedule)) {
-        return Ok(Err(Ended::not_sent("paused")));
-    }
-    let what = match (&schedule, &run.request) {
-        (Some(schedule), _) => schedule.what(),
-        (None, Some(request)) => request.0.clone(),
-        (None, None) => return Err(Failed::For("broken")),
-    };
-    let data = run.data();
-    let agreed = schedule.as_ref().and_then(|schedule| schedule.confirmed.as_deref());
     let asked = rights(
         records,
         job.tenant.id(),
         view,
         run.owner(),
         run.report_id,
-        (data, &what, agreed),
-        &recipients,
+        terms.asked(),
+        &terms.recipients,
     );
     let rights = match asked.await? {
         Ok(rights) => rights,
         Err(Stop::Pause(why)) => {
-            if let Some(schedule) = &schedule {
+            if let Some(schedule) = terms.schedule() {
                 let mut tx = h.begin(job).await?;
                 opening::pause(&mut tx, schedule.id, why).await?;
                 tx.commit().await?;
@@ -127,7 +116,7 @@ pub(super) async fn stands(
         }
         Err(Stop::Skip(_)) => return Ok(Err(Ended::failed("broken"))),
     };
-    let named = rights.nameable(recipients);
+    let named = rights.nameable(terms.recipients.clone());
     let mut tx = h.begin(job).await?;
     let reached = recipients::reached(&mut tx, run.owner(), &named, view.u64_or(MAX_RECIPIENTS, 200)).await?;
     let Some(one) = reached.into_iter().find(|one| one.who == *who) else {
@@ -142,14 +131,13 @@ pub(super) async fn stands(
     if matches!(who, Who::Chat(_)) && !rights.posts(run) {
         return Ok(Err(Ended::not_sent("noAccess")));
     }
-    let known = recipients::known(records, &mut tx, &one, schedule.as_ref(), rights.report, &what.channels);
+    let known = recipients::known(records, &mut tx, &one, &terms, rights.report);
     let known = known.await?;
     if let Some(reason) = known.reason {
         return Ok(Err(Ended::not_sent(reason)));
     }
     Ok(Ok(Standing {
-        schedule,
-        what,
+        terms,
         report: rights.report,
         one,
         refused: known.refused,
@@ -258,7 +246,7 @@ async fn prepare(
     delivery: &Delivery,
     standing: &Standing,
 ) -> Result<Result<(), &'static str>, Failed> {
-    let what = &standing.what;
+    let what = &standing.terms.what;
     let who = &standing.one.who;
     let place = match (who.user(), standing.one.node) {
         (Some(user), Some(node)) => Owner {
@@ -283,18 +271,18 @@ async fn prepare(
         id: delivery.id,
         mailed: mails(who, what),
         bare: matches!(who, Who::Chat(_)),
-        summary: what.has_summary(place.user == run.owner_id),
+        summary: standing.terms.has_summary(place.user == run.owner_id),
     };
     let found = match reading::read(&reader).await? {
         Ok(found) => found,
         Err(reason) => return Ok(Err(reason)),
     };
-    let decided = reading::decides(h, job, standing.schedule.as_ref(), what, place.user, &found).await?;
+    let decided = reading::decides(h, job, standing.terms.schedule(), what, place.user, &found).await?;
     let basis = match decided {
         Ok(basis) => basis,
         Err(reason) => return Ok(Err(reason)),
     };
-    let message = reading::made(&reader, found, run.schedule_id.is_none()).await?;
+    let message = reading::made(&reader, found, standing.terms.is_test()).await?;
     let tenant = job.tenant.id();
     let sealed = reading::sealed(&h.documents.records, tenant, &message, basis.as_deref()).await?;
     let mut tx = h.begin(job).await?;
@@ -344,32 +332,32 @@ fn input(run: &Run, delivery: Uuid, who: &Who, standing: &Standing, kept: Kept, 
         "purpose": "report-delivery",
         "idempotencyKey": delivery,
     });
-    let stop = || json!({"kind": "report-schedule", "id": run.schedule_id});
+    let what = &standing.terms.what;
+    let stop = standing
+        .terms
+        .stop()
+        .map(|id| json!({"kind": "report-schedule", "id": id}));
     match who {
         Who::User(user) => {
             input["recipient"] = json!(user);
             // Without the report there is nothing behind an inbox message: theirs is a mail.
-            input["channels"] = if opens {
-                json!(standing.what.channels)
-            } else {
-                json!(["email"])
-            };
+            input["channels"] = if opens { json!(what.channels) } else { json!(["email"]) };
             if opens {
                 input["params"] = json!({"id": report});
             }
-            if run.schedule_id.is_some() {
-                input["stop"] = stop();
+            if let Some(stop) = stop {
+                input["stop"] = stop;
             }
             // R13: that it was sent would tell something about their records.
             input["unlisted"] = json!(!is_copy && *user != run.owner_id);
         }
         Who::Address(address) => {
             input["address"] = json!(address);
-            input["stop"] = stop();
+            input["stop"] = json!(stop);
         }
         Who::Chat(target) => input["target"] = json!(target),
     }
-    if mails(who, &standing.what) || !opens {
+    if mails(who, what) || !opens {
         let files: Vec<Value> = files
             .iter()
             .map(|(part, name)| json!({"kind": "report-delivery", "id": delivery, "part": part, "name": name}))

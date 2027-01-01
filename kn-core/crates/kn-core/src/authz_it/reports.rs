@@ -11,6 +11,7 @@ use super::*;
 mod builder;
 mod files;
 mod moves;
+mod reuse;
 mod runs;
 mod schedules;
 mod versions;

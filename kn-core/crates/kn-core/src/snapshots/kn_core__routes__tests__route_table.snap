@@ -275,6 +275,7 @@ GET /{slug}/api/report-versions
 GET /{slug}/api/report-versions/{id}
 GET /{slug}/api/report-grantees
 GET /{slug}/api/admin/report-registrations
+GET /{slug}/api/admin/report-usage
 POST /{slug}/api/org-node-provisions
 POST /{slug}/api/org-node-offboardings
 GET /{slug}/api/org-node-offboardings

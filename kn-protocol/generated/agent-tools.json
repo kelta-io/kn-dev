@@ -7141,7 +7141,7 @@
         "about": "Runs a saved report as the user and answers its tables: the figures count only records the user can open, so another person may see other numbers. Find reports with list_records on reports. parameters takes the report's own choices by key. Each dataset has its own status, and hidden counts what was left out because the user may not read it: say so when you quote a total. Ask for few datasets to keep the answer short."
       },
       "summary": "Run a saved report as the caller (kn-dev spec p11/02 R26, R27).",
-      "description": "Needs only that the caller may open the report. `mode: live` (the default) answers `201`\nwith the run and, included, its `report-results`: the figures are in this answer only and are\nnot kept. `mode: background` answers `202` with the run queued: it has more time, runs with\nthe caller's access as it is when it starts, and its result is kept for the caller for\n`reports.results.retention-hours`. A stored definition that no longer checks is 422\n`REPORT_INVALID`; a required parameter with no value is 400 `REPORT_PARAMETER_REQUIRED`. Past\nthe runs allowed at once, or waiting, 429 `REPORT_BUSY` with `Retry-After`. `summary: true`,\nfrom a signed-in person on a live run, also asks for the report's summary: when there will be\none, `relationships.summary` names it (`getReportSummary`). A run made for someone, by an\nassistant or by staff, is 403 with it.",
+      "description": "Needs only that the caller may open the report. `mode: live` (the default) answers `201`\nwith the run and, included, its `report-results`: the figures are in this answer only and are\nnot kept. `mode: background` answers `202` with the run queued: it has more time, runs with\nthe caller's access as it is when it starts, and its result is kept for the caller for\n`reports.results.retention-hours`. A stored definition that no longer checks is 422\n`REPORT_INVALID`; a required parameter with no value is 400 `REPORT_PARAMETER_REQUIRED`. Past\nthe runs allowed at once, or waiting, 429 `REPORT_BUSY` with `Retry-After`. `summary: true`,\nfrom a signed-in person on a live run, also asks for the report's summary: when there will be\none, `relationships.summary` names it (`getReportSummary`). A run made for someone, by an\nassistant or by staff, is 403 with it. `maxAgeSeconds` lets a live run answer `200` with the\nfigures of an earlier run of the caller's own: the same report, values and access, at most\nthat old. Its id, `startedAt` and the result's `ranAt` are the earlier run's.",
       "parameters": [],
       "body": {
         "mediaType": "application/vnd.api+json",
@@ -7150,7 +7150,7 @@
           "$ref": "schemas/reporting/report-run.v1.schema.json#"
         }
       },
-      "success": 201,
+      "success": 200,
       "successMediaType": "application/vnd.api+json"
     },
     {
@@ -24945,7 +24945,7 @@
     "schemas/reporting/report-run.v1.schema.json#": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-run.v1.schema.json",
-      "title": "Report run v1 (kn-dev spec p11/02 R26, R27)",
+      "title": "Report run v1 (kn-dev specs p11/02 R26, R27 and p11/07 R5)",
       "description": "Runs a saved report as the caller. `live` answers the figures with the run and does not keep them; `background` queues the run and keeps its result for a while, for the caller alone.",
       "type": "object",
       "required": [
@@ -25052,6 +25052,11 @@
                   "type": "boolean",
                   "default": false,
                   "description": "Also ask for the report's summary, when it has one (kn-dev spec p11/03 R30). `live` only, for a signed-in person."
+                },
+                "maxAgeSeconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Figures from a run of the caller's own with the same values that is at most this old will do (kn-dev spec p11/07 R5). At most `reports.reuse.max-seconds`. `live` only, without `summary`. Nothing is kept or reused for an assistant or for staff who act for someone."
                 }
               }
             },
@@ -25218,6 +25223,22 @@
                     "null"
                   ],
                   "minimum": 0
+                },
+                "databaseMs": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "description": "How long the database took of it (kn-dev spec p11/07 R26)."
+                },
+                "rowsRead": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "description": "How many rows the database answered, all of its questions together."
                 },
                 "datasets": {
                   "type": "array",
@@ -25619,6 +25640,22 @@
                 "null"
               ],
               "minimum": 0
+            },
+            "databaseMs": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "description": "How long the database took of it (kn-dev spec p11/07 R26)."
+            },
+            "rowsRead": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "description": "How many rows the database answered, all of its questions together."
             },
             "datasets": {
               "type": "array",

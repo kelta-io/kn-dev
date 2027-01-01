@@ -841,6 +841,19 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/admin/report-usage",
+      "operationId": "listReportUsage",
+      "caller": "member",
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p11/07 R26: MANAGE_REPORTS is not delegation-grantable."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/admin/sandboxes",
       "operationId": "listSandboxes",
       "caller": "admin",

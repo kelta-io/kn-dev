@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod access;
+mod answer;
 pub mod ask;
 mod blend;
 mod calc;
@@ -33,6 +34,7 @@ pub mod summary;
 mod words;
 
 pub use access::{Clock, Facts, Limits, Needs};
+pub use answer::{Halt, Names, answer, collections as collections_read};
 pub use check::{Checked, check};
 pub use drill::{Asked, Drilled, drill};
 pub use page::{Paged, page};

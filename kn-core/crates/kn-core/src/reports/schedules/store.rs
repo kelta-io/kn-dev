@@ -473,6 +473,47 @@ pub(super) async fn is_stopped(
     .await
 }
 
+/// Whether `user` stopped the flow `sender` (kn-dev spec p11/07 R17b).
+pub(super) async fn is_sender_stopped(
+    tx: &mut TenantTx<'_>,
+    sender: Uuid,
+    user: Option<Uuid>,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM report_delivery_stop WHERE tenant_id = $1 AND schedule_id = $2 AND user_id = $3)",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(sender)
+    .bind(user)
+    .fetch_one(tx.conn())
+    .await
+}
+
+/// The sender of the flow `flow` and `report`: made at its first message, and the same ever after.
+pub(super) async fn sender(tx: &mut TenantTx<'_>, flow: &str, report: Uuid) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar(
+        "INSERT INTO report_flow_sender (id, tenant_id, flow, report_id) VALUES ($2, $1, $3, $4) \
+         ON CONFLICT (tenant_id, flow, report_id) DO UPDATE SET flow = excluded.flow RETURNING id",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(Uuid::now_v7())
+    .bind(flow)
+    .bind(report)
+    .fetch_one(tx.conn())
+    .await
+}
+
+/// Takes back the stop of `user` of the flow `sender`.
+pub(super) async fn resume_sender(tx: &mut TenantTx<'_>, sender: Uuid, user: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM report_delivery_stop WHERE tenant_id = $1 AND schedule_id = $2 AND user_id = $3")
+        .bind(tx.tenant().as_uuid())
+        .bind(sender)
+        .bind(user)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
 /// Deletes the schedule `id` of `owner` and its runs, and keeps what a stop of it needs; `false` when
 /// they have none such.
 pub(super) async fn delete(tx: &mut TenantTx<'_>, id: Uuid, owner: Uuid) -> Result<bool, sqlx::Error> {
@@ -490,7 +531,8 @@ pub(super) async fn delete(tx: &mut TenantTx<'_>, id: Uuid, owner: Uuid) -> Resu
     Ok(gone.rows_affected() == 1)
 }
 
-/// Stops the schedule `id` for one recipient, once, also when it is gone.
+/// Stops the schedule `id`, also when it is gone, or the flow with the sender `id`, for one recipient,
+/// once.
 pub(super) async fn stop(
     tx: &mut TenantTx<'_>,
     id: Uuid,
@@ -503,7 +545,9 @@ pub(super) async fn stop(
          SELECT $3, $1, s.id, s.report_id, s.owner_id, $4, $5 FROM ( \
              SELECT id, report_id, owner_id FROM report_schedule WHERE tenant_id = $1 AND id = $2 \
              UNION ALL \
-             SELECT id, report_id, owner_id FROM report_schedule_gone WHERE tenant_id = $1 AND id = $2) s \
+             SELECT id, report_id, owner_id FROM report_schedule_gone WHERE tenant_id = $1 AND id = $2 \
+             UNION ALL \
+             SELECT id, report_id, NULL FROM report_flow_sender WHERE tenant_id = $1 AND id = $2) s \
          ON CONFLICT DO NOTHING",
     )
     .bind(tenant)

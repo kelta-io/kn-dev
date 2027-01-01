@@ -131,9 +131,32 @@ it; `core.report.settle` asks what became of it after 1, 5, 20 and 60 minutes.
   settled, after a day at the latest. An executed erasure deletes them at once.
 - Runs and their messages are kept for `reports.runs.retention-days`.
 
+## Reports on pages, on Home and from flows (kn-dev spec p11/07)
+
+- **"Home shows an old figure"**: a block or a card may answer with a run of the same person that is up to
+  `reports.reuse.max-seconds` old (15 minutes); the line under it says when. Refresh, and the report's own page,
+  always run. `0` at the platform, a tier or the workspace switches it off. It is never another person's result,
+  never one from before their access changed, and never yesterday's for a report of "today".
+- **"The report on this page is empty for some people"**: it draws nothing for whoever cannot open it. A portal
+  user opens no workspace report.
+- **`409 IN_USE` when a workspace report is renamed, deleted or taken back**: a page or a flow names it. The
+  answer lists them.
+- **"Why is this report slow?"** `GET /{slug}/api/admin/report-usage?filter[days]=7|30` (`MANAGE_REPORTS`, the
+  root; the page Reporting in setup) has each report's runs, failures and times, slowest first. It counts what
+  people ran themselves, not deliveries or flows, and names no reader: fewer than three are not even counted.
+- **A flow's `report.run` failed**: `Report.TimedOut` at `reports.max-live-seconds`: narrow it, or send it with
+  `report.send`, which waits. `Report.TooLarge`: more than `reports.flow.max-groups` groups in a data set cut it off with
+  `more`; over 64 KB in all is the error. `Report.Forbidden` also for a collection whose flow access is `none`.
+- **"The flow sent nothing"**: the flow's run says only `{run}`, on purpose: with each person's own figures, what
+  became of a message says something of what they see. The person it ran as opens the run under their schedules.
+  `Report.LimitReached` is `reports.flow.max-sends-per-day` of the workspace.
+- **A copy from a flow** needs `SEND_REPORT_COPIES` of the person named in the flow's `runAs`. A report that
+  changed between the step and the message sends nothing (`reportChanged`); the next run of the flow does.
+- **A person's stop** of such a message holds for that flow name and report, a flow made again included.
+
 ## Stored results
 
-- `report_run_result` holds each result sealed under the workspace's data key of the purpose `documents`.
+- `report_run_result` holds each result, a background run's and one kept for reuse, sealed under the workspace's data key of the purpose `documents`.
   `kn protection status` counts them, and `rewrap` covers them (`field-keys.md`).
 - They go after `reports.results.retention-hours`, and with their run, their report, their person, or any
   executed erasure.

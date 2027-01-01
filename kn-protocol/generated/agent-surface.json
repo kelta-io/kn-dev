@@ -2898,6 +2898,16 @@
     {
       "area": "core/reports",
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/report-usage",
+      "operationId": "listReportUsage",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/07 R26: MANAGE_REPORTS is not delegation-grantable."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/report-checks",
       "operationId": "checkReport",

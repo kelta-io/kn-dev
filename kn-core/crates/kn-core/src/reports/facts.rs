@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use core_api::error::ApiError;
 use core_api::records::{Gate, HIERARCHY_MAX_DEPTH, IN_MAX_VALUES};
@@ -195,6 +196,79 @@ impl<G: Gate> Reads for Session<'_, G> {
 
     fn labels<'a>(&'a mut self, labels: &'a [Labels]) -> Answer<'a, Vec<Vec<String>>, ApiError> {
         Box::pin(async move { self::labels(&mut self.asks(), labels).await.map_err(late) })
+    }
+}
+
+/// What the statements of a run cost (kn-dev spec p11/07 R26).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Cost {
+    took: Duration,
+    rows: usize,
+}
+
+impl Cost {
+    /// `report_run.database_ms`.
+    pub(super) fn database_ms(self) -> i32 {
+        i32::try_from(self.took.as_millis()).unwrap_or(i32::MAX)
+    }
+
+    /// `report_run.rows_read`.
+    pub(super) fn rows_read(self) -> i64 {
+        i64::try_from(self.rows).unwrap_or(i64::MAX)
+    }
+}
+
+/// [`Reads`] that add up their [`Cost`].
+pub(super) struct Counted<'r, R> {
+    reads: &'r mut R,
+    pub(super) cost: Cost,
+}
+
+impl<'r, R> Counted<'r, R> {
+    pub(super) fn new(reads: &'r mut R) -> Self {
+        Self {
+            reads,
+            cost: Cost::default(),
+        }
+    }
+}
+
+/// `answer`, timed into `cost`, with the rows `rows` finds in it.
+async fn timed<T, E>(
+    cost: &mut Cost,
+    answer: impl Future<Output = Result<T, Stopped<E>>>,
+    rows: impl FnOnce(&T) -> usize,
+) -> Result<T, Stopped<E>> {
+    let began = Instant::now();
+    let answer = answer.await;
+    cost.took += began.elapsed();
+    cost.rows += answer.as_ref().map_or(0, rows);
+    answer
+}
+
+impl<R: Reads> Reads for Counted<'_, R> {
+    type Error = R::Error;
+
+    fn extent<'a>(&'a mut self, extent: &'a Extent) -> Answer<'a, Vec<Option<(String, String)>>, R::Error> {
+        Box::pin(timed(&mut self.cost, self.reads.extent(extent), Vec::len))
+    }
+
+    fn top<'a>(&'a mut self, top: &'a Top) -> Answer<'a, Vec<Pick>, R::Error> {
+        Box::pin(timed(&mut self.cost, self.reads.top(top), Vec::len))
+    }
+
+    fn groups<'a>(&'a mut self, groups: &'a Groups) -> Answer<'a, Vec<Group>, R::Error> {
+        Box::pin(timed(&mut self.cost, self.reads.groups(groups), Vec::len))
+    }
+
+    fn records<'a>(&'a mut self, records: &'a Records) -> Answer<'a, Vec<Row>, R::Error> {
+        Box::pin(timed(&mut self.cost, self.reads.records(records), Vec::len))
+    }
+
+    fn labels<'a>(&'a mut self, labels: &'a [Labels]) -> Answer<'a, Vec<Vec<String>>, R::Error> {
+        Box::pin(timed(&mut self.cost, self.reads.labels(labels), |lists| {
+            lists.iter().map(Vec::len).sum()
+        }))
     }
 }
 

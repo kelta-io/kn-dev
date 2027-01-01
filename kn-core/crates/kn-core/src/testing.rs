@@ -852,7 +852,7 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
             &["report_file"],
         ),
         (
-            "a person's schedules of reports, whom they name, their runs and messages, and who stopped one: \
+            "a person's schedules of reports, whom they name, their runs and messages, which flows sent one, and who stopped one: \
              reached by their owner's or their recipient's id alone; a message's figures are sealed and read \
              through the report engine as the one who gets them (kn-dev spec p11/06 R1, R9)",
             &[
@@ -860,6 +860,7 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
                 "report_delivery",
                 "report_delivery_part",
                 "report_delivery_stop",
+                "report_flow_sender",
                 "report_schedule",
                 "report_schedule_gone",
                 "report_schedule_recipient",
@@ -911,6 +912,7 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
                 "rate_tenant_head",
                 "rate_tenant_realm",
                 "rate_tenant_receipt",
+                "report_result_epoch",
                 "tenant_module_budget",
                 "tenant_module_caller_budget",
             ],

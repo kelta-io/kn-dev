@@ -42,6 +42,8 @@ pub(crate) struct Table {
     /// The comparison's range has no value.
     pub left_out: bool,
     pub covers_all: bool,
+    /// A limit left groups out.
+    pub more: bool,
     /// The comparison ran.
     pub compared: bool,
     pub currencies: BTreeMap<String, u8>,
@@ -969,6 +971,7 @@ pub(crate) async fn groups<R: Reads>(
         limited: groups.rows.limited,
         left_out: groups.compare.is_some() && !has_before,
         covers_all: more && !other && groups.totals.rows,
+        more,
         compared: has_before,
         currencies,
         source: Some(Box::new(source)),

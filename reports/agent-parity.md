@@ -10,11 +10,11 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-460 operations, 126 system collections.
+461 operations, 126 system collections.
 
 | Agent path | Operations |
 |---|---|
-| never (refused) | 116 |
+| never (refused) | 117 |
 | tool read | 112 |
 | never (platform) | 60 |
 | tool plan | 40 |
@@ -527,6 +527,7 @@ tool serves it.
 | GET | `/api/admin/report-registrations` | listReportRegistrations | never (refused) |  | Kn-dev spec p11/02 R44: MANAGE_REPORTS is not delegation-grantable. |
 | GET | `/api/admin/report-schedule-registrations` | listReportScheduleRegistrations | never (refused) |  | Kn-dev spec p11/06 R24: MANAGE_REPORTS is not delegation-grantable. |
 | PATCH | `/api/admin/report-schedule-registrations/{id}` | stopReportSchedule | never (refused) |  | Kn-dev spec p11/06 R24: MANAGE_REPORTS is not delegation-grantable. |
+| GET | `/api/admin/report-usage` | listReportUsage | never (refused) |  | Kn-dev spec p11/07 R26: MANAGE_REPORTS is not delegation-grantable. |
 | POST | `/api/report-checks` | checkReport | tool read |  | Checks a report definition; stores nothing and reads no records. No tool of its own: a preview answers the same problems. |
 | GET | `/api/report-deliveries` | listReportDeliveries | never (refused) |  | Kn-dev spec p11/06 R1, R13: a schedule says whom its owner sends what, so only the owner themself reads it. |
 | POST | `/api/report-drafts` | createReportDraft | never (refused) |  | Kn-dev spec p11/03 R19: an assistant has a model of its own; it calls preview_report. |

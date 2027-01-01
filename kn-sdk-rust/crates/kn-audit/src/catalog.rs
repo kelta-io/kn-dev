@@ -1456,7 +1456,7 @@ pub const ENTRIES: &[CatalogEntry] = &[
     // Kn-dev spec p11/02 R20: reports.
     CatalogEntry {
         name: "report.shared",
-        category: "record",
+        category: "report",
         severity: Severity::Info,
         scope: Scope::Tenant,
         lane: Some(Lane::Ordinary),
@@ -1464,7 +1464,7 @@ pub const ENTRIES: &[CatalogEntry] = &[
     },
     CatalogEntry {
         name: "report.unshared",
-        category: "record",
+        category: "report",
         severity: Severity::Info,
         scope: Scope::Tenant,
         lane: Some(Lane::Ordinary),
@@ -1472,7 +1472,7 @@ pub const ENTRIES: &[CatalogEntry] = &[
     },
     CatalogEntry {
         name: "report.published",
-        category: "record",
+        category: "report",
         severity: Severity::Warning,
         scope: Scope::Tenant,
         lane: Some(Lane::Ordinary),
@@ -1480,7 +1480,7 @@ pub const ENTRIES: &[CatalogEntry] = &[
     },
     CatalogEntry {
         name: "report.transferred",
-        category: "record",
+        category: "report",
         severity: Severity::Warning,
         scope: Scope::Tenant,
         lane: Some(Lane::Ordinary),
@@ -1488,7 +1488,7 @@ pub const ENTRIES: &[CatalogEntry] = &[
     },
     CatalogEntry {
         name: "report.deleted",
-        category: "record",
+        category: "report",
         severity: Severity::Info,
         scope: Scope::Tenant,
         lane: Some(Lane::Ordinary),
@@ -1900,7 +1900,7 @@ pub const ENTRIES: &[CatalogEntry] = &[
     // Kn-dev spec p11/05 R19: a file of a report.
     CatalogEntry {
         name: "report.exported",
-        category: "record",
+        category: "report",
         severity: Severity::Info,
         scope: Scope::Tenant,
         lane: Some(Lane::Ordinary),
@@ -1909,7 +1909,7 @@ pub const ENTRIES: &[CatalogEntry] = &[
     // Kn-dev spec p11/06 R15, R24: reports that send themselves.
     CatalogEntry {
         name: "report.copy-scheduled",
-        category: "record",
+        category: "report",
         severity: Severity::Info,
         scope: Scope::Tenant,
         lane: Some(Lane::Ordinary),
@@ -1917,7 +1917,7 @@ pub const ENTRIES: &[CatalogEntry] = &[
     },
     CatalogEntry {
         name: "report.copy-sent",
-        category: "record",
+        category: "report",
         severity: Severity::Info,
         scope: Scope::Tenant,
         lane: Some(Lane::Ordinary),
@@ -1925,7 +1925,7 @@ pub const ENTRIES: &[CatalogEntry] = &[
     },
     CatalogEntry {
         name: "report.files-scheduled",
-        category: "record",
+        category: "report",
         severity: Severity::Info,
         scope: Scope::Tenant,
         lane: Some(Lane::Ordinary),
@@ -1933,7 +1933,7 @@ pub const ENTRIES: &[CatalogEntry] = &[
     },
     CatalogEntry {
         name: "report.delivery-failed",
-        category: "record",
+        category: "report",
         severity: Severity::Warning,
         scope: Scope::Tenant,
         lane: Some(Lane::Ordinary),

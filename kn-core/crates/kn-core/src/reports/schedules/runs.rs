@@ -28,6 +28,7 @@ use super::super::{Definition, Records, ai, answered, internal, malformed, membe
 use super::api::{asked, filtered, fits, not_stopped, reading, repeated, window};
 use super::clock::{self, New};
 use super::form::{TESTED, What};
+use super::terms::Request;
 use super::{
     DELIVERIES, MAX_TESTS, MIN_INTERVAL, RUNS, SCHEDULES, is_portal, no_schedule, parsed, store, turns, wire_time,
 };
@@ -74,6 +75,7 @@ struct Row {
     report_id: Uuid,
     slot: Option<String>,
     test: bool,
+    flow: Option<String>,
     status: String,
     reason: Option<String>,
     recipients: i32,
@@ -86,9 +88,10 @@ macro_rules! run_where {
         concat!(
             "SELECT n.id, n.schedule_id, n.report_id, ",
             wire_time!("n.slot"),
-            " AS slot, n.test, n.status, n.reason, n.recipients, n.conditional, ",
+            " AS slot, n.test, f.flow, n.status, n.reason, n.recipients, n.conditional, ",
             wire_time!("n.created_at"),
-            " AS created_at FROM report_schedule_run n WHERE n.tenant_id = $1 AND n.owner_id = $2 AND ",
+            " AS created_at FROM report_schedule_run n \
+             LEFT JOIN report_flow_sender f ON f.tenant_id = n.tenant_id AND f.id = n.sender_id WHERE n.tenant_id = $1 AND n.owner_id = $2 AND ",
             $condition
         )
     };
@@ -105,6 +108,7 @@ impl Row {
             "attributes": {
                 "slot": self.slot,
                 "test": self.test,
+                "flow": self.flow,
                 "status": self.status,
                 "reason": self.reason,
                 "recipients": self.recipients,
@@ -261,6 +265,7 @@ async fn start(state: &Records, ctx: &Context, head: &RequestHead, bytes: &[u8])
         let place = ai::place(state, &mut tx, &identity, user).await?;
         let new = New {
             schedule: None,
+            sender: None,
             report,
             owner: user,
             node: place.node(),
@@ -269,7 +274,13 @@ async fn start(state: &Records, ctx: &Context, head: &RequestHead, bytes: &[u8])
             conditional: false,
             data: "own",
             agreed: None,
-            request: Some(serde_json::to_value(&what).map_err(|error| ApiError::internal(&error))?),
+            request: Some(
+                serde_json::to_value(Request {
+                    what,
+                    recipients: Vec::new(),
+                })
+                .map_err(|error| ApiError::internal(&error))?,
+            ),
         };
         clock::begin(&mut tx, &new, None).await.map_err(failed)?
     } else {
@@ -359,6 +370,7 @@ async fn now(tx: &mut TenantTx<'_>, schedule: Uuid, user: Uuid, view: &View) -> 
     }
     let new = New {
         schedule: Some(schedule),
+        sender: None,
         report: row.report_id,
         owner: user,
         node: row.node_id,

@@ -1149,7 +1149,7 @@ or enable it carries the blocker `MODULE_UI_RETIRED` at `/ui` (`plan::retired_ui
 `installs/api.rs::assemble`, whose enable is an upgrade to the current version).
 
 **The package rows** (C13; p4/16 C5). `ui-views`, `ui-routes`, `ui-slot-assignments` and
-`ui-messages` are `moduleWrite: user` (written as the consenting admin). `components` has no
+`ui-messages` are `moduleWrite: user`, as are `reports` and `report-folders` (written as the consenting admin). `components` has no
 `moduleWrite`: a package's `records/components.json` is `PACKAGE_TYPE_NOT_ALLOWED` with
 `meta.file`, and the seed refuses it. Names start `<moduleId>.`, a message key
 `module.<moduleId>.`, a route path `/m/<moduleId>`; any other is `MODULE_NAME_NOT_ALLOWED`. The
@@ -1158,6 +1158,17 @@ the package apply of that module (`ApplyContext::module`, from the package key `
 module message key's placeholders come from its package. A disabled install keeps its rows. A
 module view reads its module through `module-route` sources (core-views `Catalog::module_route`:
 query keys are `name` or `name[name]`, never `page`, which the runtime owns).
+
+**Reports** (kn-dev spec p11/07 R19; `package_reports.rs`, kn-core's `reports/packaged.rs`). `reports`
+and `report-folders` are `moduleWrite: user` too, under `<moduleId>.<name>`. They have no owner, so each
+is a report of the workspace: an `owner` in the file is refused. Whoever installs, upgrades or
+uninstalls needs `PUBLISH_REPORTS` (`CONSENT_EXCEEDS_CALLER`, `meta.grant.system`). The plan checks each
+definition as that person: `MODULE_REPORT_INVALID` with `meta.problems`. On a collection the same package
+brings or changes only the names of the collections and fields are looked for, since the rest is not
+there yet. The blocker depends on the caller, so it is not in the plan digest, and the apply asks again.
+An enable asks nothing: the rows were never gone. A plan that removes reports carries the warning
+`REPORT_SCHEDULES_REMOVED` with how many schedules of people go with them. A person who takes over a
+module's report keeps its dotted name, and can publish it again only under another.
 
 **Uninstalls** (C18). A host row a surviving row places blocks an uninstall, or an upgrade that
 drops it, as `MODULE_ROW_IN_USE` with `meta.type`, `meta.key` and `meta.dependants`. A removed

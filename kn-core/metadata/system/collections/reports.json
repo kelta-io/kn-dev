@@ -24,6 +24,7 @@
     ]
   },
   "treeScope": "root-write",
+  "moduleWrite": "user",
   "writePermission": [
     "PUBLISH_REPORTS"
   ],
@@ -39,7 +40,7 @@
       "validation": {
         "minLength": 1,
         "maxLength": 100,
-        "pattern": "^[a-z][a-z0-9_-]*$"
+        "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)?$"
       },
       "description": "Unique among its owner's reports, or among the workspace's. Left out, it is made from the title."
     },

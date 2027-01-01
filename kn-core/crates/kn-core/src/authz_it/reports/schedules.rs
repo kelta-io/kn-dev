@@ -9,6 +9,7 @@ use super::*;
 use crate::form_documents::render::fake;
 
 mod copies;
+mod flow_sends;
 mod runs;
 
 const SCHEDULES: &str = "report-schedules";

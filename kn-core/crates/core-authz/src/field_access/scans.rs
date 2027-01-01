@@ -809,6 +809,15 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/reports/schedules/runs.rs",
             "kn-core/src/reports/schedules/sending.rs",
             "kn-core/src/reports/schedules/settling.rs",
+            // Kn-dev spec p11/07: a kept result of the same person's own run (and the epoch an erasure
+            // moves), what runs cost for administrators (never who ran them), the flow's sender row and
+            // its run, a flow's report by its name (the figures themselves come from the engine, as
+            // the run's person), and the names a package's reports take. No record field is served.
+            "kn-core/src/reports/packaged.rs",
+            "kn-core/src/reports/report_tools.rs",
+            "kn-core/src/reports/reuse.rs",
+            "kn-core/src/reports/schedules/flow_sends.rs",
+            "kn-core/src/reports/usage.rs",
             "kn-core/src/reports/schedules/store.rs",
             "kn-core/src/reports/schedules/subscriptions.rs",
             "kn-core/src/reports/schedules/turns.rs",

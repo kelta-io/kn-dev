@@ -339,6 +339,10 @@ pub fn module_name_problem(kind: &str, row: &Map<String, Value>, module_id: &str
             let prefix = format!("{}{module_id}.", core_metadata::ui_messages::MODULE_PREFIX);
             (!under(text("key"), &prefix)).then(|| format!("A module's message key starts {prefix}"))
         }
+        // Kn-dev spec p11/07 R19.
+        crate::package_reports::REPORTS | crate::package_reports::FOLDERS => {
+            (!under(text("name"), &dotted)).then(|| format!("A module's {kind} name starts {dotted}"))
+        }
         _ => None,
     }
 }

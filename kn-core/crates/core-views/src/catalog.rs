@@ -149,6 +149,13 @@ pub struct Metric {
     pub dimensions: Option<Vec<String>>,
 }
 
+/// A report of the workspace as a `kn.report` needs it (kn-dev spec p11/07 R2).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Reported {
+    /// The keys of its parameters. `None` when the caller does not know them, so any passes.
+    pub parameters: Option<Vec<String>>,
+}
+
 /// The tenant facts a definition refers to, read by the caller under its fences.
 pub trait Catalog {
     /// The settings a page's paths are checked against (kn-dev spec p8/40 R25, R26).
@@ -174,6 +181,11 @@ pub trait Catalog {
     /// The metric `name` (kn-dev spec p8/09 R18): any `metrics` row, active or not. `None`: no such
     /// metric. A caller who may not learn metrics is answered "exists, any dimensions".
     fn metric(&self, name: &str) -> Option<Metric>;
+    /// The report `name` of the workspace (kn-dev spec p11/07 R2). `None`: no such report, or it is
+    /// somebody's own. A caller that does not know answers "exists, any parameters".
+    fn report(&self, _name: &str) -> Option<Reported> {
+        Some(Reported::default())
+    }
     /// The formula type of `collection.field`, when the caller knows it.
     fn field_type(&self, collection: &str, field: &str) -> Option<ValueType>;
     /// The fields of `collection`, for the record blocks (spec p2/34 R6, R11). `None`: no such

@@ -24,8 +24,8 @@ use core_model::canonical::{sha256_hex, to_canonical_string};
 use core_model::{Collection, SystemCollectionRegistry};
 use core_settings::api::RequestHead;
 use core_views::{
-    Area, Catalog, CollectionField, Descriptor, Input, Limits, Metric, ModuleRoute, PathLimits, Report, Severity,
-    missing_targets, record_collections, record_paths,
+    Area, Catalog, CollectionField, Descriptor, Input, Limits, Metric, ModuleRoute, PathLimits, Report, Reported,
+    Severity, missing_targets, record_collections, record_paths,
 };
 use futures::FutureExt;
 use futures::future::BoxFuture;
@@ -283,6 +283,10 @@ const MODULE_OPERATIONS_READ: &str = core_settings::authz::VIEW_SETUP;
 /// The metrics a definition's `metric` sources name, active or not, with their dimensions (kn-dev
 /// spec p8/09 R1, R18): the `metrics` rows, which only `VIEW_SETUP` reads.
 const METRICS: &str = "SELECT name, dimensions FROM metric WHERE tenant_id = $1 AND name = ANY($2)";
+/// The workspace's reports a definition's `kn.report` nodes name, with their parameters' keys
+/// (kn-dev spec p11/07 R2). Somebody's own report is none.
+const REPORTS: &str = "SELECT name, jsonb_path_query_array(definition, '$.parameters[*].key') FROM report \
+     WHERE tenant_id = $1 AND owner_id IS NULL AND name = ANY($2)";
 /// The direct actions among `$2` (kn-dev spec p6/06 C15): a key the install of its own module
 /// records in `direct_actions`, and that module's `flow-tools` row of kind `module`, as a direct
 /// call resolves it (spec p5/16 C3). The operation's first segment alone admits nothing.
@@ -1423,6 +1427,9 @@ struct TenantCatalog<'a> {
     /// The metrics the definition's `metric` sources name that exist, active or not, with their
     /// dimensions (kn-dev spec p8/09 R18); `None` when the caller may not learn them.
     metrics: Option<BTreeMap<String, Metric>>,
+    /// The workspace's reports the definition's `kn.report` nodes name (kn-dev spec p11/07 R2).
+    /// `None` when its author may not learn of them.
+    reports: Option<BTreeMap<String, Reported>>,
     /// The settings a page's paths are checked against (kn-dev spec p8/40 R25, R26).
     path_limits: PathLimits,
     registry: &'a SystemCollectionRegistry,
@@ -1594,6 +1601,11 @@ impl<'a> TenantCatalog<'a> {
         } else {
             None
         };
+        let reports = if known.metrics {
+            Some(Self::reports(tx, tenant, definition, end).await?)
+        } else {
+            None
+        };
         let metrics = if known.metrics {
             let mut metrics = Self::metrics(tx, tenant, definition).await?;
             if let Some(end) = end {
@@ -1622,8 +1634,55 @@ impl<'a> TenantCatalog<'a> {
             operations,
             module_routes,
             metrics,
+            reports,
             registry,
         })
+    }
+
+    /// The workspace's reports among the definition's `kn.report` nodes (kn-dev spec p11/07 R2), as
+    /// metrics are matched: one query bound to the names the definition uses ([`REPORTS`]), with
+    /// what `end` writes or removes over it.
+    async fn reports(
+        tx: &mut Tx<'_, '_>,
+        tenant: TenantId,
+        definition: &Value,
+        end: Option<&PlanEnd<'_>>,
+    ) -> Result<BTreeMap<String, Reported>, WriteError> {
+        let named: BTreeSet<&str> = core_views::report_blocks(definition)
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect();
+        if named.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let of = |keys: Option<&Value>| Reported {
+            parameters: Some(
+                keys.and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|key| key.as_str().map(str::to_owned))
+                    .collect(),
+            ),
+        };
+        let query = sqlx::query_as::<_, (String, Value)>(REPORTS)
+            .bind(tenant.as_uuid())
+            .bind(named.iter().copied().collect::<Vec<_>>());
+        let rows = on_conn!(tx, |conn| query.fetch_all(conn).await).map_err(WriteError::Database)?;
+        let mut reports: BTreeMap<String, Reported> =
+            rows.into_iter().map(|(name, keys)| (name, of(Some(&keys)))).collect();
+        if let Some(end) = end {
+            let (_, removed) = end.state.names("reports");
+            reports.retain(|name, _| !removed.contains(name));
+            for (name, content) in end.state.items("reports") {
+                let parameters = content
+                    .get("definition")
+                    .and_then(|definition| definition.get("parameters"));
+                let keys = parameters.and_then(Value::as_array).into_iter().flatten();
+                let keys: Vec<Value> = keys.filter_map(|one| one.get("key").cloned()).collect();
+                reports.insert(name.to_owned(), of(Some(&Value::Array(keys))));
+            }
+        }
+        Ok(reports)
     }
 
     /// The metrics among the definition's `metric` sources (kn-dev spec p8/09 R18), active or not,
@@ -1994,6 +2053,15 @@ impl Catalog for TenantCatalog<'_> {
         match &self.metrics {
             None => Some(Metric { dimensions: None }),
             Some(metrics) => metrics.get(name).cloned(),
+        }
+    }
+
+    /// The report as the workspace has it (kn-dev spec p11/07 R2). Who may not learn of reports is
+    /// answered "exists, any parameters".
+    fn report(&self, name: &str) -> Option<Reported> {
+        match &self.reports {
+            None => Some(Reported::default()),
+            Some(reports) => reports.get(name).cloned(),
         }
     }
 

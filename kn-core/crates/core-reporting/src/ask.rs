@@ -239,7 +239,7 @@ fn has_placeholder(value: &Value) -> bool {
 }
 
 /// The fields a definition names, each with the collection its path starts at.
-fn names(definition: &Value) -> Vec<(String, String)> {
+pub fn names(definition: &Value) -> Vec<(String, String)> {
     fn walk(value: &Value, collection: &str, out: &mut Vec<(String, String)>) {
         match value {
             Value::Object(map) => {

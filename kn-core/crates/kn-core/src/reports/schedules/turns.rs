@@ -22,8 +22,9 @@ use uuid::Uuid;
 
 use super::super::ai::Client;
 use super::super::filing;
-use super::form::{Data, What};
+use super::form::Data;
 use super::store::Schedule;
+use super::terms::Request;
 use super::{MAX_AT_ONCE, MAX_DELAY, opening, sending, settling};
 use crate::documents::Documents;
 
@@ -50,13 +51,15 @@ pub(crate) struct DeliverHandler {
 pub(super) struct Run {
     pub(super) id: Uuid,
     pub(super) schedule_id: Option<Uuid>,
+    /// The flow it is of, by its sender.
+    pub(super) sender_id: Option<Uuid>,
     pub(super) report_id: Uuid,
     pub(super) owner_id: Uuid,
     pub(super) node_id: Uuid,
     pub(super) assignment_id: Option<Uuid>,
     data: String,
-    agreed: Option<Vec<u8>>,
-    pub(super) request: Option<Json<What>>,
+    pub(super) agreed: Option<Vec<u8>>,
+    pub(super) request: Option<Json<Request>>,
     pub(super) recipients: i32,
     opened: bool,
     /// Whether the clock began it, and not its owner.
@@ -262,7 +265,7 @@ const RUN: &str = concat!(
     due!(),
     " ORDER BY r.worked_at NULLS FIRST, r.created_at, r.id LIMIT 1) due \
      WHERE u.tenant_id = $1 AND u.id = due.id \
-     RETURNING u.id, u.schedule_id, u.report_id, u.owner_id, u.node_id, u.assignment_id, u.data, \
+     RETURNING u.id, u.schedule_id, u.sender_id, u.report_id, u.owner_id, u.node_id, u.assignment_id, u.data, \
      u.agreed, u.request, u.recipients, u.opened, u.slot IS NOT NULL AS timed, \
      u.created_at + make_interval(mins => $3) < now() AS late"
 );
@@ -270,7 +273,7 @@ const RUN: &str = concat!(
 /// The run `id` as it is now.
 pub(super) async fn run_of(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<Run>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT id, schedule_id, report_id, owner_id, node_id, assignment_id, data, agreed, request, \
+        "SELECT id, schedule_id, sender_id, report_id, owner_id, node_id, assignment_id, data, agreed, request, \
          recipients, opened, slot IS NOT NULL AS timed, false AS late \
          FROM report_schedule_run WHERE tenant_id = $1 AND id = $2",
     )

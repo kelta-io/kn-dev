@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::super::rules::{self, REPORTS};
 use super::super::{Records, internal};
 use super::form::{Data, Recipient};
-use super::store::{self, Schedule};
+use super::terms::Terms;
 
 /// One who gets it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -236,14 +236,13 @@ const REFUSED: &str = "SELECT coalesce((SELECT btrim(coalesce(u.email, '')) = ''
          FROM platform_user u WHERE u.tenant_id = $1 AND u.id = $2), false) \
      OR EXISTS (SELECT 1 FROM email_suppression s WHERE s.tenant_id = $1 AND s.address = $3)";
 
-/// What is known of `reached` now. `schedule` is none for a test, which nobody stops.
+/// What is known of `reached` now, for a message under `terms`.
 pub(super) async fn known(
     records: &Records,
     tx: &mut TenantTx<'_>,
     reached: &Reached,
-    schedule: Option<&Schedule>,
+    terms: &Terms,
     report: Report,
-    channels: &[String],
 ) -> Result<Known, ApiError> {
     let failed = |error: sqlx::Error| internal(&error);
     let tenant = tx.tenant().as_uuid();
@@ -257,11 +256,9 @@ pub(super) async fn known(
             });
         }
     };
-    let is_stopped = match schedule {
-        Some(schedule) => store::is_stopped(tx, schedule, user, address).await.map_err(failed)?,
-        None => false,
-    };
-    let is_copy = schedule.is_some_and(|schedule| schedule.data() == Data::Copy);
+    let channels = &terms.what.channels;
+    let is_stopped = terms.is_stopped(tx, user, address).await.map_err(failed)?;
+    let is_copy = terms.data == Data::Copy;
     let reason = if reached.gone {
         Some("left")
     } else if is_stopped {

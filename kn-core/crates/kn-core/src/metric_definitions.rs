@@ -183,7 +183,7 @@ pub(crate) enum Opened<'s, G: Gate> {
 
 /// The caller, then the tenant's view, then the request's read transaction and the caller in
 /// it (as search's `run_search`). A request with no user is `401`: a guest has no metric read.
-async fn open<'s, G: Gate>(state: &'s RecordsState<G>, head: &RequestHead) -> Opened<'s, G> {
+pub(crate) async fn open<'s, G: Gate>(state: &'s RecordsState<G>, head: &RequestHead) -> Opened<'s, G> {
     let gate = state.gate();
     let identity = match gate.identify(head).await {
         Ok(identity) => identity,

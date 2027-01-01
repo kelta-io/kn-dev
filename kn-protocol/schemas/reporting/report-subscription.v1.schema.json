@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-subscription.v1.schema.json",
-  "title": "Report subscription v1 (kn-dev spec p11/06 R19, R30)",
-  "description": "A schedule that sends a report to the caller, and the one thing they may change: whether it still does. Its id is the schedule's.",
+  "title": "Report subscription v1 (kn-dev specs p11/06 R19, R30 and p11/07 R17b)",
+  "description": "A schedule or a flow that sends a report to the caller, and the one thing they may change: whether it still does. Its id is the schedule's, or the one a flow's messages name.",
   "type": "object",
   "allOf": [
     {
@@ -61,6 +61,7 @@
           "required": [
             "reportTitle",
             "senderName",
+            "flow",
             "cron",
             "timeZone",
             "conditional",
@@ -83,17 +84,31 @@
                 "null"
               ]
             },
+            "flow": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 100,
+              "description": "The name of the flow that sends it; `null` for a schedule."
+            },
             "cron": {
-              "type": "string",
+              "type": [
+                "string",
+                "null"
+              ],
               "minLength": 1,
               "maxLength": 100,
-              "description": "A 5-field cron expression or @hourly, @daily, @weekly, @monthly, @yearly."
+              "description": "A 5-field cron expression or @hourly, @daily, @weekly, @monthly, @yearly. `null` for a flow, which sends when it runs."
             },
             "timeZone": {
-              "type": "string",
+              "type": [
+                "string",
+                "null"
+              ],
               "minLength": 1,
               "maxLength": 64,
-              "description": "The IANA zone the cron is read in."
+              "description": "The IANA zone the cron is read in. `null` for a flow."
             },
             "conditional": {
               "type": "boolean",

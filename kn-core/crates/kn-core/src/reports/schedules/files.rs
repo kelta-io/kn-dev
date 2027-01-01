@@ -17,12 +17,12 @@ use uuid::Uuid;
 use super::super::contents::{EXPORT_RECORDS, Format};
 use super::super::runs::fingerprint;
 use super::super::{Definition, Records, files, internal, no_report, ready, zone_of};
-use super::form::{Data, Recipient, What, domain};
-use super::opening::{is_off, rights};
+use super::form::{Data, What, domain};
+use super::opening::rights;
 use super::recipients::{self, Who};
 use super::sending::delivery_of;
 use super::turns::{Delivery, Failed, Run, run_of};
-use super::{DELIVERIES, MAX_RECIPIENTS, domains, store};
+use super::{DELIVERIES, MAX_RECIPIENTS, domains, store, terms};
 use crate::calculations::acting::{Unavailable, acting_at};
 use crate::form_documents::seal::{REPORT_DELIVERY_PART, Sealer};
 use crate::internal::InternalCalls;
@@ -153,27 +153,13 @@ async fn still(
     delivery: &Delivery,
 ) -> Result<What, ApiError> {
     let failed = |error: sqlx::Error| internal(&error);
-    let (schedule, recipients) = {
+    let terms = {
         let mut tx = begin(state, tenant).await?;
-        match run.schedule_id {
-            Some(id) => {
-                let schedule = store::any(&mut tx, id).await.map_err(failed)?.ok_or_else(no_report)?;
-                (Some(schedule), store::recipients(&mut tx, id).await.map_err(failed)?)
-            }
-            None => (None, vec![Recipient::User(run.owner_id)]),
-        }
+        terms::of(&mut tx, run).await.map_err(failed)?
     };
-    if schedule.as_ref().is_some_and(|schedule| is_off(run, schedule)) {
-        return Err(no_report());
-    }
-    let what = match (&schedule, &run.request) {
-        (Some(schedule), _) => schedule.what(),
-        (None, Some(request)) => request.0.clone(),
-        (None, None) => return Err(no_report()),
-    };
-    let agreed = schedule.as_ref().and_then(|schedule| schedule.confirmed.as_deref());
-    let terms = (run.data(), &what, agreed);
-    let asked = rights(state, tenant, view, run.owner(), run.report_id, terms, &recipients).await;
+    let terms = terms.map_err(|_| no_report())?;
+    let named = &terms.recipients;
+    let asked = rights(state, tenant, view, run.owner(), run.report_id, terms.asked(), named).await;
     let rights = asked.map_err(refused)?.map_err(|_| no_report())?;
     let who = delivery.who().ok_or_else(no_report)?;
     if let Who::Address(address) = &who
@@ -181,17 +167,17 @@ async fn still(
     {
         return Err(no_report());
     }
-    let named = rights.nameable(recipients);
+    let named = rights.nameable(terms.recipients.clone());
     let mut tx = begin(state, tenant).await?;
     let most = view.u64_or(MAX_RECIPIENTS, 200);
     let reached = recipients::reached(&mut tx, run.owner(), &named, most)
         .await
         .map_err(failed)?;
     let one = reached.into_iter().find(|one| one.who == who).ok_or_else(no_report)?;
-    let known = recipients::known(state, &mut tx, &one, schedule.as_ref(), rights.report, &what.channels).await?;
+    let known = recipients::known(state, &mut tx, &one, &terms, rights.report).await?;
     match known.reason {
         // What they switched off since is no reason to send a mail without its file.
-        None | Some("switchedOff") => Ok(what),
+        None | Some("switchedOff") => Ok(terms.what),
         Some(_) => Err(no_report()),
     }
 }

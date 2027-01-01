@@ -91,6 +91,20 @@
       "description": "How long it took."
     },
     {
+      "name": "databaseMs",
+      "type": "INTEGER",
+      "column": "database_ms",
+      "systemMaintained": true,
+      "description": "How long the database took of it."
+    },
+    {
+      "name": "rowsRead",
+      "type": "LONG",
+      "column": "rows_read",
+      "systemMaintained": true,
+      "description": "How many rows the database answered."
+    },
+    {
       "name": "datasets",
       "type": "JSON",
       "required": true,

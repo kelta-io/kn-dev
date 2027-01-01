@@ -2829,6 +2829,15 @@ async fn perform<G: Gate>(
                     .into());
                 }
             }
+            // Kn-dev spec p11/07 R7, R22: the filters the collection's extension answers.
+            let extension = state.extension(collection.name());
+            let (rest, given) =
+                record_extension::split(params, extension.map_or(&[], |extension| extension.list_filters()));
+            let params = rest.as_slice();
+            let kept = match extension.filter(|_| !given.is_empty()) {
+                Some(extension) => extension.listed(tx, &given, &lookups).await?,
+                None => record_extension::Kept::default(),
+            };
             // 9.
             let in_max = usize::try_from(view.u64_or(IN_MAX_VALUES, 200)).unwrap_or(usize::MAX);
             // Spec p2/03: the include paths, resolved before any query runs.
@@ -2864,6 +2873,7 @@ async fn perform<G: Gate>(
             core_query::hierarchy::bind(&mut query.filters, scope.conditions(), depth);
             // The read decision's scope narrows the list (spec p2/02).
             query.filters.extend(scope.conditions().iter().cloned());
+            query.filters.extend(kept.conditions);
             let limits = match call.origin {
                 Origin::Http => PageLimits {
                     default_size: view.u64_or(PAGE_SIZE_DEFAULT, 20),
@@ -2940,6 +2950,7 @@ async fn perform<G: Gate>(
                     .collect::<Result<Vec<_>, _>>()?;
                 if query.fields.is_none() {
                     computed_into(state, tx, collection, caller, &mut resources).await?;
+                    record_extension::decorate(resources.iter_mut(), &kept.attributes);
                 }
                 if with_transitions {
                     transition_metas(call, tx, collection, caller, &found.records, &mut resources).await?;
@@ -3029,6 +3040,7 @@ async fn perform<G: Gate>(
                     .collect::<Result<Vec<_>, _>>()?;
                 if query.fields.is_none() {
                     computed_into(state, tx, collection, caller, &mut resources).await?;
+                    record_extension::decorate(resources.iter_mut(), &kept.attributes);
                 }
                 omit_listed(collection, &mut resources);
                 let mut document = json!({
@@ -3081,6 +3093,7 @@ async fn perform<G: Gate>(
                 .collect::<Result<Vec<_>, _>>()?;
             if query.fields.is_none() {
                 computed_into(state, tx, collection, caller, &mut resources).await?;
+                record_extension::decorate(resources.iter_mut(), &kept.attributes);
             }
             if with_transitions {
                 transition_metas(call, tx, collection, caller, &listed.records, &mut resources).await?;

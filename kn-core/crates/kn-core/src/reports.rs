@@ -8,7 +8,7 @@
 //! Neither stores anything. Both need `CREATE_REPORTS`. The saved reports' routes are kn-dev spec
 //! p11/02's: [`runs`] (a saved report run now or in the background, and a kept result), [`drills`]
 //! (the records behind a figure), [`transfers`] (who owns one), [`grantees`] (whom one may be shared
-//! with) and [`registrations`] (an administrator's list). What a report is, what a caller may see of
+//! with), [`registrations`] and [`usage`] (an administrator's lists). What a report is, what a caller may see of
 //! it and how its table is made are `core_reporting`'s; the SQL is `core_query::report`'s. This
 //! module is the host: the caller's one `REPEATABLE READ READ ONLY` transaction (R25), one
 //! access-stage decision per collection, the metadata a check asks for ([`facts`]), the run's time
@@ -28,9 +28,12 @@ mod files;
 pub(crate) mod filing;
 mod grantees;
 pub(crate) mod mailing;
+pub(crate) mod packaged;
 mod paper;
 mod registrations;
+pub mod report_tools;
 pub(crate) mod retention;
+mod reuse;
 pub(crate) mod rules;
 pub(crate) mod runs;
 pub(crate) mod schedules;
@@ -38,6 +41,7 @@ mod sources;
 mod summaries;
 pub(crate) mod summarizing;
 mod transfers;
+mod usage;
 mod versions;
 
 use std::collections::BTreeMap;
@@ -149,7 +153,8 @@ where
     let routes = transfers::add(routes);
     let routes = versions::add(routes);
     let routes = grantees::add(routes);
-    registrations::add(routes)
+    let routes = registrations::add(routes);
+    usage::add(routes)
 }
 
 /// `POST /{slug}/api/report-checks` (R19).
@@ -330,6 +335,8 @@ struct Ready<'s, G: Gate> {
 enum Definition {
     /// A saved report, which the caller may open.
     Saved(Uuid),
+    /// A report of the workspace by its name, which the caller may open (kn-dev spec p11/07 R15).
+    Named(String),
     /// One in the request, which needs `CREATE_REPORTS` (R45).
     Given(Value),
 }
@@ -350,13 +357,18 @@ async fn ready<'s, G: Gate>(
         Opened::Refused(error) => return Err(error),
     };
     let holds = |permission: &str| state.gate().permission_result(&session.caller, permission);
-    let may = holds(API_ACCESS)? && (matches!(definition, Definition::Saved(_)) || holds(CREATE_REPORTS)?);
+    let may = holds(API_ACCESS)? && (!matches!(definition, Definition::Given(_)) || holds(CREATE_REPORTS)?);
     if !may {
         return Err(ApiError::forbidden("create", resource));
     }
     let definition = match definition {
         Definition::Given(definition) => definition,
         Definition::Saved(id) => saved(&mut session, id).await?,
+        Definition::Named(name) => {
+            let id = report_tools::workspace_report(&mut session.tx, &name).await;
+            let id = id.map_err(|error| internal(&error))?.ok_or_else(no_report)?;
+            saved(&mut session, id).await?
+        }
     };
     let zone = match zone {
         Some(zone) => zone,

@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: Kelta Next reports
-  version: 1.5.0
+  version: 1.6.0
   description: |
-    Reports (kn-dev specs p11/01 to p11/06): one definition (`schemas/reporting/report.v1`),
+    Reports (kn-dev specs p11/01 to p11/07): one definition (`schemas/reporting/report.v1`),
     checked and run as the person who asks. Every number counts only the records its reader could
     list, in the root collection and in every related one. A saved report is a row of the system
     collection `reports`, read and written by the generic record routes
@@ -16,6 +16,11 @@ info:
     page as this reader may see it, and `definition`; for a reader who may not see something the
     definition names, `definition` is `null` and `meta.definitionWithheld` is true. A list never
     has `page` or `definition`. A write answers its warnings in `meta.warnings`.
+
+    The list of `reports` takes two more filters. `filter[forCollection]` gives those the caller
+    may open that have a parameter over a record of that collection, each with the key of its
+    first one as `forParameter` (kn-dev spec p11/07 R7); `filter[q]` those whose title or
+    description has the text.
 servers:
   - url: /{tenantSlug}
     variables:
@@ -151,13 +156,24 @@ paths:
         the runs allowed at once, or waiting, 429 `REPORT_BUSY` with `Retry-After`. `summary: true`,
         from a signed-in person on a live run, also asks for the report's summary: when there will be
         one, `relationships.summary` names it (`getReportSummary`). A run made for someone, by an
-        assistant or by staff, is 403 with it.
+        assistant or by staff, is 403 with it. `maxAgeSeconds` lets a live run answer `200` with the
+        figures of an earlier run of the caller's own: the same report, values and access, at most
+        that old. Its id, `startedAt` and the result's `ranAt` are the earlier run's.
       requestBody:
         required: true
         content:
           application/vnd.api+json:
             schema: { $ref: '../../schemas/reporting/report-run.v1.schema.json' }
       responses:
+        '200':
+          description: An earlier run that `maxAgeSeconds` lets answer, and its result included.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-run.v1.schema.json#/$defs/response' }
         '201':
           description: The run, and its result included.
           headers:
@@ -485,6 +501,39 @@ paths:
           content:
             application/vnd.api+json:
               schema: { $ref: '../../schemas/reporting/report-registration.v1.schema.json' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/admin/report-usage:
+    get:
+      operationId: listReportUsage
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/07 R26: MANAGE_REPORTS is not delegation-grantable."}
+      x-kn-caller: member
+      x-kn-tree: {scope: root-only}
+      summary: 'What the reports people ran cost, slowest first (kn-dev spec p11/07 R26).'
+      description: |
+        Needs `MANAGE_REPORTS`. Of the last 7 or 30 days, each report's runs, how long they took and
+        what they asked of the database. It counts what people ran themselves, never a delivery or a
+        flow's answer. Never who ran a report, nor with which values; `people` is `null` below three.
+      parameters:
+      - name: filter[days]
+        in: query
+        required: false
+        schema: { type: integer, enum: [7, 30], default: 7 }
+      - $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber'
+      - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: One page of reports.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-usage.v1.schema.json' }
         '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
@@ -1386,7 +1435,7 @@ paths:
       x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/06 R30: it is the person's own list of what reaches them, and a page of Kelta shows it."}
       x-kn-caller: member
       x-kn-tree: {scope: self}
-      summary: 'The schedules that send the caller a report (kn-dev spec p11/06 R30).'
+      summary: 'The schedules and flows that send the caller a report (kn-dev specs p11/06 R30, p11/07 R17b).'
       description: |
         `filter[report]` gives those of one report. Also those the caller stopped.
       parameters:
@@ -1419,7 +1468,7 @@ paths:
       x-kn-tree: {scope: self}
       summary: 'Stop getting a report, or get it again (kn-dev spec p11/06 R19).'
       description: |
-        The id is the schedule's. One that does not reach the caller is 404. Its owner sees that they stopped it,
+        The id is the schedule's, or a flow's sending of the report. One that does not reach the caller is 404. Its owner sees that they stopped it,
         and cannot start it for them.
       parameters:
       - name: id

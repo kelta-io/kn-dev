@@ -123,6 +123,9 @@ pub struct ModulesState {
     /// The ports core provides in process (kn-dev spec p10/19 R16: `kn-core.audit`); `None` where
     /// none is wired, and a call of one is then `503 PORT_PROVIDER_UNAVAILABLE` `not-deployed`.
     core_port: Option<Arc<dyn crate::ports::CorePort>>,
+    /// What checks a package's reports (kn-dev spec p11/07 R19); `None` where no report engine
+    /// runs, and a package with a report is then refused.
+    pub(crate) reports: Option<Arc<dyn crate::package_reports::ReportChecks>>,
 }
 
 /// What calling a module needs beside the install parts (kn-dev spec p4/04): the signed call
@@ -166,7 +169,15 @@ impl ModulesState {
             code: None,
             meter: None,
             core_port: None,
+            reports: None,
         }
+    }
+
+    /// The state with the check of a package's reports (kn-dev spec p11/07 R19).
+    #[must_use]
+    pub fn with_report_checks(mut self, reports: Arc<dyn crate::package_reports::ReportChecks>) -> Self {
+        self.reports = Some(reports);
+        self
     }
 
     /// The state with the ports core provides in process (kn-dev spec p10/19 R16).

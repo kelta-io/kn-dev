@@ -234,6 +234,30 @@ struct Before {
     providers: Vec<plan::Provided>,
     /// The ports the tenant's other enabled installs require (kn-dev spec p4/07 C5).
     dependants: Vec<plan::Required>,
+    /// The package's reports that do not fit, checked as the caller (kn-dev spec p11/07 R19).
+    misfits: Vec<Finding>,
+}
+
+/// Kn-dev spec p11/07 R19: what is wrong with the reports the target brings, for the caller of
+/// `head`. An enable brings none: the rows are there whether the module runs or not.
+async fn misfits(
+    state: &ModulesState,
+    head: &core_settings::api::RequestHead,
+    target: Option<&Target>,
+) -> Result<Vec<Finding>, ApiError> {
+    let Some(target) = target else {
+        return Ok(Vec::new());
+    };
+    let reports = crate::package_reports::rows(&target.files, crate::package_reports::REPORTS);
+    match &state.reports {
+        _ if reports.is_empty() => Ok(Vec::new()),
+        Some(checks) => Ok(checks.misfits(head, &target.files).await?),
+        None => Ok(reports
+            .iter()
+            .filter_map(|report| report.get("name")?.as_str())
+            .map(|name| crate::package_reports::misfit(name, "no report can be checked here", Vec::new()))
+            .collect()),
+    }
 }
 
 async fn read_before(state: &ModulesState, caller: &Caller, request: &PlanRequest) -> Result<Before, ApiError> {
@@ -338,6 +362,7 @@ async fn read_before(state: &ModulesState, caller: &Caller, request: &PlanReques
         target,
         providers,
         dependants,
+        misfits: Vec::new(),
     })
 }
 
@@ -472,6 +497,13 @@ impl<'db> Session<'_, 'db> {
         match self {
             Self::Plan(s) => s.registry(),
             Self::Apply(s) => s.registry(),
+        }
+    }
+
+    fn principal(&self) -> &core_identity_data::me::Principal {
+        match self {
+            Self::Plan(s) => s.principal(),
+            Self::Apply(s) => s.principal(),
         }
     }
 
@@ -685,6 +717,23 @@ async fn assemble(
     }
     if let Err(error) = &planned.plan {
         blockers.extend(plan::refusal(error, &items, &tree.host_types));
+    }
+    // Kn-dev spec p11/07 R19: who may write the package's reports, whether they fit, and the
+    // schedules that go with the ones this removes.
+    blockers.extend(before.misfits.iter().cloned());
+    if let Ok(plan) = &planned.plan {
+        let guarded = session
+            .registry()
+            .get(crate::package_reports::REPORTS)
+            .and_then(|collection| collection.spec.write_permission.clone())
+            .unwrap_or_default();
+        let holds = |name: &str| session.principal().has(name);
+        blockers.extend(crate::package_reports::unpublished(plan, &guarded, holds));
+        let gone = crate::package_reports::deleted(plan, &planned.snapshot);
+        if let (Some(checks), false) = (&state.reports, gone.is_empty()) {
+            let count = checks.schedules(session.tx(), &gone).await?;
+            warnings.extend(crate::package_reports::schedules_removed(count));
+        }
     }
     if operation != Operation::Uninstall {
         blockers.extend(plan::conflicts(&items, &planned.snapshot, &key));
@@ -1097,7 +1146,8 @@ async fn plan_route(
     if caller.principal.user_type == "PORTAL" || !caller.principal.has(core_settings::authz::VIEW_SETUP) {
         return Err(ApiError::forbidden(PLAN_REFUSAL));
     }
-    let before = read_before(&state, &caller, &request).await?;
+    let mut before = read_before(&state, &caller, &request).await?;
+    before.misfits = misfits(&state, &head, before.target.as_ref()).await?;
     let mut session = PlanSession::begin(&state.authz, &caller, PLAN_REFUSAL).await?;
     let assembled = assemble(
         &state,
@@ -1241,7 +1291,8 @@ async fn apply(
     module_id: &mut Option<String>,
 ) -> Result<Response, ApiError> {
     let parts = parts(state)?;
-    let before = read_before(state, caller, request).await?;
+    let mut before = read_before(state, caller, request).await?;
+    before.misfits = misfits(state, &head, before.target.as_ref()).await?;
     *module_id = before
         .target
         .as_ref()

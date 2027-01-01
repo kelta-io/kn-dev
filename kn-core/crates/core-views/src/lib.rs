@@ -27,11 +27,11 @@ mod state;
 mod value;
 pub mod value_format;
 
-pub use catalog::{Catalog, CollectionField, Descriptor, Metric, ModuleRoute, Slot};
+pub use catalog::{Catalog, CollectionField, Descriptor, Metric, ModuleRoute, Reported, Slot};
 pub use chrome::{CHROME_VIEW, OUTLET, outlet_problem};
 pub use definition::{
     Area, FLOW_ADAPTER, FLOW_LAUNCH, Input, MODULE_ADAPTER, flow_launches, metric_sources, module_invokes,
-    module_route_sources, validate,
+    module_route_sources, report_blocks, validate,
 };
 pub use params::route_params;
 pub use paths::{PathLimits, missing_targets};

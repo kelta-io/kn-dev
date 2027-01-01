@@ -1721,6 +1721,25 @@
       "enabled": true
     },
     {
+      "name": "core.reporting",
+      "path": "/reporting",
+      "target": {
+        "kind": "view",
+        "ref": "core.reporting"
+      },
+      "title": "Reporting",
+      "description": "Who may do what with reports, AI and limits",
+      "icon": "chart-column",
+      "setupCategory": "administration",
+      "sortOrder": 55,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true
+    },
+    {
       "name": "core.tenants",
       "path": "/tenants",
       "target": {

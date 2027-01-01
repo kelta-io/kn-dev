@@ -690,6 +690,8 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let documents_state = documents::Documents::new(records.clone(), documents_emitter.clone(), Arc::clone(&renderers));
     // Kn-dev spec p6/17: the form documents' routes, and the flow tool `form.start`.
     let forms_state = form_documents::Forms::new(documents_state.clone(), app_registry.clone());
+    // Kn-dev spec p11/07 R15: a flow's report takes one of the places the report routes give out.
+    let report_runs = Arc::<reports::concurrency::Runs>::default();
     let flow_engine = core_flow_runs::Engine::new(
         db.clone(),
         settings.clone(),
@@ -725,6 +727,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 calculation_tools::CLOSE,
                 calculation_tools::tool(calculation_tools::CLOSE, calculations_state.clone()),
             )
+            .with_steps(reports::report_tools::tools(&records, &report_runs))
             .with(llm::KEY, Arc::new(llm_slot.clone()))
             .with_modules(module_actions.clone())
             .with_apis(api_slot.clone())
@@ -895,6 +898,8 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     })
     // Kn-dev spec p4/11 → Install checks: a JavaScript bundle's check is the engine's compile.
     .with_bundle_check(module_bindings.clone())
+    // Kn-dev spec p11/07 R19: the report engine checks what a package's reports read.
+    .with_report_checks(Arc::new(reports::packaged::Checks(records.clone())))
     // Kn-dev spec p6/08 C16: module quotas consume through the period meter.
     .with_quota_meter(QuotaMeter::new(quotas.clone()))
     // Kn-dev spec p10/19 R16: the port `kn-core.audit`, which core provides in process.
@@ -1437,7 +1442,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let (realtime_startup, realtime_background) = realtime.tasks(nats.clone(), settings::broadcast(&settings));
     let fallback_settings = settings.clone();
     let too_large_settings = settings.clone();
-    let routes = routes::routes(state, settings.clone(), auth);
+    let routes = routes::routes(state, settings.clone(), auth, report_runs);
     let mut service = Service::new(SERVICE_NAME, routes)
         .trust_trace_context(trace_keys)
         // Kn-dev spec p10/15 R27, R28: a deprecated operation answers `Deprecation`, `Sunset` and

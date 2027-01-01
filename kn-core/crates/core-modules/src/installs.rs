@@ -72,9 +72,10 @@ impl Finding {
         self
     }
 
-    /// The caller-bound blocker, which differs per caller and stays out of the digest (C13).
+    /// A caller-bound blocker, which differs per caller and stays out of the digest (C13): what
+    /// they may not consent to, and a report checked as them (kn-dev spec p11/07 R19).
     pub fn caller_bound(&self) -> bool {
-        self.code == CONSENT_EXCEEDS_CALLER
+        self.code == CONSENT_EXCEEDS_CALLER || self.code == crate::package_reports::MODULE_REPORT_INVALID
     }
 
     /// Its JSON form.
