@@ -6,6 +6,7 @@
 import { type FormField, type FormSchema, JsonSchemaForm } from '@kn/blocks';
 import { Button, Field, Input, NativeSelect, Section, useT } from '@kn/ui';
 import { type ReactNode, useEffect, useState } from 'react';
+import { ANY_ERROR, errorNamesFor, errorsOf, parseErrors, showErrors } from './catchers.ts';
 import {
   addBranch,
   connect,
@@ -36,19 +37,6 @@ import {
   withParameters,
   withPathFields,
 } from './parameters.ts';
-
-/** Error names a retry or catcher may match besides the tool's (spec p3/03 C6). */
-export const ENGINE_ERRORS = [
-  'States.ALL',
-  'States.Timeout',
-  'States.TaskFailed',
-  'States.Permissions',
-  'States.ResultPathMatchFailure',
-  'States.ParameterPathFailure',
-  'States.BranchFailed',
-  'States.ItemFailed',
-  'States.NoChoiceMatched',
-] as const;
 
 const EXITS = new Set(['task', 'pass', 'wait', 'parallel', 'map']);
 const CATCHERS = new Set(['task', 'parallel', 'map']);
@@ -322,6 +310,42 @@ function Parameters({
   );
 }
 
+/**
+ * A catcher's error names as comma-separated text. The text is kept as typed while it says what the
+ * definition holds, so a comma can be typed; a change from elsewhere (undo, a load) replaces it.
+ */
+function ErrorsField({
+  id,
+  label,
+  names,
+  list,
+  onChange,
+}: {
+  readonly id: string;
+  readonly label: string;
+  readonly names: readonly string[];
+  readonly list: string;
+  readonly onChange: (names: readonly string[]) => void;
+}): ReactNode {
+  const shown = showErrors(names);
+  const [typed, setTyped] = useState(shown);
+  return (
+    <Field id={id} label={label}>
+      {(aria) => (
+        <Input
+          {...aria}
+          list={list}
+          value={showErrors(parseErrors(typed)) === shown ? typed : shown}
+          onChange={(event) => {
+            setTyped(event.target.value);
+            onChange(parseErrors(event.target.value));
+          }}
+        />
+      )}
+    </Field>
+  );
+}
+
 function Catchers({
   pointer,
   state,
@@ -350,31 +374,15 @@ function Catchers({
       <legend className="font-medium text-sm">{t('core.flows.catch')}</legend>
       {catchers.map((catcher, index) => {
         const id = `${pointer}-catch-${index}`;
-        const errors = Array.isArray(catcher.errors) ? (catcher.errors as readonly string[]).join(', ') : '';
         return (
           <div className="grid gap-2 rounded-md border border-border p-2" key={index}>
-            <Field id={`${id}-errors`} label={t('core.flows.catchErrors', { n: index + 1 })}>
-              {(aria) => (
-                <Input
-                  {...aria}
-                  list={errorNames}
-                  value={errors}
-                  onChange={(event) =>
-                    setCatcher(
-                      index,
-                      {
-                        ...catcher,
-                        errors: event.target.value
-                          .split(',')
-                          .map((name) => name.trim())
-                          .filter((name) => name !== ''),
-                      },
-                      `${id}-errors`,
-                    )
-                  }
-                />
-              )}
-            </Field>
+            <ErrorsField
+              id={`${id}-errors`}
+              label={t('core.flows.catchErrors', { n: index + 1 })}
+              names={errorsOf(catcher)}
+              list={errorNames}
+              onChange={(errorEquals) => setCatcher(index, { ...catcher, errorEquals }, `${id}-errors`)}
+            />
             <TargetSelect
               id={`${id}-next`}
               label={t('core.flows.catchNext', { n: index + 1 })}
@@ -394,7 +402,7 @@ function Catchers({
         type="button"
         size="sm"
         variant="secondary"
-        onClick={() => onState(withMember(state, 'catch', [...catchers, { errors: ['States.ALL'] }]))}
+        onClick={() => onState(withMember(state, 'catch', [...catchers, { errorEquals: [ANY_ERROR] }]))}
       >
         {t('core.flows.addCatch')}
       </Button>
@@ -762,7 +770,7 @@ export function Inspector({
               onChange={(value) => onState(withMember(state, 'retry', value), `${id}-retry`)}
             />
             <datalist id={errorNames}>
-              {[...(tool?.errors ?? []), ...ENGINE_ERRORS].map((error) => (
+              {errorNamesFor(type, tool).map((error) => (
                 <option key={error} value={error} />
               ))}
             </datalist>

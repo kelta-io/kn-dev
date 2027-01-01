@@ -235,6 +235,38 @@ test.describe('P3.13 flow designer', forSlice('p3/13'), () => {
     }
   });
 
+  test('a catcher added in the designer is saved and named on the canvas', async ({ page, request }) => {
+    const sub = await makeFlow(request, twoStates());
+    const task: Json = { type: 'task', tool: 'flow.invoke', parameters: { flow: sub.attributes.name }, next: 'Done' };
+    const main = await makeFlow(request, { startAt: 'Call', states: { Call: task, Done: { type: 'succeed' } } });
+    try {
+      await signIn(page);
+      await openDesigner(page, main.id);
+      await selectState(page, 'Call');
+      const inspector = page.getByTestId('flow-inspector');
+      await inspector.getByRole('button', { name: 'Add catcher', exact: true }).click();
+      const errors = inspector.getByLabel('Catcher 1 errors', { exact: true });
+      await expect(errors).toHaveValue('States.ALL');
+      await errors.clear();
+      await errors.pressSequentially('Flow.Failed, States.Timeout');
+      await inspector.getByLabel('Catcher 1 goes to', { exact: true }).selectOption('Done');
+      const saved = await save(page);
+      expect(saved.status(), await saved.text()).toBe(200);
+      expect(json((await statesOf(request, main.id)).Call)).toEqual({
+        ...task,
+        catch: [{ errorEquals: ['Flow.Failed', 'States.Timeout'], next: 'Done' }],
+      });
+
+      await page.reload();
+      await expect(page.getByTestId('flow-canvas').getByText('Catch Flow.Failed, States.Timeout').first()).toBeVisible();
+      await selectState(page, 'Call');
+      await expect(errors, 'a stored catcher shows its errors').toHaveValue('Flow.Failed, States.Timeout');
+    } finally {
+      await deleteFlow(request, admin, main.id);
+      await deleteFlow(request, admin, sub.id);
+    }
+  });
+
   test('renaming a state rewrites every transition to it', async ({ page, request }) => {
     const flow = await makeFlow(request, {
       startAt: 'Start',
