@@ -654,7 +654,8 @@ async fn a_question_about_a_record(pool: PgPoolOptions, connect: PgConnectOption
     let ended = w.ended(&format!("{DRAFTS}/{first}")).await;
     assert_eq!(ended["status"], "needsAnswer", "{ended}");
     w.answers(drafted());
-    let next = create_body(DRAFTS, json!({"question": "Yes", "previous": first}));
+    let mut next = create_body(DRAFTS, json!({"question": "Yes"}));
+    next["data"]["relationships"] = json!({"previous": {"data": {"type": DRAFTS, "id": first}}});
     let (status, body) = w.call(Method::POST, DRAFTS, Some(next)).await;
     assert_eq!(status, StatusCode::ACCEPTED, "{body}");
     let ended = w.ended(&format!("{DRAFTS}/{}", resource_id(&body))).await;
