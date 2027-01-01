@@ -1239,6 +1239,18 @@ package pin, the package document), then calls:
   versions of `ids` (the seeder's own module ids) that `modules` no longer has. It never touches
   another seeder's module, so core's step leaves kn-notify's version, and kn-notify's `2.0.0`
   withdraws the `1.0.0` an earlier core seeded.
+- Both run alone: one seeder at a time in a database, so the migrate Jobs of several services may
+  start together (C27). A seeder holds the advisory lock `SEED_LOCK` (`kn_db::Db::exclusively`)
+  from its read of the distribution set through its install and its withdrawals. Otherwise two
+  seeders could each install a set without the other's module, and `package_state` would keep a hash
+  that no serving process computes ("metadata behind: … the installed core package differs"). The
+  loader's own advisory lock does not cover this: it is one tenant's transaction. The lock is held
+  by an open transaction on a connection outside the pool, so it works through PgBouncer in
+  transaction mode and with a pool of one; a waiting seeder asks every 250 ms and holds no server
+  connection between asks. A seeder whose lock connection fails stops with an error, and its rerun
+  finishes. Core's own migrate is not ordered by this lock (`load-core-metadata-package` installs
+  the set its process loaded at start): run it before the other services' migrates, as both
+  topologies do (`authz_it::notify_seed::seeders_at_the_same_time_leave_the_hash_serve_checks`).
 - `seeder_step(name, source, out)`: the `kn_db::migrate::Step` of a seeder outside kn-core, which
   reports the loader's JSON lines under `name`.
 - `version_check(db, modules, migrate_command)`: that service's startup task `module registry

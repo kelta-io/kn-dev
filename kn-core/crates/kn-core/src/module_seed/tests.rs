@@ -141,6 +141,48 @@ pub(crate) fn extra(version: &str) -> SeedModule {
     .unwrap()
 }
 
+/// A distribution module `id` outside core's index whose package differs at each `version`, as a
+/// release's does: a setting definition and a credential type, which the package hash covers.
+pub(crate) fn release(id: &str, version: &str) -> SeedModule {
+    let definitions = json!({ "resource": "setting-definitions", "records": [{
+        "key": format!("{id}.greeting"),
+        "label": format!("Greeting {version}"),
+        "description": "A test module's setting.",
+        "category": id,
+        "schema": { "type": "string", "maxLength": 40 },
+        "default": "hello",
+        "allowedScopes": ["platform"],
+        "exposure": "platform",
+    }]})
+    .to_string();
+    let object = json!({ "type": "object", "additionalProperties": false, "properties": {} });
+    let types = json!({ "collection": "credential-types", "records": [{
+        "key": format!("{id}-login"),
+        "displayName": format!("Login {version}"),
+        "description": "A test module's credential type.",
+        "owner": format!("module:{id}"),
+        "scopes": ["platform"],
+        "propertiesSchema": object,
+        "secretSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["password"],
+            "properties": { "password": { "type": "string", "title": "Password", "writeOnly": true, "minLength": 1, "maxLength": 80 } },
+        },
+    }]})
+    .to_string();
+    module_of(
+        id,
+        version,
+        &[
+            ("package.json", &package_json(id, &[id])),
+            ("platform/setting-definitions.json", &definitions),
+            ("records/credential-types.json", &types),
+        ],
+    )
+    .unwrap()
+}
+
 fn package_json(id: &str, namespaces: &[&str]) -> String {
     json!({ "formatVersion": 1, "id": id, "settingNamespaces": namespaces }).to_string()
 }

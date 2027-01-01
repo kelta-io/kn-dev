@@ -55,7 +55,7 @@ pub(crate) fn package_check(db: Db, package_hash: String, migrate_command: &'sta
     })
 }
 
-async fn check_package(db: &Db, package_hash: &str, migrate_command: &'static str) -> Result<(), BoxError> {
+pub(crate) async fn check_package(db: &Db, package_hash: &str, migrate_command: &'static str) -> Result<(), BoxError> {
     let mut tx = db.begin_platform("package check").await?;
     let installed: Option<String> = sqlx::query_scalar("SELECT package_hash FROM package_state WHERE package_key = $1")
         .bind(core_model::package::CORE)

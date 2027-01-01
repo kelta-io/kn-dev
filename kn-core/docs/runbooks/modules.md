@@ -181,7 +181,8 @@ migrate) from the platform registry once, at startup (kn-dev spec p4/07 D7;
 1. Run the module's migrate (`kn migrate` in the all-in-one image, `kn-notify migrate` in a split
    install) before core's replicas start: the split stack orders it before `kn-core`, and a
    Kubernetes install orders its Jobs the same way. It registers the version, withdraws the
-   module's older one and installs the module's tenant content into every tenant.
+   module's older one and installs the module's tenant content into every tenant. The migrates of
+   several modules may run at the same time, after core's: each waits for the one before it.
 2. Restart core's replicas (`kubectl rollout restart deployment/kn-core`). Running replicas keep
    the content they started with until then.
 

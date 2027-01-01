@@ -446,7 +446,8 @@ the one writer of their package data.
   routes and route policies, then its version in the platform registry (`origin: distribution`,
   `kn.config.module-versions.changed`; the same id and version with other digests fails before
   anything is written: bump the version). A version of the index's ids the seed dropped is
-  withdrawn, never deleted; another seeder's module ids are never touched (kn-dev spec p4/07 C27).
+  withdrawn, never deleted; another seeder's module ids are never touched, and one seeder runs at a
+  time in a database (kn-dev spec p4/07 C27).
   Then
   `edge-routes` replaces each owner's routes in `edge_route` and validates the whole table with
   `kn_routes::validate` in one `PlatformTx` (a refused table commits nothing), and

@@ -308,6 +308,11 @@ impl Db {
         self.timeouts.clone()
     }
 
+    /// The driver's options of this pool's connections, for a connection outside the pool.
+    pub(crate) fn connect_options(&self) -> Arc<PgConnectOptions> {
+        self.pool.connect_options()
+    }
+
     /// The options this pool was built with.
     pub fn options(&self) -> &DbOptions {
         &self.options

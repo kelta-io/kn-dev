@@ -13,6 +13,9 @@
 //! [`TenantTx::lock_org_tree`] takes the tenant's org tree lock (kn-dev spec p9/01 C3), and
 //! [`policy`] holds the one `tenant_isolation` text (spec p9/01 C6).
 //!
+//! [`Db::exclusively`] runs work that spans many transactions in one process at a time (kn-dev
+//! spec p4/07 C27).
+//!
 //! [`migrate`] is the migrate job every kn binary with a schema runs (`kn-core migrate`), and
 //! the schema check its `serve` runs at startup. `testing` (feature `testing`) holds the test
 //! databases, the schema conventions check and the RLS-off test double.
@@ -23,6 +26,7 @@
 pub mod analytics;
 pub mod ddl;
 mod error;
+mod exclusive;
 pub mod migrate;
 mod options;
 mod org_tree;
