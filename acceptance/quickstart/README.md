@@ -1,0 +1,33 @@
+# Quick start: one command on a fresh clone
+
+Spec [`ops/dev-quickstart`](../../specs/ops/dev-quickstart.md). The suite clones a repository, runs
+`./dev`, and signs in with exactly the address, username and password the command printed. It then
+runs it again, stops and starts it, moves its port and resets it. The fast checks of the command
+against a fake Docker are [`scripts/test_dev.py`](../../scripts/test_dev.py).
+
+It starts a real stack, so it is no gate suite and needs no fixtures, and every case skips unless
+`KN_QUICKSTART=1`. The stack is its own: its own compose project and free ports. The suite deletes it,
+data included, at the end, and touches no other stack.
+
+**Status (2027-01-01): written with the spec.** `./dev` is not built, so nothing runs these cases
+yet. They passed once against a throwaway prototype of it (spec §1.4).
+
+```bash
+npm ci
+npx playwright install chromium
+KN_QUICKSTART=1 npm test
+```
+
+| Variable | |
+|---|---|
+| `KN_QUICKSTART` | `1` runs the suite |
+| `KN_QUICKSTART_SOURCE` | what to clone (default: this checkout's committed `HEAD`). A commit needs its images published, or an ancestor's with the same compose files |
+| `KN_DEV_COMMAND` | a file to use as `./dev`, while the clone has none |
+
+It needs Docker with Compose v2 on the machine that runs it: the browser opens
+`http://localhost:<port>`. CI's own runners use a remote Docker daemon, so the nightly job runs on a
+GitHub-hosted runner.
+
+## Inventory rows
+
+None: today's Kelta has no such command.

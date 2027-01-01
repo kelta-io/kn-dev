@@ -47,6 +47,8 @@ that changes what they assert also runs them on a local all-in-one Phase 5 test 
 black-box run). Each run of `mcp-view.spec.ts` or the `P5.14` describe of `mcp.spec.ts` is serial, so
 a failure there skips the rest of its file: select by tag.
 
+- `quickstart` (spec ops/dev-quickstart) is no gate suite: it runs `./dev` on a fresh clone and signs in,
+  only with `KN_QUICKSTART=1`, and skips until `./dev` is built.
 - A slice's black-box tests land in the slice's PR (or one right before it), with the suite
   README's inventory table and the gate list's `cases:` count: `node acceptance/gate/verdict.mjs
   counts` (with each gate suite `npm ci`-installed) prints the right numbers from `playwright test
