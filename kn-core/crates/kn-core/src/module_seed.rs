@@ -32,6 +32,9 @@
 //! - [`load_distribution`]: a process's one platform read of the registry's distribution versions
 //!   (`distribution-modules-read`) before the system collection registry is built (C28, D7):
 //!   serve, `migrate` and the operator commands that build the registry.
+//! - One seeder runs at a time in a database ([`alone`], C27), so the migrate jobs of several
+//!   services may run together: the set a seeder reads stays the registry's until it has installed
+//!   it and withdrawn its older versions.
 //! - A seeder outside core's index also installs the distribution set into every tenant after its
 //!   row is stored, as core's `load-core-metadata-package` does (C27), since that step ran before.
 
@@ -58,6 +61,8 @@ pub const SEED_TASK: &str = "module registry seed";
 
 /// The platform transaction's label of the step.
 const TX: &str = "migrate: module registry seed";
+/// The advisory lock every seeder holds over its whole run ("kn_mseed" in ASCII).
+const SEED_LOCK: i64 = 0x6B6E_5F6D_7365_6564;
 /// The report's resource of a seeded version.
 const RESOURCE: &str = "module-versions";
 
@@ -71,6 +76,21 @@ fn failures(problems: Vec<String>) -> Failures {
 
 fn one(problem: impl std::fmt::Display) -> Vec<String> {
     vec![problem.to_string()]
+}
+
+/// Runs a seeder's `work` while no other seeder runs in this database (kn-dev spec p4/07 C27). A
+/// seeder reads the distribution set, registers its module in it and installs the set's package
+/// hash, over many transactions: two at once could each install a set without the other's module,
+/// and the last one's hash would be one that no serving process computes.
+///
+/// Not an `async fn`: `exclusively` boxes `work` at once, so a seeder's large future is not copied
+/// into its callers' (a debug build's test threads have 2 MB of stack).
+fn alone<T>(
+    db: &Db,
+    work: impl Future<Output = Result<T, Vec<String>>>,
+) -> impl Future<Output = Result<T, Vec<String>>> {
+    let run = db.exclusively(TX, SEED_LOCK, work);
+    async move { run.await.map_err(|e| one(format!("the module seed's lock: {e}")))? }
 }
 
 /// The modules a seeder registers, built when its step runs.
@@ -158,6 +178,17 @@ async fn seed_with(
     edge: Edge,
     items: &mut Vec<Item>,
 ) -> Result<(), Vec<String>> {
+    alone(db, seed_alone(db, ids, modules, edge, items)).await
+}
+
+/// [`seed_with`], under [`SEED_LOCK`].
+async fn seed_alone(
+    db: &Db,
+    ids: &[&str],
+    modules: &[SeedModule],
+    edge: Edge,
+    items: &mut Vec<Item>,
+) -> Result<(), Vec<String>> {
     let outbox = Outbox::connect(db).await.map_err(|e| one(format!("outbox: {e}")))?;
     let emitter = Emitter::new(outbox, || None);
     for module in modules {
@@ -198,7 +229,8 @@ async fn seed_with(
 /// not ship route policies: they are one platform set, which core's migrate writes.
 pub async fn register(db: &Db, module: &SeedModule, items: &mut Vec<Item>) -> Result<(), Vec<String>> {
     let outbox = Outbox::connect(db).await.map_err(|e| one(format!("outbox: {e}")))?;
-    register_with(db, &Emitter::new(outbox, || None), module, Edge::Register, items).await
+    let emitter = Emitter::new(outbox, || None);
+    alone(db, register_with(db, &emitter, module, Edge::Register, items)).await
 }
 
 /// The distribution set `module` is checked and installed in: core's compiled index and the
@@ -239,6 +271,8 @@ async fn stored(tx: &mut PlatformTx<'_>, module: &SeedModule) -> Result<Option<s
     }
 }
 
+/// [`register`]'s work. The caller holds [`SEED_LOCK`]: the set read here stays the registry's
+/// until the install at the end.
 async fn register_with(
     db: &Db,
     emitter: &Emitter,

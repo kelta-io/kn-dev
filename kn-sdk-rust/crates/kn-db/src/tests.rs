@@ -4750,5 +4750,6 @@ async fn rewrite_tenant_isolation_is_idempotent(pool: PgPoolOptions, connect: Pg
 
 mod analytics;
 mod binding;
+mod exclusive;
 mod migrate;
 mod reach;
