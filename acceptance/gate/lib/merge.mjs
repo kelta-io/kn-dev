@@ -7,7 +7,8 @@
 // kn-dev, its kn-acceptance commit. The gate passes when every topology has a passing job on the
 // same hash and tests commit, and none of those runs'
 // exclusions waits for approval. The jobs may come from different attempts: a split-only failure
-// reruns only split.
+// reruns only split. Phase 5 also has an explicitly verified split-only fixture source binding
+// (p5/23 R4a), handled separately below.
 //
 // A grouped list (kn-dev spec p6/11 C3) merges one group at a time (`group`): its runs pair by the
 // group's hash (and its needs' hashes) in place of the list's, a run counts as passed for it when
@@ -96,6 +97,46 @@ export function merge(runs, topologies, now = new Date(), group = null) {
   const result = mergeEvaluations(runs, topologies, now, group);
   for (const run of runs) checkExecution(run);
   return result;
+}
+
+/** Merge a verified split-only fixture proof, retaining every original receipt (p5/23 R4a).
+ * The CLI recomputes the proof from Git; each topology still passes as an ordinary two-run job.
+ */
+export function mergeSplitFixtureReuse(runs, proof, now = new Date()) {
+  if (proof.baseCommit === proof.targetCommit || proof.previous.runId === proof.split.runId) {
+    throw new InputError("split fixture evidence requires distinct source commits and official workflow runs");
+  }
+  const prior = runs.filter((run) => run.topology === "all-in-one");
+  const split = runs.filter((run) => run.topology === "split");
+  if (prior.length !== 2 || split.length < 1 || split.length > 2 || runs.length !== prior.length + split.length) {
+    throw new InputError("split fixture evidence requires the original all-in-one pair and this split job's verdicts");
+  }
+  for (const [topology, receipts, commit, workflow] of [
+    ["all-in-one", prior, proof.baseCommit, proof.previous],
+    ["split", split, proof.targetCommit, proof.split],
+  ]) {
+    for (const run of receipts) {
+      if (run.phase !== 5 || run.commits.knDev !== commit || run.commits.knAcceptance !== undefined
+          || run.distribution.sha256 !== proof.distributionSha256 || run.list.sha256 !== proof.listSha256
+          || run.workflow.runId !== workflow.runId || run.workflow.attempt !== workflow.attempt
+          || !isDeepStrictEqual(run.distribution, split[0].distribution) || !isDeepStrictEqual(run.list, split[0].list)
+          || run.execution?.status !== "sealed") {
+        throw new InputError(`split fixture evidence contains a receipt outside the bound ${topology} job`);
+      }
+    }
+  }
+  const allInOne = merge(prior, ["all-in-one"], now);
+  if (!allInOne.passed) throw new InputError("the original official all-in-one pair did not pass");
+  const fresh = merge(split, ["split"], now);
+  const gate = {
+    ...fresh,
+    topologies: { ...allInOne.topologies, ...fresh.topologies },
+    splitFixtureReuse: proof,
+    runs,
+  };
+  const problems = validateGate(gate);
+  if (problems.length > 0) throw new InputError(`split fixture evidence breaks the schema: ${problems.join("; ")}`);
+  return gate;
 }
 
 /** Shared pure evaluator. Milestone callers verify their own distinct execution receipts. */

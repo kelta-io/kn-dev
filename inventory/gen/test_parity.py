@@ -268,7 +268,7 @@ class ParityTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         dest = f.root / "inventory/gen"
         dest.mkdir()
-        for name in ("parity.py", "official_execution.py", "feature_rows.py"):
+        for name in ("parity.py", "official_execution.py", "feature_rows.py", "split_fixture_evidence.py"):
             shutil.copyfile(root / "inventory/gen" / name, dest / name)
         workflow = yaml.safe_load((root / ".github/workflows/parity.yml").read_text())
         script = next(step["run"] for step in workflow["jobs"]["parity"]["steps"] if step.get("name") == "Parity report")
@@ -892,7 +892,7 @@ class Phase6Test(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         dest = f.root / "inventory/gen"
         dest.mkdir()
-        for name in ("parity.py", "official_execution.py", "feature_rows.py"):
+        for name in ("parity.py", "official_execution.py", "feature_rows.py", "split_fixture_evidence.py"):
             shutil.copyfile(root / "inventory/gen" / name, dest / name)
         workflow = yaml.safe_load((root / ".github/workflows/parity.yml").read_text())
         script = next(step["run"] for step in workflow["jobs"]["parity"]["steps"] if step.get("name") == "Parity report")
