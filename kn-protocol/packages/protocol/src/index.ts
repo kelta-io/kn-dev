@@ -10012,6 +10012,7 @@ export type ReportResultDatum = (string | boolean | null | {
 /** Source: `schemas/reporting/report-result.v1.schema.json#/$defs/keyValue`. */
 export type ReportResultKeyValue = ({
   value: ReportResultDatum;
+  /** In the caller's language. A date or a period (`bucket`) has none: a client writes its `value` by the column's unit. */
   label?: string;
   /** A number range's exclusive end; `value` is its start, `null` below the first edge. */
   to?: string | null;

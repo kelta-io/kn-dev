@@ -248,8 +248,7 @@ fn names(cuts: &Cuts, zone: &TimeZone) -> BTreeMap<Slot, Name> {
                 Slot::Place(*place),
                 Name {
                     value: json!(text),
-                    to: None,
-                    label: Some(text),
+                    ..Name::default()
                 },
             )
         })
@@ -1005,8 +1004,10 @@ fn asks(kind: Kind) -> bool {
     matches!(kind, Kind::Picklist | Kind::Reference | Kind::Boolean)
 }
 
-fn plain_label(value: &Value) -> Option<String> {
+/// A key's text as its label. A date has none: how one reads is its reader's (R35).
+fn plain_label(kind: Kind, value: &Value) -> Option<String> {
     match value {
+        _ if matches!(kind, Kind::Date | Kind::Datetime) => None,
         Value::Null => None,
         Value::String(text) => Some(text.clone()),
         other => Some(other.to_string()),
@@ -1040,7 +1041,7 @@ async fn label<R: Reads>(grid: &mut Grid, groups: &Groups, reads: &mut R) -> Res
                 slots.push(slot.clone());
                 values.push(name.value.clone());
             } else if name.label.is_none() {
-                name.label = plain_label(&name.value);
+                name.label = plain_label(of.shown.kind, &name.value);
             }
         }
         if let (false, Some((collection, field))) = (values.is_empty(), &of.shown.source) {

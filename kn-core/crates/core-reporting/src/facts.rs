@@ -527,7 +527,9 @@ impl Told<'_> {
                 let sent = if leave_out && heading.personal {
                     codes.of(&heading.field, &key["value"])
                 } else {
-                    let text = key["label"].as_str().map(cut).unwrap_or_default();
+                    // A date has no label; the model reads its key.
+                    let text = key["label"].as_str().or_else(|| key["value"].as_str());
+                    let text = text.map(cut).unwrap_or_default();
                     match heading.column["bucket"].as_str() {
                         Some(unit) => format!("{text} ({unit})"),
                         None => text,

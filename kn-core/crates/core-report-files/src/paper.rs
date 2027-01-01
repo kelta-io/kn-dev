@@ -394,7 +394,7 @@ mod tests {
 
     use serde_json::Value;
 
-    use crate::samples::{empty, overview, partly, tabs, wide};
+    use crate::samples::{PERIODS, Sample, block, chart, empty, overview, partly, periods, tabs, wide};
 
     const EXAMPLES: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -456,6 +456,32 @@ mod tests {
             );
             let missing: Vec<_> = tree.iter().filter(|text| !paper.contains(text.as_str())).collect();
             assert!(missing.is_empty(), "{name}: {missing:?}");
+        }
+    }
+
+    /// Spec p11/01 R35: a period reads in the reader's language in a cross table and along a chart,
+    /// and its key is nowhere on the page.
+    #[test]
+    fn periods_in_the_readers_words() {
+        for (unit, starts, english, german) in PERIODS {
+            for (locale, words) in [("en-US", english), ("de-DE", german)] {
+                for node in [
+                    block("cross", "kn.pivot", serde_json::json!({"source": unit})),
+                    chart("bars", unit, "closed", serde_json::json!({"kind": "bar"})),
+                ] {
+                    let kind = node["type"].clone();
+                    let mut sample = Sample::new("Periods", vec![node], vec![periods(unit, starts)]);
+                    sample.locale = locale;
+                    let mut paper = String::new();
+                    strings(&sample.document(), &mut paper);
+                    for word in words {
+                        assert!(paper.contains(word), "{kind} {unit} {locale}: no {word} in {paper}");
+                    }
+                    for start in starts {
+                        assert!(!paper.contains(&start[..10]), "{kind} {unit} {locale}: {start}");
+                    }
+                }
+            }
         }
     }
 

@@ -104,6 +104,9 @@ fn a_trend_ends_on_a_whole_period() {
         ("2026-01".to_owned(), "2026-05".to_owned())
     );
     assert!(!trend.running);
+    // A date's key has no label (p11/01 R35); the model still reads which month.
+    assert_eq!(trend.label[0].key.get("label"), None);
+    assert_eq!(trend.sent()["label"], "2026-05-01 (month)");
 }
 
 #[test]

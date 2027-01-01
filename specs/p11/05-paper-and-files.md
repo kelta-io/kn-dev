@@ -138,6 +138,7 @@ What the rules above leave open, as built.
 | R10 | Sheet names are what Excel takes: 31 characters, no forbidden sign, each once. A table over 16,384 columns is refused. The file's creation date is the run's |
 | R11 | A month's key is a date shown as "Mar 2026"; a week, a quarter and a year are text |
 | R10 | A column is as wide as its widest number or time is shown, with its currency or unit: Excel shows `####` for one that does not fit |
+| R12 | A period in a CSV is its start as its key is written, with the offset of the run's zone: in UTC a month could begin in the one before |
 | R14 | A failed file is not in `report-runs`, as a failed live run is not |
 | R14 | A file that met a busy database, or permissions still settling, is tried twice more, after 5 and after 10 seconds. Every other failure is final at once |
 | R16 | The day is the day in the run's time zone |
@@ -188,6 +189,7 @@ What the rules above leave open, as built.
 | R8, R13, R19 | `files.spec.ts › too long is refused`, `› hourly limit`; DB `files_have_limits`; the details of `report.exported` in DB `a_file_of_a_report`; kn-protocol `jsonapi-lint` | black-box, DB |
 | R9 | the table in `docs/documents.md` | component, by hand |
 | R10, R11 | `core_report_files::xlsx::tests` (written and read back: long numbers, dates, `=1+1` as text) | unit |
+| R3, R11, R12 | A period in English and German: `core_report_files::{paper::tests::periods_in_the_readers_words, xlsx::tests::a_period_reads_as_on_the_page, csv::tests::a_period_is_its_start}` | unit |
 | R12 | `core_report_files::csv::tests` over `ui/export-values.v1.json` | unit |
 | R16 | `files.spec.ts › name and headers`; `core_report_files::name::tests` | black-box, unit |
 | R20, R21 | kn-protocol port vectors; `kn_notify::attachments::tests::a_file_is_named_and_nothing_more`, `kn_notify::ports::it::files_are_cores_alone_to_name`; `notify-attachments.spec.ts › nobody attaches a file through the API` | unit, DB, black-box |
