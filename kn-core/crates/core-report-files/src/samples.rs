@@ -206,9 +206,11 @@ pub(crate) fn periods(unit: &str, starts: [&str; 2]) -> Value {
         "hidden": {"rows": 0, "columns": 0, "values": 0}, "notes": []})
 }
 
-/// The units a report's dates are cut by, each with two starts and how they read in English and in
-/// German.
-pub(crate) const PERIODS: [(&str, [&str; 2], [&str; 2], [&str; 2]); 5] = [
+/// A unit, two starts, and how they read in English and in German.
+type Cut = (&'static str, [&'static str; 2], [&'static str; 2], [&'static str; 2]);
+
+/// The units a report's dates are cut by.
+pub(crate) const PERIODS: [Cut; 5] = [
     (
         "week",
         ["2026-01-05", "2026-01-12"],
