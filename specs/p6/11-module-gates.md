@@ -370,7 +370,10 @@ so their hashes and any report of theirs stay valid (C3).
   by default); the pin stays the orchestrator's step (C7). The group was added against `v0.1.0`
   (run 45322748800, the same outcomes), which cannot be installed (below); `v0.1.1` (2026-12-08)
   drops the colliding `inverseName`, and the target file, `KN_DEV_CAMPAIGNS_REF`'s default and
-  `conformance.test.mjs` moved to it in a follow-up PR.
+  `conformance.test.mjs` moved to it in a follow-up PR. The v0.1.2 release (2027-01-01) corrects the
+  typed identifier compatibility and installation contract. Its release-commit conformance report (run
+  53166349229, kit 0.48.1) records 41 passes and 26 declared skips; the canonical request fixture is
+  unchanged. The pin, catalog, local compose reference and target test now use v0.1.2.
 - **`bulk-jobs`** (p6/09): `kn-bulk-jobs` (`acceptance/automation`, `--grep @p6-09`, fixture
   `kn-automation`, 36 cases). C9 named `acceptance/api`; the cases are in `acceptance/automation`
   (spec p6/09 §6), so the entry is there. Nothing else changes: core serves bulk jobs on both
