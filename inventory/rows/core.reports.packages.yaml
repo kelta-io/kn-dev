@@ -1,0 +1,15 @@
+id: core.reports.packages
+name: "A module brings reports"
+area: core
+decision: change
+decisionSource: reviewed
+why: "Kelta Next only: a module's figures arrive with it, as reports of the workspace that an administrator may change or copy (Craig, 2026-12-30; specs/p11/07-everywhere.md)"
+target: { repo: kn-core, phase: 11 }
+status: complete
+owns: []
+docs:
+  - "kn-dev:kn-core/docs/modules.md"
+tests:
+  - "kn-dev:acceptance/modules/tests/module-reports.spec.ts"
+notes: |
+  built: slice p11/07 (security slice): `reports` and `report-folders` in a package, checked against what the package leaves, as the one who installs it (`MODULE_REPORT_INVALID`), and `REPORT_SCHEDULES_REMOVED`, the warning of what an upgrade or a removal ends.

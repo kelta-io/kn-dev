@@ -1,0 +1,16 @@
+id: core.reports.flow-tools
+name: "A flow reads a report's figures and sends a report"
+area: core
+decision: change
+decisionSource: reviewed
+why: "Kelta Next only: a flow acts on a figure a person already defined, with the access of the person it runs as, and sends each their own (Craig, 2026-12-30; specs/p11/07-everywhere.md)"
+target: { repo: kn-core, phase: 11 }
+status: complete
+owns: []
+docs:
+  - "kn-dev:kn-core/docs/flows.md"
+  - "kn-dev:kn-core/docs/authorization.md"
+tests:
+  - "kn-dev:acceptance/automation/tests/report-tools.spec.ts"
+notes: |
+  built: slice p11/07 (security slice): `report.run` and `report.send`, the errors `Report.*`, `report_flow_sender` (a stop outlives the flow), `reports.flow.max-groups` and `reports.flow.max-sends-per-day`.
