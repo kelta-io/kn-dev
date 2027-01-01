@@ -524,6 +524,7 @@ impl UiCore {
                     self.sessions.remove(index);
                 }
             }
+            Some("reportDefinition") => self.report_definition(input),
             Some("resize") => {
                 // A report page and its pivots draw by it (kn-dev spec p11/02 R38).
                 let target = str_of(input, "session").unwrap_or_default();
@@ -893,6 +894,62 @@ impl UiCore {
             &Env<'_>,
         ) -> Option<(Value, crate::report::ReportState)>,
     ) {
+        match self.admitted_report(index, open) {
+            Some((definition, report)) => {
+                self.mount(index, definition, DEFAULT_LIMITS, None, None, Some(report));
+            }
+            None => self.sessions[index].phase = Phase::Error,
+        }
+    }
+
+    /// `reportDefinition` (kn-dev spec p11/04 R20): a given page as its author changed it. The
+    /// values a reader chose and the state of the blocks that are still there stay, and so do the
+    /// figures when only the page changed. A page that cannot be drawn changes nothing.
+    fn report_definition(&mut self, input: &Value) {
+        let target = str_of(input, "session").unwrap_or_default();
+        let Some(index) = self.sessions.iter().position(|s| s.id() == target) else {
+            return;
+        };
+        if !matches!(
+            self.sessions[index].report_page,
+            Some(ReportTarget::Given(_))
+        ) {
+            return;
+        }
+        let given = object([
+            ("page", input["page"].clone()),
+            ("definition", input["definition"].clone()),
+        ]);
+        let Some((definition, mut report)) = self.admitted_report(index, |catalog, env| {
+            crate::report::given(&given, catalog, env)
+        }) else {
+            return;
+        };
+        let session = &mut self.sessions[index];
+        session.report_page = Some(ReportTarget::Given(given));
+        let kept = session.controller.as_mut().map(|controller| {
+            report.first = crate::models::report_page::chosen(controller);
+            if let Some(before) = controller.report.take() {
+                report.keep(before);
+            }
+            controller.take_locals()
+        });
+        self.halt(index, true);
+        self.sessions[index].generation += 1;
+        self.mount(index, definition, DEFAULT_LIMITS, None, None, Some(report));
+        if let (Some(kept), Some(controller)) = (kept, self.sessions[index].controller.as_mut()) {
+            controller.give_locals(kept);
+        }
+    }
+
+    fn admitted_report(
+        &self,
+        index: usize,
+        open: impl FnOnce(
+            &BTreeMap<String, Value>,
+            &Env<'_>,
+        ) -> Option<(Value, crate::report::ReportState)>,
+    ) -> Option<(Value, crate::report::ReportState)> {
         let held = Held {
             read_only: self.sessions[index].read_only,
             ..Held::default()
@@ -907,16 +964,9 @@ impl UiCore {
             locale: &*self.locale,
             cells: &self.cells,
         };
-        let opened = open(&self.catalog, &shared.env_for(&held));
-        let admitted = opened.filter(|(definition, _)| {
+        open(&self.catalog, &shared.env_for(&held)).filter(|(definition, _)| {
             refusals(definition, "app", &self.served, &DEFAULT_LIMITS, true).is_empty()
-        });
-        match admitted {
-            Some((definition, report)) => {
-                self.mount(index, definition, DEFAULT_LIMITS, None, None, Some(report));
-            }
-            None => self.sessions[index].phase = Phase::Error,
-        }
+        })
     }
 
     /// Opens a draft's page from its resource (kn-dev spec p11/03 R41).

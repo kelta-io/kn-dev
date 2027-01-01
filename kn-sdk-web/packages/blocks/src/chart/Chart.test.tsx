@@ -77,6 +77,8 @@ describe('kn.chart (kn-dev spec p2/43)', () => {
     const chart = screen.getByTestId('kn-chart');
     expect(within(chart).getAllByTestId('kn-chart-series')).toHaveLength(1);
     expect(screen.getByRole('img').getAttribute('aria-label')).toMatch(/^By status: Bar chart of Tickets, 3 points/);
+    // First and last are those of the axis, as the person reads them.
+    expect(screen.getByRole('img').getAttribute('aria-label')).toMatch(/[Oo]pen.*\(empty\)/);
     const table = screen.getByTestId('kn-chart-table');
     // A header row and one row per x value; the null key shows its label.
     expect(within(table).getAllByRole('row')).toHaveLength(4);
@@ -114,6 +116,11 @@ describe('kn.chart (kn-dev spec p2/43)', () => {
     expect(series).toHaveLength(1);
     expect(series[0]?.tagName.toLowerCase()).toBe('path');
     expect(series[0]?.getAttribute('d')?.startsWith('M')).toBe(true);
+  });
+
+  it('a point between two gaps is a dot', async () => {
+    await mount({ kind: 'line' }, groups([['north', 'north', 20]]));
+    expect(screen.getByTestId('kn-chart-alone').getAttribute('d')).toMatch(/^M[\d.]+,[\d.]+h0$/);
   });
 
   it('legend toggles a series through the core and keeps one', async () => {
@@ -246,5 +253,87 @@ describe('kn.chart (kn-dev spec p2/43)', () => {
     fireEvent.keyDown(drawing, { key: 'ArrowDown' });
     expect(screen.getByTestId('kn-chart-readout').textContent).toMatch(/^Done: /);
     harness.unmount();
+  });
+
+  const COUNTS = groups([
+    ['open', 'a', 3],
+    ['closed', 'a', 1],
+  ]);
+
+  it('a share is a ring with its total and a list of its parts (kn-dev spec p11/04 R27)', async () => {
+    const harness = await mount({ kind: 'share' }, COUNTS);
+    expect(screen.getAllByTestId('kn-chart-mark')).toHaveLength(2);
+    expect(screen.getByTestId('kn-chart-total').textContent).toMatch(/^⟦number:4/);
+    const parts = screen.getAllByTestId('kn-chart-part').map((part) => part.textContent);
+    expect(parts[0]).toMatch(/^open⟦.*0\.75.*⟧⟦number:3/);
+    fireEvent.keyDown(screen.getByRole('img'), { key: 'Home' });
+    expect(screen.getByTestId('kn-chart-readout').textContent).toMatch(/^open: Tickets ⟦number:3.*0\.75/);
+    harness.unmount();
+  });
+
+  it('says why it drew bars for a share that cannot be one (R27)', async () => {
+    await mount({ kind: 'share', seriesBy: ['key', 'team'] });
+    expect(screen.getByTestId('kn-chart-instead').textContent).toBe(MESSAGES['blocks.chart.instead.series']);
+    expect(screen.queryByTestId('kn-chart-total')).toBeNull();
+  });
+
+  it('a percent stack reads each value with its share (R27)', async () => {
+    await mount({ seriesBy: ['key', 'team'], stacked: 'percent' });
+    fireEvent.keyDown(screen.getByRole('img'), { key: 'Home' });
+    expect(screen.getByTestId('kn-chart-readout').textContent).toMatch(/0\.75.*0\.25/);
+  });
+
+  it('a scatter puts a point at each pair of values (R28)', async () => {
+    const pairs = {
+      data: {
+        type: 'record-aggregates',
+        id: 'a',
+        attributes: {
+          groups: [
+            { key: { status: 'open' }, label: { status: 'Open' }, count: 2, amount: 10 },
+            { key: { status: 'closed' }, label: { status: 'Closed' }, count: 5, amount: 40 },
+          ],
+        },
+      },
+    };
+    await mount(
+      {
+        kind: 'scatter',
+        measures: [
+          { value: ['count'], label: 'Tickets' },
+          { value: ['amount'], label: 'Amount' },
+        ],
+      },
+      pairs,
+    );
+    expect(screen.getAllByTestId('kn-chart-mark').map((mark) => mark.tagName.toLowerCase())).toEqual(['path', 'path']);
+    expect(screen.getByTestId('kn-chart-axes').textContent).toBe('Across: Tickets. Up: Amount.');
+    fireEvent.keyDown(screen.getByRole('img'), { key: 'ArrowRight' });
+    fireEvent.keyDown(screen.getByRole('img'), { key: 'ArrowRight' });
+    expect(screen.getByTestId('kn-chart-readout').textContent).toMatch(
+      /^Closed: Tickets ⟦number:5.*, Amount ⟦number:40/,
+    );
+    const table = screen.getByTestId('kn-chart-table');
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((head) => head.textContent),
+    ).toContain('Tickets');
+  });
+
+  it('a reference line is drawn, named and read (R29)', async () => {
+    await mount({ reference: 2, referenceLabel: 'Target' }, COUNTS);
+    expect(screen.getByTestId('kn-chart-reference').textContent).toMatch(/^Target: ⟦number:2/);
+    expect(screen.getByRole('img').getAttribute('aria-label')).toMatch(/Target: ⟦number:2/);
+    expect(within(screen.getByTestId('kn-chart-table')).getByRole('rowheader', { name: 'Target' })).toBeTruthy();
+  });
+
+  it('patterns tell series apart where colours may not (R30)', async () => {
+    await mount({ seriesBy: ['key', 'team'] });
+    const [first, second] = screen.getAllByTestId('kn-chart-series');
+    expect(first?.getAttribute('style')).toBeNull();
+    const tile = /url\("?#(.+?)"?\)/.exec(second?.getAttribute('style') ?? '')?.[1];
+    expect(document.getElementById(tile ?? '')?.tagName.toLowerCase()).toBe('pattern');
+    expect(second?.getAttribute('class')).toContain('forced-colors:');
   });
 });

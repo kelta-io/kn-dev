@@ -481,7 +481,9 @@
             "enum": [
               "bar",
               "line",
-              "area"
+              "area",
+              "share",
+              "scatter"
             ]
           }
         }
@@ -491,6 +493,31 @@
           "name": "select"
         }
       ],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web"
+      ]
+    },
+    {
+      "key": "kn.text",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "object"
+          }
+        }
+      },
+      "events": [],
       "slots": [],
       "surface": "runtime",
       "renderers": [
@@ -4892,6 +4919,214 @@
       },
       "valid": true,
       "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "chart-scatter",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "counts": {
+            "kind": "aggregate",
+            "collection": "tickets",
+            "groupBy": [
+              "status",
+              "team"
+            ],
+            "sumOf": [
+              "amount"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "chart",
+            "type": "kn.chart",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "By status",
+              "source": "counts",
+              "rows": [
+                "data",
+                "attributes",
+                "groups"
+              ],
+              "x": [
+                "key",
+                "status"
+              ],
+              "measures": [
+                {
+                  "value": [
+                    "count"
+                  ],
+                  "label": "Count"
+                },
+                {
+                  "value": [
+                    "sum",
+                    "amount"
+                  ],
+                  "label": "Amount"
+                }
+              ],
+              "kind": "scatter",
+              "seriesBy": [
+                "key",
+                "team"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "chart-scatter-one-measure",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "counts": {
+            "kind": "aggregate",
+            "collection": "tickets",
+            "groupBy": [
+              "status",
+              "team"
+            ],
+            "sumOf": [
+              "amount"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "chart",
+            "type": "kn.chart",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "By status",
+              "source": "counts",
+              "rows": [
+                "data",
+                "attributes",
+                "groups"
+              ],
+              "x": [
+                "key",
+                "status"
+              ],
+              "measures": [
+                {
+                  "value": [
+                    "count"
+                  ],
+                  "label": "Count"
+                }
+              ],
+              "kind": "scatter"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/measures"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "text",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "words",
+            "type": "kn.text",
+            "componentVersion": "1.0.0",
+            "props": {
+              "content": {
+                "type": "doc",
+                "version": 1,
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "Closed deals"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "text-not-a-document",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "words",
+            "type": "kn.text",
+            "componentVersion": "1.0.0",
+            "props": {
+              "content": {
+                "type": "doc",
+                "version": 1,
+                "children": [
+                  {
+                    "type": "script",
+                    "children": []
+                  }
+                ]
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/content"
+        }
+      ],
+      "onlyErrors": true,
       "schemaValid": true
     },
     {

@@ -6,6 +6,7 @@
  */
 import type { ViewRenderDocumentEffectiveLimits } from '@kn/sdk';
 import { isToken as isRelativeToken } from '../relative.ts';
+import { isRichTextDocument } from '../richText.ts';
 import { FORBIDDEN_NAMES, isRecord, type ValueSchema, valueProblem } from './values.ts';
 
 export interface ViewProblem {
@@ -1567,8 +1568,10 @@ const DATE_RANGE_ENTRIES = ['fromState', 'toState', 'previousFromState', 'previo
  * What a props schema cannot say (kn-dev spec p2/43), as Core's `component_rules` reports it: a
  * `date-range` initializer's entries are written by no earlier initializer of the view
  * (`VIEW_STATE_ASSIGNMENT`, R31) and its `defaultPreset` is one of its `presets` (R29);
- * `kn.chart`'s `seriesBy` splits exactly one measure (`VIEW_PROP_INVALID`, R13) and only its bars
- * are `horizontal` (kn-dev spec p8/36 R39). `initialized` holds the entries claimed so far, in node order.
+ * `kn.chart`'s `seriesBy` splits exactly one measure (`VIEW_PROP_INVALID`, R13), a scatter has
+ * exactly two and no `points` (kn-dev spec p11/04 R28), and only its bars
+ * are `horizontal` (kn-dev spec p8/36 R39); `kn.text`'s `content` is a rich text document (kn-dev
+ * spec p11/04 R33). `initialized` holds the entries claimed so far, in node order.
  */
 export function componentRuleProblems(
   node: Readonly<Record<string, unknown>>,
@@ -1598,8 +1601,21 @@ export function componentRuleProblems(
     }
   }
   problems.push(...controlRuleProblems(node, contract, pointer));
+  if (contract.key === 'kn.text' && Object.hasOwn(props, 'content') && !isRichTextDocument(props.content)) {
+    problems.push({ code: 'VIEW_PROP_INVALID', pointer: `${pointer}/props/content` });
+  }
+  const scatter = props.kind === 'scatter';
+  if (contract.key === 'kn.chart' && scatter) {
+    if (Array.isArray(props.measures) && props.measures.length !== 2) {
+      problems.push({ code: 'VIEW_PROP_INVALID', pointer: `${pointer}/props/measures` });
+    }
+    if (Object.hasOwn(props, 'points')) {
+      problems.push({ code: 'VIEW_PROP_INVALID', pointer: `${pointer}/props/points` });
+    }
+  }
   if (
     contract.key === 'kn.chart' &&
+    !scatter &&
     Object.hasOwn(props, 'seriesBy') &&
     Array.isArray(props.measures) &&
     props.measures.length > 1

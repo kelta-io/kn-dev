@@ -5,12 +5,27 @@ use std::sync::LazyLock;
 
 use serde_json::{Value, json};
 
+static FILE: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../schemas/reporting/report-problems.json")).unwrap_or_default()
+});
+
 static CATALOG: LazyLock<Vec<Value>> = LazyLock::new(|| {
-    serde_json::from_str::<Value>(include_str!("../../../schemas/reporting/report-problems.json"))
-        .ok()
-        .and_then(|file| file.get("problems").and_then(Value::as_array).cloned())
+    FILE.get("problems")
+        .and_then(Value::as_array)
+        .cloned()
         .unwrap_or_default()
 });
+
+/// The fixes of `member` (`problems` or `stops`) with the code `code`, as the file has them.
+pub(crate) fn fixes(member: &str, code: &str) -> &'static [Value] {
+    FILE.get(member)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|entry| entry.get("code").and_then(Value::as_str) == Some(code))
+        .and_then(|entry| entry.get("fixes")?.as_array())
+        .map_or(&[], Vec::as_slice)
+}
 
 /// How bad a problem is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -47,6 +62,8 @@ pub struct Problem {
     pub detail: String,
     /// What to do.
     pub hint: Option<String>,
+    /// The names a fix needs beside the words (kn-dev spec p11/04 R19): never in an answer.
+    pub fixable: Vec<(&'static str, String)>,
 }
 
 impl Problem {
@@ -66,7 +83,15 @@ impl Problem {
             },
             detail: text("detail").unwrap_or_else(|| code.to_owned()),
             hint: text("hint"),
+            fixable: Vec::new(),
         }
+    }
+
+    /// The problem with a name its fixes are filled in with.
+    #[must_use]
+    pub fn fixable(mut self, name: &'static str, value: impl Into<String>) -> Self {
+        self.fixable.push((name, value.into()));
+        self
     }
 
     /// The problem as the check's answer lists it.

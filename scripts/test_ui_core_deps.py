@@ -25,7 +25,7 @@ class UiCoreDepsTest(unittest.TestCase):
         ])
 
     def test_getrandom_in_the_wasm_graph_fails(self):
-        trees = {'kn-ui-core': CLEAN, 'kn-ui-core-wasm': CLEAN + 'getrandom v0.3.4\nopenssl-sys v0.9.1\n'}
+        trees = {'kn-chart': 'serde_json v1.0.154\n', 'kn-ui-core': CLEAN, 'kn-ui-core-wasm': CLEAN + 'getrandom v0.3.4\nopenssl-sys v0.9.1\n'}
         self.assertEqual(ui_core_deps.problems(trees.__getitem__), [
             'kn-ui-core-wasm depends on getrandom (spec p2/46 R2)',
             'kn-ui-core-wasm depends on openssl-sys (spec p2/46 R2)',

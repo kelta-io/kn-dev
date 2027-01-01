@@ -872,3 +872,15 @@ the result field (platform writers and packages are trusted).
 - `POST /api/report-drivers`: `400 reportCell` for a row, column or value the dataset does not have; a
   calculated value and a missing period are `400`, with `meta.hint` for the first; `403` for `by` or
   `definition` without `CREATE_REPORTS`.
+
+### The builder and versions (kn-dev spec p11/04, `crates/kn-core/src/reports/versions.rs`)
+
+- `POST /api/report-checks` with `forBuilder: true` adds `reading`, `blocks`, `stops` and each problem's
+  `fixes`; a value that is no boolean is `400` at `/data/attributes/forBuilder`.
+- `GET /api/report-sources`: `403 FORBIDDEN` without `CREATE_REPORTS`.
+- `GET /api/report-versions` without `filter[report]`, or with another parameter: `400 INVALID_QUERY` with
+  the parameter as its source. `404` for a report whose versions the caller does not read: only the owner
+  does, or for a workspace report a holder of `PUBLISH_REPORTS` at the root. `403` for an assistant, an
+  app or staff acting as the person.
+- `GET /api/report-versions/{id}`: `404 NOT_FOUND`, the same words for a version that is another's, that is
+  no longer kept and that never was.

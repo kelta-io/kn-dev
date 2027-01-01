@@ -1,0 +1,1045 @@
+{
+  "cases": [
+    {
+      "best": "stat",
+      "expected": {
+        "offers": [
+          {
+            "kind": "stat",
+            "why": null
+          },
+          {
+            "kind": "pivot",
+            "why": null
+          },
+          {
+            "kind": "line",
+            "why": "noKeys"
+          },
+          {
+            "kind": "column",
+            "why": "noKeys"
+          },
+          {
+            "kind": "bar",
+            "why": "noKeys"
+          },
+          {
+            "kind": "area",
+            "why": "noKeys"
+          },
+          {
+            "kind": "share",
+            "why": "noKeys"
+          },
+          {
+            "kind": "scatter",
+            "why": "noKeys"
+          }
+        ],
+        "reason": "figures"
+      },
+      "name": "figures without groups",
+      "shape": {
+        "additive": true,
+        "columns": 0,
+        "oneAxis": true,
+        "rows": 0,
+        "values": 3
+      }
+    },
+    {
+      "best": "line",
+      "expected": {
+        "offers": [
+          {
+            "kind": "line",
+            "why": null
+          },
+          {
+            "kind": "column",
+            "why": null
+          },
+          {
+            "kind": "bar",
+            "why": null
+          },
+          {
+            "kind": "area",
+            "why": null
+          },
+          {
+            "kind": "share",
+            "why": null
+          },
+          {
+            "kind": "pivot",
+            "why": null
+          },
+          {
+            "kind": "stat",
+            "why": "hasKeys"
+          },
+          {
+            "kind": "scatter",
+            "why": "oneValue"
+          }
+        ],
+        "reason": "time"
+      },
+      "name": "one month key, one value",
+      "shape": {
+        "additive": true,
+        "columns": 0,
+        "groups": 6,
+        "oneAxis": true,
+        "rows": 1,
+        "time": true,
+        "values": 1
+      }
+    },
+    {
+      "best": "line",
+      "expected": {
+        "offers": [
+          {
+            "kind": "line",
+            "why": null
+          },
+          {
+            "kind": "column",
+            "why": null
+          },
+          {
+            "kind": "bar",
+            "why": null
+          },
+          {
+            "kind": "area",
+            "why": null
+          },
+          {
+            "kind": "pivot",
+            "why": null
+          },
+          {
+            "kind": "stat",
+            "why": "hasKeys"
+          },
+          {
+            "kind": "share",
+            "why": "secondKey"
+          },
+          {
+            "kind": "scatter",
+            "why": "oneValue"
+          }
+        ],
+        "reason": "time"
+      },
+      "name": "months and four regions",
+      "shape": {
+        "additive": true,
+        "columns": 1,
+        "groups": 6,
+        "oneAxis": true,
+        "rows": 1,
+        "series": 4,
+        "time": true,
+        "values": 1
+      }
+    },
+    {
+      "best": "pivot",
+      "expected": {
+        "offers": [
+          {
+            "kind": "pivot",
+            "why": null
+          },
+          {
+            "kind": "line",
+            "why": null
+          },
+          {
+            "kind": "column",
+            "why": null
+          },
+          {
+            "kind": "bar",
+            "why": null
+          },
+          {
+            "kind": "area",
+            "why": null
+          },
+          {
+            "kind": "stat",
+            "why": "hasKeys"
+          },
+          {
+            "kind": "share",
+            "why": "secondKey"
+          },
+          {
+            "kind": "scatter",
+            "why": "oneValue"
+          }
+        ],
+        "reason": "many"
+      },
+      "name": "months and twelve regions: too many lines",
+      "shape": {
+        "additive": true,
+        "columns": 1,
+        "groups": 6,
+        "oneAxis": true,
+        "rows": 1,
+        "series": 12,
+        "time": true,
+        "values": 1
+      }
+    },
+    {
+      "best": "column",
+      "expected": {
+        "offers": [
+          {
+            "kind": "column",
+            "why": null
+          },
+          {
+            "kind": "line",
+            "why": null
+          },
+          {
+            "kind": "bar",
+            "why": null
+          },
+          {
+            "kind": "area",
+            "why": null
+          },
+          {
+            "kind": "share",
+            "why": null
+          },
+          {
+            "kind": "pivot",
+            "why": null
+          },
+          {
+            "kind": "stat",
+            "why": "hasKeys"
+          },
+          {
+            "kind": "scatter",
+            "why": "oneValue"
+          }
+        ],
+        "reason": "few"
+      },
+      "name": "a single month is no line",
+      "shape": {
+        "additive": true,
+        "columns": 0,
+        "groups": 1,
+        "oneAxis": true,
+        "rows": 1,
+        "time": true,
+        "values": 1
+      }
+    },
+    {
+      "best": "line",
+      "expected": {
+        "offers": [
+          {
+            "kind": "line",
+            "why": null
+          },
+          {
+            "kind": "column",
+            "why": null
+          },
+          {
+            "kind": "bar",
+            "why": null
+          },
+          {
+            "kind": "area",
+            "why": null
+          },
+          {
+            "kind": "share",
+            "why": null
+          },
+          {
+            "kind": "pivot",
+            "why": null
+          },
+          {
+            "kind": "stat",
+            "why": "hasKeys"
+          },
+          {
+            "kind": "scatter",
+            "why": "oneValue"
+          }
+        ],
+        "reason": "time"
+      },
+      "name": "months, no counts yet",
+      "shape": {
+        "additive": true,
+        "columns": 0,
+        "oneAxis": true,
+        "rows": 1,
+        "time": true,
+        "values": 1
+      }
+    },
+    {
+      "best": "pivot",
+      "expected": {
+        "offers": [
+          {
+            "kind": "pivot",
+            "why": null
+          },
+          {
+            "kind": "line",
+            "why": null
+          },
+          {
+            "kind": "column",
+            "why": null
+          },
+          {
+            "kind": "bar",
+            "why": null
+          },
+          {
+            "kind": "area",
+            "why": null
+          },
+          {
+            "kind": "stat",
+            "why": "hasKeys"
+          },
+          {
+            "kind": "share",
+            "why": "secondKey"
+          },
+          {
+            "kind": "scatter",
+            "why": "oneValue"
+          }
+        ],
+        "reason": "table"
+      },
+      "name": "months and a second time key",
+      "shape": {
+        "additive": true,
+        "columnTime": true,
+        "columns": 1,
+        "oneAxis": true,
+        "rows": 1,
+        "time": true,
+        "values": 1
+      }
+    },
+    {
+      "best": "pivot",
+      "expected": {
+        "offers": [
+          {
+            "kind": "pivot",
+            "why": null
+          },
+          {
+            "kind": "line",
+            "why": null
+          },
+          {
+            "kind": "column",
+            "why": null
+          },
+          {
+            "kind": "bar",
+            "why": null
+          },
+          {
+            "kind": "area",
+            "why": null
+          },
+          {
+            "kind": "share",
+            "why": null
+          },
+          {
+            "kind": "scatter",
+            "why": null
+          },
+          {
+            "kind": "stat",
+            "why": "hasKeys"
+          }
+        ],
+        "reason": "table"
+      },
+      "name": "months, two values that share no axis",
+      "shape": {
+        "additive": true,
+        "columns": 0,
+        "oneAxis": false,
+        "rows": 1,
+        "time": true,
+        "values": 2
+      }
+    },
+    {
+      "best": "pivot",
+      "expected": {
+        "offers": [
+          {
+            "kind": "pivot",
+            "why": null
+          },
+          {
+            "kind": "line",
+            "why": null
+          },
+          {
+            "kind": "column",
+            "why": null
+          },
+          {
+            "kind": "bar",
+            "why": null
+          },
+          {
+            "kind": "area",
+            "why": null
+          },
+          {
+            "kind": "scatter",
+            "why": null
+          },
+          {
+            "kind": "stat",
+            "why": "hasKeys"
+          },
+          {
+            "kind": "share",
+            "why": "secondKey"
+          }
+        ],
+        "reason": "table"
+      },
+      "name": "months and regions, two values",
+      "shape": {
+        "additive": true,
+        "columns": 1,
+        "groups": 6,
+        "oneAxis": true,
+        "rows": 1,
+        "series": 4,
+        "time": true,
+        "values": 2
+      }
+    },
+    {
+      "best": "column",
+      "expected": {
+        "offers": [
+          {
+            "kind": "column",
+            "why": null
+          },
+          {
+            "kind": "line",
+            "why": null
+          },
+          {
+            "kind": "bar",
+            "why": null
+          },
+          {
+            "kind": "area",
+            "why": null
+          },
+          {
+            "kind": "share",
+            "why": null
+          },
+          {
+            "kind": "pivot",
+            "why": null
+          },
+          {
+            "kind": "stat",
+            "why": "hasKeys"
+          },
+          {
+            "kind": "scatter",
+            "why": "oneValue"
+          }
+        ],
+        "reason": "few"
+      },
+      "name": "five stages",
+      "shape": {
+        "additive": true,
+        "columns": 0,
+        "groups": 5,
+        "oneAxis": true,
+        "rows": 1,
+        "values": 1
+      }
+    },
+    {
+      "best": "bar",
+      "expected": {
+        "offers": [
+          {
+            "kind": "bar",
+            "why": null
+          },
+          {
+            "kind": "line",
+            "why": null
+          },
+          {
+            "kind": "column",
+            "why": null
+          },
+          {
+            "kind": "area",
+            "why": null
+          },
+          {
+            "kind": "share",
+            "why": null
+          },
+          {
+            "kind": "pivot",
+            "why": null
+          },
+          {
+            "kind": "stat",
+            "why": "hasKeys"
+          },
+          {
+            "kind": "scatter",
+            "why": "oneValue"
+          }
+        ],
+        "reason": "long"
+      },
+      "name": "five stages with long names",
+      "shape": {
+        "additive": true,
+        "columns": 0,
+        "groups": 5,
+        "longLabels": true,
+        "oneAxis": true,
+        "rows": 1,
+        "values": 1
+      }
+    },
+    {
+      "best": "bar",
+      "expected": {
+        "offers": [
+          {
+            "kind": "bar",
+            "why": null
+          },
+          {
+            "kind": "line",
+            "why": null
+          },
+          {
+            "kind": "column",
+            "why": null
+          },
+          {
+            "kind": "area",
+            "why": null
+          },
+          {
+            "kind": "share",
+            "why": null
+          },
+          {
+            "kind": "pivot",
+            "why": null
+          },
+          {
+            "kind": "stat",
+            "why": "hasKeys"
+          },
+          {
+            "kind": "scatter",
+            "why": "oneValue"
+          }
+        ],
+        "reason": "long"
+      },
+      "name": "ten stages",
+      "shape": {
+        "additive": true,
+        "columns": 0,
+        "groups": 10,
+        "oneAxis": true,
+        "rows": 1,
+        "values": 1
+      }
+    },
+    {
+      "best": "pivot",
+      "expected": {
+        "offers": [
+          {
+            "kind": "pivot",
+            "why": null
+          },
+          {
+            "kind": "line",
+            "why": null
+          },
+          {
+            "kind": "column",
+            "why": null
+          },
+          {
+            "kind": "bar",
+            "why": null
+          },
+          {
+            "kind": "area",
+            "why": null
+          },
+          {
+            "kind": "share",
+            "why": null
+          },
+          {
+            "kind": "stat",
+            "why": "hasKeys"
+          },
+          {
+            "kind": "scatter",
+            "why": "oneValue"
+          }
+        ],
+        "reason": "many"
+      },
+      "name": "forty customers",
+      "shape": {
+        "additive": true,
+        "columns": 0,
+        "groups": 40,
+        "oneAxis": true,
+        "rows": 1,
+        "values": 1
+      }
+    },
+    {
+      "best": "pivot",
+      "expected": {
+        "offers": [
+          {
+            "kind": "pivot",
+            "why": null
+          },
+          {
+            "kind": "line",
+            "why": null
+          },
+          {
+            "kind": "column",
+            "why": null
+          },
+          {
+            "kind": "bar",
+            "why": null
+          },
+          {
+            "kind": "area",
+            "why": null
+          },
+          {
+            "kind": "share",
+            "why": null
+          },
+          {
+            "kind": "stat",
+            "why": "hasKeys"
+          },
+          {
+            "kind": "scatter",
+            "why": "oneValue"
+          }
+        ],
+        "reason": "table"
+      },
+      "name": "stages, no counts yet",
+      "shape": {
+        "additive": true,
+        "columns": 0,
+        "oneAxis": true,
+        "rows": 1,
+        "values": 1
+      }
+    },
+    {
+      "best": "pivot",
+      "expected": {
+        "offers": [
+          {
+            "kind": "pivot",
+            "why": null
+          },
+          {
+            "kind": "line",
+            "why": null
+          },
+          {
+            "kind": "column",
+            "why": null
+          },
+          {
+            "kind": "bar",
+            "why": null
+          },
+          {
+            "kind": "area",
+            "why": null
+          },
+          {
+            "kind": "stat",
+            "why": "hasKeys"
+          },
+          {
+            "kind": "share",
+            "why": "secondKey"
+          },
+          {
+            "kind": "scatter",
+            "why": "oneValue"
+          }
+        ],
+        "reason": "table"
+      },
+      "name": "stage by region, no time",
+      "shape": {
+        "additive": true,
+        "columns": 1,
+        "groups": 5,
+        "oneAxis": true,
+        "rows": 1,
+        "series": 4,
+        "values": 1
+      }
+    },
+    {
+      "best": "pivot",
+      "expected": {
+        "offers": [
+          {
+            "kind": "pivot",
+            "why": null
+          },
+          {
+            "kind": "line",
+            "why": null
+          },
+          {
+            "kind": "column",
+            "why": null
+          },
+          {
+            "kind": "bar",
+            "why": null
+          },
+          {
+            "kind": "area",
+            "why": null
+          },
+          {
+            "kind": "stat",
+            "why": "hasKeys"
+          },
+          {
+            "kind": "share",
+            "why": "secondKey"
+          },
+          {
+            "kind": "scatter",
+            "why": "oneValue"
+          }
+        ],
+        "reason": "table"
+      },
+      "name": "two row keys",
+      "shape": {
+        "additive": true,
+        "columns": 0,
+        "groups": 9,
+        "oneAxis": true,
+        "rows": 2,
+        "values": 1
+      }
+    },
+    {
+      "best": "pivot",
+      "expected": {
+        "offers": [
+          {
+            "kind": "pivot",
+            "why": null
+          },
+          {
+            "kind": "stat",
+            "why": "hasKeys"
+          },
+          {
+            "kind": "line",
+            "why": "manyKeys"
+          },
+          {
+            "kind": "column",
+            "why": "manyKeys"
+          },
+          {
+            "kind": "bar",
+            "why": "manyKeys"
+          },
+          {
+            "kind": "area",
+            "why": "manyKeys"
+          },
+          {
+            "kind": "share",
+            "why": "manyKeys"
+          },
+          {
+            "kind": "scatter",
+            "why": "manyKeys"
+          }
+        ],
+        "reason": "table"
+      },
+      "name": "three keys",
+      "shape": {
+        "additive": true,
+        "columns": 1,
+        "oneAxis": true,
+        "rows": 2,
+        "values": 1
+      }
+    },
+    {
+      "best": "column",
+      "expected": {
+        "offers": [
+          {
+            "kind": "column",
+            "why": null
+          },
+          {
+            "kind": "line",
+            "why": null
+          },
+          {
+            "kind": "bar",
+            "why": null
+          },
+          {
+            "kind": "area",
+            "why": null
+          },
+          {
+            "kind": "pivot",
+            "why": null
+          },
+          {
+            "kind": "stat",
+            "why": "hasKeys"
+          },
+          {
+            "kind": "share",
+            "why": "notAdditive"
+          },
+          {
+            "kind": "scatter",
+            "why": "oneValue"
+          }
+        ],
+        "reason": "few"
+      },
+      "name": "an average does not add up",
+      "shape": {
+        "additive": false,
+        "columns": 0,
+        "groups": 4,
+        "oneAxis": true,
+        "rows": 1,
+        "values": 1
+      }
+    },
+    {
+      "best": "column",
+      "expected": {
+        "offers": [
+          {
+            "kind": "column",
+            "why": null
+          },
+          {
+            "kind": "line",
+            "why": null
+          },
+          {
+            "kind": "bar",
+            "why": null
+          },
+          {
+            "kind": "area",
+            "why": null
+          },
+          {
+            "kind": "pivot",
+            "why": null
+          },
+          {
+            "kind": "stat",
+            "why": "hasKeys"
+          },
+          {
+            "kind": "share",
+            "why": "negative"
+          },
+          {
+            "kind": "scatter",
+            "why": "oneValue"
+          }
+        ],
+        "reason": "few"
+      },
+      "name": "a value below zero",
+      "shape": {
+        "additive": true,
+        "columns": 0,
+        "groups": 4,
+        "negative": true,
+        "oneAxis": true,
+        "rows": 1,
+        "values": 1
+      }
+    },
+    {
+      "best": "column",
+      "expected": {
+        "offers": [
+          {
+            "kind": "column",
+            "why": null
+          },
+          {
+            "kind": "line",
+            "why": null
+          },
+          {
+            "kind": "bar",
+            "why": null
+          },
+          {
+            "kind": "area",
+            "why": null
+          },
+          {
+            "kind": "share",
+            "why": null
+          },
+          {
+            "kind": "scatter",
+            "why": null
+          },
+          {
+            "kind": "pivot",
+            "why": null
+          },
+          {
+            "kind": "stat",
+            "why": "hasKeys"
+          }
+        ],
+        "reason": "few"
+      },
+      "name": "two values over four stages",
+      "shape": {
+        "additive": true,
+        "columns": 0,
+        "groups": 4,
+        "oneAxis": true,
+        "rows": 1,
+        "values": 2
+      }
+    },
+    {
+      "best": "pivot",
+      "expected": {
+        "offers": [
+          {
+            "kind": "pivot",
+            "why": null
+          },
+          {
+            "kind": "line",
+            "why": null
+          },
+          {
+            "kind": "column",
+            "why": null
+          },
+          {
+            "kind": "bar",
+            "why": null
+          },
+          {
+            "kind": "area",
+            "why": null
+          },
+          {
+            "kind": "share",
+            "why": null
+          },
+          {
+            "kind": "stat",
+            "why": "hasKeys"
+          },
+          {
+            "kind": "scatter",
+            "why": "oneValue"
+          }
+        ],
+        "reason": "table"
+      },
+      "name": "something is withheld",
+      "shape": {
+        "additive": true,
+        "columns": 0,
+        "groups": 6,
+        "oneAxis": true,
+        "rows": 1,
+        "time": true,
+        "values": 1,
+        "withheld": true
+      }
+    }
+  ],
+  "description": "Which chart fits a data set (kn-dev spec p11/04 R23): `shape` as the builder hands it to `chartSuggest`, `best` the kind offered first, `expected` the whole answer. The automatic layout asks with no counts. `expected` is written with KN_WRITE_CORE_FIXTURES=1."
+}

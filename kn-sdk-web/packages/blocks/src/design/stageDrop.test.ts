@@ -1,8 +1,8 @@
 // Spec p2/35 R31: where a drag over the stage lands, from the nodes' boxes alone.
 import type { ViewDefinition } from '@kn/sdk';
 import { describe, expect, it } from 'vitest';
-import type { ComponentNode } from './model.ts';
 import { dropTarget, type StageBox } from './stageDrop.ts';
+import type { ComponentNode } from './tree.ts';
 
 const node = (id: string, children: readonly ComponentNode[] = []): ComponentNode => ({
   kind: 'component',

@@ -3,9 +3,11 @@ export { Checkbox, type CheckboxProps, Switch, type SwitchProps } from './Checkb
 export { Combobox, type ComboboxOption, type ComboboxProps } from './Combobox.tsx';
 export {
   CHART_MIN_CONTRAST,
+  CHART_PATTERNS,
   CHART_SLOTS,
   CHART_VARIABLES,
   type ChartPalette,
+  type ChartPattern,
   chartVar,
   chartVariables,
   DEFAULT_CHART,

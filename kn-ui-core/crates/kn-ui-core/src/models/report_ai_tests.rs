@@ -6,7 +6,8 @@ use super::tests::{attributes, choose, record, runs};
 use super::{KEY, report_ask};
 use crate::models::entry_harness::{Page, Server, http};
 use crate::models::report_harness::{
-    ALL, dataset, fire, layout, open, open_as, parameters, ran, resource, result, server,
+    ALL, dataset, fire, layout, open, open_as, open_building, parameters, ran, resource, result,
+    server,
 };
 
 fn options(ask: bool, summaries: bool) -> (u16, Value) {
@@ -277,9 +278,13 @@ fn a_report_whose_definition_is_not_served_takes_no_question() {
 }
 
 fn library(answer: (u16, Value)) -> Page {
+    library_in(answer, open_as)
+}
+
+fn library_in(answer: (u16, Value), open: fn(Server, Value) -> Page) -> Page {
     let mut server = Server::new();
     server.insert("GET /api/report-options".to_owned(), answer);
-    open_as(
+    open(
         server,
         json!({"kind": "open", "sizeClass": "regular", "target": {"definition": {
             "schemaVersion": 1, "state": {"hint": {"schema": {"type": "string", "maxLength": 500}, "default": ""}}, "sources": {},
@@ -319,7 +324,7 @@ fn the_library_asks_says_what_to_set_or_draws_nothing() {
     let plain = library(options(false, false));
     assert_eq!(
         plain.model(report_ask::KEY),
-        json!({"ask": null, "setup": null})
+        json!({"ask": null, "setup": null, "create": null})
     );
     assert_eq!(plain.node("kn.page-header")["props"]["title"], "Elsewhere.");
 
@@ -330,6 +335,14 @@ fn the_library_asks_says_what_to_set_or_draws_nothing() {
     assert_eq!(admin["ask"], Value::Null);
     let setup = admin["setup"].as_str().expect("one line");
     assert!(setup.contains("reports.ai.model"), "{setup}");
+
+    // **New report** does not need Ask (kn-dev spec p11/04 R1).
+    let builds = library_in(options(false, false), open_building);
+    assert_eq!(
+        builds.model(report_ask::KEY),
+        json!({"ask": null, "setup": null, "create": {"label": "New report",
+            "link": {"route": "core.app.report-new", "params": {}}}})
+    );
 }
 
 // ---- a draft's page (R41) ----
@@ -379,6 +392,68 @@ fn keys(page: &Page) -> Vec<String> {
         .flatten()
         .filter_map(|action| action["key"].as_str().map(str::to_owned))
         .collect()
+}
+
+/// The ways into the report builder (kn-dev spec p11/04 R1, R5, R34).
+#[test]
+fn the_builder_opens_only_where_it_can_run() {
+    let edit = |page: &Page| {
+        page.model(KEY)["actions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|action| action["key"] == "edit")
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    let saved = |size: &str| {
+        json!({"kind": "open", "sizeClass": size,
+            "target": {"reportPage": {"id": "rpt1"}, "query": {}}})
+    };
+    assert_eq!(edit(&page()), Value::Null, "a host with no builder");
+    assert_eq!(
+        edit(&open_building(server(ALL), saved("regular"))),
+        json!({"key": "edit", "label": "Edit", "place": "bar",
+            "link": {"route": "core.app.report-edit", "params": {"id": "rpt1"}}})
+    );
+    assert_eq!(
+        edit(&open_building(server(ALL), saved("compact"))),
+        Value::Null,
+        "a phone"
+    );
+    assert_eq!(
+        edit(&open_building(server(&["copy"]), saved("regular"))),
+        Value::Null,
+        "a reader"
+    );
+    let mut hidden = server(&[]);
+    let mut withheld = resource(&[]);
+    withheld["data"]["attributes"]["page"]["editWithheld"] = json!(true);
+    hidden.insert("GET /api/reports/rpt1".to_owned(), (200, withheld));
+    let off = edit(&open_building(hidden, saved("regular")));
+    assert_eq!(
+        off["disabled"]["reason"],
+        "This report uses fields you can't see, so you can't edit it"
+    );
+    assert_eq!(off["link"], Value::Null);
+
+    let drafted = json!({"kind": "open", "sizeClass": "regular",
+        "target": {"reportPage": {"draft": "d1"}}});
+    let mut answer = draft("d1", completed());
+    let of_draft = edit(&open_building(drafts(answer.clone()), drafted.clone()));
+    assert_eq!(of_draft["label"], "Edit in builder");
+    assert_eq!(
+        of_draft["link"],
+        json!({"route": "core.app.report-new", "params": {}, "query": {"draft": "d1"}})
+    );
+    answer["data"]["relationships"]["report"] = json!({"data": {"type": "reports", "id": "rpt1"}});
+    let mut changing = drafts(answer);
+    changing.insert("GET /api/reports/rpt1".to_owned(), (200, resource(ALL)));
+    assert_eq!(
+        edit(&open_building(changing, drafted))["link"],
+        json!({"route": "core.app.report-edit", "params": {"id": "rpt1"},
+            "query": {"draft": "d1"}})
+    );
 }
 
 #[test]
@@ -641,6 +716,76 @@ fn a_given_page_reads_nothing_but_its_run() {
     assert!(attributes(&run[0]).get("summary").is_none());
     let effects = saved.event("kn.pivot", "drill", json!({"row": "r0", "column": 0}));
     assert!(http(&effects, "POST").is_empty(), "no drill here");
+}
+
+/// The page and the definition of a builder's preview.
+fn building() -> (Value, Value) {
+    let mut page = draft_page();
+    page["actions"] = json!([]);
+    let definition = json!({"schemaVersion": 1, "datasets": [{"key": "sales"}],
+        "layout": {"nodes": []}});
+    (page, definition)
+}
+
+fn changed(page: &mut Page, shown: &Value, definition: &Value) -> Vec<Value> {
+    page.send(
+        json!({"kind": "reportDefinition", "session": "s1", "page": shown,
+        "definition": definition}),
+    )
+}
+
+/// Kn-dev spec p11/04 R20: a moved block runs nothing and keeps the figures.
+#[test]
+fn no_run_for_a_move() {
+    let (mut shown, mut definition) = building();
+    let mut page = given(
+        drafts(Value::Null),
+        &json!({"page": shown, "definition": definition}),
+        false,
+    );
+    assert_eq!(sent(&page.effects, "/api/report-previews").len(), 1);
+    let pivot = page.model("kn.pivot")["rows"].clone();
+    let nodes = shown["layout"]["nodes"].as_array_mut().expect("nodes");
+    nodes.reverse();
+    nodes.pop();
+    definition["layout"] = json!({"nodes": ["moved"]});
+    let effects = changed(&mut page, &shown, &definition);
+    assert!(http(&effects, "POST").is_empty(), "{effects:?}");
+    assert_eq!(page.model("kn.pivot")["rows"], pivot);
+    assert_eq!(page.model("kn.pivot")["data"], "ready");
+
+    definition["datasets"] = json!([{"key": "sales", "title": "Other"}]);
+    let effects = changed(&mut page, &shown, &definition);
+    let run = sent(&effects, "/api/report-previews");
+    assert_eq!(run.len(), 1, "the data part changed");
+    assert_eq!(attributes(run[0])["definition"], definition);
+}
+
+/// Kn-dev spec p11/04 R20: the choices and the blocks' own state stay with a changed definition.
+#[test]
+fn definition_input_keeps_the_session() {
+    let (shown, mut definition) = building();
+    let mut page = given(
+        drafts(Value::Null),
+        &json!({"page": shown, "definition": definition, "parameters": {"stage": "won"}}),
+        false,
+    );
+    page.event("kn.pivot", "toggle", json!({"row": "r2"}));
+    let folded = page.model("kn.pivot")["rows"].clone();
+    definition["datasets"][0]["title"] = json!("Other");
+    let effects = changed(&mut page, &shown, &definition);
+    let run = sent(&effects, "/api/report-previews");
+    assert_eq!(attributes(run[0])["parameters"], json!({"stage": "won"}));
+    assert_eq!(page.model("kn.pivot")["rows"], folded);
+
+    // A page that cannot be drawn, and a session of another kind, change nothing.
+    let before = page.model(KEY);
+    let mut broken = shown.clone();
+    broken["layout"]["nodes"][0]["type"] = json!("kn.nothing");
+    assert!(http(&changed(&mut page, &broken, &definition), "POST").is_empty());
+    assert_eq!(page.model(KEY), before);
+    let mut saved = open(server(ALL), Value::Null, "regular");
+    assert!(http(&changed(&mut saved, &shown, &definition), "POST").is_empty());
 }
 
 #[test]

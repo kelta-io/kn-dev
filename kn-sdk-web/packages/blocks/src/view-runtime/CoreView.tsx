@@ -426,8 +426,11 @@ export interface CoreViewProps {
    * core did not cause is sent to the session (R3).
    */
   readonly onQuery?: ((query: Readonly<Record<string, string>>, history?: RouteHistory) => void) | undefined;
-  /** The open session's store, for a host that reads across nodes (`null` once it closes). */
-  readonly onStore?: ((store: TreeStore | null) => void) | undefined;
+  /**
+   * The open session's store, for a host that reads across nodes (`null` once it closes), and its id,
+   * for one that sends the session inputs of its own (`reportDefinition`, kn-dev spec p11/04 R20).
+   */
+  readonly onStore?: ((store: TreeStore | null, session: string | null) => void) | undefined;
   /** Drawn in place of every root failure (the setup chrome's fallback frame); `notFound` and `refused` then go unused. */
   readonly failed?: ((failure: RootFailure) => ReactNode) | undefined;
 }
@@ -477,9 +480,9 @@ export function CoreView({
     );
     const stop = runtime.onInert(next.session, (action) => inert.current?.(action));
     setOpened(next);
-    storeListener.current?.(next.store);
+    storeListener.current?.(next.store, next.session);
     return () => {
-      storeListener.current?.(null);
+      storeListener.current?.(null, null);
       stop();
       stopQuery();
       runtime.close(next.session);

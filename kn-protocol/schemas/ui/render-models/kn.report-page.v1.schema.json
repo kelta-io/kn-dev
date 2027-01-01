@@ -75,7 +75,8 @@
               "move",
               "publish",
               "takeBack",
-              "delete"
+              "delete",
+              "edit"
             ]
           },
           "label": {
@@ -86,6 +87,23 @@
               "bar",
               "menu"
             ]
+          },
+          "link": {
+            "$ref": "kn.record-list.v1.schema.json#/$defs/link",
+            "description": "Where the action goes (kn-dev spec p11/04 R1, R5: `edit` opens the report builder): the renderer follows it, and sends nothing."
+          },
+          "disabled": {
+            "type": "object",
+            "required": [
+              "reason"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "type": "string"
+              }
+            },
+            "description": "The action is drawn off, with why."
           }
         }
       },

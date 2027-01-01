@@ -673,6 +673,7 @@ async fn kept(state: &Records, ctx: &Context, head: &RequestHead, id: &str) -> R
 pub(crate) async fn forget_results(tx: &mut TenantTx<'_>) -> Result<(), sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
     ai::forget(tx).await?;
+    super::versions::forget(tx).await?;
     sqlx::query("DELETE FROM report_run_result WHERE tenant_id = $1")
         .bind(tenant)
         .execute(tx.conn())

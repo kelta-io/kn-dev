@@ -23,7 +23,14 @@ import { useRenderers } from '../hooks.ts';
 import { isCheck } from './check-response.ts';
 import { type ExpressionHandle, ExpressionInput } from './ExpressionInput.tsx';
 import { type FormulaFunction, functionsFor, signatureOf } from './functions.ts';
-import { type FormulaUsedBy, keepsValue, RELATED_DEPTH_SETTING, relatedHops, relatedPaths } from './surfaces.ts';
+import {
+  type FormulaSurface,
+  type FormulaUsedBy,
+  keepsValue,
+  RELATED_DEPTH_SETTING,
+  relatedHops,
+  relatedPaths,
+} from './surfaces.ts';
 
 export type FormulaCheck = FormulaCheckRequestResponse['data']['attributes'];
 type Preview = NonNullable<FormulaCheck['preview']>;
@@ -53,7 +60,11 @@ export interface FormulaEditorProps {
   /** The return type is the caller's: the select shows it and cannot change it. */
   readonly returnTypeFixed?: boolean;
   /** The surface the formula is for (kn-dev spec p8/40 R53): what the check answers as. */
-  readonly usedBy?: FormulaUsedBy | undefined;
+  readonly usedBy?: FormulaSurface | undefined;
+  /** The words of `fieldSchema`'s names, where they differ from the names. */
+  readonly fieldLabels?: Readonly<Record<string, string>> | undefined;
+  /** `report-value` only: what its own check says of the formula, in the caller's language. */
+  readonly problems?: readonly string[] | undefined;
   /** The surface stores no return type: the check's own is taken, and there is no select. */
   readonly returnTypeInferred?: boolean | undefined;
   /** A record the surface already holds: the check's sample values and the tree's. */
@@ -66,10 +77,163 @@ export interface FormulaEditorProps {
   readonly testId?: string;
 }
 
-/** Without `CUSTOMIZE_APPLICATION` there is no formula entry at all (R19): the check would refuse. */
-export function FormulaEditor(props: FormulaEditorProps): ReactNode {
+/**
+ * Without `CUSTOMIZE_APPLICATION` there is no formula entry at all (R19): the check would refuse. A
+ * report's calculated value is judged by `report-checks`, which asks for no such permission (kn-dev
+ * spec p11/04 R15).
+ */
+export function FormulaEditor({ usedBy, ...props }: FormulaEditorProps): ReactNode {
   const { permissions } = useBlocks();
-  return permissions.systemPermissions.CUSTOMIZE_APPLICATION === true ? <Editor {...props} /> : null;
+  if (usedBy === 'report-value') return <ValueEditor {...props} />;
+  return permissions.systemPermissions.CUSTOMIZE_APPLICATION === true ? <Editor {...props} usedBy={usedBy} /> : null;
+}
+
+/** A schema's names as the fields of a collection that has no name yet. */
+function draftFields(
+  schema: FormulaEnvironmentFieldSchema | undefined,
+  labels: Readonly<Record<string, string>> = {},
+): FieldSet {
+  return {
+    collection: DRAFT,
+    fields: Object.entries(schema ?? {}).map(
+      ([name, { type }]): CollectionSchemaField => ({
+        name,
+        displayName: labels[name] ?? null,
+        type,
+        required: false,
+        unique: false,
+        immutable: false,
+        isRelationship: false,
+        description: null,
+        systemMaintained: false,
+      }),
+    ),
+  };
+}
+
+const NO_PATHS: Accept = { hops: 0, linkPaths: false };
+
+/** A formula over the values a report already has: its names are theirs, and its check is the caller's. */
+function ValueEditor({
+  value,
+  onChange,
+  fieldSchema,
+  fieldLabels,
+  problems = [],
+  disabled = false,
+  testId = 'formula-editor',
+}: Omit<FormulaEditorProps, 'usedBy'>): ReactNode {
+  const t = useT();
+  const id = useId();
+  const expression = useRef<ExpressionHandle>(null);
+  const [picking, setPicking] = useState<'fields' | 'functions' | null>(null);
+  const draft = useMemo(() => draftFields(fieldSchema, fieldLabels), [fieldSchema, fieldLabels]);
+  const definitions = useMemo(() => new Map([[DRAFT, draft]]), [draft]);
+  const functions = useMemo(() => functionsFor('report-value'), []);
+  return (
+    <section data-testid={testId} className="flex min-w-0 flex-col gap-3">
+      <Field id={`${id}-expression`} label={t('blocks.formula.expression')} error={problems.join(' ')} required>
+        {(aria) => (
+          <ExpressionInput
+            id={id}
+            aria={aria}
+            handle={expression}
+            value={value.expression}
+            onChange={(text) => onChange({ ...value, expression: text })}
+            problems={[]}
+            functions={functions}
+            root={DRAFT}
+            definitions={definitions}
+            accept={NO_PATHS}
+            onUse={() => undefined}
+            onNeeds={() => undefined}
+            disabled={disabled}
+            invalid={problems.length > 0}
+            describedBy={aria['aria-describedby']}
+          />
+        )}
+      </Field>
+      <div className="flex flex-wrap items-center gap-2">
+        <BinderPopover
+          label={t('blocks.fieldBinder.insertField')}
+          open={picking === 'fields'}
+          onOpenChange={(next) => setPicking(next ? 'fields' : null)}
+          trigger={(toggle) => (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={disabled}
+              testId="formula-insert-field"
+              onClick={toggle}
+            >
+              <Icon name="plus" />
+              {t('blocks.fieldBinder.insertField')}
+            </Button>
+          )}
+        >
+          <FieldPicker
+            collection={DRAFT}
+            fields={draft.fields}
+            accept={NO_PATHS}
+            autoFocus
+            onPick={(name) => {
+              setPicking(null);
+              requestAnimationFrame(() => expression.current?.insert(name));
+            }}
+          />
+        </BinderPopover>
+        <FunctionPicker
+          functions={functions}
+          open={picking === 'functions'}
+          onOpenChange={(next) => setPicking(next ? 'functions' : null)}
+          onPick={(entry) => {
+            setPicking(null);
+            requestAnimationFrame(() => expression.current?.insertFunction(entry));
+          }}
+          disabled={disabled}
+        />
+      </div>
+    </section>
+  );
+}
+
+function FunctionPicker({
+  functions,
+  open,
+  onOpenChange,
+  onPick,
+  disabled,
+}: {
+  readonly functions: readonly FormulaFunction[];
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onPick: (entry: FormulaFunction) => void;
+  readonly disabled: boolean;
+}): ReactNode {
+  const t = useT();
+  return (
+    <BinderPopover
+      label={t('blocks.fieldBinder.functionsTitle')}
+      open={open}
+      onOpenChange={onOpenChange}
+      trigger={(toggle) => (
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={disabled}
+          testId="formula-insert-function"
+          onClick={toggle}
+        >
+          <Icon name="square-function" />
+          {t('blocks.fieldBinder.functionsTitle')}
+        </Button>
+      )}
+    >
+      <FunctionList functions={functions} onPick={onPick} />
+    </BinderPopover>
+  );
 }
 
 /** Only a mismatch with a return type the surface does not store. */
@@ -94,7 +258,7 @@ function Editor({
   onCheck,
   disabled = false,
   testId = 'formula-editor',
-}: FormulaEditorProps): ReactNode {
+}: Omit<FormulaEditorProps, 'usedBy'> & { readonly usedBy?: FormulaUsedBy | undefined }): ReactNode {
   const api = useApi();
   const t = useT();
   const id = useId();
@@ -122,25 +286,7 @@ function Editor({
   const collectionId = givenId ?? byName.data?.data?.[0]?.id;
   const readName: unknown = byId.data?.record?.attributes?.name;
   const root = givenName ?? (typeof readName === 'string' ? readName : DRAFT);
-  const draft = useMemo<FieldSet>(
-    () => ({
-      collection: DRAFT,
-      fields: Object.entries(givenSchema ?? {}).map(
-        ([name, { type }]): CollectionSchemaField => ({
-          name,
-          displayName: null,
-          type,
-          required: false,
-          unique: false,
-          immutable: false,
-          isRelationship: false,
-          description: null,
-          systemMaintained: false,
-        }),
-      ),
-    }),
-    [givenSchema],
-  );
+  const draft = useMemo<FieldSet>(() => draftFields(givenSchema), [givenSchema]);
   const definitions = useDefinitions(used || givenSchema === undefined ? [root, ...entered] : [], draft);
   const served = definitions.get(root)?.fields;
   const fieldSchema = useMemo<FormulaEnvironmentFieldSchema>(
@@ -428,32 +574,16 @@ function Editor({
             {picker(true)}
           </BinderPopover>
         )}
-        <BinderPopover
-          label={t('blocks.fieldBinder.functionsTitle')}
+        <FunctionPicker
+          functions={functions}
           open={picking === 'functions'}
           onOpenChange={(next) => setPicking(next ? 'functions' : null)}
-          trigger={(toggle) => (
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              disabled={disabled}
-              testId="formula-insert-function"
-              onClick={toggle}
-            >
-              <Icon name="square-function" />
-              {t('blocks.fieldBinder.functionsTitle')}
-            </Button>
-          )}
-        >
-          <FunctionList
-            functions={functions}
-            onPick={(entry) => {
-              setPicking(null);
-              requestAnimationFrame(() => expression.current?.insertFunction(entry));
-            }}
-          />
-        </BinderPopover>
+          onPick={(entry) => {
+            setPicking(null);
+            requestAnimationFrame(() => expression.current?.insertFunction(entry));
+          }}
+          disabled={disabled}
+        />
       </div>
       {returnTypeInferred ? null : (
         <Field id={`${id}-return`} label={t('blocks.formula.returnType')} required>

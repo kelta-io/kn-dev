@@ -10,12 +10,12 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-438 operations, 126 system collections.
+441 operations, 126 system collections.
 
 | Agent path | Operations |
 |---|---|
 | tool read | 112 |
-| never (refused) | 97 |
+| never (refused) | 100 |
 | never (platform) | 60 |
 | tool plan | 37 |
 | never (caller-credential) | 32 |
@@ -541,9 +541,12 @@ tool serves it.
 | GET | `/api/report-runs/{id}/result` | getReportRunResult | never (platform) |  | Kn-dev spec p11/02 R44: an agent runs reports live, and a live run answers its result. |
 | GET | `/api/report-shares` | listReportShares | never (platform) |  | The generic list of report-shares: list_records reads it. |
 | POST | `/api/report-shares` | shareReport | tool plan | reports | Drafts sharing one of your reports; you approve it in Kelta. |
+| GET | `/api/report-sources` | listReportSources | never (refused) |  | Kn-dev spec p11/04 R2: what a person picks a new report's subject from; an assistant has list_collections and list_metric_definitions. |
 | GET | `/api/report-sources/{collection}` | getReportSource | tool read |  | One collection as a report may use it: fields, choices, metrics. No tool of its own: describe_report_format answers it. |
 | GET | `/api/report-summaries/{id}` | getReportSummary | never (refused) |  | Kn-dev spec p11/03 R30: a summary is for the page; an assistant has the figures. |
 | POST | `/api/report-transfers` | transferReport | tool plan |  | Kn-dev spec p11/02 R44: no toolset, so no tool: a report is given away in Kelta. |
+| GET | `/api/report-versions` | listReportVersions | never (refused) |  | Kn-dev spec p11/04 R7: an earlier version may name what its owner took out, so only the owner themself reads one. |
+| GET | `/api/report-versions/{id}` | getReportVersion | never (refused) |  | Kn-dev spec p11/04 R7: an earlier version may name what its owner took out, so only the owner themself reads one. |
 
 ### core/sandboxes
 

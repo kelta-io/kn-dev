@@ -66,13 +66,23 @@ describe('the question', () => {
   });
 
   it('is one line where it is not set up, and nothing for anyone else', () => {
-    open({ ask: null, setup: 'Set reports.ai.model.' });
+    open({ ask: null, setup: 'Set reports.ai.model.', create: null });
     expect(screen.getByTestId('kn-report-ask-setup').textContent).toBe('Set reports.ai.model.');
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
+  it('has the way to the builder beside it, also where nobody may ask (kn-dev spec p11/04 R1)', () => {
+    open({
+      ask: null,
+      setup: null,
+      create: { label: 'New report', link: { route: 'core.app.report-new', params: {} } },
+    } as never);
+    expect(screen.getByTestId('kn-report-create')).toHaveAccessibleName('New report');
+    expect(screen.getByTestId('kn-report-create')).toHaveAttribute('href');
+  });
+
   it('draws nothing when it is off', () => {
-    open({ ask: null, setup: null });
+    open({ ask: null, setup: null, create: null });
     expect(screen.queryByTestId('kn-report-ask-block')).toBeNull();
   });
 });

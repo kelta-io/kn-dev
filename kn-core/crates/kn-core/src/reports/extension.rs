@@ -276,7 +276,7 @@ impl RecordExtension for Reports {
             let mut memo = Memo::default();
             let mut asks = asks(&self.engine, tx, reader, user, &mut memo);
             let zone = own_zone(&mut asks).await?;
-            let (paged, checked) = facts::page(&mut asks, &view, &report.definition, zone).await?;
+            let (paged, checked, _) = facts::page(&mut asks, &view, &report.definition, zone).await?;
             let served = keeps || !hides(&checked);
             let owner = report.owner == Some(user);
             let publishes = at_root && reader.holds(PUBLISH_REPORTS);
@@ -293,7 +293,11 @@ impl RecordExtension for Reports {
             .into_iter()
             .filter_map(|(action, may)| may.then_some(action))
             .collect();
-            let page = paged.json(&report.title, report.description.as_deref(), &actions);
+            let mut page = paged.json(&report.title, report.description.as_deref(), &actions);
+            if writes.edit && !served {
+                // Told apart from one who may only open it (kn-dev spec p11/04 R1).
+                page["editWithheld"] = json!(true);
+            }
             let mut detail = Detail::default();
             detail.attributes.insert("page".into(), page);
             let definition = if served { report.definition } else { Value::Null };

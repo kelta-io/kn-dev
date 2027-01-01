@@ -149,7 +149,7 @@ export const AskSetup: Story = () => (
   <FakeBlocks server={sampleServer()}>
     <ReportAskNode
       {...node('ask')}
-      model={{ ask: null, setup: 'Asking for a report is off: no model is chosen (reports.ai.model).' }}
+      model={{ ask: null, setup: 'Asking for a report is off: no model is chosen (reports.ai.model).', create: null }}
       slots={{}}
     />
   </FakeBlocks>

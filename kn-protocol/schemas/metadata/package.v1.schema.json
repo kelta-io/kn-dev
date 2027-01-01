@@ -4941,7 +4941,7 @@
                 "keys": "Home, End"
               },
               {
-                "action": "Chooses the cursor's x value.",
+                "action": "Chooses the cursor's x value, or opens its records.",
                 "keys": "Enter"
               }
             ],
@@ -4953,7 +4953,7 @@
             "module": "@kn/blocks",
             "name": "Chart"
           },
-          "description": "A bar, line or area chart of one view source's result, by paths: the rows, each row's x value and up to eight measures, or one series per key. It always has a data table, and a chosen bar or point can narrow another block through view state.",
+          "description": "A bar, line, area, share or scatter chart of one view source's result, by paths: the rows, each row's x value and up to eight measures, or one series per key. It always has a data table, and a chosen bar or point can narrow another block through view state.",
           "displayName": "Chart",
           "events": [
             {
@@ -4970,6 +4970,13 @@
           "propsSchema": {
             "additionalProperties": false,
             "properties": {
+              "drill": {
+                "default": false,
+                "description": "In a report: choosing a point opens the records behind it.",
+                "title": "Open records",
+                "type": "boolean",
+                "x-kn-order": 21
+              },
               "height": {
                 "default": "md",
                 "enum": [
@@ -4983,10 +4990,13 @@
               },
               "kind": {
                 "default": "bar",
+                "description": "share: one measure that adds up, as the parts of a ring; drawn as bars when it cannot be one. scatter: one point per row, the first measure across and the second up.",
                 "enum": [
                   "bar",
                   "line",
-                  "area"
+                  "area",
+                  "share",
+                  "scatter"
                 ],
                 "title": "Kind",
                 "type": "string",
@@ -5203,6 +5213,29 @@
                 "type": "array",
                 "x-kn-order": 10
               },
+              "reference": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "enum": [
+                      "average"
+                    ]
+                  }
+                ],
+                "description": "A line at a number, or at the average of the values drawn.",
+                "title": "Reference line",
+                "x-kn-order": 19
+              },
+              "referenceLabel": {
+                "description": "What the reference line is, such as a goal. Default: the average, or the number.",
+                "maxLength": 200,
+                "title": "Reference label",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 20
+              },
               "rows": {
                 "description": "The path, from the source's result, to the array of rows.",
                 "items": {
@@ -5265,9 +5298,13 @@
               },
               "stacked": {
                 "default": false,
-                "description": "Bar and area only.",
+                "description": "Bar and area only. percent: each value as its part of the whole.",
+                "enum": [
+                  false,
+                  true,
+                  "percent"
+                ],
                 "title": "Stacked",
-                "type": "boolean",
                 "x-kn-order": 11
               },
               "title": {
@@ -5346,6 +5383,10 @@
           "testIds": {
             "parts": [
               {
+                "description": "A scatter's two values, by name.",
+                "id": "kn-chart-axes"
+              },
+              {
                 "description": "The keyboard cursor's line.",
                 "id": "kn-chart-cursor"
               },
@@ -5356,6 +5397,10 @@
               {
                 "description": "The source failed, with Retry.",
                 "id": "kn-chart-error"
+              },
+              {
+                "description": "Why bars are drawn and not the kind asked for.",
+                "id": "kn-chart-instead"
               },
               {
                 "description": "The legend, with two or more series.",
@@ -5374,11 +5419,19 @@
                 "id": "kn-chart-mark"
               },
               {
+                "description": "A share's part: its name, percent and value.",
+                "id": "kn-chart-part"
+              },
+              {
                 "description": "The polite live region: the cursor's x value and series values.",
                 "id": "kn-chart-readout"
               },
               {
-                "description": "One series: a path, or the group of its bars.",
+                "description": "The reference line.",
+                "id": "kn-chart-reference"
+              },
+              {
+                "description": "One series: a path, or the group of its bars or points.",
                 "id": "kn-chart-series"
               },
               {
@@ -5390,13 +5443,17 @@
                 "id": "kn-chart-table-toggle"
               },
               {
+                "description": "A share's total.",
+                "id": "kn-chart-total"
+              },
+              {
                 "description": "The caption when more series or x values exist than are drawn.",
                 "id": "kn-chart-truncated"
               }
             ],
             "root": "kn-chart"
           },
-          "version": "1.3.0"
+          "version": "1.4.0"
         },
         {
           "a11y": {
@@ -19809,9 +19866,178 @@
               {
                 "description": "Sends the question.",
                 "id": "kn-report-ask-submit"
+              },
+              {
+                "description": "Starts a report in the builder.",
+                "id": "kn-report-create"
               }
             ],
             "root": "kn-report-ask-block"
+          },
+          "version": "1.1.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the fields, the shelves, the settings and the page.",
+                "keys": "Tab"
+              },
+              {
+                "action": "On a field: adds it where it usually goes. On a chip or block: selects it.",
+                "keys": "Enter"
+              },
+              {
+                "action": "Move a chip along or between shelves, or a block up, down, in and out.",
+                "keys": "Alt+Arrow keys"
+              },
+              {
+                "action": "Removes the chip or block.",
+                "keys": "Delete"
+              },
+              {
+                "action": "Saves the report.",
+                "keys": "Ctrl+S or Cmd+S"
+              },
+              {
+                "action": "Undoes; with Shift, does it again.",
+                "keys": "Ctrl+Z or Cmd+Z"
+              }
+            ],
+            "notes": "Everything a drag does, a menu does too. Each change is said aloud, and a refusal says why in the same words.",
+            "pattern": "region"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "ReportBuilder"
+          },
+          "description": "Makes a report or changes one: its data, by dragging fields or from menus, and its page, edited in place. Every change is checked and shown with the figures its author may see. Needs a window of 1024 pixels or more.",
+          "displayName": "Report builder",
+          "events": [],
+          "icon": "chart-column",
+          "key": "kn.report-builder",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "report": {
+                "description": "The id of the report to change. Without one, it starts a new report.",
+                "title": "Report",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              }
+            },
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "What lies over the page: the selected block, its drag and its places.",
+                "id": "builder-{part}"
+              },
+              {
+                "description": "Opens the questions that change the report.",
+                "id": "kn-report-builder-ask"
+              },
+              {
+                "description": "A block to add to the page.",
+                "id": "kn-report-builder-block"
+              },
+              {
+                "description": "The settings of the selected block.",
+                "id": "kn-report-builder-block-settings"
+              },
+              {
+                "description": "A value, row, column or field the report uses.",
+                "id": "kn-report-builder-chip"
+              },
+              {
+                "description": "The actions of a chip.",
+                "id": "kn-report-builder-chip-menu"
+              },
+              {
+                "description": "The data set that is open, and the others.",
+                "id": "kn-report-builder-dataset"
+              },
+              {
+                "description": "The filters, and what opens them.",
+                "id": "kn-report-builder-edit-filters"
+              },
+              {
+                "description": "A field or metric that can be added.",
+                "id": "kn-report-builder-field"
+              },
+              {
+                "description": "Where a field can be added.",
+                "id": "kn-report-builder-field-menu"
+              },
+              {
+                "description": "The settings of what is selected.",
+                "id": "kn-report-builder-inspector"
+              },
+              {
+                "description": "The page's blocks as a list.",
+                "id": "kn-report-builder-outline"
+              },
+              {
+                "description": "One block in the outline.",
+                "id": "kn-report-builder-outline-item"
+              },
+              {
+                "description": "The page, live.",
+                "id": "kn-report-builder-page"
+              },
+              {
+                "description": "What is wrong, with the changes that fix it.",
+                "id": "kn-report-builder-problems"
+              },
+              {
+                "description": "Does the last undone step again.",
+                "id": "kn-report-builder-redo"
+              },
+              {
+                "description": "The figures of the open data set.",
+                "id": "kn-report-builder-result"
+              },
+              {
+                "description": "Saves the report.",
+                "id": "kn-report-builder-save"
+              },
+              {
+                "description": "What a new report is about.",
+                "id": "kn-report-builder-start"
+              },
+              {
+                "description": "Whether the report is saved.",
+                "id": "kn-report-builder-status"
+              },
+              {
+                "description": "The report's title.",
+                "id": "kn-report-builder-title"
+              },
+              {
+                "description": "Undoes the last step.",
+                "id": "kn-report-builder-undo"
+              },
+              {
+                "description": "Opens the earlier versions.",
+                "id": "kn-report-builder-versions"
+              },
+              {
+                "description": "A smaller part: a control of a setting, a dialog or a panel.",
+                "id": "kn-report-builder-{part}"
+              }
+            ],
+            "root": "kn-report-builder"
           },
           "version": "1.0.0"
         },
@@ -23720,6 +23946,52 @@
           "testIds": {
             "parts": [],
             "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [],
+            "notes": "Native headings, paragraphs, lists and links. Its headings start at level 3, below the page's and a section's.",
+            "pattern": "none"
+          },
+          "category": "display",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "Text"
+          },
+          "description": "The author's own words, with no data in them: headings, paragraphs, lists, bold, italic and links. A page's or a report's explanation. Everyone who can open the page reads it.",
+          "displayName": "Text",
+          "events": [],
+          "icon": "text",
+          "key": "kn.text",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "content": {
+                "description": "A `rich-text.v1` document, as the rich text editor writes it: `{\"type\": \"doc\", \"version\": 1, \"children\": [...]}`.",
+                "title": "Text",
+                "type": "object",
+                "x-kn-order": 0
+              }
+            },
+            "required": [
+              "content"
+            ],
+            "type": "object"
+          },
+          "renderers": [
+            "web",
+            "apple"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [],
+            "root": "kn-text"
           },
           "version": "1.0.0"
         },
@@ -49479,6 +49751,40 @@
           "chrome": "app",
           "enabled": true,
           "icon": "chart-column",
+          "name": "core.app.report-new",
+          "path": "/app/reports/new",
+          "permissions": [
+            "CREATE_REPORTS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.reports.new"
+          },
+          "title": "New report"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "icon": "chart-column",
+          "name": "core.app.report-edit",
+          "path": "/app/reports/:id/edit",
+          "permissions": [
+            "CREATE_REPORTS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.reports.edit"
+          },
+          "title": "Edit report"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "icon": "chart-column",
           "name": "core.app.report-draft",
           "path": "/app/report-drafts/:id",
           "sortOrder": 0,
@@ -73648,6 +73954,86 @@
                     {
                       "componentVersion": "1.0.0",
                       "events": {},
+                      "id": "builder",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {},
+                      "type": "kn.report-builder"
+                    }
+                  ]
+                },
+                "type": "kn.page"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The report builder, from a collection, a metric or a draft (kn-dev spec p11/04 R1, R2).",
+          "displayName": "New report",
+          "name": "core.reports.new",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "app",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.1.0",
+                "events": {},
+                "id": "page",
+                "kind": "component",
+                "props": {},
+                "slots": {
+                  "children": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "builder",
+                      "kind": "component",
+                      "props": {
+                        "report": {
+                          "$route": "id"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.report-builder"
+                    }
+                  ]
+                },
+                "type": "kn.page"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The report builder over a saved report (kn-dev spec p11/04 R1).",
+          "displayName": "Edit report",
+          "name": "core.reports.edit",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "app",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.1.0",
+                "events": {},
+                "id": "page",
+                "kind": "component",
+                "props": {},
+                "slots": {
+                  "children": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
                       "id": "header",
                       "kind": "component",
                       "props": {
@@ -97585,6 +97971,25 @@
           "label": "Reports one person owns",
           "schema": {
             "maximum": 5000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reports",
+          "default": 50,
+          "description": "How many versions of a saved report are kept, the present one included (kn-dev spec p11/04 R6). The oldest go first, at the report's next save. A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.versions.max-per-report",
+          "label": "Versions kept of one report",
+          "schema": {
+            "maximum": 500,
             "minimum": 1,
             "type": "integer",
             "x-kn-check": "at-most-inherited"

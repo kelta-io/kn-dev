@@ -14,6 +14,7 @@ pub mod drivers;
 pub mod explain;
 pub mod facts;
 mod filter;
+pub mod fixes;
 mod format;
 mod layout;
 pub mod model;
@@ -26,6 +27,7 @@ pub mod run;
 mod shape;
 mod sound;
 pub mod sources;
+pub mod start;
 pub mod summary;
 mod words;
 

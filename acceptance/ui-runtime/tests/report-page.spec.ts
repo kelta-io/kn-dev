@@ -3,12 +3,11 @@
  * for the stops of R36 that no small fixture reaches (`every message`), which are answers of the
  * same contract given in the run's place.
  */
-import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { forSlice } from '../support/slices';
 import { expect, object, signIn, test, type Json } from '../support/runtime';
 import { unique, type OwnedCollection } from '../support/config';
-import { byRegion, dropDeals, dropReports, makeDeals, reportPath, runsOf, saveReport, shareWithMember } from '../support/reports';
+import { axeFindings, byRegion, dropDeals, dropReports, makeDeals, reportPath, runsOf, saveReport, shareWithMember } from '../support/reports';
 
 const RUNS = '**/api/report-runs';
 
@@ -196,8 +195,7 @@ test.describe('P11.02 a report page', forSlice('p11/02'), () => {
       await page.goto(reportPath(report));
       await expect(page.getByTestId('kn-pivot')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-      const axe = await new AxeBuilder({ page }).analyze();
-      expect(axe.violations.filter((each) => each.impact === 'serious' || each.impact === 'critical')).toEqual([]);
+      expect(await axeFindings(page)).toEqual([]);
     }
   });
 });

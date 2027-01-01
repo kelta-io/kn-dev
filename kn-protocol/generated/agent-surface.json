@@ -3060,6 +3060,16 @@
       "area": "core/reports",
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/report-sources",
+      "operationId": "listReportSources",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/04 R2: what a person picks a new report's subject from; an assistant has list_collections and list_metric_definitions."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/report-sources/{collection}",
       "operationId": "getReportSource",
       "expose": "tool",
@@ -3089,6 +3099,26 @@
       "tier": "plan",
       "detail": "Kn-dev spec p11/02 R44: no toolset, so no tool: a report is given away in Kelta.",
       "gate": "none"
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-versions",
+      "operationId": "listReportVersions",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/04 R7: an earlier version may name what its owner took out, so only the owner themself reads one."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-versions/{id}",
+      "operationId": "getReportVersion",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/04 R7: an earlier version may name what its owner took out, so only the owner themself reads one."
     },
     {
       "area": "core/sandboxes",

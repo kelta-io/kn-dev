@@ -229,6 +229,21 @@ fn made(asking: &Asking<'_>, root: &Scoped, wanted: Wanted<'_>) -> Card {
     card
 }
 
+/// The date a period of `root` is put on when nothing else says: its own first one, else when a
+/// record was made (kn-dev spec p11/04 R19).
+pub(crate) fn default_date(asking: &Asking<'_>, root: &Scoped) -> Option<String> {
+    let fields = root.collection.fields.iter();
+    let mut dates: Vec<(bool, String)> = fields
+        .filter(|field| field.companion_of.is_none() && field.name() != core_model::tree::ERASED_AT_FIELD)
+        .filter_map(|field| {
+            let found = access::resolve(asking, root, field.name()).ok()?;
+            filter::admits(&found, "within").then(|| (field.audit, field.name().to_owned()))
+        })
+        .collect();
+    dates.sort_by_key(|(audit, _)| *audit);
+    dates.into_iter().next().map(|(_, path)| path)
+}
+
 /// The paths a period may be on, the default one first: the date most metrics of the collection
 /// are measured over, then its own dates in their order, then when a record was made or changed.
 fn ordered(dates: Vec<(bool, String)>, metrics: &[&Metric]) -> Vec<String> {

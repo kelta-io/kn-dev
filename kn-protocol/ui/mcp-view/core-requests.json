@@ -3028,6 +3028,39 @@
       ]
     ]
   ],
+  "keys/kn.text.json": [
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
+    [],
+    [
+      [
+        "/api/gates",
+        [
+          [
+            "filter[name][eq]",
+            "x"
+          ],
+          [
+            "page[number]",
+            "1"
+          ],
+          [
+            "page[size]",
+            "20"
+          ],
+          [
+            "fields[gates]",
+            "name"
+          ]
+        ]
+      ]
+    ]
+  ],
   "keys/kn.timeline.json": [
     [],
     [
@@ -3406,6 +3439,50 @@
         ]
       ]
     ]
+  ],
+  "models/kn.chart.kinds.json": [
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
+    [
+      [
+        "/api/tickets/_aggregate",
+        [
+          [
+            "groupBy",
+            "status"
+          ],
+          [
+            "sumOf",
+            "amount"
+          ]
+        ]
+      ],
+      [
+        "/api/collection-definitions/tickets",
+        []
+      ],
+      [
+        "/api/tickets/_aggregate",
+        [
+          [
+            "groupBy",
+            "status,team"
+          ],
+          [
+            "sumOf",
+            "amount"
+          ]
+        ]
+      ]
+    ],
+    [],
+    [],
+    []
   ],
   "models/kn.chart.select.json": [
     [],
@@ -10548,6 +10625,16 @@
     [],
     [],
     [],
+    []
+  ],
+  "models/kn.text.json": [
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
     []
   ],
   "models/kn.timeline.activity.json": [

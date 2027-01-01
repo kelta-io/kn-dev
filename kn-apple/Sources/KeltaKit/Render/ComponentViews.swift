@@ -105,6 +105,11 @@ enum ComponentViews {
         "kn.menu-tree": entry { node, session in MenuTreeNode(node: node, session: session) },
         "kn.interval-tree": entry { node, session in IntervalTreeNode(node: node, session: session) },
         "kn.chart": entry { node, session in ChartNode(node: node, session: session) },
+        // Kn-dev spec p11/04 R33: the author's own words, as rich text is drawn elsewhere. A document
+        // the core refused is not in the model, and nothing is drawn.
+        "kn.text": entry { node, _ in
+            if let document = node.model?["document"], document.object != nil { RichTextView(document: document) }
+        },
         "kn.date-range-input": entry { node, session in DateRangeNode(node: node, session: session) },
         "kn.html-document": entry { node, session in HtmlDocumentNode(node: node, session: session) },
         "kn.action-button": entry { node, session in ActionButtonNode(node: node, session: session) },

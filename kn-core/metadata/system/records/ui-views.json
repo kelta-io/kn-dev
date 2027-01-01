@@ -5294,6 +5294,86 @@
       "systemView": true
     },
     {
+      "name": "core.reports.new",
+      "displayName": "New report",
+      "description": "The report builder, from a collection, a metric or a draft (kn-dev spec p11/04 R1, R2).",
+      "active": true,
+      "published": true,
+      "area": "app",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.page",
+            "componentVersion": "1.1.0",
+            "props": {},
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "builder",
+                  "type": "kn.report-builder",
+                  "componentVersion": "1.0.0",
+                  "props": {},
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.reports.edit",
+      "displayName": "Edit report",
+      "description": "The report builder over a saved report (kn-dev spec p11/04 R1).",
+      "active": true,
+      "published": true,
+      "area": "app",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.page",
+            "componentVersion": "1.1.0",
+            "props": {},
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "builder",
+                  "type": "kn.report-builder",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "report": {
+                      "$route": "id"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
       "name": "core.approvals.inbox",
       "displayName": "Approvals",
       "description": "What waits on the caller's decision and what they submitted (kn-dev spec p3/12 C12).",

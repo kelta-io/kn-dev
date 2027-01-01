@@ -120,6 +120,8 @@ const TYPES = [
   ['ReportResult', 'schemas/reporting/report-result.v1.schema.json', ''],
   ['ReportOptions', 'schemas/reporting/report-options.v1.schema.json', ''],
   ['ReportSource', 'schemas/reporting/report-source.v1.schema.json', ''],
+  ['ReportSourceList', 'schemas/reporting/report-source-list.v1.schema.json', ''],
+  ['ReportVersion', 'schemas/reporting/report-version.v1.schema.json', ''],
   ['ReportDraftRequest', 'schemas/reporting/report-draft.v1.schema.json', ''],
   ['ReportDraftResponse', 'schemas/reporting/report-draft.v1.schema.json', '/$defs/response'],
   ['ReportSummary', 'schemas/reporting/report-summary.v1.schema.json', ''],

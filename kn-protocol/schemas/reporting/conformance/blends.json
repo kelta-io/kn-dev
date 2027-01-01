@@ -183,6 +183,7 @@
             "status": "ok",
             "values": [
               {
+                "additive": true,
                 "key": "planned",
                 "label": "planned",
                 "type": "money"
@@ -309,6 +310,7 @@
             "status": "ok",
             "values": [
               {
+                "additive": true,
                 "key": "booked",
                 "label": "amount",
                 "type": "money"
@@ -475,11 +477,13 @@
             "status": "ok",
             "values": [
               {
+                "additive": true,
                 "key": "planned",
                 "label": "planned",
                 "type": "money"
               },
               {
+                "additive": true,
                 "key": "booked",
                 "label": "amount",
                 "type": "money"

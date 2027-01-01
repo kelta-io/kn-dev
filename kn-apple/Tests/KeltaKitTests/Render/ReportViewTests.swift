@@ -427,5 +427,17 @@ final class Sent {
         #expect(AccessibilitySnapshot.of(EmptyHint(model: ["emptyHint": "Ask an assistant for one."])).find("list-empty-hint")?.label == "Ask an assistant for one.")
         #expect(AccessibilitySnapshot.of(EmptyHint(model: [:])).find("list-empty-hint") == nil)
     }
+
+    /// A chart's point can stand for a whole row (kn-dev spec p11/04 R22): records and no one figure.
+    @Test func aWholeRowsRecordsHaveNoFigure() {
+        let drill: JSONValue = [
+            "title": "North", "status": "ready", "error": nil, "figure": nil, "moved": nil, "previous": nil, "change": nil, "more": nil, "list": nil,
+            "records": ["columns": [["label": "Name", "numeric": false]], "rows": [["key": "1", "cells": ["Acme"], "link": nil]], "empty": nil],
+            "closeLabel": "Close", "changed": nil,
+        ]
+        let snapshot = AccessibilitySnapshot.of(ReportDrill(drill: drill, copy: RendererCopy()) { _ in }, size: CGSize(width: 600, height: 400))
+        #expect(snapshot.find("kn-report-drill-figure") == nil, "\(snapshot)")
+        #expect(snapshot.flattened.contains { $0.label == "Acme" }, "\(snapshot)")
+    }
 }
 #endif

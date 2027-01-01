@@ -120,7 +120,22 @@ export interface BlocksDensity {
   readonly choose: (density: Density) => void;
 }
 
+/** The tab's own storage for work not saved yet, per workspace; the host clears it at sign-out. */
+export type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+/** What a block that edits a whole page needs of its host (kn-dev spec p11/04 R4). */
+export interface BlocksEditing {
+  /** `null` where the host keeps nothing. */
+  readonly drafts: DraftStorage | null;
+  /** The zone the person's dates are read in; the server's own rule when absent. */
+  readonly timeZone?: string | undefined;
+  /** Asks before the page is left, reloaded or closed while `when` answers yes. Draws only the question. */
+  readonly Leaving: ComponentType<{ readonly when: () => boolean }>;
+}
+
 export interface BlocksContextValue {
+  /** Kept drafts and the question before leaving them, when the host offers them. */
+  readonly editing?: BlocksEditing | undefined;
   /** The host's density, when it offers one (ui-ledger R25). */
   readonly density?: BlocksDensity | undefined;
   readonly navigation: BlocksNavigation;
@@ -180,6 +195,8 @@ export interface BlocksProviderProps {
   readonly files: Files;
   /** The host's density (kn-dev spec ops/ui-ledger R25); without it no list offers one. */
   readonly density?: BlocksDensity | undefined;
+  /** Kept drafts and the question before leaving them (kn-dev spec p11/04 R4). */
+  readonly editing?: BlocksEditing | undefined;
   readonly children: ReactNode;
 }
 
@@ -200,6 +217,7 @@ export function BlocksProvider({
   moduleRoutes = NO_MODULE_ROUTES,
   files,
   density,
+  editing,
   children,
 }: BlocksProviderProps): ReactNode {
   const value = useMemo(
@@ -215,6 +233,7 @@ export function BlocksProvider({
       moduleRoutes,
       files,
       density,
+      editing,
     }),
     [
       navigation,
@@ -228,6 +247,7 @@ export function BlocksProvider({
       moduleRoutes,
       files,
       density,
+      editing,
     ],
   );
   return <BlocksContext.Provider value={value}>{children}</BlocksContext.Provider>;

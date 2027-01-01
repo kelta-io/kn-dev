@@ -855,6 +855,12 @@ editable}`. `reports` is the first. No code names `reports` to decide access.
   `meta.definitionWithheld`; `definition` is in no list, include, filter, sort, fieldset or version. A
   definition that no longer passes the check is withheld too, and a parameter that only a condition on
   a hidden field uses is on no page (`Checked::withheld`).
+- **Earlier versions are the owner's alone** (kn-dev spec p11/04 R6–R8): an old definition may name what its owner
+  took out before sharing. `GET /api/report-versions` and `…/{id}` answer the owner, and for a workspace report the
+  holders of `PUBLISH_REPORTS` at the root; anyone else, an editor and an administrator included, gets the `404` of a
+  report that is not there. Only the person themself: a connected app, an assistant or staff acting as them is `403`.
+  The rows are in no collection, so there is no list, export, search or history over them. A transfer of any kind
+  leaves the present version only, and erasure deletes them.
 - **A run in the background** has the identity of the person who asked for it, read again when it starts
   (`RecordGate::bound_run_identity`), and asks again whether they may open the report. A delegated
   caller runs live only.

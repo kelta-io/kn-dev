@@ -14,7 +14,8 @@ import { BarePage, NewVersion, NotFound } from '../pages/status.tsx';
 import { useRealtimeRegistry } from '../realtime/provider.tsx';
 import { useShell } from '../shell/context.tsx';
 import { useTheme } from '../theme/provider.tsx';
-import { CoreRuntimeProvider } from '../views/CoreRuntimeProvider.tsx';
+import { CoreRuntimeProvider, deviceZone } from '../views/CoreRuntimeProvider.tsx';
+import { shellEditing } from './editing.tsx';
 import { useRouteEffects } from './effects.ts';
 import { useManifestWatcher } from './manifest.ts';
 import { useCurrentRow, useShellNavigation } from './navigation.ts';
@@ -28,7 +29,7 @@ export function ShellRoot({
 }: {
   readonly recordActions?: Readonly<Record<string, RecordAction>>;
 }): ReactNode {
-  const { permissions, settings, principal, moduleRoutes } = useShell();
+  const { permissions, settings, principal, moduleRoutes, workspace } = useShell();
   // "Work here" reads the caller's assignments to decide where it shows (kn-dev spec p9/13 R19).
   const actions = useWorkHere(recordActions);
   const realtime = useRealtimeRegistry();
@@ -47,6 +48,8 @@ export function ShellRoot({
     () => ({ value: densityValue, choose: chooseDensity }),
     [densityValue, chooseDensity],
   );
+  const zone = principal.timeZone ?? deviceZone();
+  const editing = useMemo(() => shellEditing(workspace.slug, window.sessionStorage, zone), [workspace.slug, zone]);
   useEffect(() => watcher?.setupHost(setupHost), [watcher, setupHost]);
   return (
     <BlocksProvider
@@ -61,6 +64,7 @@ export function ShellRoot({
       moduleRoutes={moduleRoutes}
       files={webFiles}
       density={density}
+      editing={editing}
     >
       <CoreRuntimeProvider>
         <MenuCountContext.Provider value={countSlots}>

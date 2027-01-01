@@ -1,18 +1,36 @@
 /**
- * `kn.chart`, the web renderer (kn-dev spec p2/43 R13–R22, p2/46 R25): the core's model (the
- * series, the x values with their texts, the summary, the tick choices, the hidden series) drawn
- * as inline SVG with no chart library (C8) through the pure geometry of `layout.ts`, or as
- * horizontal bars (`HorizontalBars.tsx`). Every text is
- * a text node of a formatted value (R21); no data reaches an attribute that loads a URL. The
- * legend sends `toggleSeries {id}`, a chosen bar or point `select {key}`.
+ * `kn.chart`, the web renderer (kn-dev spec p2/43 R13–R22, p2/46 R25, p11/04 R26–R31): the core's
+ * model (what is drawn and how it is stacked, the series, the x values with their texts, the
+ * summary, the tick choices, the hidden series) drawn as inline SVG with no chart library (C8) at
+ * the pixels the core's `chartGeometry` gives, as horizontal bars (`HorizontalBars.tsx`) or as a
+ * ring (`Share.tsx`). Every text is a text node of a formatted value (R21); no data reaches an
+ * attribute that loads a URL. The legend sends `toggleSeries {id}`; a chosen bar or point sends
+ * `select {key}`, or `drill {x, series}` where it opens records.
  */
 
 import type { RenderModelChart } from '@kn/protocol';
-import { Button, ErrorMessage, Skeleton, useT } from '@kn/ui';
-import { type KeyboardEvent, type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Button, cn, ErrorMessage, Skeleton, useT } from '@kn/ui';
+import {
+  Fragment,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
+import { CoreRuntimeContext } from '../view-runtime/runtime.ts';
 import { HorizontalBars } from './HorizontalBars.tsx';
-import { type ChartKind, chartGeometry, type ReadyChart } from './layout.ts';
+import type { ReadyChart } from './model.ts';
+import { PATTERNED, PatternTiles, patternsOf } from './Patterns.tsx';
+import { ShareRing } from './Share.tsx';
+
+/** The points of a line between two gaps, each a stroke of no length: a dot, once its ends are round. */
+const alone = (path: string): string => path.match(/M[^MLh]+h0/g)?.join('') ?? '';
 
 export type ChartHeight = 'sm' | 'md' | 'lg';
 
@@ -58,6 +76,21 @@ const DASHES = [undefined, '6 3', '2 3', '8 3 2 3', '1 2', '10 4', '4 4', '6 2 2
 
 const slot = (index: number) => index % STROKE.length;
 
+/** A scatter's dot, by series: circle, square, diamond, triangle. */
+function dot(index: number, x: number, y: number): string {
+  const at = (dx: number, dy: number) => `${x + dx},${y + dy}`;
+  switch (index % 4) {
+    case 1:
+      return `M${at(-3.5, -3.5)}h7v7h-7Z`;
+    case 2:
+      return `M${at(0, -5)}L${at(5, 0)}L${at(0, 5)}L${at(-5, 0)}Z`;
+    case 3:
+      return `M${at(0, -4.5)}L${at(4.5, 3.5)}L${at(-4.5, 3.5)}Z`;
+    default:
+      return `M${at(-4, 0)}a4,4 0 1 0 8,0a4,4 0 1 0 -8,0Z`;
+  }
+}
+
 /** The container's width, through the web host's `ResizeObserver` (R22). */
 function useWidth(): [RefObject<HTMLDivElement | null>, number] {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -82,9 +115,8 @@ function useWidth(): [RefObject<HTMLDivElement | null>, number] {
 type XValue = ReadyChart['xValues'][number];
 
 const HEIGHTS: readonly string[] = ['sm', 'md', 'lg'];
-const KINDS: readonly string[] = ['bar', 'line', 'area'];
 
-/** `kn.chart` in a view: a bar, line or area chart of a view source (kn-dev spec p2/43). */
+/** `kn.chart` in a view: a chart of a view source (kn-dev spec p2/43). */
 export function ChartNode({ props, model, dispatch }: ViewComponentProps<RenderModelChart>): ReactNode {
   const t = useT();
   const testId = 'kn-chart';
@@ -113,8 +145,7 @@ export function ChartNode({ props, model, dispatch }: ViewComponentProps<RenderM
       model={model as ReadyChart}
       title={title}
       height={height}
-      kind={(KINDS.includes(props.kind as string) ? props.kind : 'bar') as ChartKind}
-      stacked={props.stacked === true}
+      up={(props.measures as readonly { readonly label?: unknown }[] | undefined)?.[1]?.label}
       dispatch={dispatch}
       testId={testId}
     />
@@ -125,28 +156,37 @@ interface FigureProps {
   readonly model: ReadyChart;
   readonly title: string;
   readonly height: ChartHeight;
-  readonly kind: ChartKind;
-  readonly stacked: boolean;
+  /** A scatter's second measure, by its label. */
+  readonly up: unknown;
   readonly dispatch: (name: string, payload?: unknown) => void;
   readonly testId: string;
 }
 
-function ChartFigure({ model, title, height, kind, stacked, dispatch, testId }: FigureProps): ReactNode {
+function ChartFigure({ model, title, height, up, dispatch, testId }: FigureProps): ReactNode {
   const t = useT();
   const [ref, width] = useWidth();
   const [cursor, setCursor] = useState<number | null>(null);
   const [tableShown, setTableShown] = useState(false);
   const pixels = CHART_HEIGHTS[height];
-  const layout = useMemo(
-    () => chartGeometry(model, { width, height: pixels }, { kind, stacked }),
-    [model, width, pixels, kind, stacked],
-  );
+  const core = useContext(CoreRuntimeContext);
+  const layout = useMemo(() => core?.chartGeometry(model, { width, height: pixels }), [core, model, width, pixels]);
+  const tiles = useId();
+  const { kind, share, across, reference } = model;
   const hidden = new Set(model.hidden);
   const empty = t('blocks.chart.emptyKey');
   const seriesName = (index: number) => model.series[index]?.label ?? empty;
   const xText = (value: XValue | undefined): string => (value === undefined ? '' : (value.text ?? empty));
-  const valueText = (seriesIndex: number, xIndex: number): string => model.series[seriesIndex]?.texts[xIndex] ?? '';
-  const summaryX = (value: unknown): string => xText(value === null ? undefined : (value as XValue | undefined));
+  const valueText = (seriesIndex: number, xIndex: number): string => {
+    const series = model.series[seriesIndex];
+    const text = series?.texts[xIndex] ?? '';
+    // A percent stack and a ring say each value's part beside it.
+    const part = series?.shares?.[xIndex] ?? share?.parts.find((one) => one.xIndex === xIndex)?.percent;
+    return part === undefined || part === null ? text : `${text} (${part})`;
+  };
+  const referenceText =
+    reference === undefined
+      ? ''
+      : `${reference.label ?? t(`blocks.chart.reference.${reference.kind}`)}: ${reference.text}`;
 
   if (model.empty) {
     return (
@@ -162,30 +202,32 @@ function ChartFigure({ model, title, height, kind, stacked, dispatch, testId }: 
     );
   }
 
-  const name = t('blocks.chart.summary', {
+  const summary = t('blocks.chart.summary', {
     title,
     kind: t(`blocks.chart.kind.${model.summary.kind}`),
     series: model.summary.series.map((label) => (typeof label === 'string' ? label : empty)).join(', '),
     count: model.summary.pointCount,
-    first: summaryX(model.summary.first),
-    last: summaryX(model.summary.last),
+    first: xText(model.xValues[0]),
+    last: xText(model.xValues.at(-1)),
   });
+  const name = reference === undefined ? summary : `${summary}. ${referenceText}`;
 
-  function choose(xIndex: number): void {
+  function choose(xIndex: number, series?: string): void {
     const value = model.xValues[xIndex];
     if (value === undefined) return;
-    dispatch('select', { key: value.key ?? null });
+    if (model.drill === true) dispatch('drill', { x: xIndex, ...(series === undefined ? {} : { series }) });
+    else dispatch('select', { key: value.key ?? null });
   }
 
-  const horizontal = model.orientation === 'horizontal';
-
   function onKeyDown(event: KeyboardEvent<Element>): void {
-    const last = model.xValues.length - 1;
+    const last = (across?.values ?? model.xValues).length - 1;
     const at = cursor ?? -1;
     const moves: Readonly<Record<string, number>> = {
       ArrowRight: Math.min(last, at + 1),
       ArrowLeft: Math.max(0, at <= 0 ? 0 : at - 1),
-      ...(horizontal ? { ArrowDown: Math.min(last, at + 1), ArrowUp: Math.max(0, at - 1) } : {}),
+      ...(model.orientation === 'horizontal' || share !== undefined
+        ? { ArrowDown: Math.min(last, at + 1), ArrowUp: Math.max(0, at - 1) }
+        : {}),
       Home: 0,
       End: last,
     };
@@ -200,12 +242,29 @@ function ChartFigure({ model, title, height, kind, stacked, dispatch, testId }: 
   }
 
   const shown = model.series.map((series, index) => ({ series, index })).filter(({ series }) => !hidden.has(series.id));
-  const cursorText =
-    cursor === null
-      ? ''
-      : `${xText(model.xValues[cursor])}: ${shown.map(({ index }) => `${seriesName(index)} ${valueText(index, cursor)}`).join(', ')}`;
-  const target = cursor === null ? undefined : layout.targets[cursor];
-  const step = layout.targets.length > 1 ? layout.plot.width / layout.targets.length : layout.plot.width;
+  const acrossName = across?.label ?? t('blocks.chart.x');
+  const upName = typeof up === 'string' ? up : seriesName(0);
+  const valuesAt = (xIndex: number): string => {
+    if (across === undefined) {
+      return shown.map(({ index }) => `${seriesName(index)} ${valueText(index, xIndex)}`).join(', ');
+    }
+    const one = shown.find(({ series }) => series.values[xIndex] != null);
+    return [`${acrossName} ${across.texts[xIndex] ?? ''}`]
+      .concat(one === undefined ? [] : `${upName} ${valueText(one.index, xIndex)}`)
+      .concat(one === undefined || model.series.length < 2 ? [] : seriesName(one.index))
+      .join(', ');
+  };
+  const cursorText = cursor === null ? '' : `${xText(model.xValues[cursor])}: ${valuesAt(cursor)}`;
+  const patterns = patternsOf(tiles, share?.parts.length ?? model.series.length);
+  const fill = (index: number) => cn(FILL[slot(index)], patterns.has(index) && PATTERNED);
+  /** The chart is one tab stop with a keyboard cursor (R18), whatever draws it. */
+  const stop = {
+    role: 'img',
+    'aria-label': name,
+    tabIndex: 0,
+    onKeyDown,
+    onBlur: () => setCursor(null),
+  } as const;
 
   return (
     <figure data-testid={testId} className="flex flex-col gap-2">
@@ -222,6 +281,21 @@ function ChartFigure({ model, title, height, kind, stacked, dispatch, testId }: 
                 className="flex items-center gap-1 aria-[pressed=false]:opacity-50"
               >
                 <svg width="16" height="8" aria-hidden="true" className="shrink-0">
+                  {kind === 'scatter' ? (
+                    <path
+                      d={dot(index, 8, 4)}
+                      className={FILL[slot(index)]}
+                      transform="translate(2.4 1.2) scale(0.7)"
+                    />
+                  ) : null}
+                  {patterns.has(index) && (kind === 'bar' || kind === 'area') ? (
+                    <rect
+                      width="16"
+                      height="8"
+                      style={patterns.style(index)}
+                      className={cn('hidden print:inline forced-colors:inline', fill(index))}
+                    />
+                  ) : null}
                   <line
                     x1="0"
                     y1="4"
@@ -229,7 +303,11 @@ function ChartFigure({ model, title, height, kind, stacked, dispatch, testId }: 
                     y2="4"
                     strokeWidth="2"
                     strokeDasharray={kind === 'line' ? DASHES[slot(index)] : undefined}
-                    className={STROKE[slot(index)]}
+                    className={cn(
+                      STROKE[slot(index)],
+                      kind === 'scatter' && 'hidden',
+                      (kind === 'bar' || kind === 'area') && patterns.has(index) && 'print:hidden forced-colors:hidden',
+                    )}
                   />
                 </svg>
                 <span className={`sr-only ${SWATCH[slot(index)]}`} />
@@ -239,19 +317,16 @@ function ChartFigure({ model, title, height, kind, stacked, dispatch, testId }: 
           ))}
         </ul>
       ) : null}
-      {horizontal ? (
-        <div
-          role="img"
-          aria-label={name}
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: the chart is one tab stop with a keyboard cursor (R18)
-          tabIndex={0}
-          onKeyDown={onKeyDown}
-          onBlur={() => setCursor(null)}
-          className="focus-visible:outline-2 focus-visible:outline-primary"
-        >
+      <PatternTiles id={tiles} count={share?.parts.length ?? model.series.length} fills={FILL} />
+      {layout === undefined ? (
+        <Skeleton testId={`${testId}-loading`} className={`${HEIGHT_CLASS[height]} w-full`} />
+      ) : layout.rows !== undefined ? (
+        <div {...stop} className="focus-visible:outline-2 focus-visible:outline-primary">
           <HorizontalBars
             model={model}
-            stacked={stacked}
+            rows={layout.rows}
+            reference={layout.reference?.at}
+            patterns={patterns}
             testId={testId}
             fills={FILL}
             text={(xIndex) => xText(model.xValues[xIndex])}
@@ -261,17 +336,29 @@ function ChartFigure({ model, title, height, kind, stacked, dispatch, testId }: 
             onChoose={choose}
           />
         </div>
+      ) : layout.ring !== undefined && share !== undefined ? (
+        <div {...stop} ref={ref} className="focus-visible:outline-2 focus-visible:outline-primary">
+          <ShareRing
+            share={share}
+            ring={layout.ring}
+            width={width}
+            height={pixels}
+            patterns={patterns}
+            fills={FILL}
+            testId={testId}
+            cursor={cursor}
+            onCursor={setCursor}
+            onChoose={choose}
+          />
+        </div>
       ) : (
         <div ref={ref} className={`${HEIGHT_CLASS[height]} relative w-full`}>
           <svg
+            {...stop}
             role="img"
             aria-label={name}
-            // biome-ignore lint/a11y/noNoninteractiveTabindex: the chart is one tab stop with a keyboard cursor (R18)
-            tabIndex={0}
             width={width}
             height={pixels}
-            onKeyDown={onKeyDown}
-            onBlur={() => setCursor(null)}
             className="overflow-visible text-muted-fg focus-visible:outline-2 focus-visible:outline-primary"
           >
             {layout.yTicks.map((tick) => (
@@ -313,9 +400,37 @@ function ChartFigure({ model, title, height, kind, stacked, dispatch, testId }: 
               className="stroke-muted-fg"
             />
             {layout.series.map((series) =>
-              series.bars !== undefined ? (
-                <g key={series.id} data-testid={`${testId}-series`} className={FILL[slot(series.index)]}>
-                  {series.bars.map((bar) => (
+              series.path !== undefined ? (
+                <Fragment key={series.id}>
+                  <path
+                    data-testid={`${testId}-series`}
+                    d={series.path}
+                    fill={kind === 'area' ? undefined : 'none'}
+                    fillOpacity={kind === 'area' ? 0.25 : undefined}
+                    strokeWidth="2"
+                    strokeDasharray={kind === 'line' ? DASHES[slot(series.index)] : undefined}
+                    className={cn(STROKE[slot(series.index)], kind === 'area' && fill(series.index))}
+                    style={kind === 'area' ? patterns.style(series.index) : undefined}
+                  />
+                  {alone(series.path) === '' ? null : (
+                    <path
+                      data-testid={`${testId}-alone`}
+                      d={alone(series.path)}
+                      fill="none"
+                      strokeWidth="6"
+                      strokeLinecap="round"
+                      className={STROKE[slot(series.index)]}
+                    />
+                  )}
+                </Fragment>
+              ) : (
+                <g
+                  key={series.id}
+                  data-testid={`${testId}-series`}
+                  className={series.points === undefined ? fill(series.index) : FILL[slot(series.index)]}
+                  style={series.points === undefined ? patterns.style(series.index) : undefined}
+                >
+                  {series.bars?.map((bar) => (
                     // biome-ignore lint/a11y/noStaticElementInteractions: the pointer twin of the chart's keyboard cursor (R18, R20)
                     <rect
                       key={bar.xIndex}
@@ -325,60 +440,103 @@ function ChartFigure({ model, title, height, kind, stacked, dispatch, testId }: 
                       y={bar.y}
                       width={bar.width}
                       height={bar.height}
-                      onClick={() => choose(bar.xIndex)}
+                      onClick={() => choose(bar.xIndex, series.id)}
                       onPointerEnter={() => setCursor(bar.xIndex)}
                       className="cursor-pointer"
                     />
                   ))}
+                  {series.points?.map((point) => (
+                    // biome-ignore lint/a11y/noStaticElementInteractions: the pointer twin of the chart's keyboard cursor (R18, R20)
+                    <path
+                      key={point.xIndex}
+                      data-testid={`${testId}-mark`}
+                      data-x={keyText(model.xValues[point.xIndex])}
+                      d={dot(series.index, point.x, point.y)}
+                      fillOpacity={cursor === point.xIndex ? 1 : 0.7}
+                      strokeWidth={cursor === point.xIndex ? 2 : 1}
+                      onClick={() => choose(point.xIndex, series.id)}
+                      onPointerEnter={() => setCursor(point.xIndex)}
+                      className={cn('cursor-pointer', cursor === point.xIndex ? 'stroke-fg' : 'stroke-surface')}
+                    />
+                  ))}
                 </g>
-              ) : (
-                <path
-                  key={series.id}
-                  data-testid={`${testId}-series`}
-                  d={series.path ?? ''}
-                  fill={kind === 'area' ? undefined : 'none'}
-                  fillOpacity={kind === 'area' ? 0.25 : undefined}
-                  strokeWidth="2"
-                  strokeDasharray={kind === 'line' ? DASHES[slot(series.index)] : undefined}
-                  className={`${STROKE[slot(series.index)]} ${kind === 'area' ? FILL[slot(series.index)] : ''}`}
-                />
               ),
             )}
-            {kind === 'bar'
-              ? null
-              : layout.targets.map((mark) => (
+            {kind === 'line' || kind === 'area'
+              ? layout.targets.map((mark) => (
                   // biome-ignore lint/a11y/noStaticElementInteractions: the pointer twin of the chart's keyboard cursor (R18, R20)
                   <rect
                     key={mark.xIndex}
                     data-testid={`${testId}-mark`}
                     data-x={keyText(model.xValues[mark.xIndex])}
-                    x={mark.x - step / 2}
+                    x={mark.x - layout.plot.width / layout.targets.length / 2}
                     y={layout.plot.top}
-                    width={step}
+                    width={layout.plot.width / layout.targets.length}
                     height={layout.plot.height}
                     fill="transparent"
                     onClick={() => choose(mark.xIndex)}
                     onPointerEnter={() => setCursor(mark.xIndex)}
                     className="cursor-pointer"
                   />
-                ))}
-            {target === undefined ? null : (
-              <line
-                data-testid={`${testId}-cursor`}
-                x1={target.x}
-                x2={target.x}
-                y1={layout.plot.top}
-                y2={layout.plot.top + layout.plot.height}
-                className="stroke-fg"
-                strokeDasharray="2 2"
-              />
+                ))
+              : null}
+            {layout.reference === undefined ? null : (
+              <g data-testid={`${testId}-reference`} className="pointer-events-none">
+                <line
+                  x1={layout.plot.left}
+                  x2={layout.plot.left + layout.plot.width}
+                  y1={layout.reference.y}
+                  y2={layout.reference.y}
+                  strokeDasharray="6 4"
+                  className="stroke-fg"
+                />
+                <text
+                  x={layout.plot.left + layout.plot.width}
+                  y={layout.reference.y - 4}
+                  textAnchor="end"
+                  strokeWidth="3"
+                  className="fill-fg stroke-bg text-[10px] [paint-order:stroke]"
+                >
+                  {referenceText}
+                </text>
+              </g>
             )}
+            {cursor === null || kind === 'scatter'
+              ? null
+              : layout.targets
+                  .slice(cursor, cursor + 1)
+                  .map((target) => (
+                    <line
+                      key="cursor"
+                      data-testid={`${testId}-cursor`}
+                      x1={target.x}
+                      x2={target.x}
+                      y1={layout.plot.top}
+                      y2={layout.plot.top + layout.plot.height}
+                      className="stroke-fg"
+                      strokeDasharray="2 2"
+                    />
+                  ))}
           </svg>
         </div>
       )}
       <div aria-live="polite" data-testid={`${testId}-readout`} className="min-h-4 text-muted-fg text-xs">
         {cursorText}
       </div>
+      {across === undefined ? null : (
+        <p data-testid={`${testId}-axes`} className="text-muted-fg text-xs">
+          {t('blocks.chart.axes', { across: acrossName, up: upName })}
+        </p>
+      )}
+      {/* Sideways bars have no room for the line's words, so they stand under them. */}
+      {layout?.rows === undefined || reference === undefined ? null : (
+        <p className="text-muted-fg text-xs">{referenceText}</p>
+      )}
+      {model.instead === undefined ? null : (
+        <p data-testid={`${testId}-instead`} className="text-muted-fg text-xs">
+          {t(`blocks.chart.instead.${model.instead}`)}
+        </p>
+      )}
       {model.truncated === null ? null : (
         <p data-testid={`${testId}-truncated`} className="text-muted-fg text-xs">
           {t('blocks.chart.truncated', {
@@ -407,6 +565,11 @@ function ChartFigure({ model, title, height, kind, stacked, dispatch, testId }: 
             <th scope="col" className="border-border border-b px-2 py-1 text-left font-medium">
               {t('blocks.chart.x')}
             </th>
+            {across === undefined ? null : (
+              <th scope="col" className="border-border border-b px-2 py-1 text-right font-medium">
+                {acrossName}
+              </th>
+            )}
             {model.series.map((series, index) => (
               <th key={series.id} scope="col" className="border-border border-b px-2 py-1 text-right font-medium">
                 {seriesName(index)}
@@ -421,6 +584,9 @@ function ChartFigure({ model, title, height, kind, stacked, dispatch, testId }: 
               <th scope="row" className="border-border border-b px-2 py-1 text-left font-normal">
                 {xText(value)}
               </th>
+              {across === undefined ? null : (
+                <td className="border-border border-b px-2 py-1 text-right tabular-nums">{across.texts[xIndex]}</td>
+              )}
               {model.series.map((series, index) => (
                 <td key={series.id} className="border-border border-b px-2 py-1 text-right tabular-nums">
                   {valueText(index, xIndex)}
@@ -429,6 +595,21 @@ function ChartFigure({ model, title, height, kind, stacked, dispatch, testId }: 
             </tr>
           ))}
         </tbody>
+        {reference === undefined ? null : (
+          <tfoot>
+            <tr>
+              <th scope="row" className="px-2 py-1 text-left font-normal text-muted-fg">
+                {reference.label ?? t(`blocks.chart.reference.${reference.kind}`)}
+              </th>
+              <td
+                colSpan={model.series.length + (across === undefined ? 0 : 1)}
+                className="px-2 py-1 text-right text-muted-fg tabular-nums"
+              >
+                {reference.text}
+              </td>
+            </tr>
+          </tfoot>
+        )}
       </table>
     </figure>
   );
@@ -437,5 +618,3 @@ function ChartFigure({ model, title, height, kind, stacked, dispatch, testId }: 
 function keyText(value: XValue | undefined): string {
   return value === undefined || value.key === null || value.key === undefined ? '' : String(value.key);
 }
-
-export type { ChartKind };

@@ -52,13 +52,13 @@ struct WorkbenchViewsTests {
 
     /// R39: fractions of the core's exact domain; stacked bars lie end to end, negatives below zero.
     @Test func horizontalBarsFollowTheDomain() throws {
-        let model = try json(#"{"domain":{"min":-10,"max":30},"hidden":[],"series":[{"id":"a","values":[10,-10],"texts":["10","-10"]},{"id":"b","values":[20,null],"texts":["20",""]}]}"#)
-        let apart = HorizontalBars.bars(model, at: 0, stacked: false)
-        #expect(apart.map(\.start) == [0.25, 0.25])
-        #expect(apart.map(\.size) == [0.25, 0.5])
-        let stacked = HorizontalBars.bars(model, at: 0, stacked: true)
-        #expect(stacked.map(\.start) == [0.25, 0.5])
-        #expect(HorizontalBars.bars(model, at: 1, stacked: true) == [.init(series: 0, start: 0, size: 0.25, text: "-10")])
+        func bars(_ stacked: Bool, at x: Int) throws -> [[Double]] {
+            let chart = ChartModel(try json(#"{"kind":"bar","orientation":"horizontal","stacked":\#(stacked),"domain":{"min":-10,"max":30},"hidden":[],"xValues":[{"text":"One"},{"text":"Two"}],"series":[{"id":"a","values":[10,-10],"texts":["10","-10"]},{"id":"b","values":[20,null],"texts":["20",""]}]}"#), copy: RendererCopy())
+            return chart.marks.filter { $0.x == x }.map { [chart.fraction(min($0.from, $0.to)), chart.fraction(max($0.from, $0.to))] }
+        }
+        #expect(try bars(false, at: 0) == [[0.25, 0.5], [0.25, 0.75]])
+        #expect(try bars(true, at: 0) == [[0.25, 0.5], [0.5, 1]])
+        #expect(try bars(true, at: 1) == [[0, 0.25]])
         let (_, snapshot) = try drawn("kn.chart.horizontal")
         #expect(snapshot.find("kn-chart-plot") != nil, "\(snapshot)")
     }

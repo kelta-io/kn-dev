@@ -8,8 +8,10 @@ use kn_service::assertion::Binding;
 use super::node_admin::Tree;
 use super::*;
 
+mod builder;
 mod moves;
 mod runs;
+mod versions;
 
 const REPORTS: &str = "reports";
 const SHARES: &str = "report-shares";
@@ -525,6 +527,9 @@ async fn page_is_projected(pool: PgPoolOptions, connect: PgConnectOptions) {
     assert_eq!(reads["attributes"]["definition"], Value::Null, "{reads}");
     assert_eq!(reads["meta"]["definitionWithheld"], true, "{reads}");
     assert_eq!(actions(&reads), Vec::<String>::new());
+    // One who may only open it is not told they could edit it (p11/04 R1).
+    assert_eq!(reads["attributes"]["page"].get("editWithheld"), None);
+    assert_eq!(edits["attributes"]["page"].get("editWithheld"), None);
     let text = reads["attributes"]["page"].to_string();
     assert!(!text.contains("\"cost\""), "{text}");
     assert_eq!(reads["attributes"]["page"]["datasets"][0]["status"], "ok");
@@ -575,6 +580,7 @@ async fn page_is_projected(pool: PgPoolOptions, connect: PgConnectOptions) {
     );
     assert!(!body.to_string().contains("cost"), "{body}");
     assert_eq!(w.read(w.owner, &id).await["attributes"]["definition"], cost_of_jobs());
+    assert_eq!(w.read(w.reader, &id).await["attributes"]["page"]["editWithheld"], true);
     // An unsound definition is refused with its problems; one that warns is saved and says so.
     let (status, body) = w
         .call(

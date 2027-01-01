@@ -2772,6 +2772,33 @@ impl Controller {
         self.locals.get(node).and_then(|kept| kept.get(name))
     }
 
+    /// What each node keeps, with the node's type, for a changed definition of the same page.
+    pub(crate) fn take_locals(&mut self) -> BTreeMap<String, (Value, Map<String, Value>)> {
+        std::mem::take(&mut self.locals)
+            .into_iter()
+            .filter_map(|(id, kept)| {
+                let kind = self.node(&id)?.get("type")?.clone();
+                Some((id, (kind, kept)))
+            })
+            .collect()
+    }
+
+    /// Gives back what [`Self::take_locals`] took to each node that is still of its type; what this
+    /// controller already keeps wins.
+    pub(crate) fn give_locals(&mut self, kept: BTreeMap<String, (Value, Map<String, Value>)>) {
+        let page = self.report.as_ref().map(|report| report.node.clone());
+        for (id, (kind, kept)) in kept {
+            let same = self.node(&id).and_then(|node| node.get("type")) == Some(&kind);
+            if !same || page.as_ref() == Some(&id) {
+                continue;
+            }
+            let now = self.locals.entry(id).or_default();
+            for (name, value) in kept {
+                now.entry(name).or_insert(value);
+            }
+        }
+    }
+
     /// Keeps a node's value; the tree projects it again.
     pub(crate) fn set_local(&mut self, io: &mut Io, node: &str, name: &str, value: Value) {
         let kept = self.locals.entry(node.to_owned()).or_default();

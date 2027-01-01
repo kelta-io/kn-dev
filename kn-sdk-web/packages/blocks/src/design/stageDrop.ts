@@ -2,8 +2,7 @@
 // measured from the page, relative to the stage, and `slots` says which slots a node's component
 // has, so nothing here reads the DOM or the catalog.
 
-import type { ViewDefinition } from '@kn/sdk';
-import { type BuilderNode, type Place, walk } from './model.ts';
+import { type BuilderNode, type Place, type StageTree, walk } from './tree.ts';
 
 export interface Box {
   readonly left: number;
@@ -49,7 +48,7 @@ const lineAt = (across: Box, y: number): Box => ({ left: across.left, right: acr
 export function dropTarget(
   point: Point,
   boxes: readonly StageBox[],
-  definition: ViewDefinition,
+  definition: StageTree,
   slotsOf: (node: BuilderNode) => readonly string[],
   stage: Box,
 ): DropTarget {

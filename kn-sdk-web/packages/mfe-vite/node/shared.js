@@ -2,7 +2,7 @@
 // The shell's shared list (spec p2/09a → Shared singletons and the import map): the specifiers a
 // bundle takes from the shell, never bundling its own copy. kn-shell's build reads it from here
 // (spec p4/08 C19: it moved with `@kn/mfe-vite`); `@kn/blocks/view-runtime` is the view runtime
-// (slice 29), and `@kn/shell-api/setup` the first-party members of the shell API (spec p4/08 C20).
+// (slice 29), `@kn/blocks/design` the builders' stage (kn-dev spec p11/04 R24), and `@kn/shell-api/setup` the first-party members of the shell API (spec p4/08 C20).
 // Formula transport stays lazy.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -18,6 +18,7 @@ export const SHARED_SPECIFIERS = [
     'zod',
     '@kn/ui',
     '@kn/blocks',
+    '@kn/blocks/design',
     '@kn/blocks/view-runtime',
     '@kn/formula',
     '@kn/sdk',

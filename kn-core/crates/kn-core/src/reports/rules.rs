@@ -23,6 +23,8 @@ use kn_settings::{Settings, View};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
+use super::versions::{Versions, keep_last};
+
 /// The saved reports.
 pub(crate) const REPORTS: &str = "reports";
 /// Their folders.
@@ -62,6 +64,7 @@ impl Rules {
         builder
             .defaults(REPORTS, NAME, rules.clone())
             .validator(REPORTS, NAME, rules)
+            .effect(REPORTS, NAME, Arc::new(Versions(settings.clone())))
             .delete_guard(REPORTS, NAME, Arc::new(Deleted))
             .validator(FOLDERS, NAME, folders)
             .defaults(SHARES, NAME, shares.clone())
@@ -72,7 +75,7 @@ impl Rules {
     }
 }
 
-async fn view(settings: &Settings, tx: &Tx<'_, '_>) -> Result<View, WriteError> {
+pub(super) async fn view(settings: &Settings, tx: &Tx<'_, '_>) -> Result<View, WriteError> {
     let tenant = tx.tenant().ok_or_else(no_tenant)?;
     settings
         .tenant(tenant)
@@ -80,11 +83,11 @@ async fn view(settings: &Settings, tx: &Tx<'_, '_>) -> Result<View, WriteError> 
         .map_err(|error| WriteError::Internal(error.to_string()))
 }
 
-fn limit(view: &View, key: &str, default: u64) -> i64 {
+pub(super) fn limit(view: &View, key: &str, default: u64) -> i64 {
     i64::try_from(view.u64_or(key, default)).unwrap_or(i64::MAX)
 }
 
-fn no_tenant() -> WriteError {
+pub(super) fn no_tenant() -> WriteError {
     WriteError::Internal("a report is written in a tenant transaction".into())
 }
 
@@ -112,8 +115,9 @@ macro_rules! on_conn {
         .map_err(WriteError::Database)
     };
 }
+pub(super) use on_conn;
 
-fn text<'r>(record: &'r Record, field: &str) -> Option<&'r str> {
+pub(super) fn text<'r>(record: &'r Record, field: &str) -> Option<&'r str> {
     record.get(field).and_then(Value::as_str)
 }
 
@@ -647,6 +651,8 @@ impl EffectHook for Leaver {
             .bind(tenant_id)
             .bind(user);
             let gone: Vec<Uuid> = on_conn!(tx, |conn| reports.fetch_all(conn))?;
+            // One that stays with its shares keeps what it says now (kn-dev spec p11/04 R8).
+            keep_last(tx, user).await?;
             let mut receipts = Vec::with_capacity(gone.len());
             for report in gone {
                 receipts.push(audit(&context, tx, "report.deleted", report, &ReportDeleted { owned: true }).await?);

@@ -3,7 +3,14 @@
 // slot view of the workspace opens its session here. The host is the shell's: the workspace's
 // client for `http`, the router for `navigate`, the toaster, one confirm dialog at a time, and the
 // tab's realtime socket through `realtime/coreBridge.ts`.
-import { clientHttp, focusNode, UploadPickContext, useBlocks } from '@kn/blocks';
+import {
+  clientHttp,
+  focusNode,
+  REPORT_BUILDER_WIDTH,
+  UploadPickContext,
+  useBlocks,
+  useViewportAtLeast,
+} from '@kn/blocks';
 import { CoreRuntimeContext } from '@kn/blocks/view-runtime';
 import blocksCompiled from '@kn/blocks/view-runtime/compiled.json' with { type: 'json' };
 import { type ApiClient, ApiError, type ApiPath } from '@kn/sdk';
@@ -47,7 +54,7 @@ function randomSeed(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-function deviceZone(): string {
+export function deviceZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
@@ -248,8 +255,10 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
   const offer = useCallback((files: readonly File[]) => {
     offered.current = files;
   }, []);
-  const latest = useRef({ navigation, shell });
-  latest.current = { navigation, shell };
+  // Building a report needs room (kn-dev spec p11/04 R34): a narrow window offers no way in.
+  const builds = useViewportAtLeast(REPORT_BUILDER_WIDTH);
+  const latest = useRef({ navigation, shell, builds });
+  latest.current = { navigation, shell, builds };
 
   useEffect(() => {
     let live = true;
@@ -342,6 +351,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
               'ink',
               ...(scannerAvailable() ? ['scanner'] : []),
               ...(geolocation === undefined ? [] : ['location']),
+              ...(latest.current.builds ? ['report-builder'] : []),
             ],
             slug: workspace.slug,
             safeMode,
@@ -412,7 +422,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
   const sentContext = useRef<string | null>(null);
   useEffect(() => {
     if (runtime === null) return;
-    const key = `${zone ?? ''}|${ownLocale ?? ''}`;
+    const key = `${zone ?? ''}|${ownLocale ?? ''}|${builds}`;
     if (sentContext.current === null) {
       sentContext.current = key;
       return;
@@ -433,12 +443,13 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
           'ink',
           ...(scannerAvailable() ? ['scanner'] : []),
           ...(geolocation === undefined ? [] : ['location']),
+          ...(builds ? ['report-builder'] : []),
         ],
         slug: workspace.slug,
         safeMode,
       },
     } as never);
-  }, [runtime, zone, ownLocale]);
+  }, [runtime, zone, ownLocale, builds]);
 
   // To the route's `RouteError`, after every hook of this render.
   if (failed !== null) throw failed;

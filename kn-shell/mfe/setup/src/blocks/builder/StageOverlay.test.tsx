@@ -1,6 +1,7 @@
 // Spec p2/35 R29–R31: the stage's marks sit on the node they mark. The runtime wraps every node in
 // a `display: contents` element, whose own rectangle is empty at the window's corner; jsdom has no
 // layout, so each test gives the drawn elements their boxes.
+import { drawnBox } from '@kn/blocks/design';
 import type { ApiClient, ViewDefinition } from '@kn/sdk';
 import { I18nProvider } from '@kn/ui';
 import { act, fireEvent, render, screen } from '@testing-library/react';
@@ -9,7 +10,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { SETUP_MESSAGES } from '../../i18n.ts';
 import { BuilderContext } from './context.tsx';
 import { StageOverlay } from './StageOverlay.tsx';
-import { drawnBox } from './stageBox.ts';
 import { BuilderStore } from './store.ts';
 
 const definition = {

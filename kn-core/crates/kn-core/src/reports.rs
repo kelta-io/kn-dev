@@ -32,6 +32,7 @@ mod sources;
 mod summaries;
 pub(crate) mod summarizing;
 mod transfers;
+mod versions;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
@@ -74,6 +75,8 @@ const REQUEST_TIMEOUT_SECONDS: &str = "api.request-timeout-seconds";
 const MAX_LIVE_SECONDS: &str = "reports.max-live-seconds";
 const CELL: &str = "The report has no figure here. Name a dataset of figures, and a row, a column and a value as its \
                     result has them.";
+/// The workspace's own currency.
+const DEFAULT_CURRENCY: &str = "formats.currency.default";
 /// The span of one run (R49).
 pub const RUN_SPAN: &str = "kn.report.run";
 
@@ -133,6 +136,7 @@ where
     let routes = drafts::add(routes);
     let routes = summaries::add(routes);
     let routes = transfers::add(routes);
+    let routes = versions::add(routes);
     let routes = grantees::add(routes);
     registrations::add(routes)
 }
@@ -399,11 +403,26 @@ async fn check<G: Gate>(
 ) -> Result<Response, ApiError> {
     let (identity, user, view) = member(state, head).await?;
     let mut session = session(state, identity, user, view.clone(), CHECKS).await?;
-    let (definition, _) = attributes(bytes, CHECKS, &[])?;
+    let (definition, asked) = attributes(bytes, CHECKS, &["forBuilder"])?;
+    let for_builder = match asked.get("forBuilder") {
+        None => false,
+        Some(Value::Bool(asked)) => *asked,
+        Some(_) => return Err(malformed("/data/attributes/forBuilder", "This is true or false.")),
+    };
     let zone = own_zone(&mut session.asks()).await?;
-    let (paged, checked) = facts::page(&mut session.asks(), &view, &definition, zone).await?;
-    let problems: Vec<Value> = checked.problems.iter().map(Problem::json).collect();
-    let mut answer = json!({"valid": checked.valid(), "problems": problems, "datasets": checked.datasets});
+    let (paged, checked, mut known) = facts::page(&mut session.asks(), &view, &definition, zone).await?;
+    let mut answer = json!({"valid": checked.valid(), "datasets": checked.datasets});
+    if for_builder {
+        // Kn-dev spec p11/04 R12, R19, R21: what the builder shows beside the page.
+        let currency = view.get_or(DEFAULT_CURRENCY, None::<String>);
+        let builder = core_reporting::fixes::builder(&definition, &checked, currency.as_deref());
+        answer["problems"] = Value::Array(builder.problems);
+        answer["stops"] = Value::Array(builder.stops);
+        answer["blocks"] = Value::Object(builder.blocks);
+        answer["reading"] = Value::Array(facts::reading(&mut session.asks(), &definition, &mut known).await?);
+    } else {
+        answer["problems"] = checked.problems.iter().map(Problem::json).collect();
+    }
     if checked.valid() {
         // A definition has no title of its own: the one who shows it gives one (kn-dev spec p11/03 R7).
         answer["page"] = paged.json("", None, &[]);

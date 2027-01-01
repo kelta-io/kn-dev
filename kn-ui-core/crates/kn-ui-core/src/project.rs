@@ -810,6 +810,7 @@ fn draw_model(
             defaulted.as_ref().unwrap_or(props),
             data,
             options.as_deref(),
+            crate::report::additive_of(controller, props),
             context.env.time_zone,
             context.env.locale,
         );
@@ -823,6 +824,11 @@ fn draw_model(
                 context.env.time_zone,
                 context.env.locale,
             );
+        }
+        if chart["data"] == "ready"
+            && crate::models::report_drill::point_opens(controller, context.env, props)
+        {
+            chart["drill"] = Value::Bool(true);
         }
         if let Value::Object(chart) = chart {
             model.extend(chart);
@@ -902,6 +908,13 @@ fn draw_model(
             crate::models::html_document::html_document_model(controller, &id, props)
     {
         model.extend(document);
+    }
+    if key == "kn.text" {
+        // Kn-dev spec p11/04 R33: only a document whose links and nodes the check accepts.
+        let content = props.get("content").unwrap_or(&Value::Null);
+        let document = kn_rich_text::check(content)
+            .map(|document| kn_rich_text::to_value(&kn_rich_text::canonicalize(document)));
+        model.insert("document".to_owned(), document.unwrap_or(Value::Null));
     }
     if key == crate::models::layout::PROGRESS
         && let Value::Object(progress) = crate::models::layout::progress_view(

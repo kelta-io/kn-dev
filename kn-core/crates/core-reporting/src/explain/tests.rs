@@ -231,3 +231,22 @@ fn hidden_and_hostile() {
         ["measure {field} {measure}: Sum of amount"]
     );
 }
+
+/// Kn-dev spec p11/04 R12: each row says which part of the definition it reads.
+#[test]
+fn every_row_points_at_its_part() {
+    let world = world(english());
+    let definition = json!({"schemaVersion": 1, "datasets": [{"key": "d", "collection": "deals",
+        "rows": [{"key": "m", "field": "closedOn", "bucket": "month"}], "columns": [{"key": "s", "field": "stage"}],
+        "values": [{"key": "n", "fn": "count"}, {"key": "w", "metric": "won"}],
+        "filter": {"all": [{"field": "closedOn", "op": "within", "value": {"preset": "this-year"}},
+            {"field": "stage", "op": "eq", "value": "won"}]},
+        "compare": "previous", "limit": {"rows": 10}}]});
+    let reading = read(&world, &definition);
+    let rows = reading.datasets[0]["rows"].as_array().unwrap();
+    assert!(rows.len() >= 8, "{rows:?}");
+    for row in rows {
+        let pointer = row["pointer"].as_str().unwrap();
+        assert!(definition.pointer(pointer).is_some(), "{row}");
+    }
+}

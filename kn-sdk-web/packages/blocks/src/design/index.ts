@@ -1,0 +1,41 @@
+// `@kn/blocks/design` (kn-dev spec p11/04 R24): the stage a builder edits a page on. It is its own entry on
+// the shared list, and no end-user page imports it.
+export { drawnBox } from '../web/stageBox.ts';
+export {
+  COMPONENT_DRAG,
+  clickPlace,
+  dragging,
+  dragRefused,
+  dropComponent,
+  dropNode,
+  endDrag,
+  intoPlace,
+  NODE_DRAG,
+  placeComponent,
+  slotAccepts,
+  slotHasRoom,
+  startDrag,
+} from './edits.ts';
+export { COALESCE_MS, commit, type EditHistory, redo, startHistory, UNDO_DEPTH, undo } from './history.ts';
+export type { StageComponent, StageHost, StageSlot, StageText } from './host.ts';
+export { StageOverlay } from './StageOverlay.tsx';
+export { type Box, type DropTarget, dropTarget, EDGE, type Point, type StageBox } from './stageDrop.ts';
+export {
+  type BuilderNode,
+  type ComponentNode,
+  duplicateNode,
+  insertNode,
+  isWithin,
+  type Located,
+  locate,
+  moveNode,
+  newComponent,
+  newNodeId,
+  outPlace,
+  type Place,
+  removeNode,
+  type StageTree,
+  siblingPlace,
+  updateNode,
+  walk,
+} from './tree.ts';

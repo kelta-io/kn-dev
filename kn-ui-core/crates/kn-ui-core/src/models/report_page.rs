@@ -20,6 +20,7 @@ use crate::egress::Request;
 use crate::format::format_value;
 use crate::io::{Io, REQUEST_TIMEOUT_MS, Reply};
 use crate::json::{empty_object, object, str_of};
+use crate::models::record_list::{link, link_with_query};
 use crate::models::report_ask::Sent;
 use crate::models::{
     record_input, report_ask, report_changed, report_draft, report_drill, report_share,
@@ -53,6 +54,9 @@ const TRANSFERS: &str = "/api/report-transfers";
 /// The routes a report's page goes to.
 pub(crate) const REPORT_ROUTE: &str = "core.app.report";
 const LIBRARY_ROUTE: &str = "core.app.reports";
+/// The report builder's two addresses (kn-dev spec p11/04 R1).
+pub(crate) const NEW_ROUTE: &str = "core.app.report-new";
+pub(crate) const EDIT_ROUTE: &str = "core.app.report-edit";
 
 // ---- requests ----
 
@@ -280,6 +284,15 @@ pub(crate) fn take_address(controller: &mut Controller, io: &mut Io, env: &Env<'
         )
     });
     notice(controller, io, "address", said, dismiss(env));
+}
+
+/// The values a reader chose, for the same page with a changed definition.
+pub(crate) fn chosen(controller: &Controller) -> Map<String, Value> {
+    let read = |param: &Param| {
+        let value = param.value(controller).ok()?;
+        (value != param.start()).then(|| (param.key.clone(), value))
+    };
+    params(controller).iter().filter_map(read).collect()
 }
 
 /// The values that differ from the report's own, as a run takes them; `Err` is what the reader
@@ -741,6 +754,11 @@ pub(crate) fn start(controller: &mut Controller, io: &mut Io, env: &Env<'_>, nod
         }
         return;
     }
+    if origin == Origin::Given && report.result.is_some() {
+        // Its author moved a block: the figures are the same (kn-dev spec p11/04 R20).
+        controller.block_timer(io, node, "old", JUST_NOW_MS);
+        return;
+    }
     if origin == Origin::Given || env.read_only {
         ask(controller, io, env);
         return;
@@ -1031,6 +1049,69 @@ fn allowed(report: &ReportState, key: &str, env: &Env<'_>) -> bool {
         Origin::Given => key == "refresh",
         Origin::Saved => key == "refresh" || (report.may(key) && !env.read_only),
     }
+}
+
+/// Whether this host can draw the report builder, and the reader may use it (kn-dev spec p11/04
+/// R1): the builder is a screen of the web, and a phone has no room for it (R34).
+pub(crate) fn builds(controller: &Controller, env: &Env<'_>) -> bool {
+    env.offers("report-builder")
+        && !env.read_only
+        && !controller.compact
+        && crate::display::holds_permission(env, "CREATE_REPORTS")
+}
+
+/// The way into the builder (kn-dev spec p11/04 R1, R5): a saved report's **Edit**, off with the
+/// reason where its definition is withheld, or a draft's **Edit in builder**.
+fn edit_item(controller: &Controller, report: &ReportState, env: &Env<'_>) -> Option<Value> {
+    if !builds(controller, env) {
+        return None;
+    }
+    let of = |id: &str| Map::from_iter([("id".to_owned(), Value::from(id))]);
+    let (label, link) = match (report.origin, &report.base) {
+        (Origin::Saved, _) if report.may("edit") => {
+            ("edit", link(env, Some(EDIT_ROUTE), of(&report.id)))
+        }
+        (Origin::Saved, _) if report.page()["editWithheld"] == true => {
+            return Some(object([
+                ("key", Value::from("edit")),
+                (
+                    "label",
+                    Value::from(message(env, "blocks.report.action.edit", &[])),
+                ),
+                ("place", Value::from("bar")),
+                (
+                    "disabled",
+                    object([(
+                        "reason",
+                        Value::from(message(env, "blocks.report.editWithheld", &[])),
+                    )]),
+                ),
+            ]));
+        }
+        (Origin::Draft, Some(base)) if report_draft::runs(report) => {
+            let query = Map::from_iter([("draft".to_owned(), Value::from(report.id.as_str()))]);
+            let (route, params) = match str_of(base, "id") {
+                Some(id) => (EDIT_ROUTE, of(id)),
+                None => (NEW_ROUTE, Map::new()),
+            };
+            (
+                "editDraft",
+                link_with_query(env, Some(route), params, query),
+            )
+        }
+        _ => return None,
+    };
+    link.is_object().then(|| {
+        object([
+            ("key", Value::from("edit")),
+            (
+                "label",
+                Value::from(message(env, &format!("blocks.report.action.{label}"), &[])),
+            ),
+            ("place", Value::from("bar")),
+            ("link", link),
+        ])
+    })
 }
 
 /// Whether the reader can ask about this saved report (kn-dev spec p11/03 R26, R43): one whose
@@ -1595,7 +1676,7 @@ pub(crate) fn model(controller: &Controller, node: &str, env: &Env<'_>) -> Value
     let Some(report) = controller.report.as_ref() else {
         return Value::Null;
     };
-    let actions: Vec<Value> = [
+    let mut actions: Vec<Value> = [
         ("save", "bar"),
         ("saveChanges", "bar"),
         ("saveAsNew", "bar"),
@@ -1621,6 +1702,19 @@ pub(crate) fn model(controller: &Controller, node: &str, env: &Env<'_>) -> Value
         ])
     })
     .collect();
+    if let Some(edit) = edit_item(controller, report, env) {
+        // After what keeps a draft, before what reads a saved report again.
+        let at = actions
+            .iter()
+            .take_while(|action| {
+                matches!(
+                    str_of(action, "key"),
+                    Some("save" | "saveChanges" | "saveAsNew")
+                )
+            })
+            .count();
+        actions.insert(at, edit);
+    }
     let items: Vec<Value> = report
         .params
         .iter()

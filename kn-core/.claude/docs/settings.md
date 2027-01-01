@@ -368,6 +368,7 @@ the inherited value. Read from the caller's view at each request.
 | `reports.runs.retention-days` | 90 | 1–730 | how long a run's row is kept |
 | `reports.max-per-user` | 200 | 1–5000 | the reports one person owns |
 | `reports.max-shares` | 50 | 1–500 | the shares of one report |
+| `reports.versions.max-per-report` | 50 | 1–500 | the versions kept of one report, the present one included; a lower value applies at its next save (kn-dev spec p11/04 R6) |
 | `reports.grantees.max-per-minute` | 60 | 5–600 | one person's searches for whom to share with |
 
 `reports.ai.*` (kn-dev spec p11/03 R15–R17; read by kn-core `reports::ai::Ai::of` before every call to a

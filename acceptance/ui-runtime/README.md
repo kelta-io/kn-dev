@@ -213,7 +213,7 @@ local run used its own (spec §9).
 | `tests/record-pages.spec.ts` | `core.ui-meta.page-layouts`, `core.ui-meta.layout-tree-api`, `core.ui-meta.layout-assignments`, `core.ui-meta.layout-rules`, `shell.ui-core` | @p2-34, @p8-24, @p8-38 |
 | `tests/builder.spec.ts` | `core.ui-meta.page-builder` | @p2-35, @p8-38 |
 | `tests/admin-as-views.spec.ts` | — | @p2-41 |
-| `tests/charts.spec.ts` | `shell.chart`, `shell.stat`, `shell.date-range-input`, `shell.ui-core` | @p2-43 |
+| `tests/charts.spec.ts` | `shell.chart`, `shell.stat`, `shell.date-range-input`, `shell.ui-core` | @p2-43, @p11-04 |
 | `tests/money-form.spec.ts` | `core.metadata.money-type` | @p10-03 |
 | `tests/metric-source.spec.ts` | `core.query.metrics`, `shell.stat` | @p8-09 |
 | `tests/controls-layout.spec.ts` | `shell.tabs`, `shell.accordion`, `shell.card`, `shell.alert`, `shell.stage-path`, `shell.timeline`, `shell.progress`, `shell.ui-core` | @p2-44 |
@@ -232,3 +232,5 @@ local run used its own (spec §9).
 | `tests/reports-library.spec.ts` | `core.reports.sharing`, `analytics.reports` | @p11-02 |
 | `tests/report-ask.spec.ts` | `core.reports.ai` | @p11-03 |
 | `tests/report-summary.spec.ts` | `core.reports.ai` | @p11-03 |
+| `tests/report-builder-data.spec.ts` | `core.reports.builder`, `core.reports.versions`, `analytics.reports` | @p11-04 |
+| `tests/report-builder-layout.spec.ts` | `core.reports.builder` | @p11-04 |

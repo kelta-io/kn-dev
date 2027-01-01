@@ -2,9 +2,10 @@
 //! the core makes when there is none, and the page a caller gets, a complete `view.v1` definition
 //! without the parts they may not see.
 //!
-//! A layout can draw and nothing else: four blocks that show data and five that hold them, no
-//! event, action or input, and no source but this report's datasets. The blocks' own rules (their
-//! props, slots and versions) are core-views', over the catalog this binary carries.
+//! A layout can draw and nothing else: four blocks that show data, five that hold them and
+//! one with the author's words, no event, action or input, and no source but this report's
+//! datasets. The blocks' own rules (their props, slots and versions) are core-views', over the
+//! catalog this binary carries.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
@@ -19,6 +20,8 @@ use crate::sound::{self, Cut, Shown, What};
 
 /// The blocks that show a dataset.
 const DATA: [&str; 4] = ["kn.stat", "kn.chart", "kn.data-table", "kn.pivot"];
+/// The block with words of the author's own.
+const TEXT: &str = "kn.text";
 /// The blocks that hold others.
 const HOLDERS: [&str; 5] = ["kn.card", "kn.grid", "kn.section", "kn.tabs", "kn.tab"];
 /// The props that lead somewhere or write something: a report's page does neither.
@@ -31,9 +34,8 @@ const ACTING: [&str; 7] = [
     "state",
     "points",
 ];
-/// The most columns of a `kn.data-table` and measures of a `kn.chart` (their props' own bounds).
+/// The most columns of a `kn.data-table` (its prop's own bound).
 const MOST_COLUMNS: usize = 20;
-const MOST_MEASURES: usize = 8;
 
 /// The descriptors of the blocks a layout may use.
 struct Blocks(BTreeMap<String, Descriptor>);
@@ -50,7 +52,7 @@ static BLOCKS: LazyLock<Blocks> = LazyLock::new(|| {
             .into_iter()
             .flatten()
             .filter_map(Descriptor::from_record)
-            .filter(|d| DATA.contains(&d.key.as_str()) || HOLDERS.contains(&d.key.as_str()))
+            .filter(|d| allowed(&d.key))
             .map(|d| (d.key.clone(), d))
             .collect(),
     )
@@ -92,7 +94,7 @@ impl Catalog for Blocks {
 
 /// Whether a layout may use the block `name`.
 pub(crate) fn allowed(name: &str) -> bool {
-    DATA.contains(&name) || HOLDERS.contains(&name)
+    DATA.contains(&name) || HOLDERS.contains(&name) || name == TEXT
 }
 
 /// The name of the source of the `place`-th dataset. A dataset's key may hold a `_`, a source's
@@ -625,6 +627,7 @@ impl Page<'_> {
             return None;
         }
         let mut props = node.props.clone();
+        let scatter = props.get("kind").and_then(Value::as_str) == Some("scatter");
         if let Some(place) = source {
             let sees_path = |path: Option<&Value>| {
                 path.and_then(Value::as_array)
@@ -634,7 +637,9 @@ impl Page<'_> {
             for (list, member) in [("measures", "value"), ("columns", "path")] {
                 if let Some(Value::Array(entries)) = props.get_mut(list) {
                     entries.retain(|entry| sees_path(entry.get(member)));
-                    if entries.is_empty() {
+                    // Dots stand at two values: one alone draws none (kn-dev spec p11/04 R28).
+                    let least = if scatter && list == "measures" { 2 } else { 1 };
+                    if entries.len() < least {
                         return self.whole(place, node);
                     }
                 }
@@ -769,21 +774,25 @@ fn made(place: usize, dataset: &model::Dataset, sound: Option<&sound::Dataset>) 
                 };
             }
             let timed = |key: &sound::Key| matches!(key.cut, Some(Cut::Time(_)));
-            let ([over], columns) = (groups.row_keys(), groups.column_keys()) else {
-                return whole();
-            };
+            let (rows, columns) = (groups.row_keys(), groups.column_keys());
             let same = figures
                 .iter()
                 .all(|(shown, format)| (shown.kind, format) == (figures[0].0.kind, &figures[0].1));
-            let fits = match columns {
-                [] => same && figures.len() <= MOST_MEASURES,
-                // One line per group needs the measure for itself.
-                [by] => figures.len() == 1 && !timed(by),
-                _ => false,
-            };
-            if !timed(over) || !fits || groups.hidden != sound::Hidden::default() {
+            // The one opinion of which chart fits, the builder's too (kn-dev spec p11/04 R23).
+            let (offers, _) = kn_chart::suggest(&kn_chart::Shape {
+                rows: rows.len(),
+                columns: columns.len(),
+                time: rows.first().is_some_and(timed),
+                column_time: columns.first().is_some_and(timed),
+                values: figures.len(),
+                one_axis: same,
+                withheld: groups.hidden != sound::Hidden::default(),
+                ..kn_chart::Shape::default()
+            });
+            let best = offers.first().map(|offer| offer.kind);
+            let (Some(kn_chart::Kind::Line), [over]) = (best, rows) else {
                 return whole();
-            }
+            };
             let measures: Vec<Value> = figures
                 .iter()
                 .map(|(shown, format)| {
@@ -918,6 +927,26 @@ fn default_blocks(
         .iter_mut()
         .for_each(|node| walk(node, &source, &dataset.key, taken));
     nodes
+}
+
+/// Each dataset's automatic blocks as a definition writes them, by its key, with ids no block of the
+/// layout has (kn-dev spec p11/04 R21). A dataset the caller sees nothing of has none.
+pub(crate) fn automatic(definition: &Definition, sound: &[sound::Dataset]) -> Map<String, Value> {
+    fn ids(nodes: &[Node], out: &mut BTreeSet<String>) {
+        for node in nodes {
+            out.insert(node.id.clone());
+            node.slots.values().for_each(|nodes| ids(nodes, out));
+        }
+    }
+    let mut taken = BTreeSet::new();
+    ids(definition.layout.as_deref().unwrap_or_default(), &mut taken);
+    let places = definition.datasets.iter().enumerate();
+    places
+        .map(|(place, dataset)| {
+            let blocks = default_blocks(place, definition, sound, &mut taken);
+            (dataset.key.clone(), Value::Array(blocks))
+        })
+        .collect()
 }
 
 /// The layout of a changed report (kn-dev spec p11/03 R26): `before`'s, where the blocks of a

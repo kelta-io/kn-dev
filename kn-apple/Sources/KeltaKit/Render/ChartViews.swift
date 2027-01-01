@@ -9,22 +9,9 @@ import SwiftUI
 
 // MARK: kn.chart
 
-/// One drawn point: the x index and label, the series and its value.
-struct ChartPoint: Identifiable {
-    let x: Int
-    let label: String
-    let series: String
-    let value: Double
-    var id: String { "\(series)#\(x)" }
-}
-
 struct ChartNode: View {
     let node: NodeRecord
     let session: RenderSession
-    @Environment(\.keltaTheme) private var theme
-    @Environment(\.colorScheme) private var scheme
-    @State private var tableShown = false
-    @State private var selected: String?
 
     var body: some View {
         let model = node.model ?? .null
@@ -37,7 +24,11 @@ struct ChartNode: View {
                 if model["empty"]?.bool == true {
                     Text(session.copy.text("blocks.chart.empty")).foregroundStyle(.secondary).accessibilityIdentifier("\(testId)-empty")
                 } else {
-                    ready(model, title: title, testId: testId)
+                    ChartFigure(
+                        chart: ChartModel(model, props: node.props, copy: session.copy), title: title, height: height, testId: testId, copy: session.copy,
+                        // A press that changes nothing is not offered as a button.
+                        chooses: model["drill"]?.bool == true || node.events.contains("select"), send: send
+                    )
                 }
             case "error":
                 ErrorNotice(testId: "\(testId)-error", title: session.copy.text("blocks.chart.failed"), retry: { send("$retry") }, copy: session.copy)
@@ -56,160 +47,492 @@ struct ChartNode: View {
         }
     }
 
-    @ViewBuilder
-    private func ready(_ model: JSONValue, title: String, testId: String) -> some View {
-        let xValues = model["xValues"]?.array ?? []
-        let labels = xValues.map { $0["text"]?.string ?? $0["label"]?.string ?? session.copy.text("blocks.chart.emptyKey") }
-        let hidden = Set((model["hidden"]?.array ?? []).compactMap(\.string))
-        let series = model["series"]?.array ?? []
-        let shown = series.filter { !hidden.contains($0["id"]?.string ?? "") }
-        let points = shown.flatMap { line -> [ChartPoint] in
-            let name = line["label"]?.string ?? ""
-            return (line["values"]?.array ?? []).enumerated().compactMap { index, value in
-                guard let number = value.number, index < labels.count else { return nil }
-                return ChartPoint(x: index, label: labels[index], series: name, value: number)
-            }
-        }
-        let stacked = node.props["stacked"]?.bool == true
-        let palette = theme?.chart.colors(for: scheme) ?? [.blue, .orange, .green, .purple, .red, .teal, .pink, .brown]
-        let names = series.map { $0["label"]?.string ?? "" }
-        if series.count > 1 {
-            HStack(spacing: 12) {
-                ForEach(series.indices, id: \.self) { index in
-                    let line = series[index]
-                    let off = hidden.contains(line["id"]?.string ?? "")
-                    Button { send("toggleSeries", ["id": line["id"] ?? .null]) } label: {
-                        Label { Text(line["label"]?.string ?? "") } icon: {
-                            Circle().fill(palette[index % palette.count]).frame(width: 8, height: 8)
-                        }
-                        .opacity(off ? 0.4 : 1)
-                    }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
-                    .accessibilityValue(off ? "hidden" : "shown")
-                    .accessibilityIdentifier("\(testId)-legend-item")
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("\(testId)-legend")
-        }
-        if model["orientation"]?.string == "horizontal" {
-            HorizontalBars(model: model, labels: labels, stacked: stacked, palette: palette, testId: testId) { index in
-                send("select", ["key": xValues[index]["key"] ?? .null])
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(summary(model, title: title))
-            .accessibilityIdentifier("\(testId)-plot")
-        } else {
-            vertical(model, points: points, labels: labels, names: names, palette: palette, title: title, testId: testId)
-        }
-        if let truncated = model["truncated"], truncated.object != nil {
-            Text(session.copy.format("blocks.chart.truncated", [
-                "shown": Self.count(truncated["points"]?["shown"]),
-                "total": Self.count(truncated["points"]?["total"]),
-                "series": Self.count(truncated["series"]?["shown"]),
-                "seriesTotal": Self.count(truncated["series"]?["total"]),
-            ]))
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .accessibilityIdentifier("\(testId)-truncated")
-        }
-        Button(session.copy.text(tableShown ? "blocks.chart.hideTable" : "blocks.chart.showTable")) { tableShown.toggle() }
-            .buttonStyle(.borderless)
-            .accessibilityIdentifier("\(testId)-table-toggle")
-        if tableShown {
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
-                GridRow {
-                    Text(session.copy.text("blocks.chart.x")).font(.caption.weight(.medium))
-                    ForEach(series.indices, id: \.self) { Text(series[$0]["label"]?.string ?? "").font(.caption.weight(.medium)) }
-                }
-                ForEach(labels.indices, id: \.self) { index in
-                    GridRow {
-                        Text(labels[index])
-                        ForEach(series.indices, id: \.self) { at in
-                            let texts = series[at]["texts"]?.array ?? []
-                            Text(index < texts.count ? texts[index].string ?? "" : "").monospacedDigit()
-                        }
-                    }
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("\(testId)-table")
-        }
-    }
-
-    private func vertical(
-        _ model: JSONValue, points: [ChartPoint], labels: [String], names: [String], palette: [Color], title: String, testId: String
-    ) -> some View {
-        let xValues = model["xValues"]?.array ?? []
-        let kind = node.props["kind"]?.string ?? "bar"
-        let stacked = node.props["stacked"]?.bool == true
-        let ticks = model["yScales"]?.array?.first?["ticks"]?.array ?? []
-        return Chart(points) { point in
-            switch kind {
-            case "line":
-                LineMark(x: .value(session.copy.text("blocks.chart.x"), point.label), y: .value(point.series, point.value))
-                    .foregroundStyle(by: .value("series", point.series))
-            case "area":
-                AreaMark(x: .value(session.copy.text("blocks.chart.x"), point.label), y: .value(point.series, point.value), stacking: stacked ? .standard : .unstacked)
-                    .foregroundStyle(by: .value("series", point.series))
-            default:
-                if stacked {
-                    BarMark(x: .value(session.copy.text("blocks.chart.x"), point.label), y: .value(point.series, point.value))
-                        .foregroundStyle(by: .value("series", point.series))
-                } else {
-                    BarMark(x: .value(session.copy.text("blocks.chart.x"), point.label), y: .value(point.series, point.value))
-                        .foregroundStyle(by: .value("series", point.series))
-                        .position(by: .value("series", point.series))
-                }
-            }
-        }
-        .chartForegroundStyleScale(domain: names, range: names.indices.map { palette[$0 % palette.count] })
-        .chartLegend(.hidden)
-        .chartXScale(domain: labels)
-        .chartYAxis {
-            AxisMarks(values: ticks.compactMap { $0["value"]?.number }) { value in
-                AxisGridLine()
-                AxisValueLabel {
-                    let label = ticks.first { $0["value"]?.number == value.as(Double.self) }?["label"]?.string ?? ""
-                    Text(label)
-                }
-            }
-        }
-        .chartXSelection(value: $selected)
-        .onChange(of: selected) { _, label in
-            guard let label, let index = labels.firstIndex(of: label) else { return }
-            send("select", ["key": xValues[index]["key"] ?? .null])
-        }
-        .frame(height: height)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(summary(model, title: title))
-        .accessibilityIdentifier("\(testId)-plot")
-    }
-
-    private func summary(_ model: JSONValue, title: String) -> String {
-        let summary = model["summary"] ?? .null
-        let empty = session.copy.text("blocks.chart.emptyKey")
-        let x: (JSONValue?) -> String = { point in
-            guard let point, point.object != nil, point["empty"]?.bool != true else { return empty }
-            return point["label"]?.string ?? empty
-        }
-        return session.copy.format("blocks.chart.summary", [
-            "title": title,
-            "kind": session.copy.text("blocks.chart.kind.\(summary["kind"]?.string ?? "bar")"),
-            "series": (summary["series"]?.array ?? []).map { $0.string ?? empty }.joined(separator: ", "),
-            "count": Self.count(summary["pointCount"]),
-            "first": x(summary["first"]),
-            "last": x(summary["last"]),
-        ])
-    }
-
-    static func count(_ value: JSONValue?) -> String {
-        value?.number.map { String(Int($0)) } ?? ""
-    }
-
     private func send(_ name: String, _ payload: JSONValue? = nil) {
         session.dispatch(node.id, name, payload)
+    }
+}
+
+/// The drawn chart: its legend, the plot with its cursor, the words under it and the data table.
+struct ChartFigure: View {
+    let chart: ChartModel
+    let title: String
+    let height: CGFloat
+    let testId: String
+    let copy: RendererCopy
+    let chooses: Bool
+    let send: @MainActor (_ name: String, _ payload: JSONValue?) -> Void
+    /// Nil follows the system's Differentiate Without Color.
+    var symbols: Bool?
+    @Environment(\.keltaTheme) private var theme
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiates
+    @State private var tableShown = false
+    @State private var cursor: Int?
+
+    private var palette: [Color] { theme?.chart.colors(for: scheme) ?? [.blue, .orange, .green, .purple, .red, .teal, .pink, .brown] }
+    private var marked: Bool { symbols ?? differentiates }
+
+    var body: some View {
+        if chart.series.count > 1 { legend }
+        plot.modifier(ChartStop(
+            chart: chart, title: title, testId: testId, cursor: $cursor, press: chooses ? { choose($0, nil) } : nil
+        ))
+        // Always its line's height, so the cursor moves nothing.
+        Text(cursor.map(chart.said) ?? " ")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(cursor == nil)
+            .accessibilityIdentifier("\(testId)-readout")
+        if let across = chart.across {
+            caption(copy.format("blocks.chart.axes", ["across": across.name, "up": across.up]), "axes")
+        }
+        // Sideways bars have no room for the line's words, so they stand under them.
+        if chart.horizontal, let reference = chart.reference { caption(reference.said, "reference") }
+        if let instead = chart.instead { caption(instead, "instead") }
+        if let truncated = chart.truncated { caption(truncated, "truncated") }
+        Button(copy.text(tableShown ? "blocks.chart.hideTable" : "blocks.chart.showTable")) { tableShown.toggle() }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("\(testId)-table-toggle")
+        if tableShown { ChartTable(chart: chart, testId: testId) }
+    }
+
+    @ViewBuilder
+    private var plot: some View {
+        if chart.kind == .share {
+            ChartRing(chart: chart, side: height, palette: palette, symbols: marked, testId: testId, cursor: $cursor, chooses: chooses) { choose($0, nil) }
+        } else if chart.horizontal {
+            HorizontalBars(chart: chart, palette: palette, symbols: marked, choose: choose)
+        } else {
+            UprightChart(chart: chart, height: height, palette: palette, symbols: marked, cursor: $cursor, choose: choose)
+        }
+    }
+
+    /// One row, or columns where the names need more room.
+    private var legend: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { entries }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 12, alignment: .leading)], alignment: .leading, spacing: 8) { entries }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("\(testId)-legend")
+    }
+
+    private var entries: some View {
+        ForEach(chart.series) { one in
+            let off = chart.hidden.contains(one.id)
+            Button { send("toggleSeries", ["id": .string(one.id)]) } label: {
+                Label { Text(one.name).lineLimit(1) } icon: { swatch(one.index) }.opacity(off ? 0.4 : 1)
+            }
+            .buttonStyle(.borderless)
+            .font(.caption)
+            .accessibilityValue(off ? "hidden" : "shown")
+            .accessibilityIdentifier("\(testId)-legend-item")
+        }
+    }
+
+    /// As its series is drawn: a line's dash, a point's symbol.
+    @ViewBuilder
+    private func swatch(_ one: Int) -> some View {
+        let color = palette[one % palette.count]
+        switch chart.kind {
+        case .line:
+            Path { path in
+                path.move(to: CGPoint(x: 0, y: 4))
+                path.addLine(to: CGPoint(x: 20, y: 4))
+            }
+            .stroke(color, style: ChartCue.line(one))
+            .frame(width: 20, height: 8)
+        case .scatter: ChartSymbol(series: one, color: color)
+        default: if marked { ChartSymbol(series: one, color: color) } else { Circle().fill(color).frame(width: 8, height: 8) }
+        }
+    }
+
+    private func caption(_ text: String, _ id: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("\(testId)-\(id)")
+    }
+
+    /// `drill {x, series}` where a point opens its records, else `select {key}`.
+    private func choose(_ x: Int, _ series: String?) {
+        guard chart.keys.indices.contains(x) else { return }
+        if chart.drill {
+            var payload: [String: JSONValue] = ["x": .number(Double(x))]
+            if let series { payload["series"] = .string(series) }
+            send("drill", .object(payload))
+        } else {
+            send("select", ["key": chart.keys[x]])
+        }
+    }
+}
+
+/// A series' symbol.
+struct ChartSymbol<Style: ShapeStyle>: View {
+    let series: Int
+    let color: Style
+    var size: CGFloat = 9
+
+    var body: some View {
+        ChartCue.symbol(series).fill(color).frame(width: size, height: size).accessibilityHidden(true)
+    }
+}
+
+/// The chart as one element (p2/43 R18): its sentence, the x value under the cursor, and the audio
+/// graph. The arrows, Home and End move the cursor; Return, or a press, chooses it.
+struct ChartStop: ViewModifier {
+    let chart: ChartModel
+    let title: String
+    let testId: String
+    @Binding var cursor: Int?
+    /// Nil when a press changes nothing.
+    let press: ((Int) -> Void)?
+
+    func body(content: Content) -> some View {
+        // A ring's parts are elements of their own beside it (`ChartRing`).
+        content
+            .focusable()
+            .onKeyPress(phases: [.down, .repeat]) { keyed($0.key) }
+            .accessibilityElement(children: chart.kind == .share ? .contain : .ignore)
+            .modifier(Described(chart: chart, title: title, testId: testId, cursor: $cursor, press: press, on: chart.kind != .share))
+    }
+
+    private func keyed(_ key: KeyEquivalent) -> KeyPress.Result {
+        if key == .return {
+            guard let cursor, let press else { return .ignored }
+            press(cursor)
+            return .handled
+        }
+        guard let next = Self.moved(cursor, key, count: chart.xTexts.count, rows: chart.horizontal || chart.kind == .share) else { return .ignored }
+        cursor = next
+        return .handled
+    }
+
+    /// Where a key takes the cursor; `rows` stand under one another, so up and down move too.
+    static func moved(_ cursor: Int?, _ key: KeyEquivalent, count: Int, rows: Bool) -> Int? {
+        guard count > 0 else { return nil }
+        switch key {
+        case .rightArrow: return min(count - 1, (cursor ?? -1) + 1)
+        case .leftArrow: return max(0, (cursor ?? 0) - 1)
+        case .downArrow where rows: return min(count - 1, (cursor ?? -1) + 1)
+        case .upArrow where rows: return max(0, (cursor ?? 0) - 1)
+        case .home: return 0
+        case .end: return count - 1
+        default: return nil
+        }
+    }
+
+    /// The words of the drawing itself.
+    struct Described: ViewModifier {
+        let chart: ChartModel
+        let title: String
+        let testId: String
+        @Binding var cursor: Int?
+        let press: ((Int) -> Void)?
+        var on = true
+
+        func body(content: Content) -> some View {
+            if on {
+                let described = content
+                    .accessibilityLabel(chart.summary)
+                    .accessibilityValue(cursor.map(chart.said) ?? "")
+                    .accessibilityAdjustableAction { direction in
+                        cursor = ChartStop.moved(cursor, direction == .increment ? .rightArrow : .leftArrow, count: chart.xTexts.count, rows: false)
+                    }
+                    .accessibilityChartDescriptor(ChartDescription(chart: chart, title: title))
+                    .accessibilityIdentifier("\(testId)-plot")
+                if let press {
+                    described.accessibilityAction { if let cursor { press(cursor) } }
+                } else {
+                    described
+                }
+            } else {
+                content
+            }
+        }
+    }
+}
+
+/// Bars, lines, areas and points, by Swift Charts on the core's ticks. An x value is known by its
+/// index, never its text: two may read the same.
+struct UprightChart: View {
+    let chart: ChartModel
+    let height: CGFloat
+    let palette: [Color]
+    let symbols: Bool
+    @Binding var cursor: Int?
+    let choose: (Int, String?) -> Void
+    @State private var selected: String?
+    @State private var width: CGFloat = 640
+
+    /// What the axes leave of the height and the width, about.
+    private static let margin = CGSize(width: 60, height: 32)
+
+    var body: some View {
+        let scale = chart.up(height: height - Self.margin.height)
+        let room = width - Self.margin.width
+        let ids = chart.series.map(\.id)
+        let plot = Chart {
+            ForEach(chart.marks) { mark in drawn(mark) }
+            if let reference = chart.reference { line(reference) }
+            if let cursor, chart.kind != .scatter {
+                RuleMark(x: .value("x", String(cursor)))
+                    .foregroundStyle(ThemeColor(.fg))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 2]))
+            }
+        }
+        .chartForegroundStyleScale(domain: ids, range: ids.indices.map { palette[$0 % palette.count] })
+        .chartSymbolScale(domain: ids, range: ids.indices.map(ChartCue.symbol))
+        .chartLineStyleScale(domain: ids, range: ids.indices.map { chart.kind == .line ? ChartCue.line($0) : StrokeStyle(lineWidth: 2) })
+        .chartLegend(.hidden)
+        .chartYScale(domain: scale.range)
+        .chartYAxis {
+            AxisMarks(values: scale.ticks.map(\.value)) { value in
+                AxisGridLine()
+                AxisValueLabel { Text(Self.label(scale, value)) }
+            }
+        }
+        Group {
+            if chart.across != nil {
+                let wide = chart.acrossScale(width: room)
+                plot
+                    .chartXScale(domain: wide.range, range: .plotDimension(padding: 12))
+                    .chartXAxis {
+                        AxisMarks(values: wide.ticks.map(\.value)) { value in
+                            AxisGridLine()
+                            AxisValueLabel(anchor: .top, horizontalSpacing: 0) { Text(Self.label(wide, value)) }
+                        }
+                    }
+                    .chartOverlay { proxy in pressed(proxy) }
+            } else {
+                let ticks = chart.xTicks(width: room)
+                let based = plot
+                    .chartXScale(domain: chart.xTexts.indices.map(String.init))
+                    .chartXAxis {
+                        AxisMarks(values: ticks.map(String.init)) { value in
+                            AxisValueLabel {
+                                // A long name is cut, not drawn over the next one.
+                                Text(value.as(String.self).flatMap(Int.init).map(chart.xTick) ?? "")
+                                    .lineLimit(1)
+                                    .frame(maxWidth: max(24, room / CGFloat(max(1, ticks.count)) - 4))
+                            }
+                        }
+                    }
+                if chart.drill {
+                    based.chartOverlay { proxy in pressed(proxy) }
+                } else {
+                    based
+                        .chartXSelection(value: $selected)
+                        .onChange(of: selected) { _, now in
+                            guard let x = now.flatMap(Int.init) else { return }
+                            cursor = x
+                            choose(x, nil)
+                        }
+                }
+            }
+        }
+        .frame(height: height)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    private static func label(_ scale: ChartModel.Scale, _ value: AxisValue) -> String {
+        scale.ticks.first { $0.value == value.as(Double.self) }?.label ?? ""
+    }
+
+    @ChartContentBuilder
+    private func drawn(_ mark: ChartModel.Mark) -> some ChartContent {
+        let id = chart.series[mark.series].id
+        let x = PlottableValue.value("x", String(mark.x))
+        let to = PlottableValue.value("y", mark.to)
+        switch chart.kind {
+        case .line:
+            LineMark(x: x, y: to, series: .value("run", "\(id)#\(mark.run)"))
+                .foregroundStyle(by: .value("series", id))
+                .lineStyle(by: .value("series", id))
+            // A value between two gaps still shows.
+            if mark.alone { PointMark(x: x, y: to).foregroundStyle(by: .value("series", id)).symbolSize(16) }
+        case .area:
+            AreaMark(x: x, yStart: .value("from", mark.from), yEnd: to, series: .value("run", "\(id)#\(mark.run)"))
+                .foregroundStyle(by: .value("series", id))
+                .opacity(0.25)
+            LineMark(x: x, y: to, series: .value("edge", "\(id)#\(mark.run)"))
+                .foregroundStyle(by: .value("series", id))
+                .lineStyle(by: .value("series", id))
+            if symbols || mark.alone {
+                PointMark(x: x, y: to).foregroundStyle(by: .value("series", id)).symbol(by: .value("series", id)).symbolSize(symbols ? 40 : 16)
+            }
+        case .scatter:
+            if let across = chart.across, across.values.indices.contains(mark.x), let value = across.values[mark.x] {
+                PointMark(x: .value("x", value), y: to)
+                    .foregroundStyle(by: .value("series", id))
+                    .symbol(by: .value("series", id))
+                    .symbolSize(cursor == mark.x ? 140 : 60)
+                    .opacity(cursor == mark.x ? 1 : 0.75)
+            }
+        case .bar, .share:
+            let bar = BarMark(
+                x: x, yStart: .value("from", mark.from), yEnd: to,
+                width: .ratio(chart.stack == .none ? 1 : ChartModel.bandFill)
+            )
+            .foregroundStyle(by: .value("series", id))
+            .annotation(position: .overlay) {
+                if symbols, chart.series.count > 1 { ChartSymbol(series: mark.series, color: ThemeColor(.bg), size: 8) }
+            }
+            if chart.stack == .none {
+                bar.position(by: .value("series", id), span: .ratio(ChartModel.bandFill))
+            } else {
+                bar
+            }
+        }
+    }
+
+    private func line(_ reference: ChartModel.Reference) -> some ChartContent {
+        RuleMark(y: .value("reference", reference.value))
+            .foregroundStyle(ThemeColor(.fg))
+            .lineStyle(StrokeStyle(lineWidth: 1, dash: [6, 4]))
+            .annotation(position: .top, alignment: .trailing, spacing: 2, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+                Text(reference.said).font(.caption2).padding(.horizontal, 3).background(ThemeColor(.bg).opacity(0.8), in: RoundedRectangle(cornerRadius: 3))
+            }
+    }
+
+    /// A tap chooses what is under it; a pointer reads it.
+    private func pressed(_ proxy: ChartProxy) -> some View {
+        GeometryReader { geometry in
+            let origin = proxy.plotFrame.map { geometry[$0].origin } ?? .zero
+            Rectangle().fill(.clear).contentShape(Rectangle())
+                .onContinuousHover { phase in
+                    if case let .active(at) = phase { cursor = hit(CGPoint(x: at.x - origin.x, y: at.y - origin.y), proxy)?.x } else { cursor = nil }
+                }
+                .gesture(SpatialTapGesture().onEnded { tap in
+                    guard let hit = hit(CGPoint(x: tap.location.x - origin.x, y: tap.location.y - origin.y), proxy) else { return }
+                    cursor = hit.x
+                    choose(hit.x, hit.series)
+                })
+        }
+    }
+
+    private func hit(_ at: CGPoint, _ proxy: ChartProxy) -> (x: Int, series: String?)? {
+        guard let across = chart.across else {
+            guard let key = proxy.value(atX: at.x, as: String.self), let x = Int(key) else { return nil }
+            guard let band = proxy.positionRange(forX: key), band.upperBound > band.lowerBound, let value = proxy.value(atY: at.y, as: Double.self) else { return (x, nil) }
+            return (x, chart.series(pressed: x, band: (at.x - band.lowerBound) / (band.upperBound - band.lowerBound), value: value))
+        }
+        // The nearest point a finger's width away.
+        let near = chart.marks.compactMap { mark -> (mark: ChartModel.Mark, away: CGFloat)? in
+            guard across.values.indices.contains(mark.x), let value = across.values[mark.x], let point = proxy.position(for: (x: value, y: mark.to)) else { return nil }
+            return (mark, hypot(point.x - at.x, point.y - at.y))
+        }.min { $0.away < $1.away }
+        guard let near, near.away <= 22 else { return nil }
+        return (near.mark.x, chart.series[near.mark.series].id)
+    }
+}
+
+/// `kn.chart`'s share (kn-dev spec p11/04 R27): a ring with the total in its hole, and each part's
+/// name, percent and value beside it, or under it where there is no room.
+struct ChartRing: View {
+    let chart: ChartModel
+    let side: CGFloat
+    let palette: [Color]
+    let symbols: Bool
+    let testId: String
+    @Binding var cursor: Int?
+    let chooses: Bool
+    let choose: (Int) -> Void
+
+    /// The hole, of the ring's radius.
+    private static let hole = 0.62
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 24) {
+                ring
+                list.frame(minWidth: 220, maxWidth: 420)
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                ring.frame(maxWidth: .infinity)
+                list
+            }
+        }
+    }
+
+    private var ring: some View {
+        Chart(chart.parts) { part in
+            SectorMark(angle: .value("share", part.share), innerRadius: .ratio(Self.hole), angularInset: 1)
+                .foregroundStyle(palette[part.id % palette.count])
+                .opacity(cursor == nil || cursor == part.x ? 1 : 0.5)
+                .annotation(position: .overlay) {
+                    if symbols { ChartSymbol(series: part.id, color: ThemeColor(.bg)) }
+                }
+        }
+        .chartLegend(.hidden)
+        .overlay {
+            Text(chart.total)
+                .font(.headline)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .frame(maxWidth: side * 0.55)
+        }
+        .frame(width: side, height: side)
+        .contentShape(Circle())
+        .gesture(SpatialTapGesture().onEnded { tap in
+            guard let x = Self.turn(tap.location, side: side).flatMap(chart.part)?.x else { return }
+            cursor = x
+            choose(x)
+        })
+        .accessibilityElement(children: .ignore)
+        .modifier(ChartStop.Described(chart: chart, title: title, testId: testId, cursor: $cursor, press: chooses ? choose : nil))
+    }
+
+    private var title: String { chart.series.first?.name ?? "" }
+
+    /// How far round the ring a point is, clockwise from the top; nil in its hole and outside it.
+    static func turn(_ at: CGPoint, side: CGFloat) -> Double? {
+        let (x, y) = (at.x - side / 2, at.y - side / 2)
+        let radius = hypot(x, y)
+        guard radius <= side / 2, radius >= side / 2 * hole else { return nil }
+        let turn = atan2(x, -y) / (2 * .pi)
+        return turn < 0 ? turn + 1 : turn
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(chart.parts) { part in
+                if chooses, let x = part.x {
+                    Button {
+                        cursor = x
+                        choose(x)
+                    } label: { row(part) }
+                    .buttonStyle(.plain)
+                    .modifier(Named(part: part, testId: testId))
+                } else {
+                    row(part).accessibilityElement(children: .ignore).modifier(Named(part: part, testId: testId))
+                }
+            }
+        }
+    }
+
+    private struct Named: ViewModifier {
+        let part: ChartModel.Part
+        let testId: String
+
+        func body(content: Content) -> some View {
+            content
+                .accessibilityLabel([part.name, part.percent, part.text].joined(separator: ", "))
+                .accessibilityIdentifier("\(testId)-part")
+        }
+    }
+
+    private func row(_ part: ChartModel.Part) -> some View {
+        let color = palette[part.id % palette.count]
+        return HStack(spacing: 8) {
+            if symbols { ChartSymbol(series: part.id, color: color, size: 11) } else { RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 11, height: 11) }
+            Text(part.name).lineLimit(1).truncationMode(.tail).help(part.name)
+            Spacer(minLength: 8)
+            Text(part.percent).frame(minWidth: 44, alignment: .trailing)
+            Text(part.text).foregroundStyle(.secondary).frame(minWidth: 56, alignment: .trailing)
+        }
+        .font(.callout)
+        .monospacedDigit()
+        .fontWeight(cursor != nil && cursor == part.x ? .semibold : .regular)
+        .contentShape(Rectangle())
     }
 }
 
@@ -217,79 +540,110 @@ struct ChartNode: View {
 /// bar's end, no value axis. Bars are measured in the core's exact domain; a label cut to one line
 /// keeps its full text in the tooltip and in the data table.
 struct HorizontalBars: View {
-    struct Bar: Equatable {
-        let series: Int
-        /// Fractions of the domain.
-        let start: Double
-        let size: Double
-        let text: String
-    }
-
-    let model: JSONValue
-    let labels: [String]
-    let stacked: Bool
+    let chart: ChartModel
     let palette: [Color]
-    let testId: String
-    let choose: (Int) -> Void
+    let symbols: Bool
+    let choose: (Int, String?) -> Void
     @State private var width: CGFloat = 0
-
-    /// One x value's bars: side by side, or end to end when stacked.
-    static func bars(_ model: JSONValue, at index: Int, stacked: Bool) -> [Bar] {
-        let low = model["domain"]?["min"]?.number ?? 0
-        let high = model["domain"]?["max"]?.number ?? 1
-        let span = high == low ? 1 : high - low
-        let hidden = Set((model["hidden"]?.array ?? []).compactMap(\.string))
-        var above = 0.0
-        var below = 0.0
-        return (model["series"]?.array ?? []).enumerated().compactMap { at, series in
-            let values = series["values"]?.array ?? []
-            let texts = series["texts"]?.array ?? []
-            guard !hidden.contains(series["id"]?.string ?? ""), index < values.count, let value = values[index].number else { return nil }
-            let from = !stacked ? 0 : value >= 0 ? above : below
-            if value >= 0 { above += value } else { below += value }
-            return Bar(
-                series: at, start: (min(from, from + value) - low) / span, size: abs(value) / span,
-                text: index < texts.count ? texts[index].string ?? "" : ""
-            )
-        }
-    }
 
     var body: some View {
         // The label takes a third, and the longest bar leaves its value room.
         let labelWidth = max(64, width * 0.3)
         let track = max(1, width - labelWidth - 12 - 80)
+        let marks = Dictionary(grouping: chart.marks, by: \.x)
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(labels.indices, id: \.self) { index in
-                let bars = Self.bars(model, at: index, stacked: stacked)
-                let lines = stacked ? [bars] : bars.map { [$0] }
+            ForEach(chart.xTexts.indices, id: \.self) { x in
+                let bars = marks[x] ?? []
+                let lines = chart.stack == .none ? bars.map { [$0] } : [bars]
                 HStack(alignment: .center, spacing: 12) {
-                    Text(labels[index]).lineLimit(1).truncationMode(.tail).help(labels[index])
+                    Text(chart.xTexts[x]).lineLimit(1).truncationMode(.tail).help(chart.xTexts[x])
                         .frame(width: labelWidth, alignment: .leading)
                     VStack(alignment: .leading, spacing: 2) {
-                        ForEach(lines.indices, id: \.self) { at in line(lines[at], track: track) }
+                        ForEach(lines.indices, id: \.self) { at in line(lines[at], x: x, track: track) }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .font(.caption)
                 .contentShape(Rectangle())
-                .onTapGesture { choose(index) }
+                .onTapGesture { choose(x, nil) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
-    private func line(_ bars: [Bar], track: CGFloat) -> some View {
-        let end = bars.map { $0.start + $0.size }.max() ?? 0
+    private func line(_ bars: [ChartModel.Mark], x: Int, track: CGFloat) -> some View {
+        let end = bars.map { chart.fraction(max($0.from, $0.to)) }.max() ?? 0
+        let words = bars.map { chart.text($0.series, at: x) }.joined(separator: " · ")
         return ZStack(alignment: .leading) {
-            ForEach(bars, id: \.series) { bar in
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(palette[bar.series % palette.count])
-                    .frame(width: track * bar.size, height: 14)
-                    .offset(x: track * bar.start)
-            }
-            Text(bars.map(\.text).joined(separator: " · ")).monospacedDigit().fixedSize().offset(x: track * end + 6)
+            ForEach(bars) { bar($0, x: x, track: track) }
+            if let reference = chart.reference { rule.offset(x: track * chart.fraction(reference.value)) }
+            Text(words).monospacedDigit().fixedSize()
+                .background(ThemeColor(.bg).opacity(0.8))
+                .offset(x: track * end + 6)
         }
         .frame(minHeight: 16, alignment: .leading)
+    }
+
+    /// The reference line in one line of bars, reaching the next one's.
+    private var rule: some View {
+        GeometryReader { geometry in
+            Path { path in
+                path.move(to: .zero)
+                path.addLine(to: CGPoint(x: 0, y: geometry.size.height))
+            }
+            .stroke(ThemeColor(.fg), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+        }
+        .frame(width: 1, height: 22)
+        .frame(height: 16)
+        .allowsHitTesting(false)
+    }
+
+    private func bar(_ mark: ChartModel.Mark, x: Int, track: CGFloat) -> some View {
+        let start = chart.fraction(min(mark.from, mark.to))
+        let end = chart.fraction(max(mark.from, mark.to))
+        return RoundedRectangle(cornerRadius: 2)
+            .fill(palette[mark.series % palette.count])
+            .frame(width: track * (end - start), height: 14)
+            .overlay {
+                if symbols, chart.series.count > 1 { ChartSymbol(series: mark.series, color: ThemeColor(.bg), size: 8) }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { choose(x, chart.series[mark.series].id) }
+            .offset(x: track * start)
+    }
+}
+
+/// The chart's data table: every value, a scatter's two, and the reference line's.
+struct ChartTable: View {
+    let chart: ChartModel
+    let testId: String
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
+            GridRow {
+                Text(chart.xName)
+                if let across = chart.across { Text(across.name) }
+                ForEach(chart.series) { Text($0.name) }
+            }
+            .font(.caption.weight(.medium))
+            ForEach(chart.xTexts.indices, id: \.self) { x in
+                GridRow {
+                    Text(chart.xTexts[x])
+                    if let across = chart.across { Text(across.texts.indices.contains(x) ? across.texts[x] : "").monospacedDigit() }
+                    ForEach(chart.series) { Text(chart.text($0.index, at: x)).monospacedDigit() }
+                }
+            }
+            if let reference = chart.reference {
+                GridRow {
+                    Text(reference.name)
+                    Text(reference.text).monospacedDigit().gridCellColumns(chart.series.count + (chart.across == nil ? 0 : 1))
+                }
+                .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("\(testId)-table")
     }
 }
 

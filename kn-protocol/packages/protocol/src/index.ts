@@ -475,7 +475,7 @@ export type RenderPatch = {
  *
  * Source: `schemas/ui/core-input.v1.schema.json`.
  */
-export type CoreInput = (CoreInputOpen | CoreInputAnswer | CoreInputEvent | CoreInputRouteQuery | CoreInputClose | CoreInputResize | CoreInputContext | CoreInputManifest | CoreInputMessages | CoreInputRealtime);
+export type CoreInput = (CoreInputOpen | CoreInputAnswer | CoreInputEvent | CoreInputRouteQuery | CoreInputClose | CoreInputResize | CoreInputReportDefinition | CoreInputContext | CoreInputManifest | CoreInputMessages | CoreInputRealtime);
 
 /**
  * UI core effect v1
@@ -1318,6 +1318,8 @@ export type ReportCheckRequest = {
     attributes: {
       /** A `report.v1` document; the tool `describe_report_format` gives the format. One that breaks it is answered with its problems. */
       definition: Record<string, unknown>;
+      /** Also answer `reading`, `blocks`, `stops` and each problem's `fixes` (kn-dev spec p11/04 R12, R19, R21). */
+      forBuilder?: boolean;
     };
   };
   jsonapi?: {
@@ -1342,6 +1344,20 @@ export type ReportCheckRequestResponse = {
       datasets: ReportCheckRequestDatasetShape[];
       /** The page of a definition that is valid, as the caller sees it (kn-dev spec p11/03 R6). Its title is the first dataset's; it has no actions. */
       page?: unknown;
+      /** `forBuilder` only: what each data set reads, in words. */
+      reading?: {
+        key: string;
+        title: string;
+        rows: ReportCheckRequestReadingRow[];
+      }[];
+      /** `forBuilder` only: each data set's automatic blocks by its key, as a definition's `layout` has them. Only when the definition is valid. */
+      blocks?: { [key: string]: Record<string, unknown>[] };
+      /** `forBuilder` only: what helps a data set whose run stops. */
+      stops?: ({
+        dataset: string;
+        status: "tooLarge" | "timedOut";
+        fixes: ReportCheckRequestFix[];
+      })[];
     };
   };
 } & JsonApiDocumentResourceDocument;
@@ -1490,11 +1506,63 @@ export type ReportSource = {
           field: string;
           label: string;
         }[];
+        /** A `report.v1` definition to begin a report with (kn-dev spec p11/04 R2). */
+        start?: Record<string, unknown>;
       }[];
+      /** A `report.v1` definition to begin a report with (kn-dev spec p11/04 R2). */
+      start?: Record<string, unknown>;
     };
     links?: Record<string, unknown>;
     meta?: Record<string, unknown>;
   };
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+} & JsonApiDocumentResourceDocument;
+
+/**
+ * What a report may be about v1 (kn-dev spec p11/04 R2)
+ *
+ * The collections a report of the caller may start from and the metrics on each. No counts, and nothing is said about what is left out.
+ *
+ * Source: `schemas/reporting/report-source-list.v1.schema.json`.
+ */
+export type ReportSourceList = {
+  jsonapi: {
+    version: "1.1";
+  };
+  data: {
+    type: "report-sources";
+    /** The collection's name. */
+    id: string;
+    attributes: {
+      name: string;
+      label: string;
+      description?: string;
+      metrics: {
+        name: string;
+        label: string;
+        description?: string;
+      }[];
+    };
+    links?: Record<string, unknown>;
+    meta?: Record<string, unknown>;
+  }[];
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+} & JsonApiDocumentCollectionDocument;
+
+/**
+ * Report version v1 (kn-dev spec p11/04 R6, R7)
+ *
+ * What a saved report said after one of its saves. An earlier one may name what its owner took out before others saw the report, so only the owner reads it.
+ *
+ * Source: `schemas/reporting/report-version.v1.schema.json`.
+ */
+export type ReportVersion = {
+  jsonapi: {
+    version: "1.1";
+  };
+  data: ReportVersionVersion;
   links?: Record<string, unknown>;
   meta?: Record<string, unknown>;
 } & JsonApiDocumentResourceDocument;
@@ -2382,7 +2450,7 @@ export type RenderModelCard = {
 /**
  * kn.chart render model v1
  *
- * The `model` of a `kn.chart` node (kn-dev spec p2/43 R13–R18, p2/46 R25, R33): where its source stands and, once it answered, the series model of `chart/series.json` with each display text formatted (`texts` beside `raw`, an x value's `text`), `empty` (R17) and the data of the accessible summary (R18). The ticks are the core's without pixels (`xAxis`, `yScales`: every choice a size would pick from); the geometry (pixels, paths, the cursor) is the renderer's, from its measured size; the words (`blocks.chart.*`) are its messages. The renderer sends `toggleSeries {id}` for the legend (`hidden`, at least one series stays shown).
+ * The `model` of a `kn.chart` node (kn-dev spec p2/43 R13–R18, p2/46 R25, R33, p11/04 R26–R31): where its source stands and, once it answered, the kind that is drawn (`kind`, `stacked`; `instead` when it is not the one asked for), the series model of `chart/series.json` with each display text formatted (`texts` beside `raw`, an x value's `text`), `empty` (R17) and the data of the accessible summary (R18). The ticks are the core's without pixels (`xAxis`, `yScales`, `xScales`: every choice a size would pick from). The geometry for a size is `chartGeometry(model, size)` on the web and Swift Charts' on Apple; the words (`blocks.chart.*`) are the renderer's messages. The renderer sends `toggleSeries {id}` for the legend (`hidden`, at least one series stays shown) and, with `drill`, `drill {x, series}` for a point: the index of its x value and the id of its series (left out when none was pressed).
  *
  * Source: `schemas/ui/render-models/kn.chart.v1.schema.json`.
  */
@@ -2390,6 +2458,12 @@ export type RenderModelChart = Record<string, unknown> & ({
   data?: "pending" | "error";
 } | {
   data: "ready";
+  /** What is drawn. */
+  kind: "bar" | "line" | "area" | "share" | "scatter";
+  /** How bars and areas stand on one another; `percent`: each value as its part of the column (the sum of the shown values, each without its sign). */
+  stacked: false | true | "percent";
+  /** Why bars are drawn and not the kind asked for: a share whose value does not add up, has one below zero, has several series, adds up to nothing or is not all here; a scatter without two values. */
+  instead?: "additive" | "negative" | "series" | "zero" | "many" | "measures";
   series: ({
     id: string;
     /** Null for an empty series key: the renderer's `blocks.chart.emptyKey`. */
@@ -2401,6 +2475,8 @@ export type RenderModelChart = Record<string, unknown> & ({
     values: (number | null)[];
     raw: unknown[];
     texts: string[];
+    /** With `stacked: "percent"`: each value's part of its column, as words; null for a hidden series or a missing value. */
+    shares?: (string | null)[];
   })[];
   xValues: ({
     key: unknown;
@@ -2422,7 +2498,7 @@ export type RenderModelChart = Record<string, unknown> & ({
   });
   empty: boolean;
   summary: {
-    kind: "bar" | "line" | "area";
+    kind: "bar" | "line" | "area" | "share" | "scatter";
     series: unknown[];
     pointCount: number;
     first: unknown;
@@ -2453,6 +2529,47 @@ export type RenderModelChart = Record<string, unknown> & ({
     min: number;
     max: number;
   };
+  /** With `kind: share`: at most six parts; more are the five largest and one `other`. The values stay in `series` and `xValues`. */
+  share?: {
+    parts: ({
+      /** The index in `xValues`; null for a part made of several. */
+      xIndex: number | null;
+      /** Null for the rest (`blocks.chart.other`) or an empty key (`blocks.chart.emptyKey`). */
+      label: string | null;
+      text: string;
+      percent: string;
+      share: number;
+      other: boolean;
+    })[];
+    total: string;
+  };
+  /** With `kind: scatter`: the value across of each x value (each is one point; a series' `values` are the values up). `values` holds the drawn points only, `texts` all of them. */
+  across?: {
+    label: string | null;
+    format?: Record<string, unknown>;
+    values: (number | null)[];
+    texts: string[];
+  };
+  /** With `kind: scatter`: the ticks across, as `yScales` (one per 72 px). */
+  xScales?: {
+    count: number;
+    min: number;
+    max: number;
+    ticks: {
+      value: number;
+      label: string;
+    }[];
+  }[];
+  /** A line at one value: the number the author chose, or the average of the values drawn (of the columns, when they are stacked). It is in the domain. */
+  reference?: {
+    kind: "value" | "average";
+    value: number;
+    text: string;
+    /** Null: `blocks.chart.reference.<kind>`. */
+    label: string | null;
+  };
+  /** In a report: a point opens the records behind it. */
+  drill?: true;
 });
 
 /**
@@ -3915,7 +4032,7 @@ export type RenderModelRelatedRecord = ({
 /**
  * kn.report-ask render model v1
  *
- * The `model` of a `kn.report-ask` node (kn-dev spec p11/03 R40, R42): the question that becomes a draft report. Both members are `null` when the reader cannot ask and has nothing to set: the renderer then draws nothing. Events: `question {value}`, `ask`.
+ * The `model` of a `kn.report-ask` node (kn-dev spec p11/03 R40, R42): the question that becomes a draft report. All members are `null` when the reader cannot ask, has nothing to set and cannot make a report: the renderer then draws nothing. Events: `question {value}`, `ask`.
  *
  * Source: `schemas/ui/render-models/kn.report-ask.v1.schema.json`.
  */
@@ -3923,6 +4040,11 @@ export type RenderModelReportAsk = {
   ask: (null | RenderModelReportPageAsk);
   /** What is still to set, for a reader who may set it. */
   setup: string | null;
+  /** **New report** (kn-dev spec p11/04 R1): null where the host has no report builder or the reader may not make a report. */
+  create: (null | {
+    label: string;
+    link: RenderModelRecordListLink;
+  });
 };
 
 /**
@@ -3946,9 +4068,15 @@ export type RenderModelReportPage = {
   menuLabel: string;
   /** Only what this caller may do, in order. */
   actions: ({
-    key: "save" | "saveChanges" | "saveAsNew" | "refresh" | "share" | "copy" | "rename" | "move" | "publish" | "takeBack" | "delete";
+    key: "save" | "saveChanges" | "saveAsNew" | "refresh" | "share" | "copy" | "rename" | "move" | "publish" | "takeBack" | "delete" | "edit";
     label: string;
     place: "bar" | "menu";
+    /** Where the action goes (kn-dev spec p11/04 R1, R5: `edit` opens the report builder): the renderer follows it, and sends nothing. */
+    link?: RenderModelRecordListLink;
+    /** The action is drawn off, with why. */
+    disabled?: {
+      reason: string;
+    };
   })[];
   notices: ({
     key: string;
@@ -4320,6 +4448,17 @@ export type RenderModelTextInput = {
   value: string | null;
   /** At most this many characters: the smaller of the `maxLength` prop and the state entry schema's `maxLength`; absent when neither sets one. */
   maxLength?: number;
+};
+
+/**
+ * kn.text render model v1
+ *
+ * The `model` of a `kn.text` node (kn-dev spec p11/04 R33): the author's words as a `rich-text.v1` document in canonical form, every link's address checked. Null when the document is none, and the renderer draws nothing. A renderer opens a link as it opens any link of a rich text field.
+ *
+ * Source: `schemas/ui/render-models/kn.text.v1.schema.json`.
+ */
+export type RenderModelText = {
+  document: (RichTextDocument | null);
 };
 
 /**
@@ -5939,6 +6078,18 @@ export type CoreInputRouteQuery = {
 export type CoreInputClose = {
   kind: "close";
   session: RenderTreeSessionId;
+};
+
+/**
+ * The report of a `reportPage` session that was opened with `given.definition`, as its author changed it (kn-dev spec p11/04 R20). The reader's choices and the state of the blocks that are still there stay. When only the layout changed, the figures stay too and nothing runs. A page the core cannot draw, and any other session, changes nothing.
+ *
+ * Source: `schemas/ui/core-input.v1.schema.json#/$defs/reportDefinition`.
+ */
+export type CoreInputReportDefinition = {
+  kind: "reportDefinition";
+  session: RenderTreeSessionId;
+  page: unknown;
+  definition: Record<string, unknown>;
 };
 
 /** Source: `schemas/ui/core-input.v1.schema.json#/$defs/resize`. */
@@ -9574,7 +9725,7 @@ export type ReportDefinitionLayoutNode = {
   kind: "component";
   /** Unique in the layout. */
   id: string;
-  type: "kn.stat" | "kn.chart" | "kn.data-table" | "kn.pivot" | "kn.card" | "kn.grid" | "kn.section" | "kn.tabs" | "kn.tab";
+  type: "kn.stat" | "kn.chart" | "kn.data-table" | "kn.pivot" | "kn.card" | "kn.grid" | "kn.section" | "kn.tabs" | "kn.tab" | "kn.text";
   componentVersion: string;
   /** The block's own properties. A value read from a dataset is `{"$source": "<dataset key>", "path": [...]}`: `["rows"]` is one entry per group, `{<key>: {value, label}, <value>: number, previous: {<value>: number}}`; `["total", "<value>"]` is the whole dataset's; `kn.pivot` takes the dataset itself, `[]`. Texts may be `{"$message": <key>}`. No other binding. */
   props: Record<string, unknown>;
@@ -9603,6 +9754,8 @@ export type ReportCheckRequestProblem = {
   severity: "error" | "warning" | "notice";
   detail: string;
   hint?: string;
+  /** `forBuilder` only. */
+  fixes?: ReportCheckRequestFix[];
 };
 
 /**
@@ -9622,6 +9775,8 @@ export type ReportCheckRequestColumn = {
   });
   /** `reference` only: the collection of the record. */
   collection?: string;
+  /** A value only: its cells add up to the figure of all of them, so a client may stack them or draw them as shares (kn-dev spec p11/04 R27). Absent is no. */
+  additive?: boolean;
 };
 
 /** Source: `schemas/reporting/report-check.v1.schema.json#/$defs/datasetShape`. */
@@ -9632,6 +9787,29 @@ export type ReportCheckRequestDatasetShape = {
   columnKeys: ReportCheckRequestColumn[];
   /** The values; a `records` dataset's fields. */
   values: ReportCheckRequestColumn[];
+};
+
+/**
+ * A way out of a problem (kn-dev spec p11/04 R19).
+ *
+ * Source: `schemas/reporting/report-check.v1.schema.json#/$defs/fix`.
+ */
+export type ReportCheckRequestFix = {
+  label: string;
+  /** RFC 6902 operations on the definition that was sent. */
+  edits: ({
+    op: "add" | "replace";
+    path: string;
+    value: unknown;
+  })[];
+};
+
+/** Source: `schemas/reporting/report-check.v1.schema.json#/$defs/readingRow`. */
+export type ReportCheckRequestReadingRow = {
+  kind: "measure" | "split" | "period" | "comparison" | "filter" | "order" | "columns" | "join";
+  text: string;
+  /** The entry of the definition it speaks of, as a JSON pointer. */
+  pointer?: string;
 };
 
 /**
@@ -9651,6 +9829,8 @@ export type ReportResultColumn = {
   });
   /** `reference` only: the collection of the record. */
   collection?: string;
+  /** A value only: its cells add up to the figure of all of them, so a client may stack them or draw them as shares (kn-dev spec p11/04 R27). Absent is no. */
+  additive?: boolean;
 };
 
 /**
@@ -9753,6 +9933,43 @@ export type ReportResultStopped = {
   };
 };
 
+/** Source: `schemas/reporting/report-version.v1.schema.json#/$defs/version`. */
+export type ReportVersionVersion = {
+  type: "report-versions";
+  id: string;
+  attributes: {
+    number: number;
+    title: string;
+    description: string | null;
+    /** A `report.v1` definition; only when one version is read. */
+    definition?: Record<string, unknown>;
+    /** `null` for a package's save and for a former member. */
+    savedByName: string | null;
+    savedAt: string;
+    /** Whether this is what the report says now. */
+    present: boolean;
+  };
+  relationships: {
+    report: {
+      data: {
+        type: "reports";
+        id: string;
+      };
+    };
+  };
+  links?: Record<string, unknown>;
+};
+
+/** Source: `schemas/reporting/report-version.v1.schema.json#/$defs/list`. */
+export type ReportVersionList = {
+  jsonapi: {
+    version: "1.1";
+  };
+  data: ReportVersionVersion[];
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+} & JsonApiDocumentCollectionDocument;
+
 /** Source: `schemas/reporting/report-draft.v1.schema.json#/$defs/patch`. */
 export type ReportDraftRequestPatch = {
   data: {
@@ -9771,6 +9988,8 @@ export type ReportDraftRequestPatch = {
 export type ReportDraftRequestReadingRow = {
   kind: "measure" | "split" | "period" | "comparison" | "filter" | "order" | "columns" | "join";
   text: string;
+  /** The entry of the definition it speaks of, as a JSON pointer. */
+  pointer?: string;
 };
 
 /** Source: `schemas/reporting/report-summary.v1.schema.json#/$defs/part`. */

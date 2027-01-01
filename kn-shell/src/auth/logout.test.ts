@@ -16,6 +16,7 @@ import {
 import {
   assignmentSwitchKey,
   CALLBACK_PROCESSED_KEY,
+  draftPrefix,
   justLoggedOutKey,
   loginAttemptsKey,
   returnToKey,
@@ -68,6 +69,16 @@ function make(routes = discoveryRoute()) {
 }
 
 describe('sign-out', () => {
+  it("clears this workspace's kept drafts and no other's (kn-dev spec p11/04 R4)", async () => {
+    const { deps, sessionStorage } = make();
+    const own = [`${draftPrefix(SLUG)}report:new:u1`, `${draftPrefix(SLUG)}report:r1:u1`];
+    const other = `${draftPrefix('other-co')}report:new:u1`;
+    for (const key of [...own, other]) sessionStorage.setItem(key, 'draft');
+    await signOut(CONFIG, SLUG, deps);
+    expect(own.map((key) => sessionStorage.getItem(key))).toEqual([null, null]);
+    expect(sessionStorage.getItem(other)).toBe('draft');
+  });
+
   it("sign-out clears the workspace's keys, then sets the flag", async () => {
     const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => undefined);
     const { deps, localStorage, sessionStorage } = make();

@@ -12,6 +12,8 @@ use crate::json::{as_f64, js_number, js_value, path_value};
 
 pub(crate) const DEFAULT_MAX_SERIES: u64 = 8;
 pub(crate) const LIMIT_MAX_SERIES: u64 = 12;
+/// Kn-dev spec p11/04 R28: more points than this are only in the table.
+const DRAWN_POINTS: usize = 500;
 pub(crate) const DEFAULT_MAX_POINTS: u64 = 500;
 pub(crate) const LIMIT_MAX_POINTS: u64 = 1000;
 
@@ -22,6 +24,36 @@ fn limit(value: Option<&Value>, fallback: u64, max: u64) -> usize {
         _ => fallback,
     };
     usize::try_from(chosen).unwrap_or(usize::MAX)
+}
+
+/// The row a mark stands for (kn-dev spec p11/04 R22): the one a scatter's point is, or the first at
+/// that x value, of the series when one is named.
+pub(crate) fn row_of<'v>(
+    result: &'v Value,
+    props: &Map<String, Value>,
+    model: &Value,
+    at: usize,
+    series: Option<&Value>,
+) -> Option<&'v Value> {
+    let rows = path_value(result, path_of(props.get("rows"))?)?.as_array()?;
+    let x = path_of(props.get("x"))?;
+    let by = path_of(props.get("seriesBy"));
+    if is_scatter(props) {
+        let placed = |row: &&Value| {
+            as_key(path_value(row, x)).is_some()
+                && by.is_none_or(|by| as_key(path_value(row, by)).is_some())
+        };
+        return rows.iter().filter(placed).nth(at);
+    }
+    let key = &model["xValues"].get(at)?["key"];
+    let color = series.and_then(|series| series.get("key"));
+    rows.iter().find(|row| {
+        as_key(path_value(row, x)).as_ref() == Some(key)
+            && match (by, color) {
+                (Some(by), Some(color)) => as_key(path_value(row, by)).as_ref() == Some(color),
+                _ => true,
+            }
+    })
 }
 
 /// A chart key: a string, number, boolean or null; `None` for an object or a list.
@@ -346,10 +378,7 @@ pub(crate) fn chart_series(
                 .iter()
                 .map(|value| match value {
                     Value::Null if zero => Value::from(0),
-                    Value::Null => Value::Null,
-                    Value::Number(_) => value.clone(),
-                    Value::String(text) => js_value(text.parse::<f64>().unwrap_or(f64::NAN)),
-                    _ => Value::Null,
+                    value => number_of(value),
                 })
                 .collect();
             let mut out = Map::new();
@@ -377,6 +406,141 @@ pub(crate) fn chart_series(
         Value::Null
     };
     serde_json::json!({"series": series, "xValues": x_values, "truncated": truncated})
+}
+
+/// The series a chart of `props` draws: `chart_series`, or a scatter's.
+pub(crate) fn series_of(
+    result: &Value,
+    props: &Map<String, Value>,
+    zone: &str,
+    options: Option<&[String]>,
+) -> Value {
+    if is_scatter(props) {
+        scatter_series(result, props)
+    } else {
+        chart_series(result, &Value::Object(props.clone()), zone, options)
+    }
+}
+
+/// A scatter compares two measures; with any other number of them it is drawn as bars.
+fn is_scatter(props: &Map<String, Value>) -> bool {
+    props.get("kind").and_then(Value::as_str) == Some("scatter")
+        && path_of(props.get("measures")).is_some_and(|measures| measures.len() == 2)
+}
+
+/// Kn-dev spec p11/04 R28: one point per row, named by `x`: the first measure across
+/// (`across`), the second up (a series' `values`), one series per key of `seriesBy`. Every row is
+/// in the table; `across.values` holds the drawn ones only.
+fn scatter_series(result: &Value, props: &Map<String, Value>) -> Value {
+    let rows = path_of(props.get("rows"))
+        .and_then(|path| path_value(result, path))
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    let measures = path_of(props.get("measures")).unwrap_or(&[]);
+    let (x, by) = (path_of(props.get("x")), path_of(props.get("seriesBy")));
+    let own = [default_label(x), default_label(by)];
+    let x_label = path_of(props.get("xLabel")).or(own[0].as_deref());
+    let by_label = path_of(props.get("seriesLabel")).or(own[1].as_deref());
+    let read = |row: &Value, measure: usize| {
+        numeric_input(
+            path_of(measures[measure].get("value")).and_then(|path| path_value(row, path)),
+        )
+    };
+    let limit_series = limit(props.get("maxSeries"), DEFAULT_MAX_SERIES, LIMIT_MAX_SERIES);
+    let listed = usize::try_from(LIMIT_MAX_POINTS).unwrap_or(usize::MAX);
+    let mut found: Vec<(Option<Value>, Value)> = Vec::new();
+    let mut points: Vec<(usize, &Value, Value, [Value; 2])> = Vec::new();
+    for row in rows {
+        let Some(key) = as_key(x.and_then(|x| path_value(row, x))) else {
+            continue;
+        };
+        let color = match by {
+            Some(by) => match as_key(path_value(row, by)) {
+                Some(color) => Some(color),
+                None => continue,
+            },
+            None => None,
+        };
+        let at = found
+            .iter()
+            .position(|(each, _)| *each == color)
+            .unwrap_or_else(|| {
+                let label = match &color {
+                    Some(color) => label_of(row, by_label, color),
+                    None => text_member(&measures[1], "label"),
+                };
+                found.push((color, label));
+                found.len() - 1
+            });
+        points.push((at, row, key, [read(row, 0), read(row, 1)]));
+    }
+    let total = points.len();
+    points.retain(|(series, ..)| *series < limit_series);
+    points.truncate(listed);
+    let most = limit(props.get("maxPoints"), DEFAULT_MAX_POINTS, LIMIT_MAX_POINTS);
+    let drawn = points.len().min(most).min(DRAWN_POINTS);
+    let shown = found.len().min(limit_series);
+    let series: Vec<Value> = found[..shown]
+        .iter()
+        .enumerate()
+        .map(|(at, (color, label))| {
+            let raw: Vec<Value> = points
+                .iter()
+                .map(|(series, _, _, read)| {
+                    if *series == at {
+                        read[1].clone()
+                    } else {
+                        Value::Null
+                    }
+                })
+                .collect();
+            let mut one = serde_json::json!({
+                "id": format!("s{at}"), "label": label, "empty": label.is_null(), "measure": 1,
+                "values": raw.iter().map(number_of).collect::<Vec<_>>(), "raw": raw,
+            });
+            if let Some(format) = measures[1].get("format") {
+                one["format"] = format.clone();
+            }
+            if let Some(color) = color {
+                one["key"] = color.clone();
+            }
+            one
+        })
+        .collect();
+    let mut across = serde_json::json!({
+        "label": text_member(&measures[0], "label"),
+        "raw": points.iter().map(|(.., read)| read[0].clone()).collect::<Vec<_>>(),
+        "values": points[..drawn].iter().map(|(.., read)| number_of(&read[0])).collect::<Vec<_>>(),
+    });
+    if let Some(format) = measures[0].get("format") {
+        across["format"] = format.clone();
+    }
+    let x_values: Vec<Value> = points
+        .iter()
+        .map(|(_, row, key, _)| {
+            serde_json::json!({
+                "key": key, "label": label_of(row, x_label, key), "empty": key.is_null(), "time": null,
+            })
+        })
+        .collect();
+    let truncated = if shown < found.len() || drawn < total {
+        serde_json::json!({
+            "series": {"shown": shown, "total": found.len()},
+            "points": {"shown": drawn, "total": total},
+        })
+    } else {
+        Value::Null
+    };
+    serde_json::json!({"series": series, "xValues": x_values, "truncated": truncated, "across": across})
+}
+
+/// A raw value as the number a mark stands at.
+fn number_of(raw: &Value) -> Value {
+    match raw {
+        Value::Number(_) => raw.clone(),
+        Value::String(text) => js_value(text.parse::<f64>().unwrap_or(f64::NAN)),
+        _ => Value::Null,
+    }
 }
 
 /// R17: no x values, or no value that is a number (before `nulls: zero`), shows the empty state.
@@ -440,11 +604,15 @@ pub(crate) enum SourceData<'a> {
 /// `kn.chart`'s model (`render-models/kn.chart.v1`, R25, R33): the source's status, and once it
 /// answered the series and x values with each display text formatted, `empty` (R17) and the
 /// summary's data (R18). An x value's `text` is null when the renderer's own words name it (an
-/// empty key). The layout (pixels, ticks) is the renderer's, from its measured width.
+/// empty key). The layout (pixels, ticks) is `kn-chart`'s, from the renderer's measured size.
+///
+/// `kind` and `stacked` say what is drawn: a share that cannot be one is bars, and `instead` says
+/// why (kn-dev spec p11/04 R27). `additive` is whether the value adds up, when the source knows.
 pub(crate) fn chart_model(
     props: &Map<String, Value>,
     data: SourceData,
     options: Option<&[String]>,
+    additive: Option<bool>,
     time_zone: &str,
     locale: &dyn Locale,
 ) -> Value {
@@ -453,11 +621,25 @@ pub(crate) fn chart_model(
         SourceData::Error => return serde_json::json!({"data": "error"}),
         SourceData::Ready(result) => result,
     };
-    let props = Value::Object(props.clone());
-    let mut model = chart_series(result, &props, time_zone, options);
+    let asked = props.get("kind").and_then(Value::as_str).unwrap_or("bar");
+    let mut model = series_of(result, props, time_zone, options);
     let empty = chart_is_empty(&model);
-    let kind = props.get("kind").and_then(Value::as_str).unwrap_or("bar");
+    let instead = match asked {
+        _ if empty => None,
+        "share" => crate::models::chart_kinds::no_share(&model, additive),
+        "scatter" if !is_scatter(props) => Some("measures"),
+        _ => None,
+    };
+    let kind = if instead.is_some() { "bar" } else { asked };
     let summary = chart_summary(&model, kind);
+    model["kind"] = Value::from(kind);
+    model["stacked"] = match props.get("stacked") {
+        Some(stacked) if matches!(kind, "bar" | "area") => stacked.clone(),
+        _ => Value::Bool(false),
+    };
+    if let Some(reason) = instead {
+        model["instead"] = Value::from(reason);
+    }
     if let Some(xs) = model["xValues"].as_array_mut() {
         for x in xs {
             let text = if let Some(label) = x["label"].as_str() {
@@ -481,17 +663,23 @@ pub(crate) fn chart_model(
             x["text"] = text;
         }
     }
+    let texts = |entry: &Value| {
+        let raw = entry["raw"].as_array().into_iter().flatten();
+        raw.map(|raw| Value::from(format_value(raw, entry.get("format"), time_zone, locale)))
+            .collect::<Vec<_>>()
+    };
     if let Some(series) = model["series"].as_array_mut() {
         for entry in series {
-            let format = entry.get("format").cloned();
-            let texts: Vec<Value> = entry["raw"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|raw| Value::from(format_value(raw, format.as_ref(), time_zone, locale)))
-                .collect();
-            entry["texts"] = Value::Array(texts);
+            entry["texts"] = Value::Array(texts(entry));
         }
+    }
+    if let Some(across) = model.get_mut("across").and_then(Value::as_object_mut) {
+        let words = texts(&Value::Object(across.clone()));
+        across.insert("texts".into(), Value::Array(words));
+        across.remove("raw");
+    }
+    if kind == "share" && !empty {
+        model["share"] = crate::models::chart_kinds::share(&model, time_zone, locale);
     }
     model["data"] = Value::from("ready");
     model["empty"] = Value::Bool(empty);
@@ -531,7 +719,14 @@ mod tests {
         let result = serde_json::json!({"rows": [{"day": "2026-11-01", "v": 3}]});
         let zone = "America/Denver";
         let locale = crate::format::FixtureLocale;
-        let mut model = chart_model(&props, SourceData::Ready(&result), None, zone, &locale);
+        let mut model = chart_model(
+            &props,
+            SourceData::Ready(&result),
+            None,
+            None,
+            zone,
+            &locale,
+        );
         assert_eq!(model["empty"], false);
         assert_eq!(model["xValues"][0]["time"], 1_793_512_800_000_i64);
         crate::models::chart_axes::with_axes(&mut model, &props, Some("month"), &[], zone, &locale);
@@ -619,7 +814,14 @@ mod tests {
         let locale = crate::format::FixtureLocale;
         let draw = |props: &Map<String, Value>| {
             let result = staged();
-            let mut model = chart_model(props, SourceData::Ready(&result), None, "UTC", &locale);
+            let mut model = chart_model(
+                props,
+                SourceData::Ready(&result),
+                None,
+                None,
+                "UTC",
+                &locale,
+            );
             crate::models::chart_axes::with_axes(&mut model, props, None, &[], "UTC", &locale);
             model
         };

@@ -24,6 +24,7 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   'kn.favorite-toggle': 'writes /api/me/ui-menus',
   'kn.menu-tree': 'writes /api/ui-menus/{id}',
   'kn.report-ask': 'creates a draft report, and asks a model the workspace pays for',
+  'kn.report-builder': 'writes reports',
   'kn.media-review': 'moderation writes and private native Files routes',
   // A block that writes by itself, with no view action. `kn.record-detail` and `kn.record-list`
   // are drawn: the View's read-only session (kn-dev spec p8/10 R14, R16; p8/17 R17) turns their

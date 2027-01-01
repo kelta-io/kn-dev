@@ -1494,6 +1494,12 @@ paths:
   - path: /kn-core/crates/kn-core/migrations/0450_report_ai.sql
     spec: p11/03
     reason: "the tenant policies of drafts and summaries, sealed and personal by row (R19, R27, R37)"
+  - path: /kn-core/crates/core-reporting/src/start.rs
+    spec: p11/04
+    reason: "what a new report begins with, for its author and never for a model (R2)"
+  - path: /kn-core/crates/kn-core/migrations/0451_report_versions.sql
+    spec: p11/04
+    reason: "the tenant and node policies of a report's earlier versions (R6, R7)"
   - path: /kn-core/crates/kn-core/migrations/0449_reports.sql
     spec: p11/02
     reason: "the tenant and node policies of reports, shares and runs, and the sealed results (R28, R45)"

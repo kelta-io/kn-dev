@@ -58,6 +58,7 @@ import { recordSectionDescriptor } from './record-section.ts';
 import { relatedListDescriptor } from './related-list.ts';
 import { relatedRecordDescriptor } from './related-record.ts';
 import { reportAskDescriptor } from './report-ask.ts';
+import { reportBuilderDescriptor } from './report-builder.ts';
 import { reportPageDescriptor } from './report-page.ts';
 import { routeLinkDescriptor } from './route-link.ts';
 import { scanInputDescriptor } from './scan-input.ts';
@@ -70,6 +71,7 @@ import { statDescriptor } from './stat.ts';
 import { tabDescriptor } from './tab.ts';
 import { tabsDescriptor } from './tabs.ts';
 import { tagInputDescriptor } from './tag-input.ts';
+import { textDescriptor } from './text.ts';
 import { textInputDescriptor } from './text-input.ts';
 import { themeTokensDescriptor } from './theme-tokens.ts';
 import { timelineDescriptor } from './timeline.ts';
@@ -135,6 +137,7 @@ export {
   relatedListDescriptor,
   relatedRecordDescriptor,
   reportAskDescriptor,
+  reportBuilderDescriptor,
   reportPageDescriptor,
   routeLinkDescriptor,
   scanInputDescriptor,
@@ -147,6 +150,7 @@ export {
   tabDescriptor,
   tabsDescriptor,
   tagInputDescriptor,
+  textDescriptor,
   textInputDescriptor,
   themeTokensDescriptor,
   timelineDescriptor,
@@ -186,6 +190,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   routeLinkDescriptor,
   searchBoxDescriptor,
   themeTokensDescriptor,
+  textDescriptor,
   textInputDescriptor,
   choiceInputDescriptor,
   recordInputDescriptor,
@@ -237,6 +242,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   orgNodeUsageDescriptor,
   pivotDescriptor,
   reportAskDescriptor,
+  reportBuilderDescriptor,
   reportPageDescriptor,
   // Kn-dev spec p8/28.
   drawerDescriptor,

@@ -591,11 +591,12 @@ impl Checker<'_> {
             plain.table = found.definition().map(core_model::Field::currency_table);
             if plain.fixed.is_none() {
                 if !pins.contains_key(base) && !keys.contains(&currency) {
-                    self.report(
+                    let problem = Problem::new(
                         format!("{pointer}/field"),
                         "REPORT_CURRENCY_OPEN",
                         &[("name", &found.label)],
                     );
+                    self.problems.push(problem.fixable("currencyPath", currency));
                     return Err(Gone::Broken);
                 }
                 let own = base_name(&found.collection, &found.field.name).to_owned();
@@ -735,7 +736,8 @@ impl Checker<'_> {
                     || table.pins.contains_key(&base)
                     || keys.iter().any(|(_, path)| *path == currency);
                 if !closed {
-                    self.report(pointer, "REPORT_CURRENCY_OPEN", &[("name", &found.label)]);
+                    let problem = Problem::new(pointer, "REPORT_CURRENCY_OPEN", &[("name", &found.label)]);
+                    self.problems.push(problem.fixable("currencyPath", currency));
                     return Err(Gone::Broken);
                 }
                 plain.currency = query_field(collection, &currency).map(|field| Column { part: 0, field });
@@ -968,7 +970,14 @@ impl Checker<'_> {
             })
             .sum();
         if own != 1 || of_values != 0 || ranges(groups.filter.as_ref()).len() != 1 {
-            self.report(format!("{}/compare", dataset.pointer), "REPORT_COMPARE_RANGE", &[]);
+            let mut problem = Problem::new(format!("{}/compare", dataset.pointer), "REPORT_COMPARE_RANGE", &[]);
+            if own + of_values == 0
+                && let Some(root) = self.asking.collection(&groups.collection)
+                && let Some(date) = crate::sources::default_date(self.asking, root)
+            {
+                problem = problem.fixable("dateField", date);
+            }
+            self.problems.push(problem);
         }
     }
 
@@ -1016,9 +1025,11 @@ impl Checker<'_> {
                             target: None,
                             source: None,
                         };
+                        let what = What::Plain(Box::new(plain));
                         ValueOf {
                             shown,
-                            what: What::Plain(Box::new(plain)),
+                            additive: what.additive(),
+                            what,
                         }
                     }),
                 model::What::Metric(name) => {
@@ -1032,6 +1043,7 @@ impl Checker<'_> {
                                 target: None,
                                 source: None,
                             },
+                            additive: what.additive(),
                             what,
                         })
                 }
@@ -1276,6 +1288,7 @@ impl Checker<'_> {
             .clone()
             .or_else(|| matches!(calc, Calc::ShareOf(..) | Calc::ChangeRatio(_)).then(|| json!({"kind": "percent"})));
         Decided::Value(Box::new(ValueOf {
+            additive: false,
             shown: Shown {
                 key: value.key.clone(),
                 label: self.label(value.label.as_ref(), &value.key),
@@ -1565,6 +1578,7 @@ impl Checker<'_> {
                         ..source.shown.clone()
                     },
                     what: What::From(member, name.clone()),
+                    additive: source.additive,
                 })),
             };
             found.insert(&value.key, decided);
@@ -1675,6 +1689,15 @@ pub(crate) fn column(shown: &Shown, bucket: Option<Value>) -> Value {
     Value::Object(out)
 }
 
+/// A value's column, which says whether its cells add up (kn-dev spec p11/04 R27).
+pub(crate) fn measured(value: &ValueOf) -> Value {
+    let mut out = column(&value.shown, None);
+    if value.additive {
+        out["additive"] = json!(true);
+    }
+    out
+}
+
 /// A cut as the answer names it; `None` for a unit not picked yet.
 pub(crate) fn bucket(cut: Option<&Cut>) -> Option<Value> {
     match cut? {
@@ -1687,7 +1710,7 @@ pub(crate) fn bucket(cut: Option<&Cut>) -> Option<Value> {
 fn shape(dataset: &sound::Dataset, all: &[Option<sound::Dataset>]) -> Option<Value> {
     let keys =
         |keys: &[sound::Key]| -> Vec<Value> { keys.iter().map(|k| column(&k.shown, bucket(k.cut.as_ref()))).collect() };
-    let values = |values: &[ValueOf]| -> Vec<Value> { values.iter().map(|v| column(&v.shown, None)).collect() };
+    let values = |values: &[ValueOf]| -> Vec<Value> { values.iter().map(measured).collect() };
     let (kind, rows, columns, values) = match &dataset.body {
         sound::Body::Groups(groups) => {
             let groups = groups.as_ref().ok()?;

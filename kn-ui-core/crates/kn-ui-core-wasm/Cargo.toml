@@ -11,6 +11,7 @@ description = "The UI core's synchronous WASM boundary for the web (kn-dev spec 
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+kn-chart = { path = "../kn-chart" }
 kn-ui-core = { path = "../kn-ui-core" }
 serde_json = { workspace = true, features = ["arbitrary_precision"] }
 wasm-bindgen = "=0.2.130"

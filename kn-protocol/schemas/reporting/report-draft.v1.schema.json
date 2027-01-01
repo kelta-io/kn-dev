@@ -197,6 +197,10 @@
         },
         "text": {
           "type": "string"
+        },
+        "pointer": {
+          "type": "string",
+          "description": "The entry of the definition it speaks of, as a JSON pointer."
         }
       }
     },

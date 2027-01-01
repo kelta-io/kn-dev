@@ -352,7 +352,12 @@ Shallow checkout history is fetched explicitly or verification fails, never gues
 - `kn.stat` 1.5.0: `variant` (`tile|plain`), `caption`, and `route`/`params` that make the label the one link
   (`LabelLink`, the only part that needs a `BlocksProvider`). Plain stats in a `kn.grid` are separated by
   `styles/frame.css`, never at the start or end of a line.
-- `kn.chart` 1.3.0: `orientation: horizontal` (`src/chart/HorizontalBars.tsx`, `kind: bar` only) and `xOrder`.
+- `kn.chart` 1.4.0 (kn-dev spec p11/04 R26–R32): `stacked: "percent"`, `kind: "share"` and `"scatter"`, `reference`,
+  `drill`. The plot's geometry is the WASM's `chartGeometry` (`src/chart/`; `kn-ui-core/crates/kn-chart`): there is no
+  layout code here, and a story or test without a runtime takes it from `StoryCore`. Patterns (`Patterns.tsx`, drawn
+  from `chart.patterns` of `theme-scale-defaults.json`) show in forced colors and in print only. 1.3.0 added
+  `orientation: horizontal` (`HorizontalBars.tsx`, HTML, `kind: bar` only) and `xOrder`.
+- `kn.text` 1.0.0 (`src/text/Text.tsx`): a `rich-text.v1` document, no data in it.
 - `kn.record-form` 1.7.0: `summaryFields` and the slot `rail` draw a side column (`form-rail`) at expanded, under
   the fields below it. The card is `form-summary-card`, a field `form-summary-<field>`, the grids' totals
   `form-summary-totals` (`form-summary` is the error summary). Save and Cancel are a sticky bar
@@ -379,6 +384,21 @@ Shallow checkout history is fetched explicitly or verification fails, never gues
   table with the same figures). Model text is drawn as text, never as markup. New words are announced once.
 - Tests and stories draw the core's recorded fixtures (`src/testing/reportFixture.ts`, through the symlink
   `src/report/conformance`); `ReportPage.core.test.tsx` runs the committed WASM.
+
+## The report builder (kn-dev spec p11/04)
+
+- `kn.report-builder` 1.0.0 (`src/report-builder/`) is a lazy chunk of `@kn/blocks`; kn-mcp's view app excludes it and
+  no end-user page loads it (B5). The pure modules (`model`, `filters`, `problems`, `catalog`, `draft`, `run`, `blocks`,
+  `layout`, `words`, `stage`, all `.ts`) have no DOM and no React: every edit is a function from one definition to the
+  next, `store.ts` (`BuilderStore`) holds them with undo, and `port.ts` is the only reader of the API.
+- **The server judges.** The builder never decides that a definition is wrong, and has no words of its own for what it
+  says: problems, fixes (RFC 6902 operations), `reading`, `blocks` and `stops` come from `POST /api/report-checks` with
+  `forBuilder`. A new rule or fix goes in core-reporting, not here.
+- The page on the stage is the core's report page (`reportDefinition`), never a second drawing of a report.
+- **`@kn/blocks/design`** (`src/design/`) is the one stage of both builders: overlay, measuring, drop targets. A builder
+  gives it its nodes, slots, selection and edits through one interface (`kn-shell/mfe/setup/.../builder/` and
+  `report-builder/stage.ts`). It is on the lazy list of the shared packages (`LAZY_FACADES`, `packages/mfe-vite`):
+  an end-user page that imports it fails `check-bundles.mjs`.
 
 ## Draft lines in a create form (kn-dev spec p8/32)
 

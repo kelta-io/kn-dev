@@ -1,5 +1,5 @@
 {
-  "$comment": "The closed list of report problems (kn-dev spec p11/01 R23). `detail` and `hint` are the English texts; a name in braces is filled in. Texts name labels, never SQL or type names. The two `…_UNAVAILABLE` problems about a field and a collection say the same whether the name does not exist or the caller may not see it (R21), so they are warnings: the report still runs, without what the caller cannot see (R30-R32).",
+  "$comment": "The closed list of report problems (kn-dev spec p11/01 R23). `detail` and `hint` are the English texts; a name in braces is filled in. Texts name labels, never SQL or type names. The two `…_UNAVAILABLE` problems about a field and a collection say the same whether the name does not exist or the caller may not see it (R21), so they are warnings: the report still runs, without what the caller cannot see (R30-R32). `fixes` (kn-dev spec p11/04 R19) are ways out: each a label and edits from a closed set, `addRow`, `addFilter` and `setLimit`, on the data set the problem is in; a name in braces is filled in by the checker, and a fix it cannot fill is left out. `stops` are the same for a data set whose run stopped with that status.",
   "problems": [
     {
       "code": "REPORT_MEMBER_UNKNOWN",
@@ -110,7 +110,32 @@
       "code": "REPORT_CURRENCY_OPEN",
       "severity": "error",
       "detail": "\"{name}\" holds amounts in more than one currency, and they cannot be added",
-      "hint": "Split by its currency, or filter to one currency"
+      "hint": "Split by its currency, or filter to one currency",
+      "fixes": [
+        {
+          "label": "Split by currency",
+          "edits": [
+            {
+              "addRow": {
+                "key": "currency",
+                "field": "{currencyPath}"
+              }
+            }
+          ]
+        },
+        {
+          "label": "Only {currency}",
+          "edits": [
+            {
+              "addFilter": {
+                "field": "{currencyPath}",
+                "op": "eq",
+                "value": "{currency}"
+              }
+            }
+          ]
+        }
+      ]
     },
     {
       "code": "REPORT_METRIC_UNAVAILABLE",
@@ -159,7 +184,23 @@
       "code": "REPORT_COMPARE_RANGE",
       "severity": "error",
       "detail": "A comparison needs exactly one date range, directly in the filter's \"all\"",
-      "hint": "Add one condition with \"within\""
+      "hint": "Add one condition with \"within\"",
+      "fixes": [
+        {
+          "label": "Add a date range",
+          "edits": [
+            {
+              "addFilter": {
+                "field": "{dateField}",
+                "op": "within",
+                "value": {
+                  "preset": "this-year"
+                }
+              }
+            }
+          ]
+        }
+      ]
     },
     {
       "code": "REPORT_CALC_INVALID",
@@ -232,6 +273,24 @@
       "code": "REPORT_BLOCK_INVALID",
       "severity": "error",
       "detail": "This block does not work: {problem}"
+    }
+  ],
+  "stops": [
+    {
+      "code": "tooLarge",
+      "fixes": [
+        {
+          "label": "Keep the top 100",
+          "edits": [
+            {
+              "setLimit": {
+                "rows": 100,
+                "other": true
+              }
+            }
+          ]
+        }
+      ]
     }
   ]
 }

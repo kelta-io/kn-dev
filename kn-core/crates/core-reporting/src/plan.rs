@@ -77,7 +77,7 @@ impl Table {
         .into_iter()
         .filter_map(|(holds, note)| holds.then_some(note))
         .collect();
-        let values: Vec<Value> = self.values.iter().map(|v| check::column(&v.shown, None)).collect();
+        let values: Vec<Value> = self.values.iter().map(check::measured).collect();
         out.insert("rowKeys".into(), json!(self.row_keys));
         out.insert("columnKeys".into(), json!(self.column_keys));
         out.insert("values".into(), json!(values));

@@ -7869,6 +7869,7 @@
     Today: `kelta-ui/…/DashboardViewPage/widgets/ChartWidget.tsx` (Recharts bar and pie, drill-through).
     built: slice p2/43: `@kn/blocks`' `kn.chart` 1.0.0: the pure series model and SVG layout against kn-protocol `ui/conformance/chart/`, inline SVG with the data table, legend, keyboard cursor and drill-through to `selectState`; no chart library; the theme's `tokens.chart` palette (R34) and the `aggregate` view source with key labels.
     slice p8/36 PR 2: `kn.chart` 1.3.0 `orientation` and `xOrder`; picklist, reference, boolean and null keys show their labels (p2/43 R12, now in kn-ui-core).
+    slice p11/04: `kn.chart` 1.4.0 `stacked: percent`, the kinds `share` and `scatter`, `reference` and `drill`; the geometry is computed once in Rust (`kn-ui-core/crates/kn-chart`), which the web draws from and R5's documents will; `chart.patterns` for forced colors and print.
 
 - id: shell.stat
   name: "KPI tile block kn.stat (value with optional delta)"

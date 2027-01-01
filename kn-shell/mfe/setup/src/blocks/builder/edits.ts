@@ -1,133 +1,101 @@
-// The builder's edits that read the catalog: where a new node goes, and what a slot can hold.
+// The builder's edits that read the catalog: where a new node goes, and what a slot can hold. The rules
+// are the stage's (`@kn/blocks/design`, kn-dev spec p11/04 R24); this file gives them the builder's store.
+import {
+  dropComponent as dropComponentOn,
+  dropNode as dropNodeOn,
+  intoPlace as intoPlaceOf,
+  placeComponent,
+  type StageHost,
+  type StageText,
+  clickPlace as stageClickPlace,
+  slotAccepts as stageSlotAccepts,
+  slotHasRoom as stageSlotHasRoom,
+} from '@kn/blocks/design';
 import { type Translate, toast } from '@kn/ui';
-import { type ComponentNode, insertNode, isWithin, locate, moveNode, newComponent, type Place, walk } from './model.ts';
+import { type ComponentNode, insertNode, locate, newComponent, type Place, walk } from './model.ts';
 import { PAGE_KINDS, RECORD_SECTION } from './recordPage.ts';
 import type { BuilderStore, Descriptor } from './store.ts';
 
-export const COMPONENT_DRAG = 'application/x-kn-component';
-export const NODE_DRAG = 'application/x-kn-node';
+export { COMPONENT_DRAG, endDrag, NODE_DRAG, startDrag } from '@kn/blocks/design';
 
-/**
- * What is being dragged, for the stage's drop indicator: a browser hides a drag's data until the
- * drop, so the drag's start says what it carries (R31).
- */
-export const dragging: { key: string | null; node: string | null } = { key: null, node: null };
-
-export const startDrag = (what: { key?: string; node?: string }): void => {
-  dragging.key = what.key ?? null;
-  dragging.node = what.node ?? null;
+const TEXT: Readonly<Record<StageText, string>> = {
+  added: 'core.builder.added',
+  delete: 'core.builder.delete',
+  down: 'core.builder.down',
+  drag: 'core.builder.drag',
+  duplicate: 'core.builder.duplicate',
+  duplicated: 'core.builder.duplicated',
+  in: 'core.builder.in',
+  inlineEdit: 'core.builder.inlineEdit',
+  moveCycle: 'core.builder.moveCycle',
+  moved: 'core.builder.moved',
+  out: 'core.builder.out',
+  removed: 'core.builder.removed',
+  slotFull: 'core.builder.slotFull',
+  slotRefuses: 'core.builder.slotRefuses',
+  stageDelete: 'core.builder.stageDelete',
+  stageDown: 'core.builder.stageDown',
+  stageDrag: 'core.builder.stageDrag',
+  stageDuplicate: 'core.builder.stageDuplicate',
+  stageIn: 'core.builder.stageIn',
+  stageOut: 'core.builder.stageOut',
+  stageToolbar: 'core.builder.stageToolbar',
+  stageUp: 'core.builder.stageUp',
+  text: 'core.builder.text',
+  up: 'core.builder.up',
 };
 
-export const endDrag = (): void => startDrag({});
-
-/** Whether the drag in progress would be refused at `where` (R31): a full or non-accepting slot, or a cycle. */
-export function dragRefused(store: BuilderStore, where: Place): boolean {
-  if (dragging.node !== null) {
-    const moving = locate(store.definition, dragging.node)?.node;
-    return (
-      (where.parent !== null && isWithin(store.definition, where.parent, dragging.node)) ||
-      !slotHasRoom(store, where, dragging.node) ||
-      (moving?.kind === 'component' && !takes(store, where, moving.type))
-    );
-  }
-  return dragging.key !== null && (!slotHasRoom(store, where) || !takes(store, where, dragging.key));
+/** What the stage reads and edits of this builder. */
+export function stageHost(store: BuilderStore, t: Translate): StageHost {
+  return {
+    get definition() {
+      return store.definition;
+    },
+    get selected() {
+      return store.get().selected;
+    },
+    subscribe: store.subscribe,
+    component: (key) => descriptorOf(store, key),
+    select: (id) => store.select(id),
+    edit: (change, announcement) => store.edit(change, announcement),
+    text: (key, params) => t(TEXT[key], params),
+    refuse: (message) => toast(message, 'danger'),
+    copyText: (key) => store.copyText(key),
+    setCopy: (key, text) => store.setCopy(key, text),
+    focusProp: (id, prop) => document.getElementById(`builder-prop-${id}-${prop}`)?.focus(),
+  };
 }
+
+const reads = (store: BuilderStore) => ({
+  definition: store.definition,
+  selected: store.get().selected,
+  component: (key: string) => descriptorOf(store, key),
+});
 
 export function descriptorOf(store: BuilderStore, key: string): Descriptor | undefined {
   return store.get().catalog.find((entry) => entry.key === key);
 }
 
-/** Whether `place` can take one more node: a `multiple: false` slot holds one (R4). */
-export function slotHasRoom(store: BuilderStore, place: Place, moving?: string): boolean {
-  if (place.parent === null || place.slot === null) {
-    return true;
-  }
-  const parent = locate(store.definition, place.parent)?.node;
-  if (parent?.kind !== 'component') {
-    return false;
-  }
-  const slot = descriptorOf(store, parent.type)?.slots.find((item) => item.name === place.slot);
-  if (slot === undefined) {
-    return false;
-  }
-  const held = (parent.slots[place.slot] ?? []).filter((node) => node.id !== moving);
-  return slot.multiple || held.length === 0;
-}
+const slotHasRoom = (store: BuilderStore, place: Place): boolean => stageSlotHasRoom(reads(store), place);
 
 /** The keys a place takes (kn-dev spec p2/44 R3): its slot's `accepts`, or null for any key. */
-export function slotAccepts(store: BuilderStore, place: Place): readonly string[] | null {
-  if (place.parent === null || place.slot === null) {
-    return null;
-  }
-  const parent = locate(store.definition, place.parent)?.node;
-  if (parent?.kind !== 'component') {
-    return null;
-  }
-  return descriptorOf(store, parent.type)?.slots.find((item) => item.name === place.slot)?.accepts ?? null;
-}
+export const slotAccepts = (store: BuilderStore, place: Place): readonly string[] | null =>
+  stageSlotAccepts(reads(store), place);
 
-const takes = (store: BuilderStore, place: Place, key: string): boolean =>
-  slotAccepts(store, place)?.includes(key) ?? true;
-
-/**
- * The place a click adds to: the selection's first slot with room (that takes `key`, when one is
- * given), else the end of the root.
- */
-export function clickPlace(store: BuilderStore, key?: string): Place {
-  const { selected } = store.get();
-  const node = selected === null ? undefined : locate(store.definition, selected)?.node;
-  if (node?.kind === 'component') {
-    for (const slot of descriptorOf(store, node.type)?.slots ?? []) {
-      const place = { parent: node.id, slot: slot.name, index: (node.slots[slot.name] ?? []).length };
-      if (slotHasRoom(store, place) && (key === undefined || takes(store, place, key))) {
-        return place;
-      }
-    }
-  }
-  return { parent: null, slot: null, index: store.definition.nodes.length };
-}
-
-function place(store: BuilderStore, entry: Descriptor, where: Place, t: Translate): void {
-  if (!slotHasRoom(store, where)) {
-    toast(t('core.builder.slotFull'), 'danger');
-    return;
-  }
-  if (!takes(store, where, entry.key)) {
-    toast(t('core.builder.slotRefuses', { name: entry.displayName }), 'danger');
-    return;
-  }
-  const node: ComponentNode = newComponent(store.definition, entry.key, entry.version);
-  store.edit((definition) => insertNode(definition, where, node), t('core.builder.added', { name: entry.displayName }));
-  store.select(node.id);
-}
+export const clickPlace = (store: BuilderStore, key?: string): Place => stageClickPlace(reads(store), key);
 
 export function addComponent(store: BuilderStore, entry: Descriptor, t: Translate): void {
-  place(store, entry, clickPlace(store, entry.key), t);
+  placeComponent(stageHost(store, t), entry, clickPlace(store, entry.key));
 }
 
-export function dropComponent(store: BuilderStore, key: string, where: Place, t: Translate): void {
-  const entry = descriptorOf(store, key);
-  if (entry !== undefined) {
-    place(store, entry, where, t);
-  }
-}
+export const dropComponent = (store: BuilderStore, key: string, where: Place, t: Translate): void =>
+  dropComponentOn(stageHost(store, t), key, where);
 
-export function dropNode(store: BuilderStore, id: string, where: Place, t: Translate): void {
-  if (where.parent !== null && isWithin(store.definition, where.parent, id)) {
-    toast(t('core.builder.moveCycle'), 'danger');
-    return;
-  }
-  if (!slotHasRoom(store, where, id)) {
-    toast(t('core.builder.slotFull'), 'danger');
-    return;
-  }
-  const moving = locate(store.definition, id)?.node;
-  if (moving?.kind === 'component' && !takes(store, where, moving.type)) {
-    toast(t('core.builder.slotRefuses', { name: moving.type }), 'danger');
-    return;
-  }
-  store.edit((definition) => moveNode(definition, id, where), t('core.builder.moved', { name: id }));
-}
+export const dropNode = (store: BuilderStore, id: string, where: Place, t: Translate): void =>
+  dropNodeOn(stageHost(store, t), id, where);
+
+/** Into the first slot of the sibling before: where "Move in" goes. */
+export const intoPlace = (store: BuilderStore, id: string): Place | null => intoPlaceOf(reads(store), id);
 
 /**
  * Where a palette field goes (R16): into the selection when it has a slot, else the end of the
@@ -168,23 +136,4 @@ export function addField(store: BuilderStore, field: string, label: string, t: T
   const node: ComponentNode = { ...newComponent(store.definition, entry.key, entry.version), props: { field } };
   store.edit((definition) => insertNode(definition, where, node), t('core.builder.added', { name: label }));
   store.select(node.id);
-}
-
-/** Into the first slot of the sibling before: where "Move in" goes. */
-export function intoPlace(store: BuilderStore, id: string): Place | null {
-  const found = locate(store.definition, id);
-  if (found === undefined || found.index === 0) {
-    return null;
-  }
-  const siblings = [...walk(store.definition)].filter(
-    (item) => item.parent === found.parent && item.slot === found.slot,
-  );
-  const before = siblings[found.index - 1]?.node;
-  if (before?.kind !== 'component') {
-    return null;
-  }
-  const slot = descriptorOf(store, before.type)?.slots[0];
-  return slot === undefined
-    ? null
-    : { parent: before.id, slot: slot.name, index: (before.slots[slot.name] ?? []).length };
 }

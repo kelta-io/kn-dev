@@ -235,6 +235,7 @@
                       "!zod",
                       "!@kn/ui",
                       "!@kn/blocks",
+                      "!@kn/blocks/design",
                       "!@kn/blocks/view-runtime",
                       "!@kn/sdk",
                       "!@kn/sdk/react",

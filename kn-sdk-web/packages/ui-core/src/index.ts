@@ -5,6 +5,7 @@
 import type { CoreHandle } from './driver.ts';
 import type { CoreLocale } from './locale.ts';
 
+export type { ChartGeometry, ChartOffer, ChartShape, ChartSuggestion } from './chart.ts';
 export { type CoreHandle, createDriver, type Driver, type DriverOptions } from './driver.ts';
 export {
   execute,
@@ -69,9 +70,14 @@ export async function loadUiCore(
     defaultRecordView(definition: string, body: 'fields' | 'generated'): string;
     /** A view template filled against a definition's attributes, as JSON (kn-dev spec p8/33 R7). */
     fillViewTemplate(template: string, kind: 'view' | 'detail.page', definition: string): string;
+    /** The pixels of a `kn.chart` model at a size, as JSON (kn-dev spec p11/04 R31). */
+    chartGeometry(model: string, width: number, height: number): string;
+    /** The charts that fit a data set, best first, as JSON (kn-dev spec p11/04 R23). */
+    chartSuggest(shape: string): string;
   }
 > {
   const module = await import('../wasm/kn_ui_core_wasm.js');
   await module.default(bytes === undefined ? {} : { module_or_path: bytes.slice() });
-  return new module.UiCore(JSON.stringify(catalog), JSON.stringify(manifest), JSON.stringify(context), locale);
+  const core = new module.UiCore(JSON.stringify(catalog), JSON.stringify(manifest), JSON.stringify(context), locale);
+  return Object.assign(core, { chartGeometry: module.chartGeometry, chartSuggest: module.chartSuggest });
 }

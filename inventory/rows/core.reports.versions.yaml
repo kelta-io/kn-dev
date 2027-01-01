@@ -1,0 +1,17 @@
+id: core.reports.versions
+name: "Report versions: what a report said at each save, for its owner"
+area: core
+decision: change
+decisionSource: reviewed
+why: "Kelta Next only: today's Kelta keeps no history of a report. Only the owner reads them, since an earlier version may name fields an editor cannot open (Craig, 2026-12-30; specs/p11/04-builder.md §5 Q2)"
+target: { repo: kn-core, phase: 11 }
+status: complete
+owns: []
+docs:
+  - "kn-dev:kn-core/docs/runbooks/reports.md"
+  - "kn-dev:kn-core/docs/authorization.md"
+tests:
+  - "kn-dev:acceptance/api/tests/reports/versions.spec.ts"
+  - "kn-dev:acceptance/ui-runtime/tests/report-builder-data.spec.ts"
+notes: |
+  built: slice p11/04 (security slice): the table `report_version` (migration 0451), written in the save's own transaction by kn-core `reports::versions`; `GET /api/report-versions?filter[report]=` and `/api/report-versions/{id}`; the setting `reports.versions.max-per-report`; publishing or handing over a report keeps the present version only.

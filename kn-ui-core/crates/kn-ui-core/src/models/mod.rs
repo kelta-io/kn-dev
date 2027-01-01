@@ -6,6 +6,7 @@ pub(crate) mod approval_strip;
 pub(crate) mod blocks;
 pub(crate) mod chart;
 pub(crate) mod chart_axes;
+pub(crate) mod chart_kinds;
 pub(crate) mod dashboard;
 pub(crate) mod data_table;
 pub(crate) mod date_range;

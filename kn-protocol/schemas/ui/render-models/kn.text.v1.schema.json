@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.text.v1.schema.json",
+  "title": "kn.text render model v1",
+  "description": "The `model` of a `kn.text` node (kn-dev spec p11/04 R33): the author's words as a `rich-text.v1` document in canonical form, every link's address checked. Null when the document is none, and the renderer draws nothing. A renderer opens a link as it opens any link of a rich text field.",
+  "type": "object",
+  "required": [
+    "document"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "document": {
+      "anyOf": [
+        {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/rich-text.v1.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}

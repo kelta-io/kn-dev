@@ -621,7 +621,8 @@ case added to any suite needs an entry. Each slice has its own entries per suite
 in `acceptance/api` (23), `acceptance/org-tree` (2) and `acceptance/platform-modules` (1), and saved
 reports' (p11/02) in `acceptance/api` (24), `acceptance/org-tree` (2), `acceptance/platform-modules` (1)
 and `acceptance/ui-runtime` (11), with those suites' own fixtures, and report AI's (p11/03) in
-`acceptance/api` (24), `acceptance/platform-modules` (4) and `acceptance/ui-runtime` (11). The cases of
+`acceptance/api` (24), `acceptance/platform-modules` (4) and `acceptance/ui-runtime` (11), and the report
+builder's (p11/04) in `acceptance/api` (4) and `acceptance/ui-runtime` (19). The cases of
 p11/03 that need a model skip without `LLM_STAND_IN_ADMIN`: the stack takes `compose/overlays/llm.yaml`
 and `KN_LLM_STAND_IN=1` for `scripts/stack-origin.sh`. The list runs as a gate only once `distribution.yaml` reaches Phase 11; until then
 `acceptance.yml` validates and counts it.

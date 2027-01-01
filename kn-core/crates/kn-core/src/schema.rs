@@ -828,6 +828,7 @@ mod tests {
             "report_run_result",
             "report_share",
             "report_summary",
+            "report_version",
             "retention_policy",
             "sandbox",
             "sandbox_initial_invitation",
@@ -924,6 +925,7 @@ mod tests {
                 "report_folder",
                 "report_run",
                 "report_share",
+                "report_version",
                 // P6/15: the policy head and receipt deny every direct application-role write.
                 "public_media_policy_head",
                 "public_media_receipt",
@@ -1236,6 +1238,7 @@ mod tests {
             "report_run_result",
             "report_share",
             "report_summary",
+            "report_version",
             "retention_policy",
             "sandbox",
             "sandbox_initial_invitation",

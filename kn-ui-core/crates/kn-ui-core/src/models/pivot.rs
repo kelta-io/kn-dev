@@ -419,13 +419,16 @@ pub(crate) fn figure_of<'a>(
 pub(crate) fn figure_name(
     dataset: &Value,
     row: usize,
-    column: usize,
+    column: Option<usize>,
     value: usize,
     env: &Env<'_>,
 ) -> String {
     let grid = Grid::new(dataset, false, env);
     let row = grid.name(grid.row_keys, &grid.rows[row]);
-    format!("{row}, {}", grid.column_name(column, value))
+    match column {
+        Some(column) => format!("{row}, {}", grid.column_name(column, value)),
+        None => row,
+    }
 }
 
 /// The model of a dataset.

@@ -15,7 +15,21 @@ export interface ChartPalette {
 }
 
 /** The built-in palette. */
-export const DEFAULT_CHART: ChartPalette = defaults.chart;
+export const DEFAULT_CHART: ChartPalette = { light: defaults.chart.light, dark: defaults.chart.dark };
+
+/** A square tile drawn over a slot's colour: strokes of `width` along `path`. */
+export interface ChartPattern {
+  readonly size: number;
+  readonly width: number;
+  /** Empty: the slot is plain. */
+  readonly path: string;
+}
+
+/**
+ * The pattern of each slot (kn-dev spec p11/04 R30), for forced colours and print, where two
+ * colours may look alike. Paper uses the same list.
+ */
+export const CHART_PATTERNS: readonly ChartPattern[] = defaults.chart.patterns;
 
 /** The contrast each colour reaches against its mode's `surface` (WCAG 1.4.11; kn-core checks a theme's). */
 export const CHART_MIN_CONTRAST = 3;

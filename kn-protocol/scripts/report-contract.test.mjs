@@ -154,3 +154,72 @@ for (const file of readdirSync(conformance).filter((name) => name.endsWith('.jso
     }
   })
 }
+
+// Kn-dev spec p11/04 §7: the source list, versions, and what a check tells a builder.
+const view = read('ui/view.v1.schema.json')
+if (!ajv.getSchema(view.$id)) ajv.addSchema(view)
+const named = (name, pointer = '') => {
+  const id = `https://schemas.kelta.io/kn-protocol/schemas/reporting/${name}.v1.schema.json`
+  if (!ajv.getSchema(id)) ajv.addSchema(read(`reporting/${name}.v1.schema.json`))
+  return ajv.getSchema(`${id}${pointer}`)
+}
+const jsonapi = { version: '1.1' }
+const links = { self: '/acme/api/x' }
+
+test('a source list names collections and metrics, and nothing else', () => {
+  named('report-page')
+  const list = named('report-source-list')
+  const row = (attributes) => ({ jsonapi, links, data: [{ type: 'report-sources', id: 'deals', attributes }] })
+  const deals = { name: 'deals', label: 'Deals', metrics: [{ name: 'won', label: 'Won deals' }] }
+  assert.ok(list(row(deals)), JSON.stringify(list.errors))
+  assert.equal(list(row({ ...deals, records: 12 })), false, 'no counts')
+  assert.equal(list({ ...row(deals), meta: undefined, hidden: 2 }), false)
+})
+
+test('a version says what its report said, and when', () => {
+  const version = (attributes) => ({
+    type: 'report-versions',
+    id: '01890000-0000-7000-8000-000000000001',
+    attributes: { number: 1, title: 'Deals', description: null, savedByName: null, savedAt: '2026-12-31T10:00:00Z', present: true, ...attributes },
+    relationships: { report: { data: { type: 'reports', id: 'rpt_x' } } },
+  })
+  const one = named('report-version')
+  const list = named('report-version', '#/$defs/list')
+  assert.ok(one({ jsonapi, links, data: version({ definition: report.examples[0] }) }), JSON.stringify(one.errors))
+  assert.ok(list({ jsonapi, links, data: [version({}), version({ present: false })] }), JSON.stringify(list.errors))
+  assert.equal(one({ jsonapi, links, data: version({ number: 0 }) }), false)
+  // Who saved it is a name; a version names no account.
+  assert.equal(one({ jsonapi, links, data: version({ savedBy: 'u1' }) }), false)
+})
+
+test('a transfer says how many earlier versions go', () => {
+  const attributes = JSON.stringify(read('reporting/report-transfer.v1.schema.json'))
+  assert.match(attributes, /"removedVersions"/)
+})
+
+test('a check for a builder fits its contract', () => {
+  named('report-page')
+  const answer = named('report-check', '#/$defs/response')
+  const fix = { label: 'Add a date range', edits: [{ op: 'add', path: '/datasets/0/filter', value: { all: [] } }] }
+  const checks = (attributes) => ({ jsonapi, data: { type: 'report-checks', id: '01890000-0000-7000-8000-000000000001', attributes } })
+  const problem = { pointer: '/datasets/0/compare', code: 'REPORT_COMPARE_RANGE', severity: 'error', detail: 'x', fixes: [fix] }
+  const stops = [{ dataset: 'a', status: 'tooLarge', fixes: [fix] }]
+  assert.ok(answer(checks({ valid: false, problems: [problem], datasets: [], reading: [], stops })), JSON.stringify(answer.errors))
+  assert.equal(answer(checks({ valid: false, problems: [{ ...problem, fixes: [{ ...fix, edits: [{ op: 'move', from: '/a', path: '/b' }] }] }], datasets: [] })), false)
+  assert.equal(answer(checks({ valid: true, problems: [], datasets: [], stops: [{ ...stops[0], status: 'slow' }] })), false)
+})
+
+// R19: a way out is one of three edits. What the checker makes of each is core-reporting's `fixes::tests`.
+test('every fix in the list of problems is an edit the checker knows', () => {
+  const { stops } = read('reporting/report-problems.json')
+  const fixes = [...problems, ...stops].flatMap((entry) => entry.fixes ?? [])
+  assert.ok(fixes.length > 0)
+  for (const { label, edits } of fixes) {
+    assert.ok(label.length > 0)
+    for (const edit of edits) {
+      const [kind, ...others] = Object.keys(edit)
+      assert.deepEqual(others, [], label)
+      assert.ok(['addRow', 'addFilter', 'setLimit'].includes(kind), `${label}: ${kind}`)
+    }
+  }
+})

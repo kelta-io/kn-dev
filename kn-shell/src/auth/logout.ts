@@ -5,9 +5,11 @@ import { shellPaths } from '../boot/tenant.ts';
 import {
   assignmentSwitchKey,
   CALLBACK_PROCESSED_KEY,
+  draftPrefix,
   justLoggedOutKey,
   loginAttemptsKey,
   removeKey,
+  removeKeys,
   returnToKey,
   sessionKey,
   themeKey,
@@ -36,6 +38,7 @@ export function clearWorkspaceKeys(slug: string, local: Storage, session: Storag
   removeKey(session, loginAttemptsKey(slug));
   removeKey(session, returnToKey(slug));
   removeKey(session, CALLBACK_PROCESSED_KEY);
+  removeKeys(session, draftPrefix(slug));
   writeKey(session, justLoggedOutKey(slug), 'true');
 }
 

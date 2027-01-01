@@ -234,6 +234,7 @@
                         "kind": "component",
                         "model": {
                           "ask": null,
+                          "create": null,
                           "setup": null
                         },
                         "props": {

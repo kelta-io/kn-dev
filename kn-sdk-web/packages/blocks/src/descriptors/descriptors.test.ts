@@ -1,11 +1,17 @@
 /** Spec p2/09 K1–K4, K6 for this package (the suite: `scripts/descriptor-suite.tsx`). */
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { describeDescriptors } from '../../../../scripts/descriptor-suite.tsx';
 import manifest from '../../package.json' with { type: 'json' };
 import { isIconName } from '../icon-names.ts';
 import * as runtime from '../index.ts';
+import { loadTestCore, loadTestReportCore } from '../testing/testCore.ts';
 import { DESCRIPTORS } from './index.ts';
+
+// A chart's story asks the shared core for its geometry, and a test has no server to fetch it from.
+beforeAll(async () => {
+  await Promise.all([loadTestCore(), loadTestReportCore()]);
+});
 
 describeDescriptors({
   module: '@kn/blocks',
@@ -41,6 +47,8 @@ describeDescriptors({
     'kn.formula-editor': {
       sample: 'A record the surface already holds, for the sample values.',
       onCheck: "A function: the value editor formats the check's result.",
+      fieldLabels: "What the report builder calls a data set's values, as its definition has them now.",
+      problems: 'What `report-checks` says of the formula, at run time.',
     },
     'kn.json-schema-form': {
       sample: 'A record the surface already holds, for the sample values.',
@@ -95,13 +103,14 @@ describeDescriptors({
       realtime: "The shell's realtime registry: code the shell provides.",
       moduleRoutes: "The UI manifest's module routes for this user, from the shell's boot load.",
       files: "The host's Files port (pick, save, capture, share): code each host provides.",
+      editing: "The report builder's storage, time zone and the question before leaving: code the shell provides.",
       density: "The host's density port: the user's own setting and its writer, code the shell provides.",
     },
   },
 });
 
 describe('kn.chart draws with no chart library (kn-dev spec p2/43 C8)', () => {
-  // Inline SVG from `chart/layout.ts`: none of these, in any dependency field.
+  // Inline SVG at the pixels of the core's `chartGeometry`: none of these, in any dependency field.
   const LIBRARIES =
     /^(recharts|d3(-.*)?|echarts.*|chart\.js|react-chartjs-2|victory.*|@nivo\/.*|@visx\/.*|plotly.*|highcharts.*|apexcharts|react-apexcharts|vega.*|uplot|@observablehq\/plot)$/;
 

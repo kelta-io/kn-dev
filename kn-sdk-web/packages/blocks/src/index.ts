@@ -4,10 +4,10 @@ export { ChoiceInput, type ChoiceInputProps, type ChoiceOption } from './ChoiceI
 export { ConfirmDialog, type ConfirmDialogProps } from './ConfirmDialog.tsx';
 // kn-dev spec p2/43: charts, KPI tiles and date ranges, and their pure models.
 export { CHART_HEIGHTS, type ChartHeight, ChartNode as Chart } from './chart/Chart.tsx';
-export { type ChartGeometry, chartGeometry } from './chart/layout.ts';
 export {
   type BlocksContextValue,
   type BlocksDensity,
+  type BlocksEditing,
   type BlocksFallbacks,
   type BlocksNavigation,
   BlocksProvider,
@@ -189,6 +189,7 @@ export { RelatedRecordNode as RelatedRecord } from './related-record/RelatedReco
 export { PivotNode as Pivot } from './report/Pivot.tsx';
 export { ReportAskNode as ReportAsk } from './report/ReportAsk.tsx';
 export { ReportPageNode as ReportPage } from './report/ReportPage.tsx';
+export { ReportBuilderBlock as ReportBuilder } from './report-builder/ReportBuilderBlock.tsx';
 export { SearchBox, type SearchBoxProps } from './SearchBox.tsx';
 export { ScanInputNode as ScanInput } from './scan/ScanInput.tsx';
 export { SignatureInput, type SignatureInputProps } from './signature/SignatureInput.tsx';
@@ -208,6 +209,7 @@ export {
 } from './Tree.tsx';
 export { TreeSelect, type TreeSelectProps } from './TreeSelect.tsx';
 export { TagInputNode as TagInput } from './tags/TagInput.tsx';
+export { TextNode as Text } from './text/Text.tsx';
 export { TimelineNode as Timeline } from './timeline/Timeline.tsx';
 export { ToggleInputNode as ToggleInput } from './toggle/ToggleInput.tsx';
 export {
@@ -223,4 +225,5 @@ export { isUserToken, type UserToken, withUser } from './userToken.ts';
 export { webFiles } from './web/files.ts';
 export { focusControl, focusNode } from './web/focus.ts';
 export { type CoreRead, clientHttp } from './web/host.ts';
+export { REPORT_BUILDER_WIDTH, useViewportAtLeast } from './web/viewport.ts';
 export { WizardNode as Wizard, WizardStepNode as WizardStep } from './wizard/Wizard.tsx';
