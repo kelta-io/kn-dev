@@ -40,7 +40,9 @@ pub(crate) struct Core {
     pub(crate) suppressions: Mutex<std::collections::BTreeMap<(Uuid, String), String>>,
     /// The upsert bodies core received, in order.
     pub(crate) upserts: Mutex<Vec<Value>>,
-    /// While set, the module-record routes answer 503.
+    /// The stops core received (kn-dev spec p11/06 R19), in order.
+    pub(crate) stops: Mutex<Vec<Value>>,
+    /// While set, the module-record routes and the stops answer 503.
     pub(crate) records_down: AtomicBool,
     /// Core's via-keyed reads (kn-dev spec p8/06 R5(a)): install principal → the meet's
     /// `(systemPermissions, readOnlySystemPermissions)`; an unknown one is `404`.
@@ -150,6 +152,20 @@ async fn record_upserts(
         }
     };
     Json(json!({"id": Uuid::nil(), "outcome": outcome})).into_response()
+}
+async fn report_schedule_stops(
+    State(core): State<Arc<Core>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorized(&headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if core.records_down.load(Ordering::SeqCst) {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    core.stops.lock().unwrap().push(body);
+    StatusCode::NO_CONTENT.into_response()
 }
 async fn module_call_jwks(State(core): State<Arc<Core>>, headers: HeaderMap) -> Response {
     if !authorized(&headers) {
@@ -290,6 +306,12 @@ async fn templates(
             variants.push(json!({"locale":"de","subject":format!("de {page}"),"html":"<p>de</p><script>alert(1)</script><meta http-equiv=\"refresh\" content=\"0;url=https://evil.example.com\"><form action=\"https://evil.example.com\"><input name=\"x\"></form><a href=\"javascript:alert(1)\" onclick=\"x()\">j</a><a href=\"https://ok.example.com\" style=\"color:red\">ok</a><img src=\"https://evil.example.com/p.png\"><img src=\"data:image/png;base64,AA==\">","text":null,"variables":{"type":"object","properties":{},"additionalProperties":false},"version":1}));
         }
         return Json(json!({"key":key,"variants":variants})).into_response();
+    }
+    // The package's own (kn-dev spec p11/06 R17).
+    if key.starts_with("report.") {
+        let mut variant = crate::package::tests::template(&key);
+        variant["version"] = json!(1);
+        return Json(json!({"key":key,"variants":[variant]})).into_response();
     }
     if key != "user.invite" {
         return StatusCode::NOT_FOUND.into_response();
@@ -471,7 +493,7 @@ impl Stack {
         Self::new_configured(pool, connect, |_| {}).await
     }
 
-    async fn new_configured(
+    pub(crate) async fn new_configured(
         pool: PgPoolOptions,
         connect: PgConnectOptions,
         configure: impl FnOnce(&mut Layers),
@@ -503,6 +525,7 @@ impl Stack {
             jwks_down: AtomicBool::new(false),
             suppressions: Mutex::new(std::collections::BTreeMap::new()),
             upserts: Mutex::new(Vec::new()),
+            stops: Mutex::new(Vec::new()),
             records_down: AtomicBool::new(false),
             via: Mutex::new(std::collections::BTreeMap::new()),
             via_reads: Mutex::new(Vec::new()),
@@ -536,6 +559,10 @@ impl Stack {
             .route(
                 "/internal/tenants/{id}/module-records/{collection}/upserts",
                 axum::routing::post(record_upserts),
+            )
+            .route(
+                "/internal/report-schedule-stops",
+                axum::routing::post(report_schedule_stops),
             )
             .with_state(core.clone());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

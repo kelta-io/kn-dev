@@ -2,7 +2,7 @@
 //! deadline, and leave uncommitted leases recoverable when the supervisor aborts at that deadline.
 use crate::{
     attachments, core_client, delivery::AfterFailure, metrics, queue, settings::NotifySettings,
-    smtp, store, tls::Roots,
+    smtp, store, tls::Roots, unsubscribe::token,
 };
 use async_nats::jetstream::{self, AckKind, Message};
 use futures::StreamExt as _;
@@ -64,8 +64,9 @@ impl Worker {
             keys,
         }
     }
-    /// The `List-Unsubscribe` URL of a bulk attempt (kn-dev spec p5/13 C6): the token minted now
-    /// (C7) and never stored, the slug read fresh from core.
+    /// The `List-Unsubscribe` URL of a bulk attempt (kn-dev spec p5/13 C6), or of one that is part of
+    /// a report schedule (kn-dev spec p11/06 R19): the token minted now (C7) and never stored, the
+    /// slug read fresh from core.
     async fn unsubscribe_link(
         &self,
         tenant: uuid::Uuid,
@@ -85,12 +86,11 @@ impl Worker {
             .flatten()
             .map(|found| found.slug)
             .ok_or(Failure::TenantUnavailable)?;
-        let token = crate::unsubscribe::token::seal(
-            &self.keys,
-            tenant,
-            attempt.id,
-            &attempt.recipient.expose().to_ascii_lowercase(),
-        )
+        let address = attempt.recipient.expose();
+        let token = match attempt.stop {
+            Some(schedule) => token::seal_stop(&self.keys, tenant, schedule, attempt.user, address),
+            None => token::seal(&self.keys, tenant, attempt.id, address),
+        }
         .ok_or(Failure::Protocol)?;
         crate::delivery::unsubscribe_link(base.as_deref(), &slug, &token)
     }
@@ -269,7 +269,7 @@ impl Worker {
         .await
         .map_err(|_| Error::Storage)?;
         tx.commit().await.map_err(|_| Error::Storage)?;
-        let attempt = match claim {
+        let mut attempt = match claim {
             store::Claim::Ack => return message.double_ack().await.map_err(|_| Error::Broker),
             store::Claim::Exhausted { source } => {
                 metrics::failure(
@@ -286,7 +286,8 @@ impl Worker {
         let relay = values.relay();
         let mut settings = relay.settings();
         let started = Instant::now();
-        let unsubscribe = if attempt.bulk {
+        // One link: a report's own stop, which leaves every other mail as it is, over the bulk one.
+        let unsubscribe = if attempt.bulk || attempt.stop.is_some() {
             Some(
                 self.unsubscribe_link(tenant.as_uuid(), &attempt, &values)
                     .await,
@@ -333,6 +334,9 @@ impl Worker {
             (Err(failure), _) | (Ok(_), Some(&failure)) => Err(failure),
             (Ok(link), None) => Ok(link),
         };
+        if let (Ok(Some(link)), Some(schedule)) = (&ready, attempt.stop) {
+            write_stop_link(&mut attempt.rendered, schedule, link);
+        }
         let outcome = match ready {
             Ok(link) => {
                 // The files, the credential read and the SMTP session share the lease renewal below.
@@ -472,6 +476,22 @@ async fn nak(message: &Message, delay: Duration) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests;
+
+/// What stands for the stop link of `schedule` in a stored mail, until an attempt mints the link
+/// (kn-dev spec p11/06 R19): a link is never stored.
+pub fn stop_marker(schedule: uuid::Uuid) -> String {
+    format!("kn-stop-{schedule}")
+}
+
+/// Puts `link` where the template wrote the variable [`crate::api::STOP_URL`].
+fn write_stop_link(rendered: &mut crate::template::Rendered, schedule: uuid::Uuid, link: &str) {
+    let marker = stop_marker(schedule);
+    let put = |part: &kn_config::Secret<String>, link: &str| {
+        kn_config::Secret::new(part.expose().replace(&marker, link))
+    };
+    rendered.html = put(&rendered.html, &crate::unsubscribe::escape(link));
+    rendered.text = rendered.text.as_ref().map(|text| put(text, link));
+}
 
 /// A node's effective `notify.relay.from-address` (kn-dev spec p9/10 R34): `None` is `null`.
 struct NodeAddress(Option<String>);

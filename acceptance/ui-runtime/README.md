@@ -235,3 +235,4 @@ local run used its own (spec §9).
 | `tests/report-builder-data.spec.ts` | `core.reports.builder`, `core.reports.versions`, `analytics.reports` | @p11-04 |
 | `tests/report-builder-layout.spec.ts` | `core.reports.builder` | @p11-04 |
 | `tests/report-files.spec.ts` | `core.reports.files`, `core.reports.builder` | @p11-05 |
+| `tests/report-schedule.spec.ts` | `core.reports.schedules`, `core.reports.alerts`, `core.reports.copies` | @p11-06 |

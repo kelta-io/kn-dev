@@ -251,6 +251,8 @@ pub struct Row<'a> {
     pub record: Option<(&'a str, Uuid)>,
     /// The notification's node.
     pub org_node: Option<Uuid>,
+    /// Whether neither log shows it (kn-dev spec p11/06 R14).
+    pub unlisted: bool,
 }
 
 /// Inserts one delivery row (R43, R45).
@@ -261,8 +263,8 @@ pub async fn insert(tx: &mut TenantTx<'_>, row: &Row<'_>) -> Result<(), Error> {
         crate::channels::Status::Sent | crate::channels::Status::Delivered
     );
     sqlx::query(
-        "INSERT INTO notify.channel_message(id,tenant_id,notification_id,channel,recipient,target,category,template_key,locale,template_version,status,skip_reason,provider,units,destination_mask,payload,next_attempt_at,sent_by,record_type,record_id,org_node_id,last_error,sent_at) \
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,COALESCE(to_timestamp($17::bigint), clock_timestamp()),$18,$19,$20,$21,$22,CASE WHEN $23 THEN clock_timestamp() END)",
+        "INSERT INTO notify.channel_message(id,tenant_id,notification_id,channel,recipient,target,category,template_key,locale,template_version,status,skip_reason,provider,units,destination_mask,payload,next_attempt_at,sent_by,record_type,record_id,org_node_id,last_error,sent_at,unlisted) \
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,COALESCE(to_timestamp($17::bigint), clock_timestamp()),$18,$19,$20,$21,$22,CASE WHEN $23 THEN clock_timestamp() END,$24)",
     )
     .bind(row.id)
     .bind(tenant)
@@ -287,6 +289,7 @@ pub async fn insert(tx: &mut TenantTx<'_>, row: &Row<'_>) -> Result<(), Error> {
     .bind(row.org_node)
     .bind(row.last_error)
     .bind(sent)
+    .bind(row.unlisted)
     .execute(tx.conn())
     .await?;
     Ok(())
@@ -382,21 +385,32 @@ pub async fn replay(
         .transpose()
 }
 
+/// Who made a `notify` call, as its record keeps it.
+pub struct Sent<'a> {
+    /// The notification.
+    pub id: Uuid,
+    /// The source.
+    pub source: &'a str,
+    /// The module of source `module`: who may ask how it went (kn-dev spec p11/06 R11).
+    pub module: Option<&'a str>,
+    /// Its idempotency key.
+    pub key: Option<&'a str>,
+    /// The budget that counts it in place of its source's (R25).
+    pub purpose: Option<&'a str>,
+}
+
 /// Records a send (its idempotency key, and the count R51 reads).
-pub async fn record(
-    tx: &mut TenantTx<'_>,
-    id: Uuid,
-    source: &str,
-    key: Option<&str>,
-) -> Result<(), Error> {
+pub async fn record(tx: &mut TenantTx<'_>, sent: &Sent<'_>) -> Result<(), Error> {
     let tenant = tx.tenant().as_uuid();
     sqlx::query(
-        "INSERT INTO notify.notification_send(id,tenant_id,source,idempotency_key) VALUES($1,$2,$3,$4)",
+        "INSERT INTO notify.notification_send(id,tenant_id,source,idempotency_key,module,purpose) VALUES($1,$2,$3,$4,$5,$6)",
     )
-    .bind(id)
+    .bind(sent.id)
     .bind(tenant)
-    .bind(source)
-    .bind(key)
+    .bind(sent.source)
+    .bind(sent.key)
+    .bind(sent.module)
+    .bind(sent.purpose)
     .execute(tx.conn())
     .await?;
     Ok(())
@@ -414,26 +428,93 @@ pub async fn finish(tx: &mut TenantTx<'_>, id: Uuid, answer: &Value) -> Result<(
     Ok(())
 }
 
-/// The seconds until the oldest `notify` call of `source` leaves the hour when the rolling hour is
-/// full (R51: one per call, whatever its channels); `limit` 0 closes the source.
+/// What an hourly cap of `notify` calls counts.
+#[derive(Clone, Copy, Debug)]
+pub enum Counted<'a> {
+    /// The calls of one source (R51).
+    Source(&'a str),
+    /// The calls of one purpose, whatever their source (kn-dev spec p11/06 R25).
+    Purpose(&'a str),
+}
+
+/// The seconds until the oldest counted `notify` call leaves the hour when the rolling hour is
+/// full (R51: one per call, whatever its channels); `limit` 0 refuses every call.
 pub async fn rate_delay(
     tx: &mut TenantTx<'_>,
-    source: &str,
+    counted: Counted<'_>,
     limit: u64,
 ) -> Result<Option<std::time::Duration>, Error> {
     if limit == 0 {
         return Ok(Some(std::time::Duration::from_secs(3600)));
     }
     let tenant = tx.tenant().as_uuid();
-    let row = sqlx::query(
-        "SELECT count(*)::bigint AS count, COALESCE(ceil(extract(epoch FROM(min(created_at)+interval '1 hour'-clock_timestamp()))),0)::bigint AS wait FROM notify.notification_send WHERE tenant_id=$1 AND source=$2 AND created_at > clock_timestamp()-interval '1 hour'",
-    )
-    .bind(tenant)
-    .bind(source)
-    .fetch_one(tx.conn())
-    .await?;
+    // One static statement each, so each matches its index.
+    let (sql, key) = match counted {
+        Counted::Source(source) => (
+            "SELECT count(*)::bigint AS count, COALESCE(ceil(extract(epoch FROM(min(created_at)+interval '1 hour'-clock_timestamp()))),0)::bigint AS wait FROM notify.notification_send WHERE tenant_id=$1 AND source=$2 AND created_at > clock_timestamp()-interval '1 hour'",
+            source,
+        ),
+        Counted::Purpose(purpose) => (
+            "SELECT count(*)::bigint AS count, COALESCE(ceil(extract(epoch FROM(min(created_at)+interval '1 hour'-clock_timestamp()))),0)::bigint AS wait FROM notify.notification_send WHERE tenant_id=$1 AND purpose=$2 AND created_at > clock_timestamp()-interval '1 hour'",
+            purpose,
+        ),
+    };
+    let row = sqlx::query(sql)
+        .bind(tenant)
+        .bind(key)
+        .fetch_one(tx.conn())
+        .await?;
     let count: i64 = row.try_get("count")?;
     let wait: i64 = row.try_get("wait")?;
     Ok((u64::try_from(count).unwrap_or(u64::MAX) >= limit)
         .then(|| std::time::Duration::from_secs(u64::try_from(wait.max(1)).unwrap_or(3600))))
+}
+
+/// How one channel of a notification went, as `statuses` reads it (kn-dev spec p11/06 R11).
+pub struct ChannelState {
+    /// The notification.
+    pub notification: Uuid,
+    /// The channel.
+    pub channel: String,
+    /// The stored status.
+    pub status: String,
+    /// Why it was skipped.
+    pub skip_reason: Option<String>,
+    /// The stored last error: a code and static text.
+    pub last_error: Option<String>,
+}
+
+/// The channels of each of `ids` that `source` (and, for source `module`, `module`) sent in the
+/// tenant; any other id is left out. Never an address.
+pub async fn states(
+    tx: &mut TenantTx<'_>,
+    source: &str,
+    module: Option<&str>,
+    ids: &[Uuid],
+) -> Result<Vec<ChannelState>, Error> {
+    let tenant = tx.tenant().as_uuid();
+    let rows = sqlx::query(
+        "SELECT d.notification_id, d.channel, d.status, d.skip_reason, d.last_error \
+         FROM notify.notification_send s \
+         JOIN notify.delivery_v d ON d.tenant_id=s.tenant_id AND d.notification_id=s.id \
+         WHERE s.tenant_id=$1 AND s.id=ANY($2) AND s.source=$3 AND s.module IS NOT DISTINCT FROM $4 \
+         ORDER BY d.notification_id, d.channel",
+    )
+    .bind(tenant)
+    .bind(ids)
+    .bind(source)
+    .bind(module)
+    .fetch_all(tx.conn())
+    .await?;
+    rows.iter()
+        .map(|row| {
+            Ok(ChannelState {
+                notification: row.try_get("notification_id")?,
+                channel: row.try_get("channel")?,
+                status: row.try_get("status")?,
+                skip_reason: row.try_get("skip_reason")?,
+                last_error: row.try_get("last_error")?,
+            })
+        })
+        .collect()
 }

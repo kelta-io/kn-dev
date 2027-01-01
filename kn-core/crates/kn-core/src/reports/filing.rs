@@ -44,11 +44,11 @@ const MAKING: Duration = Duration::from_mins(2);
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
-fn run_time(view: &View) -> Duration {
+pub(super) fn run_time(view: &View) -> Duration {
     Duration::from_secs(view.u64_or(MAX_SECONDS, 300))
 }
 
-fn summary_time(view: &View) -> Duration {
+pub(super) fn summary_time(view: &View) -> Duration {
     Duration::from_secs(view.u64_or(SUMMARY_SECONDS, 30))
 }
 
@@ -292,7 +292,7 @@ impl FileHandler {
         let contents = Arc::new(read.contents);
         let name = contents.file_name(format);
         let rows = contents.rows;
-        let bytes = self.bytes(tenant, &view, contents, format, summary).await?;
+        let bytes = bytes(&self.documents, tenant, &view, contents, format, summary).await?;
         let most = view.u64_or(MAX_BYTES, 10 << 20);
         if bytes.len() as u64 > most {
             return Err(Problem::TooLarge {
@@ -347,32 +347,6 @@ impl FileHandler {
         }
     }
 
-    /// The bytes of the file.
-    async fn bytes(
-        &self,
-        tenant: TenantId,
-        view: &View,
-        contents: Arc<Contents>,
-        format: Format,
-        summary: Option<Value>,
-    ) -> Result<Vec<u8>, Stopped> {
-        let made = Arc::clone(&contents).made(format, summary).await?;
-        if format != Format::Pdf {
-            return Ok(made);
-        }
-        let drawing = Drawing {
-            tenant,
-            view,
-            kind: RenderKind::Generate,
-            page: made,
-            now: contents.now(),
-            output: pdf_only(),
-            ends: Instant::now() + MAKING,
-        };
-        let drawn = draw(&self.documents, drawing).await?;
-        drawn.pdf.ok_or_else(|| Problem::Failed.into())
-    }
-
     /// Stores the file, unless it was deleted meanwhile, with its audit event and its mail.
     async fn store(
         &self,
@@ -425,6 +399,32 @@ impl FileHandler {
     }
 }
 
+/// The bytes of a file of `contents`.
+pub(super) async fn bytes(
+    documents: &Documents,
+    tenant: TenantId,
+    view: &View,
+    contents: Arc<Contents>,
+    format: Format,
+    summary: Option<Value>,
+) -> Result<Vec<u8>, Stopped> {
+    let made = Arc::clone(&contents).made(format, summary).await?;
+    if format != Format::Pdf {
+        return Ok(made);
+    }
+    let drawing = Drawing {
+        tenant,
+        view,
+        kind: RenderKind::Generate,
+        page: made,
+        now: contents.now(),
+        output: pdf_only(),
+        ends: Instant::now() + MAKING,
+    };
+    let drawn = draw(documents, drawing).await?;
+    drawn.pdf.ok_or_else(|| Problem::Failed.into())
+}
+
 /// One drawing of a report's pages.
 pub(super) struct Drawing<'a> {
     pub(super) tenant: TenantId,
@@ -451,7 +451,8 @@ pub(super) async fn draw(documents: &Documents, drawing: Drawing<'_>) -> Result<
     let output = loop {
         #[cfg(test)]
         if let Some(pdf) = crate::form_documents::render::fake::pdf(&request.report) {
-            break crate::form_documents::render::fake::report(pdf);
+            let images = matches!(request.output, OutputKind::Preview(_));
+            break crate::form_documents::render::fake::report(pdf, images);
         }
         let mut limits = RenderLimits::effective(&core_documents::settings::render(drawing.view));
         let left = drawing.ends.saturating_duration_since(Instant::now());

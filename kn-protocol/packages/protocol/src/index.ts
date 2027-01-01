@@ -1422,9 +1422,9 @@ export type ReportResult = {
 };
 
 /**
- * Report options v1 (kn-dev spec p11/03 R18)
+ * Report options v1 (kn-dev specs p11/03 R18, p11/06 R2)
  *
- * Which of the two uses of a model work for the caller now, so a page shows a control only when it does something.
+ * What works for the caller now: the two uses of a model, and sending a report on a schedule. A page shows a control only when it does something.
  *
  * Source: `schemas/reporting/report-options.v1.schema.json`.
  */
@@ -1449,6 +1449,21 @@ export type ReportOptions = {
         /** The setting's key; for `MODEL_OUTPUT_SMALL` the model row's member. */
         setting: string;
       })[];
+      /** What the caller may do with a schedule (kn-dev spec p11/06). */
+      delivery: {
+        /** The caller may send a report to themself. */
+        schedules: boolean;
+        /** They may name others (`SHARE_REPORTS`). */
+        others: boolean;
+        /** They may send copies of their own figures (`SEND_REPORT_COPIES` and `EXPORT_REPORTS`). */
+        copies: boolean;
+        /** The domains a copy may be mailed to; empty when outside addresses are off, or the caller may send no copies. */
+        domains: string[];
+        /** The chat channels an administrator set up, by name. */
+        chat: string[];
+        minIntervalMinutes: number;
+        maxRecipients: number;
+      };
     };
     links?: Record<string, unknown>;
     meta?: Record<string, unknown>;
@@ -1853,6 +1868,333 @@ export type ReportPaperPreviewRequestResponse = {
   links?: Record<string, unknown>;
   meta?: Record<string, unknown>;
 } & JsonApiDocumentResourceDocument;
+
+/**
+ * Report schedule v1 (kn-dev spec p11/06 R1 to R7, R21, R23)
+ *
+ * When, for whom, how and on which condition a saved report is sent. It belongs to the person who made it, and nobody else reads it.
+ *
+ * Source: `schemas/reporting/report-schedule.v1.schema.json`.
+ */
+export type ReportScheduleRequest = {
+  data: {
+    type: "report-schedules";
+    attributes: {
+      /** What its owner calls it. Default: the report's title. */
+      name?: string | null;
+      /** A 5-field cron expression or @hourly, @daily, @weekly, @monthly, @yearly. */
+      cron: string;
+      /** The IANA zone the cron is read in. */
+      timeZone: string;
+      /** The key of a calendar, for working days. */
+      calendar?: string | null;
+      /** What happens on a day off of `calendar`. Default `run`. */
+      onNonWorkingDay?: "run" | "skip" | "next" | "previous";
+      /** The chosen values, by the key of a parameter; the defaults for the rest. */
+      parameters?: Record<string, unknown>;
+      condition?: (null | ReportScheduleRequestCondition);
+      /** How it arrives. Each person's own choices win. */
+      channels?: ("email" | "in-app" | "push")[];
+      /** Files that go with the mail, each format once. They follow the recipient's permissions; for a copy, the owner's. */
+      attach?: ({
+        format: "pdf" | "xlsx" | "csv";
+        /** `csv` only, needed when the report has more than one data set. */
+        dataset?: string;
+      })[];
+      /** Also a few sentences about the figures, when the report has them and the workspace uses AI. Default true. */
+      summary?: boolean;
+      /** `own` (default): everyone gets their own figures. `copy`: everyone gets the owner's. Needs `SEND_REPORT_COPIES`, `EXPORT_REPORTS` and `confirmed`. */
+      data?: "own" | "copy";
+      /** Default: the caller alone. Anyone else needs `SHARE_REPORTS`. */
+      recipients?: ReportScheduleRequestRecipient[];
+      /** Default true. Pausing and resuming are this. */
+      active?: boolean;
+      /** A copy only: the person knows that people who may not open their records see figures from them, and agrees to it as it now stands. */
+      confirmed?: true;
+    };
+    relationships: {
+      /** The saved report. It cannot be changed afterwards. */
+      report: {
+        data: {
+          type: "reports";
+          id: string;
+        };
+      };
+    };
+  };
+  jsonapi?: {
+    version: "1.1";
+  };
+};
+
+/** Source: `schemas/reporting/report-schedule.v1.schema.json#/$defs/patch`. */
+export type ReportScheduleRequestPatch = {
+  data: {
+    type: "report-schedules";
+    /** What is given replaces what was there; `recipients` as a whole. */
+    attributes: {
+      /** What its owner calls it. Default: the report's title. */
+      name?: string | null;
+      /** A 5-field cron expression or @hourly, @daily, @weekly, @monthly, @yearly. */
+      cron?: string;
+      /** The IANA zone the cron is read in. */
+      timeZone?: string;
+      /** The key of a calendar, for working days. */
+      calendar?: string | null;
+      /** What happens on a day off of `calendar`. Default `run`. */
+      onNonWorkingDay?: "run" | "skip" | "next" | "previous";
+      /** The chosen values, by the key of a parameter; the defaults for the rest. */
+      parameters?: Record<string, unknown>;
+      condition?: (null | ReportScheduleRequestCondition);
+      /** How it arrives. Each person's own choices win. */
+      channels?: ("email" | "in-app" | "push")[];
+      /** Files that go with the mail, each format once. They follow the recipient's permissions; for a copy, the owner's. */
+      attach?: ({
+        format: "pdf" | "xlsx" | "csv";
+        /** `csv` only, needed when the report has more than one data set. */
+        dataset?: string;
+      })[];
+      /** Also a few sentences about the figures, when the report has them and the workspace uses AI. Default true. */
+      summary?: boolean;
+      /** `own` (default): everyone gets their own figures. `copy`: everyone gets the owner's. Needs `SEND_REPORT_COPIES`, `EXPORT_REPORTS` and `confirmed`. */
+      data?: "own" | "copy";
+      /** Default: the caller alone. Anyone else needs `SHARE_REPORTS`. */
+      recipients?: ReportScheduleRequestRecipient[];
+      /** Default true. Pausing and resuming are this. */
+      active?: boolean;
+      /** A copy only: the person knows that people who may not open their records see figures from them, and agrees to it as it now stands. */
+      confirmed?: true;
+    };
+    id: string;
+  };
+  jsonapi?: {
+    version: "1.1";
+  };
+};
+
+/** Source: `schemas/reporting/report-schedule.v1.schema.json#/$defs/response`. */
+export type ReportScheduleRequestResponse = {
+  jsonapi: {
+    version: "1.1";
+  };
+  data: ReportScheduleRequestSchedule;
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+} & JsonApiDocumentResourceDocument;
+
+/** Source: `schemas/reporting/report-schedule.v1.schema.json#/$defs/list`. */
+export type ReportScheduleRequestList = {
+  jsonapi: {
+    version: "1.1";
+  };
+  data: ReportScheduleRequestSchedule[];
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+} & JsonApiDocumentCollectionDocument;
+
+/**
+ * Report schedule preview v1 (kn-dev spec p11/06 R3, R22, R27)
+ *
+ * What a schedule would do as the form stands: its next times and how many it reaches. Nothing is stored or sent.
+ *
+ * Source: `schemas/reporting/report-schedule-preview.v1.schema.json`.
+ */
+export type ReportSchedulePreviewRequest = {
+  data: {
+    type: "report-schedule-previews";
+    attributes: {
+      /** A 5-field cron expression or @hourly, @daily, @weekly, @monthly, @yearly. */
+      cron: string;
+      /** The IANA zone the cron is read in. */
+      timeZone: string;
+      /** The key of a calendar, for working days. */
+      calendar?: string | null;
+      /** What happens on a day off of `calendar`. Default `run`. */
+      onNonWorkingDay?: "run" | "skip" | "next" | "previous";
+      data?: "own" | "copy";
+      recipients?: ReportScheduleRequestRecipient[];
+    };
+    relationships: {
+      report: {
+        data: {
+          type: "reports";
+          id: string;
+        };
+      };
+    };
+  };
+  jsonapi?: {
+    version: "1.1";
+  };
+};
+
+/** Source: `schemas/reporting/report-schedule-preview.v1.schema.json#/$defs/response`. */
+export type ReportSchedulePreviewRequestResponse = {
+  jsonapi: {
+    version: "1.1";
+  };
+  data: {
+    type: "report-schedule-previews";
+    id: string;
+    attributes: {
+      /** The next three times. */
+      next: string[];
+      /** How many it reaches now: people, addresses and chat channels. */
+      people: number;
+      /** Own figures, for whoever keeps the report: the people named who cannot open it. Share it with them first. */
+      cannotOpen?: ({
+        id: string;
+        name: string | null;
+      })[];
+    };
+    links?: Record<string, unknown>;
+    meta?: Record<string, unknown>;
+  };
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+} & JsonApiDocumentResourceDocument;
+
+/**
+ * Report schedule run v1 (kn-dev spec p11/06 R12, R13, R28, R29)
+ *
+ * Send now, with `schedule`; or a test of what a form holds, to the caller alone, with `report` and the attributes. Only the person themself may ask for either.
+ *
+ * Source: `schemas/reporting/report-schedule-run.v1.schema.json`.
+ */
+export type ReportScheduleRunRequest = {
+  data: {
+    type: "report-schedule-runs";
+    /** A test only. */
+    attributes: {
+      /** The IANA zone the cron is read in. */
+      timeZone?: string;
+      /** The chosen values, by the key of a parameter; the defaults for the rest. */
+      parameters?: Record<string, unknown>;
+      condition?: (null | ReportScheduleRequestCondition);
+      /** How it arrives. Each person's own choices win. */
+      channels?: ("email" | "in-app" | "push")[];
+      /** Files that go with the mail, each format once. They follow the recipient's permissions; for a copy, the owner's. */
+      attach?: ({
+        format: "pdf" | "xlsx" | "csv";
+        /** `csv` only, needed when the report has more than one data set. */
+        dataset?: string;
+      })[];
+      /** Also a few sentences about the figures, when the report has them and the workspace uses AI. Default true. */
+      summary?: boolean;
+    };
+    relationships: ({
+      /** Send it now, to everyone. */
+      schedule: {
+        data: {
+          type: "report-schedules";
+          id: string;
+        };
+      };
+    } | {
+      /** Send a test of this report to me. */
+      report: {
+        data: {
+          type: "reports";
+          id: string;
+        };
+      };
+    });
+  };
+  jsonapi?: {
+    version: "1.1";
+  };
+};
+
+/** Source: `schemas/reporting/report-schedule-run.v1.schema.json#/$defs/response`. */
+export type ReportScheduleRunRequestResponse = {
+  jsonapi: {
+    version: "1.1";
+  };
+  data: ReportScheduleRunRequestRun;
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+} & JsonApiDocumentResourceDocument;
+
+/** Source: `schemas/reporting/report-schedule-run.v1.schema.json#/$defs/list`. */
+export type ReportScheduleRunRequestList = {
+  jsonapi: {
+    version: "1.1";
+  };
+  data: ReportScheduleRunRequestRun[];
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+} & JsonApiDocumentCollectionDocument;
+
+/**
+ * Report delivery v1 (kn-dev spec p11/06 R11, R13, R14)
+ *
+ * One run for one recipient, as the schedule's owner may know it. For another person's own figures `handled` is all there is to say, whatever came of it: whether something was sent, held back or failed would tell what their records show.
+ *
+ * Source: `schemas/reporting/report-delivery.v1.schema.json`.
+ */
+export type ReportDeliveryList = {
+  jsonapi: {
+    version: "1.1";
+  };
+  data: ReportDeliveryListDelivery[];
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+} & JsonApiDocumentCollectionDocument;
+
+/** Source: `schemas/reporting/report-subscription.v1.schema.json#/$defs/list`. */
+export type ReportSubscriptionList = {
+  jsonapi: {
+    version: "1.1";
+  };
+  data: ({
+    type: "report-subscriptions";
+    id: string;
+    attributes: {
+      /** `null` when it is a copy of a report the caller cannot open. */
+      reportTitle: string | null;
+      senderName: string | null;
+      /** A 5-field cron expression or @hourly, @daily, @weekly, @monthly, @yearly. */
+      cron: string;
+      /** The IANA zone the cron is read in. */
+      timeZone: string;
+      /** It comes only when something is so. */
+      conditional: boolean;
+      copy: boolean;
+      /** The caller made it. */
+      mine: boolean;
+      /** The caller stopped it. */
+      stopped: boolean;
+    };
+    relationships: {
+      report: {
+        data: (null | {
+          type: "reports";
+          id: string;
+        });
+      };
+    };
+    links?: Record<string, unknown>;
+    meta?: Record<string, unknown>;
+  })[];
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+} & JsonApiDocumentCollectionDocument;
+
+/**
+ * Report schedule registration v1 (kn-dev spec p11/06 R24)
+ *
+ * A schedule as whoever looks after the workspace's reports sees it: whose, of what kind and how many it names. They can stop it, and not start or change it.
+ *
+ * Source: `schemas/reporting/report-schedule-registration.v1.schema.json`.
+ */
+export type ReportScheduleRegistrationList = {
+  jsonapi: {
+    version: "1.1";
+  };
+  data: ReportScheduleRegistrationListRegistration[];
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+} & JsonApiDocumentCollectionDocument;
 
 /**
  * Report drivers v1 (kn-dev spec p11/03 R38, R39)
@@ -4199,10 +4541,10 @@ export type RenderModelReportPage = {
   menuLabel: string;
   /** Only what this caller may do, in order. */
   actions: ({
-    key: "save" | "saveChanges" | "saveAsNew" | "refresh" | "share" | "copy" | "email" | "rename" | "move" | "publish" | "takeBack" | "delete" | "edit";
+    key: "save" | "saveChanges" | "saveAsNew" | "refresh" | "share" | "copy" | "email" | "rename" | "move" | "publish" | "takeBack" | "delete" | "edit" | "schedule" | "stopGetting";
     label: string;
     place: "bar" | "menu";
-    /** Where the action goes (kn-dev spec p11/04 R1, R5: `edit` opens the report builder): the renderer follows it, and sends nothing. */
+    /** Where the action goes (kn-dev spec p11/04 R1, R5: `edit` opens the report builder; kn-dev spec p11/06 R27: `schedule` opens its schedules): the renderer follows it, and sends nothing. */
     link?: RenderModelRecordListLink;
     /** The action is drawn off, with why. */
     disabled?: {
@@ -6290,7 +6632,7 @@ export type CoreInputHostContext = {
   locale: string;
   weekStart?: number;
   renderer: string;
-  capabilities?: ("capture" | "share" | "scanner" | "location" | "ink" | "report-builder" | "save-files")[];
+  capabilities?: ("capture" | "share" | "scanner" | "location" | "ink" | "report-builder" | "report-schedules" | "save-files")[];
   /** Kn-dev spec p8/32 R17: random per core instance; the core's UUIDs, so its idempotency keys, are built from it. Only the first context's counts. */
   seed?: string;
   slug?: string;
@@ -10187,6 +10529,264 @@ export type ReportFileRequestProblem = {
   of?: "pages" | "records" | "columns" | "bytes" | "content";
   /** The most there may be. */
   limit?: number;
+};
+
+/**
+ * One of whom it goes to. `address` only with `data: copy`, at a domain the workspace allows.
+ *
+ * Source: `schemas/reporting/report-schedule.v1.schema.json#/$defs/recipient`.
+ */
+export type ReportScheduleRequestRecipient = ({
+  kind: "user";
+  id: string;
+} | {
+  kind: "profile";
+  id: string;
+} | {
+  kind: "node";
+  id: string;
+  /** Also everyone working below it. Default false. */
+  includeBelow?: boolean;
+} | {
+  kind: "address";
+  address: string;
+} | {
+  kind: "chat";
+  target: string;
+});
+
+/**
+ * One of whom it goes to, with the name to show.
+ *
+ * Source: `schemas/reporting/report-schedule.v1.schema.json#/$defs/named`.
+ */
+export type ReportScheduleRequestNamed = ({
+  kind: "user";
+  id: string;
+  /** `null` for a former member, or one the owner cannot read. */
+  name: string | null;
+  /** They stopped it. Only they can start it again. */
+  stopped?: boolean;
+} | {
+  kind: "profile";
+  id: string;
+  /** `null` for a former member, or one the owner cannot read. */
+  name: string | null;
+} | {
+  kind: "node";
+  id: string;
+  /** Also everyone working below it. Default false. */
+  includeBelow?: boolean;
+  /** `null` for a former member, or one the owner cannot read. */
+  name: string | null;
+} | {
+  kind: "address";
+  address: string;
+  /** `null` for a former member, or one the owner cannot read. */
+  name: string | null;
+  /** They stopped it, for good: nobody signed in can start it again for them. */
+  stopped?: boolean;
+} | {
+  kind: "chat";
+  target: string;
+  /** `null` for a former member, or one the owner cannot read. */
+  name: string | null;
+});
+
+/**
+ * Send only when this holds, judged on the figures of whoever gets the report (kn-dev spec p11/06 R7).
+ *
+ * Source: `schemas/reporting/report-schedule.v1.schema.json#/$defs/condition`.
+ */
+export type ReportScheduleRequestCondition = {
+  dataset: string;
+  /** The value judged. Not with `notEmpty`. */
+  value?: string;
+  /** The printed total, or any one group. Not with `notEmpty`. */
+  of?: "total" | "anyGroup";
+  /** `risesBy` and `fallsBy`: by at least this share of the previous period, so the data set needs `compare`. */
+  is: "above" | "below" | "risesBy" | "fallsBy" | "notEmpty";
+  /** An exact decimal; for `risesBy` and `fallsBy` a share: `0.1` is a tenth. */
+  amount?: string;
+  /** `onChange`: once when it starts to hold, and again only after it has stopped. Default: `onChange` when the schedule runs more than once a day, else `always`. */
+  repeat?: "always" | "onChange";
+};
+
+/** Source: `schemas/reporting/report-schedule.v1.schema.json#/$defs/schedule`. */
+export type ReportScheduleRequestSchedule = {
+  type: "report-schedules";
+  id: string;
+  attributes: {
+    /** What its owner calls it. Default: the report's title. */
+    name: string | null;
+    /** A 5-field cron expression or @hourly, @daily, @weekly, @monthly, @yearly. */
+    cron: string;
+    /** The IANA zone the cron is read in. */
+    timeZone: string;
+    /** The key of a calendar, for working days. */
+    calendar: string | null;
+    /** What happens on a day off of `calendar`. Default `run`. */
+    onNonWorkingDay: "run" | "skip" | "next" | "previous";
+    /** The chosen values, by the key of a parameter; the defaults for the rest. */
+    parameters: Record<string, unknown>;
+    condition: (null | ReportScheduleRequestCondition);
+    /** How it arrives. Each person's own choices win. */
+    channels: ("email" | "in-app" | "push")[];
+    /** Files that go with the mail, each format once. They follow the recipient's permissions; for a copy, the owner's. */
+    attach: ({
+      format: "pdf" | "xlsx" | "csv";
+      /** `csv` only, needed when the report has more than one data set. */
+      dataset?: string;
+    })[];
+    /** Also a few sentences about the figures, when the report has them and the workspace uses AI. Default true. */
+    summary: boolean;
+    /** `own` (default): everyone gets their own figures. `copy`: everyone gets the owner's. Needs `SEND_REPORT_COPIES`, `EXPORT_REPORTS` and `confirmed`. */
+    data: "own" | "copy";
+    recipients: ReportScheduleRequestNamed[];
+    active: boolean;
+    /** Why it does not run; `null` while it does. */
+    pausedReason: "byOwner" | "failing" | "ownerLeft" | "noAccess" | "noPermission" | "copyChanged" | "stoppedByAdmin" | null;
+    nextRunAt: string | null;
+    lastRunAt: string | null;
+    /** How its last run ended, as `report-schedule-run.v1` has it: it never says what happened to another person's own figures. */
+    lastResult: "running" | "done" | "failed" | "skipped" | null;
+    reportTitle: string;
+    createdAt: string;
+    updatedAt: string;
+  };
+  relationships: {
+    report: {
+      data: {
+        type: "reports";
+        id: string;
+      };
+    };
+  };
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+};
+
+/** Source: `schemas/reporting/report-schedule-run.v1.schema.json#/$defs/run`. */
+export type ReportScheduleRunRequestRun = {
+  type: "report-schedule-runs";
+  id: string;
+  attributes: {
+    /** The time it was due; `null` for a test and for Send now. */
+    slot: string | null;
+    test: boolean;
+    /** About the owner's own message, or a copy. Of other people's own figures it says nothing: a run that has only those is `done` at once (R13). */
+    status: "running" | "done" | "failed" | "skipped";
+    reason: "overlap" | "nonWorkingDay" | "calendarUndefined" | "reportChanged" | "parametersInvalid" | "conditionInvalid" | "tooManyRecipients" | "limitReached" | "paused" | null;
+    /** How many it went through. */
+    recipients: number;
+    /** It had a condition, so the page says "Checked for" and not "Went to". */
+    conditional?: boolean;
+    createdAt: string;
+  };
+  relationships: {
+    schedule: {
+      data: (null | {
+        type: "report-schedules";
+        id: string;
+      });
+    };
+    report: {
+      data: {
+        type: "reports";
+        id: string;
+      };
+    };
+  };
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+};
+
+/** Source: `schemas/reporting/report-delivery.v1.schema.json#/$defs/delivery`. */
+export type ReportDeliveryListDelivery = {
+  type: "report-deliveries";
+  id: string;
+  attributes: {
+    kind: "user" | "address" | "chat";
+    /** A person's or a channel's name, or an address; of an address only `a…@example.com` once its mail has settled. `null` for a former member. */
+    name: string | null;
+    status: "waiting" | "handled" | "sent" | "notSent" | "failed";
+    reason: "conditionNotMet" | "stopped" | "switchedOff" | "noAccess" | "nothingVisible" | "left" | "late" | "tooLarge" | "mailRefused" | "unreachable" | "broken" | "paused" | null;
+    /** Mail to this person is being refused. It is looked up at each run, sent or not, so it says nothing about the figures. */
+    refused: boolean;
+    /** Empty for another person's own figures. */
+    channels: ({
+      channel: string;
+      status: "sent" | "failed" | "skipped";
+    })[];
+  };
+  relationships: {
+    run: {
+      data: {
+        type: "report-schedule-runs";
+        id: string;
+      };
+    };
+  };
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+};
+
+/** Source: `schemas/reporting/report-schedule-registration.v1.schema.json#/$defs/registration`. */
+export type ReportScheduleRegistrationListRegistration = {
+  type: "report-schedule-registrations";
+  id: string;
+  attributes: {
+    reportTitle: string;
+    ownerName: string | null;
+    data: "own" | "copy";
+    /** How many people, profiles, org nodes, addresses and channels it names. */
+    recipients: number;
+    /** The domains of its outside addresses. */
+    domains: string[];
+    active: boolean;
+    pausedReason: "byOwner" | "failing" | "ownerLeft" | "noAccess" | "noPermission" | "copyChanged" | "stoppedByAdmin" | null;
+    nextRunAt: string | null;
+  };
+  relationships: {
+    owner: {
+      data: {
+        type: "users";
+        id: string;
+      };
+    };
+    report: {
+      data: {
+        type: "reports";
+        id: string;
+      };
+    };
+  };
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+};
+
+/** Source: `schemas/reporting/report-schedule-registration.v1.schema.json#/$defs/response`. */
+export type ReportScheduleRegistrationListResponse = {
+  jsonapi: {
+    version: "1.1";
+  };
+  data: ReportScheduleRegistrationListRegistration;
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+} & JsonApiDocumentResourceDocument;
+
+/** Source: `schemas/reporting/report-schedule-registration.v1.schema.json#/$defs/patch`. */
+export type ReportScheduleRegistrationListPatch = {
+  data: {
+    type: "report-schedule-registrations";
+    attributes: {
+      active: false;
+    };
+    id: string;
+  };
+  jsonapi?: {
+    version: "1.1";
+  };
 };
 
 /**

@@ -50,6 +50,9 @@ fields are in [`system-collections.md`](system-collections.md) (generated); thei
 | `core.app.report` | `/app/reports/:id` | `kn.report-page` |
 | `core.app.report-new`, `core.app.report-edit` | `/app/reports/new`, `/app/reports/:id/edit` | the app views `core.reports.new` and `core.reports.edit`, each a `kn.report-builder` (kn-dev spec p11/04 R1, R2; `CREATE_REPORTS`): `new` stands beside `:id` and is matched before it |
 | `core.app.report-draft` | `/app/report-drafts/:id` | `kn.report-page` with `draft` (kn-dev spec p11/03 R41): a proposal of Ask, its conversation beside it |
+| `core.app.report-schedule` | `/app/reports/:id/schedule` | `kn.report-schedule` with `report`: "Schedule and deliver" (kn-dev spec p11/06 R27) |
+| `core.app.report-schedule-runs`, `core.app.report-schedule-edit` | `/app/reports/schedules/:id`, `/app/reports/schedules/:id/edit` | a schedule's runs and deliveries, and its form (kn-dev spec p11/06 R29); its owner's alone, which the server decides |
+| `core.app.report-schedules` | `/app/reports/schedules` | every schedule of the workspace, with Stop (kn-dev spec p11/06 R26; `MANAGE_REPORTS`) |
 | `core.portal` | `/portal` | area `portal`, chrome `none`: redirect → `core.portal.home` (kn-dev spec p5/10 C15) |
 | `core.portal.home` | `/portal/home` | area `portal`, chrome `app`: the portal view `core.portal.home` (a `kn.page` holding a `kn.page-header` with the app message `core.portal.home.heading`, "Welcome") |
 | `core.portal.report` | `/portal/reports/:id` | area `portal`, chrome `app`: `kn.report-page` |

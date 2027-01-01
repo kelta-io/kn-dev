@@ -289,6 +289,7 @@ pages) and `src/feedback/` (the route that uses kn-sdk-rust's SNS verifier `kn-s
   (HKDF of the ring's master, salt `kn-notify/unsubscribe/v1`, info `token-key`), random 12-byte
   nonce, AAD `kn-notify/unsubscribe/v1`; `base64url(1 ‖ kid(8) ‖ nonce ‖ sealed)`, at most 460
   characters. It names the tenant, the message and the address; any failure to open is invalid.
+  Version 2 stops one report schedule (Report deliveries below).
   `cli::read_split` and `kn serve` pass the ring (`Arc<FieldKeys>`) to `service`.
 - **`GET`/`HEAD`/`POST /{slug}/notify/unsubscribe?t=`** (`unsubscribe::page`, `::unsubscribe`;
   edge route `notify.unsubscribe`, `auth: public`, profile `notify-page`): the tid-only assertion,
@@ -491,8 +492,8 @@ and `statuses`; `ports::VERSION` is 3 and v1 and v2 calls are served as before.
 
 ## Attachments (kn-dev spec p11/05 R20–R25, security path)
 
-Port version 5: the operation `notify` takes `attachments`, at most five `{kind, id, name}`; the one `kind` is
-`report-file`. `src/attachments.rs`.
+Port version 5: the operation `notify` takes `attachments`, at most five `{kind, id, name}`, of `kind` `report-file`
+(version 6 adds `report-delivery`: Report deliveries below). `src/attachments.rs`.
 
 - **Core alone names a file** (`ports.rs`): any other caller, a module included, is `Notify.Invalid`. The REST
   route, the flow actions and the other operations have no such member. `recipient` is then a user id.
@@ -508,6 +509,44 @@ Port version 5: the operation `notify` takes `attachments`, at most five `{kind,
 - `notify.message.max-bytes` still judges the words; files have their own limit (`smtp::encoded`).
 - Tests: `smtp::tests::files_are_attached`, `worker::tests::files_are_read_for_each_attempt`,
   `ports::it::files_are_cores_alone_to_name`, `acceptance/automation/tests/notify-attachments.spec.ts`.
+
+## Report deliveries (kn-dev spec p11/06 R11, R14, R17–R20, R25, security path)
+
+Port version 6 (`ports::VERSION`): what core's scheduled reports need of `notify` and `statuses`. Migration `0018`.
+
+- **Core's alone** (`notifications::ops::core_only`, `CoreOnly`): `address`, `stop`, `purpose`, `unlisted`, and the
+  attachment kind `report-delivery`. Any other caller, and any earlier version, is `Notify.Invalid`
+  `not allowed at /<member>`; REST and the flow actions have no such member.
+- **`address`** in place of `recipient` or `target`: an address of nobody in the tenant. Only `email` goes there, no
+  preference or daily cap applies, and it is bulk mail whatever the template says, so any suppression stops it.
+- **`stop: {kind: report-schedule, id}`** is kept on the mail. Each attempt mints a link (`worker::unsubscribe`,
+  `unsubscribe::token::seal_stop`) and puts it in the one-click headers and wherever the template wrote `{{ stopUrl }}`;
+  until then the stored parts hold `worker::stop_marker`. A template without `stopUrl` still has the headers. Channels
+  other than mail have no such link.
+- **The stop token** is version 2 of the unsubscribe token: the same key, its own associated data
+  (`kn-notify/stop/v2`), and inside it the tenant, the schedule, the user (or none) and the address. `GET` and `HEAD`
+  only show `notify.stop.confirm`; `POST` asks core (`POST /internal/report-schedule-stops`) and shows
+  `notify.stop.done`. When core does not answer `204` the page is `503`: **never** suppress the address instead, which
+  would stop other mail. To a person the mail is not bulk, so an opt-out from news does not stop it; a bounce or a
+  complaint does.
+- **Files** of kind `report-delivery` have a `part` (`pdf`, `xlsx`, `csv`, `chart`) and are read for each attempt from
+  core's `GET /internal/report-deliveries/{tenantId}/{id}/files/{part}` (`?recipient=` for a user, none for an address),
+  under the rules of Attachments above. Each must be what its part is. `chart` is a PNG the HTML shows as `cid:chart`:
+  `multipart/related` inside `multipart/alternative` inside `multipart/mixed` (`smtp::prepare_with`).
+- **The budget** `notify.reports.max-sends-per-hour` (`Values::reports_hourly_limit`, `store::Counted::Purpose`) counts
+  calls of `purpose: report-delivery` and nothing else; such a call counts in no other hourly cap. Past it:
+  `Notify.LimitExceeded`, nothing stored.
+- **`unlisted`** rows are in neither admin log: each query of `email_log`, `notifications::deliveries` and
+  `push::store::message` has `NOT unlisted`. A new reader of a message table needs it too. Usage counts include them.
+- **`statuses` with `notifications`** answers each channel's status and error code of the notifications the caller itself
+  sent (`notification_send.source` and `.module`), a system caller included. Never an address or a relay's words.
+- **Templates** `report.delivery` and `report.schedule_problem` (category `reports`): no subject names a figure or the
+  report, no push names a figure. Every variable but the title is optional.
+- Tests: `ports::it::{a_deliverys_members_are_cores_alone, mail_to_an_address_is_suppressed_as_news_is,
+  statuses_of_my_notifications_only, reports_have_their_own_budget, an_unlisted_message_is_in_no_log}`,
+  `unsubscribe::tests::a_stop_names_one_schedule`, `unsubscribe::token::tests::a_stop_token_round_trips_and_is_no_unsubscribe`,
+  `worker::tests::a_delivery_shows_its_chart_and_its_stop`, `smtp::tests::a_shown_picture_is_related_to_the_html`,
+  `package::tests::{a_report_delivery_reads_well, every_schedule_problem_says_what_to_do}`.
 
 ## Push to native Apple apps (spec p8/02 R52, R53, security path)
 

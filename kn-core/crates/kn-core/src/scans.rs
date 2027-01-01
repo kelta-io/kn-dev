@@ -214,6 +214,17 @@ const CLASSIFIED: &[(&str, Reads, &str)] = &[
         Reads::Holders,
         "p11/02 R14: a new owner holds CREATE_REPORTS under the profile of any of their assignments",
     ),
+    (
+        "kn-core/src/reports/schedules/recipients.rs",
+        Reads::Bound,
+        "kn-dev spec p11/06 R12: a recipient's place is an `org_assignment`, and its profile that \
+         one's; the projection is read only for who has no place",
+    ),
+    (
+        "kn-core/src/reports/schedules/store.rs",
+        Reads::Other,
+        "a schedule's recipient may name a profile (`report_schedule_recipient`)",
+    ),
 ];
 
 /// C2: every reader of `platform_user.profile_id` is classified; a new one fails until it is.
@@ -463,6 +474,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:protection/vault", OPERATOR),
     ("kn-core:protection/web-push", OPERATOR),
     ("kn-core:record_tools", FLOW),
+    ("kn-core:reports/schedules", BACKGROUND),
     ("kn-core:settings", BACKGROUND),
     ("kn-core:tenancy", BACKGROUND),
     ("kn-core:vault/api_operation", FLOW),

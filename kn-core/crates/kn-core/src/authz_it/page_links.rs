@@ -31,9 +31,12 @@ const CURSOR_PAGES: &[&str] = &[
 
 /// The query a list needs besides the page: search takes its text, a record's documents name
 /// the record and so do its forms (kn-dev spec p6/17), node usage names the node whose children it lists (kn-dev spec p9/11 R24),
-/// a report's versions name the report (kn-dev spec p11/04 R7).
-fn required_query(path: &str, record: &str, root: &str, report: &str) -> String {
+/// a report's versions name the report (kn-dev spec p11/04 R7), a schedule's runs the schedule and a run's
+/// messages the run (kn-dev spec p11/06 R12).
+fn required_query(path: &str, record: &str, root: &str, [report, schedule, run]: [&str; 3]) -> String {
     match path {
+        "/{slug}/api/report-schedule-runs" => format!("&filter[schedule]={schedule}"),
+        "/{slug}/api/report-deliveries" => format!("&filter[run]={run}"),
         "/{slug}/api/report-versions" => format!("&filter[report]={report}"),
         "/{slug}/api/org-node-usage" => format!("&filter[parent][eq]={root}"),
         "/{slug}/api/_search" => "&filter[text]=a".to_owned(),
@@ -99,6 +102,30 @@ async fn every_list_route_refuses_page_or_links_it(pool: PgPoolOptions, connect:
     let (status, body) = h.post(&h.a, h.a.admin, "reports", named).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let report = body["data"]["id"].as_str().unwrap().to_owned();
+    let mut sent = Vec::new();
+    for (collection, attributes, of, id) in [
+        (
+            "report-schedules",
+            json!({"cron": "0 6 1 1 *", "timeZone": "Europe/Zurich", "channels": ["email"], "summary": false,
+                "recipients": [{"kind": "user", "id": h.a.admin}]}),
+            ("report", "reports"),
+            report.clone(),
+        ),
+        (
+            "report-schedule-runs",
+            json!({}),
+            ("schedule", "report-schedules"),
+            String::new(),
+        ),
+    ] {
+        let id = sent.last().cloned().unwrap_or(id);
+        let body = json!({"data": {"type": collection, "attributes": attributes,
+            "relationships": {of.0: {"data": {"type": of.1, "id": id}}}}});
+        let path = format!("/{}/api/{collection}", h.a.slug);
+        let (status, body) = h.call(Method::POST, &path, &h.a, Some(h.a.admin), Some(body)).await;
+        assert!(status.is_success(), "{status} {body}");
+        sent.push(body["data"]["id"].as_str().unwrap().to_owned());
+    }
     // The root's id is the tenant's (kn-dev spec p9/01).
     let root = h.registry.prefixes().wire("org-nodes", &h.a.uuid().to_string());
     let table = include_str!("../snapshots/kn_core__routes__tests__route_table.snap");
@@ -118,7 +145,7 @@ async fn every_list_route_refuses_page_or_links_it(pool: PgPoolOptions, connect:
             .get(
                 &format!(
                     "{concrete}?page[size]=1{}",
-                    required_query(path, &record, &root, &report)
+                    required_query(path, &record, &root, [&report, &sent[0], &sent[1]])
                 ),
                 &h.a,
                 h.a.admin,
@@ -152,6 +179,11 @@ async fn every_list_route_refuses_page_or_links_it(pool: PgPoolOptions, connect:
         "/{slug}/api/documents",
         "/{slug}/api/form-documents",
         "/{slug}/api/report-versions",
+        "/{slug}/api/report-schedules",
+        "/{slug}/api/report-schedule-runs",
+        "/{slug}/api/report-deliveries",
+        "/{slug}/api/report-subscriptions",
+        "/{slug}/api/admin/report-schedule-registrations",
         "/{slug}/api/agent-views",
         "/{slug}/api/admin/config/applies",
         "/{slug}/api/admin/config/audit",

@@ -1,0 +1,236 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-schedule-preview.v1.schema.json",
+  "title": "Report schedule preview v1 (kn-dev spec p11/06 R3, R22, R27)",
+  "description": "What a schedule would do as the form stands: its next times and how many it reaches. Nothing is stored or sent.",
+  "type": "object",
+  "required": [
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "type": "object",
+      "required": [
+        "type",
+        "attributes",
+        "relationships"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "report-schedule-previews"
+        },
+        "attributes": {
+          "type": "object",
+          "required": [
+            "cron",
+            "timeZone"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "cron": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "A 5-field cron expression or @hourly, @daily, @weekly, @monthly, @yearly."
+            },
+            "timeZone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "The IANA zone the cron is read in."
+            },
+            "calendar": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 63,
+              "description": "The key of a calendar, for working days."
+            },
+            "onNonWorkingDay": {
+              "enum": [
+                "run",
+                "skip",
+                "next",
+                "previous"
+              ],
+              "description": "What happens on a day off of `calendar`. Default `run`."
+            },
+            "data": {
+              "enum": [
+                "own",
+                "copy"
+              ]
+            },
+            "recipients": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "$ref": "report-schedule.v1.schema.json#/$defs/recipient"
+              }
+            }
+          }
+        },
+        "relationships": {
+          "type": "object",
+          "required": [
+            "report"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "report": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "reports"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "jsonapi": {
+      "type": "object",
+      "required": [
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": "1.1"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "response": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ],
+      "required": [
+        "jsonapi",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          }
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "report-schedule-previews"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "next",
+                "people"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "next": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "description": "The next three times."
+                },
+                "people": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "How many it reaches now: people, addresses and chat channels."
+                },
+                "cannotOpen": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "name"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  },
+                  "description": "Own figures, for whoever keeps the report: the people named who cannot open it. Share it with them first."
+                }
+              }
+            },
+            "links": {
+              "type": "object"
+            },
+            "meta": {
+              "type": "object"
+            }
+          }
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    }
+  }
+}

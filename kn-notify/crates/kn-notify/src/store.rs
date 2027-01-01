@@ -341,6 +341,9 @@ pub struct Attempt {
     pub org_node: Option<Uuid>,
     /// Whose mail it is, for one that carries files.
     pub user: Option<Uuid>,
+    /// The report schedule this mail's own stop ends, for its recipient alone (kn-dev spec p11/06
+    /// R19): every mail with one has the link.
+    pub stop: Option<Uuid>,
     /// The files to read and attach (kn-dev spec p11/05 R22).
     pub attachments: Vec<crate::attachments::Reference>,
 }
@@ -366,7 +369,7 @@ pub async fn claim(
     max_attempts: u32,
 ) -> Result<Claim, Error> {
     let tenant = tx.tenant().as_uuid();
-    let row=sqlx::query("SELECT status,attempts,source,bulk,recipient,user_id,attachments,subject,body_html,body_text,reply_to,from_name,from_address,in_reply_to,reference_ids,auto_submitted,message_id,org_node_id,(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms,(extract(epoch FROM next_attempt_at)*1000)::bigint AS due_ms,(extract(epoch FROM lease_until)*1000)::bigint AS lease_ms FROM notify.email_message WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
+    let row=sqlx::query("SELECT status,attempts,source,bulk,recipient,user_id,stop_schedule_id,attachments,subject,body_html,body_text,reply_to,from_name,from_address,in_reply_to,reference_ids,auto_submitted,message_id,org_node_id,(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms,(extract(epoch FROM next_attempt_at)*1000)::bigint AS due_ms,(extract(epoch FROM lease_until)*1000)::bigint AS lease_ms FROM notify.email_message WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(tenant).bind(id).fetch_optional(tx.conn()).await?;
     let Some(row) = row else {
         return Ok(Claim::Ack);
@@ -439,6 +442,7 @@ pub async fn claim(
                 message_id: row.try_get("message_id")?,
                 org_node: row.try_get("org_node_id")?,
                 user: row.try_get("user_id")?,
+                stop: row.try_get("stop_schedule_id")?,
                 attachments: row
                     .try_get::<Option<sqlx::types::Json<Vec<_>>>, _>("attachments")?
                     .map(|files| files.0)

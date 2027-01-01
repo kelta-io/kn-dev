@@ -350,6 +350,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
             capabilities: [
               'ink',
               'save-files',
+              'report-schedules',
               ...(scannerAvailable() ? ['scanner'] : []),
               ...(geolocation === undefined ? [] : ['location']),
               ...(latest.current.builds ? ['report-builder'] : []),
@@ -443,6 +444,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
         capabilities: [
           'ink',
           'save-files',
+          'report-schedules',
           ...(scannerAvailable() ? ['scanner'] : []),
           ...(geolocation === undefined ? [] : ['location']),
           ...(builds ? ['report-builder'] : []),

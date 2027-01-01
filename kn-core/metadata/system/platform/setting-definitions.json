@@ -1173,6 +1173,196 @@
       "exposure": "admin"
     },
     {
+      "key": "reports.schedules.min-interval-minutes",
+      "label": "Minutes between two sendings of a report",
+      "description": "A schedule of a report whose times come closer together is refused, and Send now keeps the same distance (kn-dev spec p11/06 R6, R29). A tenant or tier value may only raise the inherited one.",
+      "category": "limits",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1440,
+        "x-kn-check": "at-least-inherited"
+      },
+      "default": 15,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.schedules.max-per-user",
+      "label": "Report schedules per person",
+      "description": "The schedules of reports one person may have (kn-dev spec p11/06 R32); `0` stops new ones. A tenant or tier value may only lower the inherited one.",
+      "category": "limits",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.schedules.max-recipients",
+      "label": "Recipients of a report schedule",
+      "description": "The most people, addresses and channels one run of a schedule goes to, counted after profiles and org nodes are looked up; a run with more fails and says so (kn-dev spec p11/06 R32). A tenant or tier value may only lower the inherited one.",
+      "category": "limits",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.schedules.max-runs-per-day",
+      "label": "Runs of report schedules per person per day",
+      "description": "The runs of one person's schedules in 24 hours, tests not counted; a time past it is skipped and says so (kn-dev spec p11/06 R32). A tenant or tier value may only lower the inherited one.",
+      "category": "limits",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 10000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.schedules.max-tests-per-hour",
+      "label": "Report tests per person per hour",
+      "description": "How often one person may send themself a test of a schedule in an hour (kn-dev spec p11/06 R28). A tenant or tier value may only lower the inherited one.",
+      "category": "limits",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.deliveries.max-at-once",
+      "label": "Report deliveries worked on at once",
+      "description": "How many messages of report schedules a workspace makes at the same time; each holds one of the places its flows use too (kn-dev spec p11/06 R8). A tenant or tier value may only lower the inherited one.",
+      "category": "limits",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 1,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.deliveries.max-delay-minutes",
+      "label": "Longest delay of a report delivery",
+      "description": "How long after its time a message of a schedule may still go out while the hourly limit holds it back; what is left then is not sent (kn-dev spec p11/06 R20). A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 5,
+        "maximum": 1440,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 120,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.deliveries.max-tenant-bytes",
+      "label": "Files of report deliveries kept per tenant",
+      "description": "The bytes of all files of scheduled reports that wait for their mail; past it the next message waits, as at the hourly limit (kn-dev spec p11/06 R20, R32). A tenant or tier value may only lower the inherited one.",
+      "category": "limits",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 107374182400,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 1073741824,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.deliveries.figures-in-mail",
+      "label": "Figures of reports in mail",
+      "description": "Whether mail of a report schedule holds figures, the picture, the summary and files (kn-dev spec p11/06 R18). Off: each mail is a title and a button, and the figures stay in Kelta.",
+      "category": "reports",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.copies.allowed-domains",
+      "label": "Domains reports may be copied to",
+      "description": "The mail domains outside the workspace a copy of a report may go to (kn-dev spec p11/06 R25). Exact matches, no wildcards; empty: none. Taking one off holds from the next message on.",
+      "category": "reports",
+      "schema": {
+        "type": "array",
+        "maxItems": 100,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "maxLength": 253,
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
+        }
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "calendar.week-start",
       "label": "First day of the week",
       "description": "The ISO weekday a week starts on (1 = Monday, 7 = Sunday): week time buckets of an aggregate and the date range input's weekly presets both start on it.",

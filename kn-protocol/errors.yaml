@@ -1640,6 +1640,36 @@ codes:
     detail: "This report only lists records. You need permission to export records."
     since: p11/05
     description: "`POST /api/report-files` without `EXPORT_RECORDS` for a report, or a CSV's data set, that holds nothing but rows of records (kn-dev spec p11/05 R17, R18). `meta.permission` is `EXPORT_RECORDS`."
+  - code: REPORT_RECIPIENT_CANNOT_OPEN
+    status: 409
+    title: Conflict
+    detail: "Some of these people can't open this report. Share it with them first."
+    since: p11/06
+    description: "`POST`, `PATCH /api/report-schedules` that names a person for their own figures who cannot open the report (kn-dev spec p11/06 R3), only to whoever keeps the report; `meta.recipients` are their ids. To anyone else it is not said, because that would tell them whom the report is shared with."
+  - code: REPORT_COPY_UNCONFIRMED
+    status: 409
+    title: Conflict
+    detail: "Confirm that this sends figures from your records to people who may not be able to open them."
+    since: p11/06
+    description: "`POST`, `PATCH /api/report-schedules` of a copy without `confirmed: true` (kn-dev spec p11/06 R22, R23): it is new, or what was confirmed is different now. Only a person in their own session confirms."
+  - code: REPORT_SCHEDULE_STOPPED
+    status: 409
+    title: Conflict
+    detail: "An administrator stopped this schedule"
+    since: p11/06
+    description: "`PATCH /api/report-schedules/{id}` or `POST /api/report-schedule-runs` of a schedule stopped by a holder of `MANAGE_REPORTS` (kn-dev spec p11/06 R24). Its owner can change it and delete it, and not start it."
+  - code: REPORT_SCHEDULE_TOO_SOON
+    status: 429
+    title: Too Many Requests
+    detail: "This report was just sent; try again in a few minutes"
+    since: p11/06
+    description: "`POST /api/report-schedule-runs` of a schedule whose last run is going, or closer than `reports.schedules.min-interval-minutes` (kn-dev spec p11/06 R29). `Retry-After` is when it may run again."
+  - code: REPORT_TEST_LIMIT
+    status: 429
+    title: Too Many Requests
+    detail: "You have sent yourself many tests this hour; try again later"
+    since: p11/06
+    description: "`POST /api/report-schedule-runs` of a test past `reports.schedules.max-tests-per-hour` (kn-dev spec p11/06 R28). `Retry-After` is when the oldest of them leaves the hour."
   - code: DECISION_TEST_FAILED
     status: 422
     title: Unprocessable Entity
@@ -2861,6 +2891,18 @@ constraints:
   - code: reportDataset
     since: p11/05
     description: "(kn-dev spec p11/05 R14) `dataset` of `POST /api/report-files` is missing for a `csv` of a report with several data sets, names none of them, or stands beside another format. Pointer `/data/attributes/dataset`."
+  - code: reportCopyDomain
+    since: p11/06
+    description: "(kn-dev spec p11/06) An outside address of a report schedule at a domain that `reports.copies.allowed-domains` does not list (R25): an exact match, and none while the list is empty. Pointer `/data/attributes/recipients/<i>/address`."
+  - code: reportScheduleTooOften
+    since: p11/06
+    description: "(kn-dev spec p11/06) A `cron` whose times come closer together than `reports.schedules.min-interval-minutes` within the next 50 (R6). Pointer `/data/attributes/cron`."
+  - code: reportScheduleCondition
+    since: p11/06
+    description: "(kn-dev spec p11/06) The `condition` of a report schedule does not fit the report (R7): no such data set or value, a change against a previous period in a data set without `compare`, or an `amount` that is missing or not wanted. Pointer at its member."
+  - code: reportScheduleRecipient
+    since: p11/06
+    description: "(kn-dev spec p11/06) A recipient of a report schedule that cannot be one (R3, R25, R26): an address or a chat channel where the kind of schedule does not take it, or a channel the workspace has not set up. Pointer `/data/attributes/recipients/<i>`."
   - code: reserved
     since: p1/06
     description: "A tenant slug equals a top-level path segment the edge serves or a value of the setting `tenancy.reserved-slugs` (spec p1/06 C6). Pointer `/data/attributes/slug`. (kn-dev spec p9/03 R16) A field named `orgNode`, `orgNodeId` or `org_node_id`: the system relationship `orgNode` and its column `org_node_id`. Pointer `/data/attributes/name` (`/data/attributes/fields/<i>/name` on `POST /api/collection-definitions`)."

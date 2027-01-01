@@ -1503,12 +1503,24 @@ paths:
   - path: /kn-core/crates/kn-core/migrations/0452_report_files.sql
     spec: p11/05
     reason: "the tenant and person policies of report files and their sealed bytes (R15)"
+  - path: /kn-core/crates/kn-core/migrations/0453_report_schedules.sql
+    spec: p11/06
+    reason: "the tenant policies of schedules, deliveries, their sealed files and who stopped one (R8-R13, R19, R33)"
+  - path: /kn-core/crates/core-reporting/src/condition.rs
+    spec: p11/06
+    reason: "when a schedule sends: what cannot be judged on a reader's own figures never does (R7, R13)"
+  - path: /kn-core/crates/core-jobs/src/clock.rs
+    spec: p11/06
+    reason: "the one clock of jobs and report schedules: a slot runs once, for a schedule whose owner may still have it (R5, R16)"
   - path: /kn-core/crates/core-report-files/
     spec: p11/05
     reason: "what of a report leaves in a file: the values of a reader, never a formula or a source, and what is left out (K3, K4, R10-R13, R17, R18)"
   - path: /kn-protocol/openapi/internal/reports.yaml
     spec: p11/05
     reason: "how kn-notify reads a report file to mail it: whose it is and who may ask (R22)"
+  - path: /kn-protocol/schemas/ports/kn-notify.send.v6.schema.json
+    spec: p11/06
+    reason: "an address, a stop and an unlisted message, which only core may say (R13, R19, R25)"
   - path: /kn-protocol/schemas/ports/kn-notify.send.v5.schema.json
     spec: p11/05
     reason: "what a mail may carry, which only core may say (R20, R21)"

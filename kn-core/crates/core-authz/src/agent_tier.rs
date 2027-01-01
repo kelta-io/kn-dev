@@ -122,6 +122,10 @@ pub const PLAN_ROUTES: &[PlanRoute] = &[
     ),
     // Kn-dev spec p9/12 R20: a provision makes a node, its values, its seeds and an invitation.
     plan("POST", "/api/org-node-provisions", "provisionOrgNode"),
+    // Kn-dev spec p11/06 R31: what sends a report by itself.
+    plan("POST", "/api/report-schedules", "createReportSchedule"),
+    plan("DELETE", "/api/report-schedules/{id}", "deleteReportSchedule"),
+    plan("PATCH", "/api/report-schedules/{id}", "changeReportSchedule"),
     // Kn-dev spec p11/02 R44: whom a report is shared with, and who owns it.
     plan("POST", "/api/report-shares", "shareReport"),
     plan("POST", "/api/report-transfers", "transferReport"),

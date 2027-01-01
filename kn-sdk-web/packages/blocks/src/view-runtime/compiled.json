@@ -5008,6 +5008,88 @@
   },
   {
     "a11y": {
+      "pattern": "region"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.report-schedule",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "report": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "schedule": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "region"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.report-schedule-list",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "default": "mine",
+          "enum": [
+            "mine",
+            "workspace"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "region"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.report-schedule-runs",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "schedule": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "schedule"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
       "pattern": "group"
     },
     "bundle": null,

@@ -407,6 +407,20 @@ Shallow checkout history is fetched explicitly or verification fails, never gues
   `report-builder/stage.ts`). It is on the lazy list of the shared packages (`LAZY_FACADES`, `packages/mfe-vite`):
   an end-user page that imports it fails `check-bundles.mjs`.
 
+## A report on a schedule (kn-dev spec p11/06)
+
+- Three lazy blocks (`src/report-schedule/`), left out of kn-mcp's view app: `kn.report-schedule` ("Schedule and deliver", a new
+  one of a report or a stored one), `kn.report-schedule-runs` ("Runs and deliveries") and `kn.report-schedule-list` (the Scheduled
+  tab, and with `scope: workspace` the administrator's list). `port.ts` is the only reader of the API; `testing/reportSchedule.ts`
+  has the stand-in that remembers what it was told.
+- `cron.ts` and `form.ts` are pure: a schedule's cron as the few choices of the form and back (one the form cannot show is kept as it
+  is, and said in words), and what is written of a form. **The server says the next times and who cannot open the report**
+  (`POST /api/report-schedule-previews`); the form works neither out.
+- **The picture is the core's report page**, `{reportPage: {given}}` with the report's first figures and first chart and the
+  chosen values. The core runs it itself: a `result` in `given` is not read. The form's own run feeds only the condition's choices.
+- A copy of one's figures is always confirmed first (`kn-report-schedule-confirm`); "no" gives the focus back to the button
+  that asked (`useAsked`). Tests: `report-schedule/*.test.ts[x]`, `tests/browser/report-schedule.spec.ts` (keyboard, 375 px).
+
 ## Draft lines in a create form (kn-dev spec p8/32)
 
 - `kn.record-form` (1.7.0) has, since 1.6.0, the slot `lines` (only `kn.related-list`, 1.3.0 with `minRows`); the core opens the create page with grids only when the served catalog declares that slot. `view-runtime/check.ts` admits a related list under a form as well as under a detail.

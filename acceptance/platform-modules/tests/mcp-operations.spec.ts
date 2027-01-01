@@ -42,6 +42,7 @@ import {
 } from "../support/mcp";
 import { closeFixture, delegatedClient, installActing, uninstall, type FixtureInstall } from "../support/delegated";
 import { ATTACHMENTS, createAttachment, dropParent, list as listAttachments, parentRecord, PNG, stored, type Parent } from "../support/files";
+import { carryOut, planIn, planOfDraft, readPlan } from "../support/plans";
 import { forSlice } from "../support/slices";
 
 /** The hand-written tools a full admin catalog starts with (spec p5/14–16). */
@@ -1009,6 +1010,52 @@ test.describe("P11.03 kn-mcp makes reports", forSlice("p11/03"), () => {
       const refused = await callTool(request, reader, name, args);
       expect(refused.isError, `${name} on another person's report`).toBe(true);
     }
+  });
+});
+
+// Spec p11/06 R31: an assistant drafts a schedule as a plan, and nothing exists or is sent by it until
+// its person approves it.
+test.describe("P11.06 kn-mcp drafts a schedule", forSlice("p11/06"), () => {
+  let scratch: Scratch | null = null;
+  const made: string[] = [];
+
+  test.beforeAll(async ({ request }) => {
+    await ensureLatest(request, admin);
+    scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_sent"), ["title"], false, { canRead: true });
+  });
+
+  test.afterAll(async ({ request }) => {
+    for (const path of made.reverse()) await call(request, admin, "DELETE", path);
+    await dropScratch(request, admin, scratch);
+  });
+
+  test("P11.06 a drafted schedule sends nothing until approved", async ({ request }) => {
+    const definition = { schemaVersion: 1, datasets: [{ key: "d", collection: (scratch as Scratch).name, values: [{ key: "n", fn: "count" }] }] };
+    const saved = await call(request, admin, "POST", "/api/reports", { data: { type: "reports", attributes: { displayName: uniqueName("acc_mcp_sent_report"), definition } } });
+    expect(saved.status, show(saved)).toBe(201);
+    const report = resourceOf(saved).id;
+    made.push(`/api/reports/${report}`);
+    // No tool sends, changes or stops one.
+    for (const name of names(await toolsOf(request, admin))) expect(name).not.toMatch(/^(create|change|delete|stop|run)_report_schedule/);
+
+    const attributes = { cron: "0 8 * * 1", timeZone: "Europe/Berlin", channels: ["email"] };
+    const plan = planOfDraft(await callTool(request, admin, "draft_create_report_schedule", {
+      attributes, relationships: { report }, note: "Every Monday at eight.",
+    }));
+    expect(plan.attributes).toMatchObject({ operation: "createReportSchedule", state: "pending" });
+    const schedules = async (): Promise<Resource[]> => {
+      const listed = await call(request, admin, "GET", "/api/report-schedules?page%5Bsize%5D=100");
+      expect(listed.status, show(listed)).toBe(200);
+      return resourcesOf(listed).filter((row) => JSON.stringify(row.relationships).includes(report));
+    };
+    expect(await schedules(), "a draft is no schedule").toEqual([]);
+
+    const body = (await readPlan(request, admin, plan.id)).attributes.body;
+    const approved = await carryOut(request, admin, "createReportSchedule", plan.id, body);
+    expect(approved.status, show(approved)).toBe(201);
+    made.push(`/api/report-schedules/${resourceOf(approved).id}`);
+    expect((await planIn(request, admin, plan.id, ["applied"])).attributes.state).toBe("applied");
+    expect((await schedules()).map((row) => row.attributes)).toMatchObject([{ ...attributes, data: "own", active: true }]);
   });
 });
 

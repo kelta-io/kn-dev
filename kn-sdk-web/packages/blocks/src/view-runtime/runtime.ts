@@ -25,3 +25,9 @@ export const DrawerCloseContext = createContext<(() => void) | null>(null);
  * title, which is edited where it stands. Undefined everywhere else: the page draws its own.
  */
 export const ReportHeadContext = createContext<ReactNode>(undefined);
+
+/**
+ * Whether a report page shows its choices (kn-dev spec p11/06 R28): the picture of a message is built
+ * with the schedule's, which are chosen beside it.
+ */
+export const ReportChoicesContext = createContext(true);

@@ -548,28 +548,7 @@ impl Param {
 
     /// The value as its `p.<key>` text (R29); none is the empty text.
     pub(crate) fn address(&self, value: &Value) -> String {
-        match value {
-            Value::Object(range) => match range.get("preset").and_then(Value::as_str) {
-                Some(key) => key.to_owned(),
-                None => format!(
-                    "{}..{}",
-                    range
-                        .get("from")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default(),
-                    range.get("to").and_then(Value::as_str).unwrap_or_default()
-                ),
-            },
-            Value::Array(items) => items
-                .iter()
-                .filter_map(Value::as_str)
-                .map(|item| item.replace('%', "%25").replace(',', "%2C"))
-                .collect::<Vec<_>>()
-                .join(","),
-            Value::String(text) => text.clone(),
-            Value::Bool(flag) => flag.to_string(),
-            _ => String::new(),
-        }
+        address_text(value)
     }
 
     /// The value a `p.<key>` text names.
@@ -1285,6 +1264,32 @@ pub(crate) fn with_columns(
         _ => return None,
     }
     Some(out)
+}
+
+/// A chosen value as the text the report's address holds (R29).
+pub fn address_text(value: &Value) -> String {
+    match value {
+        Value::Object(range) => match range.get("preset").and_then(Value::as_str) {
+            Some(key) => key.to_owned(),
+            None => format!(
+                "{}..{}",
+                range
+                    .get("from")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+                range.get("to").and_then(Value::as_str).unwrap_or_default()
+            ),
+        },
+        Value::Array(items) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(|item| item.replace('%', "%25").replace(',', "%2C"))
+            .collect::<Vec<_>>()
+            .join(","),
+        Value::String(text) => text.clone(),
+        Value::Bool(flag) => flag.to_string(),
+        _ => String::new(),
+    }
 }
 
 /// The `p.` members of a query.

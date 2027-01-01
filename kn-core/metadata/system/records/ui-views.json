@@ -5280,6 +5280,34 @@
                           ]
                         },
                         "events": {}
+                      },
+                      {
+                        "kind": "component",
+                        "id": "scheduled",
+                        "type": "kn.tab",
+                        "componentVersion": "1.2.0",
+                        "props": {
+                          "key": "scheduled",
+                          "label": {
+                            "$message": "core.reports.tab.scheduled"
+                          }
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "kind": "component",
+                              "id": "scheduled-list",
+                              "type": "kn.report-schedule-list",
+                              "componentVersion": "1.0.0",
+                              "props": {
+                                "scope": "mine"
+                              },
+                              "slots": {},
+                              "events": {}
+                            }
+                          ]
+                        },
+                        "events": {}
                       }
                     ]
                   },
@@ -5361,6 +5389,185 @@
                     "report": {
                       "$route": "id"
                     }
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.reports.schedule",
+      "displayName": "Schedule and deliver",
+      "description": "Makes a schedule that sends a saved report (kn-dev spec p11/06 R27).",
+      "active": true,
+      "published": true,
+      "area": "app",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.page",
+            "componentVersion": "1.1.0",
+            "props": {},
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "schedule",
+                  "type": "kn.report-schedule",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "report": {
+                      "$route": "id"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.reports.schedule-edit",
+      "displayName": "Edit schedule",
+      "description": "Changes a schedule that sends a report (kn-dev spec p11/06 R27).",
+      "active": true,
+      "published": true,
+      "area": "app",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.page",
+            "componentVersion": "1.1.0",
+            "props": {},
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "schedule",
+                  "type": "kn.report-schedule",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "schedule": {
+                      "$route": "id"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.reports.schedule-runs",
+      "displayName": "Runs and deliveries",
+      "description": "What a schedule sent, and to whom (kn-dev spec p11/06 R29).",
+      "active": true,
+      "published": true,
+      "area": "app",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.page",
+            "componentVersion": "1.1.0",
+            "props": {},
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "runs",
+                  "type": "kn.report-schedule-runs",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "schedule": {
+                      "$route": "id"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.reports.schedules",
+      "displayName": "Report schedules",
+      "description": "Every schedule of the workspace, without the content of its report, for Manage Reports (kn-dev spec p11/06 R24).",
+      "active": true,
+      "published": true,
+      "area": "app",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.page",
+            "componentVersion": "1.1.0",
+            "props": {},
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "header",
+                  "type": "kn.page-header",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": {
+                      "$message": "core.reports.schedules.title"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "schedules",
+                  "type": "kn.report-schedule-list",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "scope": "workspace"
                   },
                   "slots": {},
                   "events": {}

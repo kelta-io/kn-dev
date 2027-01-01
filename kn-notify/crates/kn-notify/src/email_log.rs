@@ -313,7 +313,7 @@ pub async fn one(
     let mut query = QueryBuilder::<Postgres>::new("SELECT ");
     query
         .push(SELECT)
-        .push(" FROM notify.email_message WHERE tenant_id=")
+        .push(" FROM notify.email_message WHERE NOT unlisted AND tenant_id=")
         .push_bind(tenant)
         .push(" AND id=")
         .push_bind(id);
@@ -334,7 +334,7 @@ pub async fn page(
 ) -> Result<Value, ApiError> {
     let tenant = tx.tenant().as_uuid();
     let mut count = QueryBuilder::<Postgres>::new(
-        "SELECT count(*)::bigint FROM notify.email_message WHERE tenant_id=",
+        "SELECT count(*)::bigint FROM notify.email_message WHERE NOT unlisted AND tenant_id=",
     );
     count.push_bind(tenant);
     query.predicate(&mut count);
@@ -346,7 +346,7 @@ pub async fn page(
     let total = u64::try_from(total).map_err(|_| unavailable())?;
     let mut rows = QueryBuilder::<Postgres>::new("SELECT ");
     rows.push(SELECT)
-        .push(" FROM notify.email_message WHERE tenant_id=")
+        .push(" FROM notify.email_message WHERE NOT unlisted AND tenant_id=")
         .push_bind(tenant);
     query.predicate(&mut rows);
     rows.push(if query.ascending {

@@ -10,7 +10,7 @@ import { Button, cn, Dialog, Icon, LiveRegion, Menu, Skeleton, Tooltip, toast, u
 import { type ReactNode, useContext, useEffect, useId, useState } from 'react';
 import { RouteLink } from '../context.tsx';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
-import { ChildNodeContext, ReportHeadContext } from '../view-runtime/runtime.ts';
+import { ChildNodeContext, ReportChoicesContext, ReportHeadContext } from '../view-runtime/runtime.ts';
 import { Change } from './Pivot.tsx';
 import { AskForm } from './ReportAsk.tsx';
 import { QuestionDialog, ShareDialog } from './ReportDialogs.tsx';
@@ -35,6 +35,7 @@ const ACTION_ICON: Readonly<Record<string, string>> = {
   saveChanges: 'save',
   saveAsNew: 'copy-plus',
   edit: 'pencil',
+  schedule: 'calendar-clock',
 };
 
 /** What a draft's page is for: the one action that keeps it. */
@@ -451,6 +452,7 @@ function pageAddress(): string {
 export function ReportPageNode({ model, slots, dispatch }: ViewComponentProps<RenderModelReportPage>): ReactNode {
   const t = useT();
   const head = useContext(ReportHeadContext);
+  const choices = useContext(ReportChoicesContext);
   if (model === undefined || model === null) {
     return <Skeleton testId="kn-report-loading" className="h-48 w-full" />;
   }
@@ -466,7 +468,7 @@ export function ReportPageNode({ model, slots, dispatch }: ViewComponentProps<Re
   const draft = model.draft ?? null;
   const report = (
     <>
-      <Parameters model={model} dispatch={dispatch} />
+      {choices ? <Parameters model={model} dispatch={dispatch} /> : null}
       {summary === null ? null : <Summary summary={summary} dispatch={dispatch} />}
       {(draft?.empty ?? null) === null ? (
         <div

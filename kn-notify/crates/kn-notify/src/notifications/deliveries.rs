@@ -148,7 +148,7 @@ macro_rules! columns {
 macro_rules! page_sql {
     ($cmp:literal, $order:literal) => {
         concat!(
-            "SELECT ", columns!(), " FROM notify.delivery_v WHERE tenant_id=$1 AND ($2::uuid IS NULL OR recipient=$2) AND ($3::text[] IS NULL OR channel = ANY($3)) AND ($4::text[] IS NULL OR status = ANY($4)) AND ($5::text[] IS NULL OR template_key = ANY($5)) AND ($6::bigint IS NULL OR (extract(epoch from created_at)*1000000)::bigint >= $6) AND ($7::bigint IS NULL OR (extract(epoch from created_at)*1000000)::bigint < $7) AND ($8::bigint IS NULL OR ((extract(epoch from created_at)*1000000)::bigint, id) ",
+            "SELECT ", columns!(), " FROM notify.delivery_v WHERE tenant_id=$1 AND NOT unlisted AND ($2::uuid IS NULL OR recipient=$2) AND ($3::text[] IS NULL OR channel = ANY($3)) AND ($4::text[] IS NULL OR status = ANY($4)) AND ($5::text[] IS NULL OR template_key = ANY($5)) AND ($6::bigint IS NULL OR (extract(epoch from created_at)*1000000)::bigint >= $6) AND ($7::bigint IS NULL OR (extract(epoch from created_at)*1000000)::bigint < $7) AND ($8::bigint IS NULL OR ((extract(epoch from created_at)*1000000)::bigint, id) ",
             $cmp, " ($8, $9)) ORDER BY created_at ", $order, ", id ", $order, " LIMIT $10"
         )
     };
@@ -208,7 +208,7 @@ pub async fn one(
     let found = sqlx::query(concat!(
         "SELECT ",
         columns!(),
-        " FROM notify.delivery_v WHERE tenant_id=$1 AND id=$2 AND ($3::uuid IS NULL OR recipient=$3)"
+        " FROM notify.delivery_v WHERE tenant_id=$1 AND id=$2 AND NOT unlisted AND ($3::uuid IS NULL OR recipient=$3)"
     ))
     .bind(tenant)
     .bind(id)

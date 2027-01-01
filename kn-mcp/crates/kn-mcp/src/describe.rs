@@ -438,6 +438,8 @@ pub struct Definition {
     head: Value,
     fixed: bool,
     checked: Checked,
+    /// The most bytes it is listed with, when that is less than the install's.
+    most: Option<usize>,
 }
 
 impl Definition {
@@ -447,6 +449,7 @@ impl Definition {
             head,
             fixed: false,
             checked,
+            most: None,
         }
     }
 
@@ -456,7 +459,15 @@ impl Definition {
             head,
             fixed: true,
             checked,
+            most: None,
         }
+    }
+
+    /// The tool, listed with at most `most` bytes whatever the install allows.
+    #[must_use]
+    pub fn within(mut self, most: Option<usize>) -> Self {
+        self.most = most;
+        self
     }
 
     /// A tool whose small `inputSchema` was built for this caller.
@@ -484,6 +495,7 @@ impl Definition {
     /// The tool as `tools/list` shows it (R1): `narrowed` (p8/37 R23) runs first, then the largest
     /// arguments are made short until it is within `limit` bytes.
     pub fn listed(&self, limit: usize, narrowed: impl FnOnce(Value) -> Value) -> Value {
+        let limit = self.most.map_or(limit, |most| most.min(limit));
         let mut tool = self.head.clone();
         tool["inputSchema"] = self.checked.listed(&self.head, self.fixed, limit);
         fit(narrowed(tool), limit, self.checked.is_body())

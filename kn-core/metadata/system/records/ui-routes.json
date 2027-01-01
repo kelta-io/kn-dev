@@ -215,6 +215,65 @@
       "sortOrder": 0
     },
     {
+      "name": "core.app.report-schedule",
+      "path": "/app/reports/:id/schedule",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "view",
+        "ref": "core.reports.schedule"
+      },
+      "title": "Schedule and deliver",
+      "icon": "calendar-clock",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.app.report-schedule-edit",
+      "path": "/app/reports/schedules/:id/edit",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "view",
+        "ref": "core.reports.schedule-edit"
+      },
+      "title": "Edit schedule",
+      "icon": "calendar-clock",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.app.report-schedule-runs",
+      "path": "/app/reports/schedules/:id",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "view",
+        "ref": "core.reports.schedule-runs"
+      },
+      "title": "Runs and deliveries",
+      "icon": "calendar-clock",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.app.report-schedules",
+      "path": "/app/reports/schedules",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "view",
+        "ref": "core.reports.schedules"
+      },
+      "title": "Report schedules",
+      "icon": "calendar-clock",
+      "permissions": [
+        "MANAGE_REPORTS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
       "name": "core.app.report-draft",
       "path": "/app/report-drafts/:id",
       "area": "app",

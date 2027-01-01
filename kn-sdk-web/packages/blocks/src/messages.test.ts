@@ -4,6 +4,7 @@ import { FORMULA_FUNCTIONS } from './formula/functions.ts';
 import { mediaReviewMessages } from './MediaReview.messages.ts';
 import { blocksMessages } from './messages.ts';
 import { reportBuilderMessages } from './report-builder/ReportBuilder.messages.ts';
+import { reportScheduleMessages } from './report-schedule/ReportSchedule.messages.ts';
 
 const sources = import.meta.glob<string>(['./**/*.{ts,tsx}', '!./**/*.test.{ts,tsx}', '!./**/*.stories.tsx'], {
   query: '?raw',
@@ -13,7 +14,13 @@ const sources = import.meta.glob<string>(['./**/*.{ts,tsx}', '!./**/*.test.{ts,t
 
 describe('blocksMessages', () => {
   it('has a message for every key the blocks use', () => {
-    const messages = { ...uiMessages, ...blocksMessages, ...mediaReviewMessages, ...reportBuilderMessages };
+    const messages = {
+      ...uiMessages,
+      ...blocksMessages,
+      ...mediaReviewMessages,
+      ...reportBuilderMessages,
+      ...reportScheduleMessages,
+    };
     const used = Object.values(sources).flatMap((source) =>
       [...source.matchAll(/\bt\(\s*'([^']+)'/g)].map((match) => match[1] ?? ''),
     );
@@ -28,9 +35,12 @@ describe('blocksMessages', () => {
 
   it('uses only its own prefix', () => {
     expect(
-      Object.keys({ ...blocksMessages, ...mediaReviewMessages, ...reportBuilderMessages }).filter(
-        (key) => !key.startsWith('blocks.'),
-      ),
+      Object.keys({
+        ...blocksMessages,
+        ...mediaReviewMessages,
+        ...reportBuilderMessages,
+        ...reportScheduleMessages,
+      }).filter((key) => !key.startsWith('blocks.')),
     ).toEqual([]);
   });
 

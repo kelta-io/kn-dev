@@ -321,6 +321,76 @@ fn the_actions_are_the_ones_the_caller_may_do() {
     );
 }
 
+/// Kn-dev spec p11/06 R19, R27, R30: the way to a schedule, who sends the page, and the stop.
+#[test]
+fn a_report_says_when_it_is_sent_and_can_be_stopped() {
+    let options = |delivers: bool| {
+        (
+            200,
+            json!({"data": {"type": "report-options", "id": "mine", "attributes": {
+                "ask": false, "summaries": false, "delivery": {"schedules": delivers}}}}),
+        )
+    };
+    let sent = |id: &str, cron: &str, mine: bool| {
+        json!({"type": "report-subscriptions", "id": id, "attributes": {"cron": cron,
+            "conditional": false, "mine": mine, "stopped": false}})
+    };
+    let mut server = server(ALL);
+    server.insert("GET /api/report-options".to_owned(), options(true));
+    server.insert(
+        "GET /api/report-subscriptions".to_owned(),
+        (
+            200,
+            json!({"data": [sent("rsc1", "0 8 * * 1", false), sent("rsc2", "0 9 * * MON", true)]}),
+        ),
+    );
+    server.insert(
+        "PATCH /api/report-subscriptions/rsc1".to_owned(),
+        (200, json!({"data": sent("rsc1", "0 8 * * 1", false)})),
+    );
+    let mut page =
+        crate::models::report_harness::open_scheduling(server, json!({"p.stage": "won"}));
+    let action = |page: &Page, key: &str| {
+        let actions = page.model(KEY)["actions"].clone();
+        let actions = actions.as_array().cloned().unwrap_or_default();
+        actions.into_iter().find(|action| action["key"] == key)
+    };
+    let schedule = action(&page, "schedule").expect("the way to a schedule");
+    assert_eq!(schedule["place"], "bar");
+    assert_eq!(
+        schedule["link"],
+        json!({"route": "core.app.report-schedule", "params": {"id": "rpt1"}, "query": {"p.stage": "won"}})
+    );
+    let audience = |page: &Page| {
+        page.model(KEY)["audience"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    assert!(
+        audience(&page).ends_with("Sent to you on Mondays"),
+        "{}",
+        audience(&page)
+    );
+    assert!(action(&page, "stopGetting").is_some());
+    let effects = page.event(KEY, "action", json!({"key": "stopGetting"}));
+    let stops = http(&effects, "PATCH");
+    assert_eq!(stops.len(), 1);
+    assert_eq!(
+        stops[0]["body"]["data"],
+        json!({"type": "report-subscriptions", "id": "rsc1", "attributes": {"stopped": true}})
+    );
+    // Their own schedule still sends it, and is paused on its own page.
+    assert!(action(&page, "stopGetting").is_none());
+    assert!(audience(&page).ends_with("Sent to you on Mondays"));
+    assert_eq!(notice(&page, "action")["tone"], "success");
+
+    let mut server = server_of(ALL);
+    server.insert("GET /api/report-options".to_owned(), options(false));
+    let page = crate::models::report_harness::open_scheduling(server, json!({}));
+    assert!(action(&page, "schedule").is_none());
+}
+
 #[test]
 fn rename_keeps_the_figures_and_delete_goes_to_the_library() {
     let mut page = page();

@@ -34,6 +34,8 @@ pub(crate) const REPORT_DRAFT: (&str, &str) = ("report_draft", "content");
 pub(crate) const REPORT_SUMMARY: (&str, &str) = ("report_summary", "content");
 /// `report_file.content` (kn-dev spec p11/05 R15).
 pub(crate) const REPORT_FILE: (&str, &str) = ("report_file", "content");
+/// `report_delivery_part.content` (kn-dev spec p11/06 R9).
+pub(crate) const REPORT_DELIVERY_PART: (&str, &str) = ("report_delivery_part", "content");
 /// `document_content.sealed`.
 pub(crate) const DOCUMENT: (&str, &str) = ("document_content", "sealed");
 

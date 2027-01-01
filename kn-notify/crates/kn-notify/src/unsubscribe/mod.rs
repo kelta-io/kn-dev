@@ -7,11 +7,15 @@
 //! whatever its body (RFC 8058's `List-Unsubscribe=One-Click` or the page's empty form). The
 //! pages are the tenant's `message-templates` (C10), sanitized and served under a sandboxing CSP
 //! (C11). Logs and metrics carry the outcome, never the address or the token.
+//!
+//! The link of a mail that is part of a report schedule (kn-dev spec p11/06 R19) is the same route
+//! with a token of its own kind. It asks core to stop that schedule for that recipient, and when core
+//! cannot, says so: it never suppresses the address, which would stop other mail.
 pub mod token;
 
 use crate::{
     api::Api,
-    core_client::{Reason, Suppression},
+    core_client::{Reason, StopFor, Suppression},
     locale, metrics, template,
 };
 use axum::{
@@ -42,6 +46,10 @@ pub enum Page {
     Confirm,
     /// Unsubscribed (`200` on `POST`).
     Done,
+    /// The confirmation that one report stops, with the form (`200` on `GET`).
+    StopConfirm,
+    /// That report stopped (`200` on `POST`).
+    StopDone,
     /// A bad token (`400`).
     Invalid,
     /// Core did not answer (`503`).
@@ -53,13 +61,15 @@ impl Page {
         match self {
             Self::Confirm => "notify.unsubscribe.confirm",
             Self::Done => "notify.unsubscribe.done",
+            Self::StopConfirm => "notify.stop.confirm",
+            Self::StopDone => "notify.stop.done",
             Self::Invalid => "notify.unsubscribe.invalid",
             Self::Unavailable => "notify.unsubscribe.unavailable",
         }
     }
     fn status(self) -> StatusCode {
         match self {
-            Self::Confirm | Self::Done => StatusCode::OK,
+            Self::Confirm | Self::Done | Self::StopConfirm | Self::StopDone => StatusCode::OK,
             Self::Invalid => StatusCode::BAD_REQUEST,
             Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         }
@@ -68,6 +78,8 @@ impl Page {
         match self {
             Self::Confirm => "confirm",
             Self::Done => "unsubscribed",
+            Self::StopConfirm => "stop_confirm",
+            Self::StopDone => "stopped",
             Self::Invalid => "invalid",
             Self::Unavailable => "unavailable",
         }
@@ -82,6 +94,14 @@ impl Page {
             Self::Done => (
                 "You are unsubscribed",
                 "<p>You will no longer receive this workspace's optional mail.</p>",
+            ),
+            Self::StopConfirm => (
+                "Stop getting this report",
+                "<p>Confirm that you no longer want this report. Only this report stops. Other mail still reaches you.</p>",
+            ),
+            Self::StopDone => (
+                "You will not get this report any more",
+                "<p>This report has stopped for you. Other mail still reaches you.</p>",
             ),
             Self::Invalid => (
                 "This link does not work",
@@ -98,7 +118,7 @@ impl Page {
 /// What a request's token and tenant come to.
 enum Checked {
     /// A token of this tenant.
-    Valid { tenant: Uuid, claims: token::Claims },
+    Valid { tenant: Uuid, token: token::Opened },
     /// The tenant, for its pages; the token is not valid here.
     Invalid(Option<Uuid>),
     /// Core could not answer.
@@ -118,7 +138,13 @@ pub async fn page(
         "GET"
     };
     let page = match check(&api, &slug, &parts).await {
-        Checked::Valid { tenant, .. } => (Page::Confirm, Some(tenant)),
+        Checked::Valid { tenant, token } => {
+            let page = match token {
+                token::Opened::Unsubscribe(_) => Page::Confirm,
+                token::Opened::Stop(_) => Page::StopConfirm,
+            };
+            (page, Some(tenant))
+        }
         Checked::Invalid(tenant) => (Page::Invalid, tenant),
         Checked::Unavailable(tenant) => (Page::Unavailable, tenant),
     };
@@ -137,10 +163,29 @@ pub async fn unsubscribe(
         return (StatusCode::PAYLOAD_TOO_LARGE, Body::empty()).into_response();
     }
     let page = match check(&api, &slug, &parts).await {
-        Checked::Valid { tenant, claims } => {
+        Checked::Valid { tenant, token } => {
             let values = api.tenant_values(tenant).await;
-            let written = match values {
-                Ok(values) => {
+            let done = match token {
+                token::Opened::Unsubscribe(_) => Page::Done,
+                token::Opened::Stop(_) => Page::StopDone,
+            };
+            let written = match (values, &token) {
+                (Ok(values), token::Opened::Stop(claims)) => {
+                    let recipient = match claims.user {
+                        Some(user) => StopFor::User(user),
+                        None => StopFor::Address(&claims.address),
+                    };
+                    api.core()
+                        .stop_report_schedule(
+                            tenant,
+                            claims.schedule,
+                            &recipient,
+                            values.core_timeout(),
+                        )
+                        .await
+                        .is_ok()
+                }
+                (Ok(values), token::Opened::Unsubscribe(claims)) => {
                     let entry = Suppression {
                         address: claims.address.expose(),
                         reason: Reason::Unsubscribe,
@@ -155,10 +200,10 @@ pub async fn unsubscribe(
                         .flatten()
                         .is_some()
                 }
-                Err(()) => false,
+                (Err(()), _) => false,
             };
             if written {
-                (Page::Done, Some(tenant))
+                (done, Some(tenant))
             } else {
                 (Page::Unavailable, Some(tenant))
             }
@@ -194,7 +239,7 @@ async fn check(api: &Api, slug: &str, parts: &axum::http::request::Parts) -> Che
         .as_deref()
         .and_then(|token| token::open(&api.keys, token))
     {
-        Some(claims) if claims.tenant == tenant => Checked::Valid { tenant, claims },
+        Some(token) if token.tenant() == tenant => Checked::Valid { tenant, token },
         _ => Checked::Invalid(Some(tenant)),
     }
 }
@@ -367,7 +412,7 @@ pub fn document(page: Page, locale: &str, subject: &str, html: &str) -> String {
     let subject = escape(subject);
     let lang = escape(locale);
     let body = sanitize(html);
-    let form = if page == Page::Confirm {
+    let form = if matches!(page, Page::Confirm | Page::StopConfirm) {
         format!("<form method=\"post\"><button type=\"submit\">{subject}</button></form>")
     } else {
         String::new()

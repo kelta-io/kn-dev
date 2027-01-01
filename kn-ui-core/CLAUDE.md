@@ -280,6 +280,10 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   with `POST /api/report-files`, looks for the file (1 to 5 s apart), and emits `files.save` of its content path
   (`egress`, three types). After ten seconds it is mailed unless the reader waits. `?file=<id>` offers a mailed one.
   Tests: `models::report_files_tests`, fixture `render/models/kn.report-page.download.json`.
+- **A report on a schedule** (`models::report_sent`, kn-dev spec p11/06 R24, R27): where the host names the capability
+  `report-schedules` and `report-options` says the reader may, a saved report's page has the link Schedule
+  (`core.app.report-schedule`, with the chosen values). A page that is sent to its reader says by whom, with Stop getting
+  this in its menu (`PATCH /api/report-subscriptions/{id}`). Tests: `models::report_page_tests`.
 - **On paper** (kn-dev spec p11/05 R3): `paper: true` in the host's context mounts every tab's panel and every accordion
   item's children, and writes out a report's chosen values. kn-core alone sets it: `core-report-files` runs the core
   natively, gives it a finished result and reads its tree once.

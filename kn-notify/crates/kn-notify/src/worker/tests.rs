@@ -76,8 +76,10 @@ async fn settings(port: u16) -> NotifySettings {
 }
 /// [`settings`] plus `extra` platform values.
 async fn settings_with(port: u16, extra: &[(&str, serde_json::Value)]) -> NotifySettings {
+    let mut definitions = crate::settings::definitions();
+    definitions.push(crate::api::tests::public_base_url_definition());
     let layers = Layers {
-        definitions: crate::settings::definitions(),
+        definitions,
         values: [
             ("notify.smtp.host", json!("127.0.0.1")),
             ("notify.smtp.port", json!(port)),
@@ -875,6 +877,16 @@ async fn files_core() -> (Arc<Files>, crate::core_client::Client) {
             "/internal/report-files/{tenant}/{id}/content",
             axum::routing::get(content),
         )
+        .route(
+            "/internal/report-deliveries/{tenant}/{id}/files/{part}",
+            axum::routing::get(content),
+        )
+        .route(
+            "/internal/tenants/{id}",
+            axum::routing::get(async |axum::extract::Path(id): axum::extract::Path<uuid::Uuid>| {
+                axum::Json(json!({"id": id, "slug": "alpha", "name": "Example Company", "status": "ACTIVE"}))
+            }),
+        )
         .with_state(core.clone());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = url::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
@@ -963,5 +975,79 @@ async fn files_are_read_for_each_attempt(pool: PgPoolOptions, connect: PgConnect
     assert_eq!(reads.len(), 8);
     let path = format!("/internal/report-files/{tenant}/{file}/content?recipient={person}");
     assert!(reads.iter().all(|read| *read == path), "{reads:?}");
+    bench.stop().await;
+}
+
+/// Kn-dev spec p11/06 R17, R19, R20: a delivery's mail shows its chart in the text, and its link, in
+/// the header and where the template put it, is minted for the attempt and stops one schedule.
+/// A file for an address is asked for without a recipient.
+#[sqlx::test(migrations = false)]
+async fn a_delivery_shows_its_chart_and_its_stop(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let bench = Bench::new(pool, connect).await;
+    let (core, client) = files_core().await;
+    let (delivery, schedule) = (uuid::Uuid::now_v7(), uuid::Uuid::now_v7());
+    let tenant = bench.stack.a.id().as_uuid();
+    for person in [Some(uuid::Uuid::now_v7()), None] {
+        *core.answer.lock().unwrap() = (200, "image/png", b"\x89PNG\r\n\x1a\nCHART".to_vec());
+        core.reads.lock().unwrap().clear();
+        let id = store::tests::add(&bench.stack, &bench.stack.a, "kn-core", None).await;
+        let marker = stop_marker(schedule);
+        let mut admin = bench.stack.tdb.admin().await;
+        sqlx::query("UPDATE notify.email_message SET user_id=$2, attachments=$3, stop_schedule_id=$4, bulk=$5, body_html=$6, body_text=$7 WHERE id=$1")
+            .bind(id)
+            .bind(person)
+            .bind(json!([{"kind": "report-delivery", "id": delivery, "part": "chart", "name": "Chart"}]))
+            .bind(schedule)
+            .bind(person.is_none())
+            .bind(format!("<img src=\"cid:chart\"><a href=\"{marker}\">Stop</a>").into_bytes())
+            .bind(format!("Stop: {marker}").into_bytes())
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        let (port, smtp) = relay_server().await;
+        let base = [("platform.public-base-url", json!("https://kn.test/"))];
+        let settings = settings_with(port, &base).await;
+        bench
+            .next(client.clone(), settings, crate::tls::Roots::webpki())
+            .await;
+        let (status, _, error) = bench.row(id).await;
+        assert_eq!((status.as_str(), error), ("SENT", None));
+        let recipient = person.map_or(String::new(), |id| format!("?recipient={id}"));
+        let read =
+            format!("/internal/report-deliveries/{tenant}/{delivery}/files/chart{recipient}");
+        assert_eq!(*core.reads.lock().unwrap(), [read]);
+
+        let data = smtp.await.unwrap();
+        assert!(data.contains("multipart/related"), "{data}");
+        assert!(data.contains("Content-ID: <chart>"), "{data}");
+        assert!(
+            data.contains("List-Unsubscribe-Post: List-Unsubscribe=One-Click"),
+            "{data}"
+        );
+        let words = data
+            .replace("=\r\n", "")
+            .replace("=\n", "")
+            .replace("=3D", "=");
+        assert!(!words.contains(&marker), "{words}");
+        let before = "https://kn.test/alpha/notify/unsubscribe?t=";
+        let tokens: Vec<&str> = words
+            .split(before)
+            .skip(1)
+            .map(|rest| {
+                let end = rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_');
+                &rest[..end.unwrap_or(rest.len())]
+            })
+            .collect();
+        assert!(tokens.len() >= 2, "{words}");
+        let Some(token::Opened::Stop(stop)) =
+            token::open(&crate::api::tests::test_keys(), tokens[1])
+        else {
+            panic!("not a stop: {tokens:?}");
+        };
+        assert_eq!(
+            (stop.tenant, stop.schedule, stop.user),
+            (tenant, schedule, person)
+        );
+    }
     bench.stop().await;
 }

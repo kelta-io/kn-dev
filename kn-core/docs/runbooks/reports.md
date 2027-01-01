@@ -88,6 +88,49 @@ deleted after `reports.files.retention-hours`. Mailing one is a second job, `cor
   A person who switched reports off for mail, or whose address is suppressed, gets only the in-app notice.
 - The same hourly job `core.reports.retention` deletes files past their time.
 
+## Schedules, copies and alerts (kn-dev spec p11/06)
+
+A schedule is a row of `report_schedule` with its own next time, on the same clock as scheduled jobs. When it
+is due the scheduler writes a run (`report_schedule_run`) and a job of the queue kind `core.report.deliver`.
+Each such job makes one message and queues the next, so a long run does not hold up another. kn-notify sends
+it; `core.report.settle` asks what became of it after 1, 5, 20 and 60 minutes.
+
+**"My Monday report did not come."** In this order:
+
+1. The schedule's owner opens it (`/app/reports/schedules/:id`). `pausedReason` says why it stopped:
+   `byOwner`, `stoppedByAdmin`, `ownerLeft`, `noAccess`, `noPermission`, `copyChanged` or `failing` (five
+   failures in a row). Starting it again is the owner's; after `stoppedByAdmin` it is not.
+2. The last run. `skipped` with `overlap` (the run before still went), `nonWorkingDay`, `limitReached`
+   (`reports.schedules.max-runs-per-day`), `conditionInvalid`, `parametersInvalid` (the report changed) or
+   `paused`; `failed` with `tooManyRecipients`. No run at all at that time: the scheduler did not run; see
+   [`jobs.md`](jobs.md).
+3. The message. An owner sees of another person's own figures only `handled`, or that the person `stopped` it,
+   `switchedOff` its channels or has `left`. **This is on purpose**: anything else would let whoever writes the
+   report and its line find out the other person's figures. Nobody can look up more, an administrator included:
+   kn-notify leaves these messages out of its email and delivery logs. Ask the person themself whether it came,
+   and look at the addresses the run marks as refused (the suppression list).
+4. Everyone's are late: `kn.report.deliveries{status,reason}` counts them across workspaces. `late` means the
+   hour's limit `notify.reports.max-sends-per-hour` or the room `reports.deliveries.max-tenant-bytes` held them
+   back for longer than `reports.deliveries.max-delay-minutes`. `broken` means three tries failed; kn-core's log
+   has the error with the delivery's id and no value of the report.
+
+- **A copy** needs `SEND_REPORT_COPIES`, which no seeded profile holds. The built-in profiles cannot be changed,
+  so make a profile for the people who may. Outside addresses also need their domain in
+  `reports.copies.allowed-domains`. Any change to the report, the recipients, the files or the chosen values
+  stops the copy (`copyChanged`) until its owner has looked and confirmed again.
+- **To stop someone else's schedule**: `PATCH /{slug}/api/admin/report-schedule-registrations/{id}`
+  `{active: false}`, with `MANAGE_REPORTS`. The list shows whose it is, its kind, how many it reaches and when.
+- **"I stopped it and it came once more"**: a mail already handed to the mail server cannot be taken back. A
+  stop holds for a later schedule of the same owner for the same report too, and the link works when its own
+  schedule is gone; only the person can undo it.
+- **"The alert has no summary"**: with a condition only the owner's own message has one. The log of model calls
+  would otherwise say for whom the condition held.
+- **A change while a run goes**: turning it into a copy or back, or confirming a copy anew, ends the rest of that
+  run (`paused`). The next one goes by the new terms.
+- Files of a delivery (`report_delivery_part`) are sealed like a stored result and go when their mail has
+  settled, after a day at the latest. An executed erasure deletes them at once.
+- Runs and their messages are kept for `reports.runs.retention-days`.
+
 ## Stored results
 
 - `report_run_result` holds each result sealed under the workspace's data key of the purpose `documents`.
@@ -100,8 +143,9 @@ deleted after `reports.files.retention-hours`. Mailing one is a second job, `cor
 
 ## Someone left
 
-- Deactivated: nothing changes. What they shared keeps working, since every reader runs it as themselves.
-- Anonymized: their unshared reports, their runs and the shares that named them are gone. The ones they
+- Deactivated: what they shared keeps working, since every reader runs it as themselves. Their schedules pause
+  (`ownerLeft`), and schedules of others no longer reach them.
+- Anonymized: their unshared reports, their runs, their schedules, their stops and the shares that named them are gone. The ones they
   shared stay under "Former member". A holder of `MANAGE_REPORTS` finds them in
   `GET /{slug}/api/admin/report-registrations` and gives them a new owner with
   `POST /{slug}/api/report-transfers` `{to: "user"}`; that is audited as `report.transferred`.

@@ -631,6 +631,30 @@ details! {
         rows: u64,
         records: bool,
     }
+    /// `report.copy-scheduled` (kn-dev spec p11/06 R24): whom a copy names, in numbers and domains.
+    "report.copy-scheduled" => ReportCopyScheduled {
+        schedule: Uuid,
+        people: u64,
+        groups: u64,
+        addresses: u64,
+        channels: u64,
+        domains: Vec<String>,
+        records: bool,
+    }
+    /// `report.copy-sent` (kn-dev spec p11/06 R24): one run of a copy.
+    "report.copy-sent" => ReportCopySent {
+        schedule: Uuid,
+        run: Uuid,
+        people: u64,
+        addresses: u64,
+        channels: u64,
+        domains: Vec<String>,
+        records: bool,
+    }
+    /// `report.files-scheduled` (kn-dev spec p11/06 R13): written before anyone's figures are read.
+    "report.files-scheduled" => ReportFilesScheduled { run: Uuid, formats: Vec<String>, recipients: u64, copy: bool }
+    /// `report.delivery-failed` (kn-dev spec p11/06 R15): a schedule was paused.
+    "report.delivery-failed" => ReportDeliveryFailed { failures: u64, copy: bool }
     /// `bulk-job.cancelled`: the rows processed before the cancel.
     "bulk-job.cancelled" => BulkJobCancelled { collection: String, operation: String, rows_processed: u64, dry_run: bool }
     /// `bulk-job.finished`: `COMPLETED` or `FAILED`; `errorCode` set with `FAILED` only.

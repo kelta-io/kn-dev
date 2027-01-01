@@ -30,6 +30,7 @@ export const OPERATIONS = {
   startSearchReindex: { server: 'api', method: 'POST', path: '/api/admin/search-reindexes' },
   applyConfigTree: { server: 'api', method: 'POST', path: '/api/admin/config/applies' },
   applyTenantModulePlan: { server: 'api', method: 'POST', path: '/api/tenant-module-applies' },
+  createReportSchedule: { server: 'api', method: 'POST', path: '/api/report-schedules' },
   refreshSandbox: { server: 'api', method: 'POST', path: '/api/admin/sandboxes/{id}/refreshes' },
 } as const satisfies Record<string, { server: 'api' | 'issuer'; method: Method; path: string }>;
 

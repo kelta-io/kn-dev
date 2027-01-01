@@ -396,10 +396,10 @@ pub struct Message {
     pub sent_us: Option<i64>,
 }
 
-/// One message of the transaction's tenant.
+/// One message of the transaction's tenant, an unlisted one left out (kn-dev spec p11/06 R14).
 pub async fn message(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<Message>, Error> {
     let tenant = tx.tenant().as_uuid();
-    let row = sqlx::query("SELECT id,recipient,sent_by,template_key,locale,route,params,status,attempts,delivered,last_error,(extract(epoch FROM created_at)*1000000)::bigint AS created_us,(extract(epoch FROM sent_at)*1000000)::bigint AS sent_us FROM notify.push_message WHERE tenant_id=$1 AND id=$2")
+    let row = sqlx::query("SELECT id,recipient,sent_by,template_key,locale,route,params,status,attempts,delivered,last_error,(extract(epoch FROM created_at)*1000000)::bigint AS created_us,(extract(epoch FROM sent_at)*1000000)::bigint AS sent_us FROM notify.push_message WHERE tenant_id=$1 AND id=$2 AND NOT unlisted")
         .bind(tenant).bind(id).fetch_optional(tx.conn()).await?;
     row.map(|row| {
         Ok(Message {

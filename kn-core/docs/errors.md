@@ -886,6 +886,25 @@ the result field (platform writers and packages are trusted).
 - `POST /api/report-paper-previews`: `403` without `CREATE_REPORTS`, `422 REPORT_INVALID` as a preview,
   `422 REPORT_FILE_TOO_LARGE`, `429 REPORT_BUSY`, `503 DOCUMENT_RENDER_BUSY`.
 
+### Schedules, runs and copies (kn-dev spec p11/06, `crates/kn-core/src/reports/schedules/`)
+
+- `/api/report-schedules` and the routes beside it are the owner's alone: anyone else's id is `404 NOT_FOUND`, an
+  administrator's request included. Making, changing, testing and Send now need the person's own session, or the
+  plan they approved (`403 FORBIDDEN`).
+- Create and change: `403 FORBIDDEN` with `meta.permission` `SHARE_REPORTS` (naming others), `SEND_REPORT_COPIES`
+  or `EXPORT_REPORTS` (a copy); `400 reportShareGrantee`, `reportShareEveryone` and `reportScheduleRecipient` at the
+  recipient; `400 reportCopyDomain` at its `address`; `400 reportScheduleTooOften` at `cron`;
+  `400 reportScheduleCondition` at the condition's member; `400 reportParameter`; `409 QUOTA_EXCEEDED`.
+- `409 REPORT_RECIPIENT_CANNOT_OPEN` with `meta.recipients`, only to whoever keeps the report. Anyone else's schedule
+  is saved, since the refusal would say whom the report is shared with.
+- `409 REPORT_COPY_UNCONFIRMED`: a copy, or what it shows, is not what its owner confirmed.
+- `409 REPORT_SCHEDULE_STOPPED`: an administrator stopped it, or Send now of a paused one.
+- `429 REPORT_SCHEDULE_TOO_SOON` (Send now: the last run still goes, or was less than
+  `reports.schedules.min-interval-minutes` ago, or the day's runs are used) and `429 REPORT_TEST_LIMIT`, both with
+  `Retry-After`.
+- kn-notify's own reads, `GET /internal/report-deliveries/…` and `POST /internal/report-schedule-stops`, answer `401`
+  without the service token. A file that may not go any more is `404`, whatever the reason; a stop is always `204`.
+
 ### The builder and versions (kn-dev spec p11/04, `crates/kn-core/src/reports/versions.rs`)
 
 - `POST /api/report-checks` with `forBuilder: true` adds `reading`, `blocks`, `stops` and each problem's

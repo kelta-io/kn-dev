@@ -74,7 +74,7 @@ The Phase 8 list). From phase 8 `gate.sh` reads the client document host's files
 its nginx.conf, its test-only leaf and key, the URL clients' documents) for
 `compose/overlays/p8.gate.yaml`, by content.
 Phase 11's is `acceptance/gate/p11.yaml` (spec p11/01): one ungrouped list with `wholePhase: true`,
-the reports' `@p11-` cases of `acceptance/api`, `org-tree`, `platform-modules` and `ui-runtime`. Until the platform
+the reports' `@p11-` cases of `acceptance/api`, `automation`, `org-tree`, `platform-modules` and `ui-runtime`. Until the platform
 reaches Phase 11 `acceptance.yml` only validates and counts it.
 Phase 9's is `acceptance/gate/p9.yaml` (spec p9/14): one ungrouped list with `wholePhase: true`, so
 `verdict.mjs counts` lists every suite folder of `acceptance/` for `@p9-` and refuses a case no

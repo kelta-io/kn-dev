@@ -33,7 +33,7 @@ test('notify templates use the shared collection definition and separate permiss
 test('fifteen English identity defaults validate with optional firstName and secret action links', () => {
   const seeds = read(`${root}/records/message-templates.json`)
   assert.equal(seeds.collection, 'message-templates')
-  assert.deepEqual(seeds.records.map(record => record.key), ['user.invite', 'user.password_reset', 'user.password_changed', 'user.account_locked', 'user.account_unlocked', 'user.password_recovery', 'user.email_verification', 'user.magic_link', 'user.portal_invite', 'user.portal_signup', 'user.mfa_enrolled', 'user.mfa_reset', 'user.mfa_locked', 'user.access_granted', 'user.impersonation_notice', 'notify.relay_test', 'notify.unsubscribe.confirm', 'notify.unsubscribe.done', 'notify.unsubscribe.invalid', 'notify.unsubscribe.unavailable', 'notify.destination_code', 'record.task_assigned', 'report.file_ready'])
+  assert.deepEqual(seeds.records.map(record => record.key), ['user.invite', 'user.password_reset', 'user.password_changed', 'user.account_locked', 'user.account_unlocked', 'user.password_recovery', 'user.email_verification', 'user.magic_link', 'user.portal_invite', 'user.portal_signup', 'user.mfa_enrolled', 'user.mfa_reset', 'user.mfa_locked', 'user.access_granted', 'user.impersonation_notice', 'notify.relay_test', 'notify.unsubscribe.confirm', 'notify.unsubscribe.done', 'notify.unsubscribe.invalid', 'notify.unsubscribe.unavailable', 'notify.stop.confirm', 'notify.stop.done', 'notify.destination_code', 'record.task_assigned', 'report.file_ready', 'report.delivery', 'report.schedule_problem'])
   for (const row of seeds.records.filter(record => record.key.startsWith('user.'))) {
     assert.equal(template(row), true, JSON.stringify(template.errors))
     assert.equal(row.locale, 'en')
@@ -348,4 +348,55 @@ test('port version 5: notify takes report files to attach, by id alone (kn-dev s
     [], Array(6).fill(file), [{ ...file, kind: 'attachment' }], [{ ...file, id: 'x' }], [{ ...file, name: '../x.pdf' }], [{ ...file, name: 'a\r\nb' }],
     [{ ...file, url: 'https://example.com/x.pdf' }], [{ ...file, content: 'AAAA' }],
   ]) assert.equal(notify(input(wrong)), false, JSON.stringify(wrong))
+})
+
+test('the two stop pages have no variables and say that only this report stops (kn-dev spec p11/06 R19)', () => {
+  const rows = read(`${root}/records/message-templates.json`).records.filter(record => record.key.startsWith('notify.stop.'))
+  assert.deepEqual(rows.map(row => row.key.split('.').pop()), ['confirm', 'done'])
+  for (const row of rows) {
+    assert.equal(template(row), true, JSON.stringify(template.errors))
+    assert.deepEqual(row.variables, { type: 'object', properties: {}, additionalProperties: false })
+    assert.ok(!/recipient|<script|<form/.test(row.html + row.subject))
+    assert.match(row.html, /Other mail from .* still reaches you/)
+  }
+})
+
+test('port version 6: a delivery of a report, and the states of own notifications (kn-dev spec p11/06 R11, R14, R19, R20, R25)', () => {
+  const port = new Ajv({ strict: false })
+  addFormats(port)
+  for (const path of ['jsonapi/document', 'notify/message-template.v1', 'notify/email-message.v1', 'notify/notification.v1']) port.addSchema(read(`schemas/${path}.schema.json`))
+  for (const version of [1, 2, 3, 4, 5, 6]) port.addSchema(read(`schemas/ports/kn-notify.send.v${version}.schema.json`))
+  const schema = name => port.getSchema(`https://schemas.kelta.io/kn-protocol/schemas/ports/kn-notify.send.v6.schema.json#/$defs/${name}`)
+  const notify = schema('notifyInput')
+  const id = '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0e01'
+  const file = { kind: 'report-delivery', id, part: 'pdf', name: 'Won deals 2026-12-30.pdf' }
+  const input = { address: 'someone@example.com', templateKey: 'report.delivery', stop: { kind: 'report-schedule', id }, purpose: 'report-delivery', unlisted: true, attachments: [file, { ...file, part: 'chart' }, { kind: 'report-file', id, name: 'a.pdf' }] }
+  assert.ok(notify(input), JSON.stringify(notify.errors))
+  for (const wrong of [
+    { address: 'nobody' }, { stop: { kind: 'report', id } }, { stop: { kind: 'report-schedule' } }, { purpose: 'news' }, { unlisted: 'yes' },
+    { attachments: [{ ...file, part: 'html' }] }, { attachments: [{ kind: 'report-delivery', id, name: 'a.pdf' }] }, { bulk: true },
+  ]) assert.equal(notify({ ...input, ...wrong }), false, JSON.stringify(wrong))
+  const statuses = schema('statusesInput')
+  assert.ok(statuses({ ids: [id] }))
+  assert.ok(statuses({ notifications: [id] }))
+  for (const wrong of [{}, { notifications: [] }, { notifications: [id, id] }, { ids: [id], notifications: [id] }]) assert.equal(statuses(wrong), false, JSON.stringify(wrong))
+  const answer = schema('statusesOutput')
+  const channel = { channel: 'email', status: 'SKIPPED', error: 'SUPPRESSED' }
+  assert.ok(answer({ notifications: [{ id, channels: [channel] }] }), JSON.stringify(answer.errors))
+  assert.equal(answer({ notifications: [{ id, channels: [{ ...channel, address: 'someone@example.com' }] }] }), false)
+})
+
+test('the report messages keep figures and the title out of the subject and figures out of the push (kn-dev spec p11/06 R17, R18)', () => {
+  const rows = read(`${root}/records/message-templates.json`).records.filter(record => ['report.delivery', 'report.schedule_problem'].includes(record.key))
+  assert.equal(rows.length, 2)
+  for (const row of rows) {
+    assert.equal(row.category, 'reports')
+    assert.ok(!/report \}\}|figure|summary|because/.test(row.subject))
+    assert.ok(!/figure|summary|because/.test(JSON.stringify(row.channels.push)))
+    assert.ok(!/stopUrl/.test(JSON.stringify(row.channels)))
+    assert.equal(row.channels['in-app'].route, 'core.app.report')
+  }
+  assert.deepEqual(rows[0].variables.required, ['report'])
+  assert.match(rows[0].html, /cid:chart/)
+  for (const problem of rows[1].variables.properties.problem.enum) assert.ok(rows[1].text.includes(`problem == '${problem}'`), problem)
 })

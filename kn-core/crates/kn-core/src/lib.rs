@@ -492,7 +492,10 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     // port to kn-notify's internal listener when this install runs one. Spec p3/03: the workers
     // also run the flow engine's step jobs and the `flow.run` job type, on the workers' own queue
     // so a step that enqueues the next wakes them.
-    let job_scheduler = core_jobs::engine::scheduler(db.clone(), tenants.clone(), settings.clone());
+    // Kn-dev spec p11/06 R5: report schedules are due by the same clock.
+    let report_schedules = Arc::new(reports::schedules::clock::Reports::new(settings.clone()));
+    let job_scheduler = core_jobs::engine::scheduler(db.clone(), tenants.clone(), settings.clone())
+        .with_table(report_schedules.clone());
     let job_queue = core_jobs::engine::queue();
     let collections = core_storage::UserCollections::new(db.clone(), Arc::new(collections::Scopes(tenants.clone())));
     host_data.bind_users(collections.clone());
@@ -1143,7 +1146,10 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 // Kn-dev spec p10/20 R24: a calendar edit moves the schedules that follow it.
                 (
                     core_jobs::calendar_rescan::RESCAN_KIND,
-                    Arc::new(core_jobs::calendar_rescan::Rescan::new(db.clone(), settings.clone())),
+                    Arc::new(
+                        core_jobs::calendar_rescan::Rescan::new(db.clone(), settings.clone())
+                            .with_table(report_schedules),
+                    ),
                 ),
                 // Kn-dev spec p9/12 R17: a suspended subtree's unfinished work, in batches.
                 (
@@ -1224,6 +1230,33 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 (
                     reports::mailing::KIND,
                     reports::mailing::MailHandler::new(records.clone(), modules_state.clone(), tenants.clone()),
+                ),
+                // Kn-dev spec p11/06 R8 to R11, R16: a scheduled report's messages, what became of them,
+                // and a word to its owner when it stopped.
+                (
+                    reports::schedules::turns::KIND,
+                    reports::schedules::turns::DeliverHandler::new(
+                        documents_state.clone(),
+                        llm_client.clone(),
+                        modules_state.clone(),
+                        tenants.clone(),
+                    ),
+                ),
+                (
+                    reports::schedules::settling::KIND,
+                    reports::schedules::settling::SettleHandler::new(
+                        documents_state.clone(),
+                        modules_state.clone(),
+                        tenants.clone(),
+                    ),
+                ),
+                (
+                    reports::schedules::notices::KIND,
+                    reports::schedules::notices::NoticeHandler::new(
+                        records.clone(),
+                        modules_state.clone(),
+                        tenants.clone(),
+                    ),
                 ),
                 // Kn-dev spec p11/03 R19, R30: what a model proposes for a question, and a run's words.
                 (

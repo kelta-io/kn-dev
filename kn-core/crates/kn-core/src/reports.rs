@@ -33,6 +33,7 @@ mod registrations;
 pub(crate) mod retention;
 pub(crate) mod rules;
 pub(crate) mod runs;
+pub(crate) mod schedules;
 mod sources;
 mod summaries;
 pub(crate) mod summarizing;
@@ -138,6 +139,7 @@ where
     let routes = runs::add(routes, runs.clone());
     let routes = paper::add(routes, runs.clone());
     let routes = files::add(routes);
+    let routes = schedules::add(routes);
     let routes = drills::add(routes, runs.clone());
     let routes = drivers::add(routes, runs);
     let routes = sources::add(routes);

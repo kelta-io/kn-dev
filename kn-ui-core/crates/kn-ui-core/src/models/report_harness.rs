@@ -236,6 +236,19 @@ pub(crate) fn open_saving(
     open_in(server, input, manifest, context)
 }
 
+/// The saved report's page where the host can draw the schedule page (kn-dev spec p11/06 R27).
+pub(crate) fn open_scheduling(server: Server, query: Value) -> Page {
+    let (mut manifest, context) = saving(&["report-schedules"], &[]);
+    if let Some(routes) = manifest["routes"].as_array_mut() {
+        routes.push(json!({"name": "core.app.report-schedule", "area": "app",
+            "path": "/app/reports/:id/schedule", "permissions": [],
+            "target": {"kind": "view", "ref": "core.reports.schedule"}}));
+    }
+    let input = json!({"kind": "open", "sizeClass": "regular",
+        "target": {"reportPage": {"id": "rpt1"}, "query": query}});
+    open_in(server, input, manifest, context)
+}
+
 /// The manifest and the context of [`open_saving`].
 pub(crate) fn saving(capabilities: &[&str], permissions: &[&str]) -> (Value, Value) {
     let (mut manifest, mut context) = (manifest(), context());

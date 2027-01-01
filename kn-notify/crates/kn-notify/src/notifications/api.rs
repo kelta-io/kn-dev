@@ -21,7 +21,7 @@ use serde_json::{Map, Value, json};
 use sqlx::Row as _;
 use uuid::Uuid;
 
-use super::{Ctx, Failure, Input, deliveries};
+use super::{CoreOnly, Ctx, Failure, Input, deliveries};
 use crate::api::{Api, Caller, bytes, context, error, unavailable};
 use crate::channels::{self, SEND_NOTIFICATIONS, VIEW_NOTIFICATION_LOG};
 use crate::{destinations, store};
@@ -158,6 +158,7 @@ pub fn input_from(
     mut attributes: Map<String, Value>,
     recipient: Option<Uuid>,
     variable_bytes: usize,
+    core: CoreOnly,
 ) -> Result<Input, ApiError> {
     let text = |attributes: &mut Map<String, Value>, name: &str| match attributes.remove(name) {
         Some(Value::String(value)) => Ok(Some(value)),
@@ -286,8 +287,13 @@ pub fn input_from(
             "Unsupported attribute",
         ));
     }
-    // R15, R25: exactly one of a recipient and a target; there is no address member (R54).
-    if recipient.is_some() == target.is_some() {
+    // R15, R25: exactly one of a recipient and a target; there is no address member (R54). Core's own
+    // port call names an address beside these attributes, so it has neither.
+    if usize::from(recipient.is_some())
+        + usize::from(target.is_some())
+        + usize::from(core.address.is_some())
+        != 1
+    {
         return Err(invalid_at(
             "/data/relationships/recipient",
             "required",
@@ -306,7 +312,7 @@ pub fn input_from(
         collapse_key,
         params,
         to: None,
-        attachments: Vec::new(),
+        core,
     })
 }
 
@@ -461,7 +467,12 @@ pub async fn send(
             ));
         }
         let recipient = recipient_of(relationships.as_ref())?;
-        let input = input_from(attributes, recipient, caller.values.variable_bytes())?;
+        let input = input_from(
+            attributes,
+            recipient,
+            caller.values.variable_bytes(),
+            CoreOnly::default(),
+        )?;
         let answer = super::send(&api, &ctx_of(&api, &caller, &context), input)
             .await
             .map_err(failure_error)?;
@@ -855,7 +866,7 @@ pub async fn start_verification(
                 collapse_key: None,
                 params: std::collections::BTreeMap::new(),
                 to: Some(address.clone()),
-                attachments: Vec::new(),
+                core: CoreOnly::default(),
             },
         )
         .await
@@ -973,28 +984,33 @@ mod tests {
     fn one_recipient_or_one_target_and_no_address() {
         let user = Some(Uuid::now_v7());
         let base = || attrs(json!({"templateKey": "a.b"}));
-        assert!(input_from(base(), user, 1000).is_ok());
+        assert!(input_from(base(), user, 1000, CoreOnly::default()).is_ok());
         assert!(
             input_from(
                 attrs(json!({"templateKey": "a.b", "target": "ops"})),
                 None,
-                1000
+                1000,
+                CoreOnly::default()
             )
             .is_ok()
         );
-        assert!(input_from(base(), None, 1000).is_err());
+        assert!(input_from(base(), None, 1000, CoreOnly::default()).is_err());
         assert!(
             input_from(
                 attrs(json!({"templateKey": "a.b", "target": "ops"})),
                 user,
-                1000
+                1000,
+                CoreOnly::default()
             )
             .is_err()
         );
         for member in ["to", "phone", "address", "token", "url"] {
             let mut body = base();
             body.insert(member.to_owned(), json!("+15551234567"));
-            assert!(input_from(body, user, 1000).is_err(), "{member}");
+            assert!(
+                input_from(body, user, 1000, CoreOnly::default()).is_err(),
+                "{member}"
+            );
         }
     }
 
@@ -1005,7 +1021,7 @@ mod tests {
         let with = |extra: Value| {
             let mut body = attrs(json!({"templateKey": "a.b"}));
             body.extend(attrs(extra));
-            input_from(body, user, 1000)
+            input_from(body, user, 1000, CoreOnly::default())
         };
         assert!(with(json!({"channels": ["sms", "in-app"]})).is_ok());
         assert!(with(json!({"channels": ["sms", "sms"]})).is_err());
@@ -1025,7 +1041,7 @@ mod tests {
         let with = |params: Value| {
             let mut body = attrs(json!({"templateKey": "a.b"}));
             body.insert("params".into(), params);
-            input_from(body, user, 1000)
+            input_from(body, user, 1000, CoreOnly::default())
         };
         let ok = with(json!({"tab": "notes", "a_1": "x"})).unwrap();
         assert_eq!(ok.params.get("tab").map(String::as_str), Some("notes"));
