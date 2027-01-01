@@ -1,11 +1,13 @@
-# Simplification plan: fewer mechanisms, same capabilities, and what to remove
+# Simplification and completeness plan: fewer mechanisms, same capabilities, and one path from idea to production
 
-> **Status:** 📝 Proposal, second version, 2027-01-01. Nothing here is approved or built.
-> **Source checked:** kn-dev `main` at `5700f045f`, by reading. Nothing was built, run or deleted.
+> **Status:** 📝 Proposal, third version, 2027-01-01. Nothing here is approved or built.
+> **Source checked:** kn-dev `main` at `5700f045f`, by reading. Nothing was built or deleted. Part two also ran
+> the published images locally.
 > **Evidence:** the first pass, eight area reviews at `9f2b65e48`, is in [`reports/simplification/`](../../reports/simplification/).
 > The second pass, eight reviews at `5700f045f`, is in [`reports/simplification/second-pass/`](../../reports/simplification/second-pass/).
 > Where the two disagree, the second pass is right. Each finding has file and line.
 > "Checked" below means the lead reviewer also opened the code. Everything else rests on an area review.
+> Part two (sections 11 to 16) asks whether the features make a complete solution, and how Setup should change.
 > Every line count is an estimate from reading, never from a trial change.
 
 ## 0. What changed since the first version
@@ -48,6 +50,9 @@ read scope and field masks as a list.
 6. **Expect fewer rules to keep in step, more than a much smaller codebase.** Stages 1 to 5 still remove very roughly 20,000
    to 30,000 lines of product code, which is less than one reporting slice added. Separately, about 410,000 lines are old
    evidence or duplicated contract text, 11.7% of the tracked text, and can leave git with no effect on the product.
+
+7. **Completeness comes before size.** The engines are sound, but the path from a developer's change to production, the restore, the
+   upgrade and Setup have open joints (part two). Steps C1 and C2 in section 15 go before stages 2 to 6.
 
 ## 2. One authoring system
 
@@ -113,6 +118,16 @@ Found by reading. Fix these whatever happens to the rest. D1 to D7 were re-check
 | D7 | **Flow branches compare numbers as floating point**; documents, forms and report alerts use exact decimals | yes |
 | D8 | New: **a flow draft stays in the browser tab after sign-out.** Sign-out clears drafts under one key prefix; the flow designer's key is outside it. The draft is keyed by user, so the next person is not offered it | yes |
 | D9 | New, small: the table of deleted schedules (`report_schedule_gone`) has no clean-up by age | no |
+
+Seen on a running stack, all small:
+
+| # | Defect | Checked |
+|---|---|---|
+| D10 | **Calendars cannot be created or edited from their own screen:** New links to the same page | tested |
+| D11 | "Request" and "Endpoint requests" on the Setup page are dead links | tested |
+| D12 | In the Add field panel, a missing display name leaves the error out of view, so Add field appears to do nothing. The optional "Applies when" formula is labelled "(required)" | tested |
+| D13 | `kn config plan` prints only a code, such as `TREE_INVALID` or `IN_USE`. The server had sent the file and the reason | tested |
+| D14 | One readiness report in this public repository links a private dashboard host, against rule 0 | yes |
 
 ## 5. Where a feature's cost goes
 
@@ -294,6 +309,13 @@ record browser (about 100 lines over the normal list).
 | Q11 | Will a tenant or your own team use the Apple app in the next six months? | If yes, keep it. If not, **pause it**: keep the code, stop requiring each screen change to reach it |
 | Q12 | Build F1 and F2 before the next large feature, or after it? | **Before.** They are what make the next feature cheaper, and each later feature adds tables and screens to convert |
 | Q13 | Move built reporting code onto the generic routes (F4), or only new code? | **Only new code**, and reporting when it is open anyway. It is a security path and the gain is modest |
+| Q14 | Finish steps C1 and C2 (section 15) before any tenant's real data moves in? | **Yes.** They cover data loss on restore, an unproven upgrade, and lifecycles and approvals people cannot use |
+| Q15 | Redesign Setup around objects, people, flows, connections and releases? | **Yes, in two PRs first:** repair the generated form, then prove Objects and Integrations |
+| Q16 | Is a feature "a git branch and a sandbox", with no change-set object of our own? | **Yes.** It is also what the git connector and sandboxes already assume |
+| Q17 | When does "no expand/contract before production" end? | **The day the first tenant's data is imported.** From then on a check refuses a one-step breaking migration |
+| Q18 | Should a sandbox get realistic data? | **Seed data now, masked copies later.** Masking is what other platforms value most, but it needs G5 first and a tenant that asks |
+| Q19 | How far do approvals go now? | **Notice and reassign now.** Deadlines, groups and stand-ins when a tenant needs them |
+| Q20 | Build whole-tenant export and deletion (O6) before a contract asks for it? | **Specify it now, build it with the first contract that needs it.** It is large |
 
 ## 9. Looks redundant, right to keep
 
@@ -319,3 +341,190 @@ record browser (about 100 lines over the normal list).
 - Cost to the acceptance suites of each stage. Stages 3 and 4 will change many cases.
 - Removal was checked by reading callers and configuration, never by a trial deletion. Staging use was not checked.
 - D6 and D9 were read, not run. F2's permission step and F5's size are not worked out.
+
+# Part two. Is it a complete solution?
+
+Craig asked (1 January) whether every feature adds up to a product a company can deploy, build on, release, upgrade and run each
+day, and whether Setup should be redesigned around use cases. Seven reviews followed one person each through the specs and code:
+[`reports/simplification/completeness/`](../../reports/simplification/completeness/). The lead reviewer also ran `main`'s published
+images on a laptop and worked through Setup as an administrator. "Tested" below means seen there.
+
+## 11. The answer
+
+1. **The engines are complete. The joints between them are not.** One plan/apply, one module protocol, one job engine, one audit
+   chain, signed calls and secrets handling are sound, and no review asks to replace any of them.
+2. **No feature can yet go from a laptop to production on one documented path.** Each piece was built alone: sandbox, git,
+   environments, modules, reference data, approvals. Most of the fix is joining them.
+3. **The two most dangerous days have no procedure:** an upgrade with real data, and a restore.
+4. **When something fails or waits, nobody is told.** That covers flows, jobs, imports, connectors and approvals.
+5. **Yes, redesign Setup, as views over blocks that exist and not as new code** (section 14). Craig's reading is right: of 50 core
+   menu entries, 29 follow a table and 9 follow a job.
+
+| Journey | Verdict | What breaks it |
+|---|---|---|
+| Install in production | Not complete | No production manifests or guide in the repository; no platform release has ever been tagged |
+| Build a feature | Works, in pieces | Setup, sandbox and CLI each work. No page joins them, and sandboxes hold no data |
+| Save to git | Partly | A sandbox's save compares with today's base branch, so it can propose deleting a colleague's merged work |
+| Promote to another environment | Partly | Addresses, issuers and approvers cannot differ per environment; modules and calendars do not travel |
+| Apply to real data | Partly | Atomic and digest-bound, but the plan does not say which rows a change affects |
+| Undo | By hand | Revert in git, or item by item. Dropped data is gone. No platform we compared has a data-safe undo either |
+| Upgrade the platform | Not proven | No test from one version to the next; one failed tenant keeps every new pod out of service |
+| Back up and restore | Missing | No runbook, and the files clean-up deletes attachments after a restore in the wrong order |
+| Ship a module | Inside complete, outside not | No local loop, no CLI, and installs are outside git |
+| Onboard a company | Partly | Imports cannot link records; no bulk invite; no first-run guide |
+| Run it each day | Partly | Good logs and retries, but no alerts and no one place to look |
+| End a contract | Missing | A tenant can be neither exported nor deleted whole |
+
+## 12. How a developer takes a feature to production
+
+**Target.** A feature is **a git branch and a sandbox**. Do not build a change-set object: git already is one (Q16).
+
+| Step | Today | To make it one path |
+|---|---|---|
+| 1. Start | Create a sandbox; the copy has no data. Or start a local stack, which compiles for 16 to 28 minutes by its own document | The sandbox records the commit it came from and can load a seed folder. The quick start pulls published images |
+| 2. Build | Setup, files or an agent | Nothing to add. The sandbox page lists what changed since the copy |
+| 3. Save | One rolling pull request for the whole workspace. It carries the developer's email as the identity flows run as | Commit only the changes, on the recorded commit, and let git merge |
+| 4. Review | The pull request lists steps by type and key | It also says which rows are affected, which values would be lost, and what the target lacks |
+| 5. Test | Decision tables have tests, and the shared workflow does not run them | Run them. Then let validation rules and lifecycle guards carry tests the same way |
+| 6. Apply to test, then production | Works, with a reviewer and a person's approval for destructive steps | Values per environment are marked. Modules are named in `requires` |
+| 7. Carry data | No step exists | Seed rows travel beside the tree. Large fills run as a bulk job named in the pull request |
+| 8. Clean up | – | The old field goes in a second, later pull request |
+
+**What happens to real data, tested on a local stack**
+
+| Change | Result |
+|---|---|
+| Make a field required | Saved at once with no warning. Existing records stay empty and break the rule |
+| Change a field's type | The plan says `replace (destructive)` and holds a count it does not print. A script cannot apply it; a person must approve. By the code, every value in the column is then lost |
+| Rename a field | Not possible in Setup. In git it is a delete and a create, so the values are lost |
+| Delete a field in use | Refused, and it names the user. Good, but only after you press Delete, and with no record count |
+| Change an object's ID prefix | Refused, and the table is safe. One review had read this as data loss. The message does not explain itself |
+
+**The rule to write down:** add the new field, fill it, switch to it, then remove the old one in a later release. Modules and the
+platform's own migrations need the same rule. `No expand/contract before production` is right today and must end on a date (Q17).
+
+**Modules.** The service, plan, consent, upgrade merge and uninstall are good. Four joints are open: installs and versions are not in
+the config tree, so a promoted tree fails without saying "install module X"; one service serves every installed version, and its calls
+do not say which; there is no supported way to run a module beside a local platform; and nobody is told when one fails. The README
+and roadmap still promise module micro-frontends, which p4/16 removed.
+
+**Which tool for which job** is written nowhere. Two reviews drafted it. Stop at the first line that does the job: a field, rule or
+formula; a flow with decision tables; a script step in the flow (being specified); an API or connector; a JavaScript hook inside the
+save; a module with its own service. Configuration that many tenants reuse without code is a bundle.
+
+## 13. Do the features fit together?
+
+Review 6 checked 49 features against 13 things each should take part in. Whatever is *declared* once (export, plan, history, audit,
+CLI, agent tools) is nearly complete. Whatever must be *built per feature* is patchy: 18 of 49 have a screen made for the job, and
+none has a guide for an administrator. Merge none of the features; join these.
+
+| # | Gap | Smallest fix | Size | Checked |
+|---|---|---|---|---|
+| G1 | **No screen can move a record through its lifecycle**, and direct edits of that field are refused. Lifecycles cannot be used by people | Buttons on the record page from the `meta.transitions` the server already sends, in the shared core so Apple gets them | M | yes |
+| G2 | **An approver is not told that an approval waits.** No reassign, no stand-in, no deadline | Copy the task-assignment notice. Let an administrator reassign. Deadlines and stand-ins later | M | yes |
+| G3 | **Nobody is told that a flow, job, import or connector failed**, and no such event for flows and jobs can start a flow | Two events, one grouped notice to administrators, and a list on the Setup home. Scheduled reports already do this: copy them | M | in part |
+| G4 | **Values per environment are built but not marked.** No collection marks a field | Mark addresses, issuers, redirect addresses and `runAs`. A test lists every such field that is not marked | M | yes |
+| G5 | **A sandbox can mail real people.** kn-notify has no notion of a sandbox | One delivery mode, `live`, `members only` or `capture`. Sandboxes default to members only | M | yes |
+| G6 | **Erased personal data stays in snapshots** | Call the redaction that exists: only a test calls it. Removing snapshots (Q9) also closes this | S | yes |
+| G7 | **Clean-up is off and no screen says so.** 13 of 16 dry-run switches are on by default, which makes the erasure report's limits untrue | One clean-up page: what would go, and a button to arm it. The erasure report says "not armed" | S | yes |
+| G8 | **A flow cannot wait for an approval**, though two specs say it can | `wait` on `approval.submit`, with the durable wait the AI review step has | M | yes |
+| G9 | **Imports cannot link records.** A reference cell needs the other record's internal id | Accept `field.uniqueField` as a column, then a mapping step, then bulk invite | M | no |
+| G10 | **No restore for ordinary records**, and no answer to "why can't this person see it?" | Open the existing revert to records with history; an Access panel on the person's page | M each | no |
+| G11 | **A leaver breaks automation quietly.** Flows that run as them fail at the next event | "Before you deactivate" on the person's page: flows, jobs, approvals and reports that depend on them | M | no |
+| G12 | **Calendars, rates and defined fields have no history and no way to travel** | Write versions for them; let seed data update by key, with a plan | M | no |
+| G13 | **Flows can ship in any module package**, though p4/03 refused that because a flow can run as someone else | Limit it to the platform's own modules, or show it in the consent | S | no |
+
+**Running the platform**
+
+| # | Gap | Smallest fix | Size | Checked |
+|---|---|---|---|---|
+| O1 | **Restore.** No runbook. Every 15 minutes the files clean-up compares up to 100 stored attachments per tenant and marks those whose object is missing or different for deletion | One runbook and one finishing command. The clean-up stops and reports when many objects are missing | M | clean-up yes |
+| O2 | **Upgrades are unproved** | Tag releases. Test the previous release with data → migrate → restart an old pod → new pods → roll back | M | no tags: yes |
+| O3 | **After `migrate`, an old pod that restarts never becomes ready.** One tenant's failed package keeps every new pod out | Accept a newer installed package, as the schema check does. Close only the failed tenant | S–M | first half |
+| O4 | **NATS state has one copy and no setting for more**, and losing NATS closes authorization for everyone | One replica setting. S6 removes the second half | S | yes |
+| O5 | **No production manifests, install guide, alert rules or operator dashboard** | Publish staging's shape as a generic folder that staging then uses; one guide; one rules file | M | files: yes |
+| O6 | **A tenant cannot be exported or deleted whole** | Extend the org-node offboarding to the whole tenant | L | no |
+| O7 | **Each idle tenant runs about 8,300 jobs a day**, counted from the seeded schedules. The load was not measured | Queue the every-minute sweeps only when there is work | M | no |
+| O8 | **The recovery runbook names `kn ui reset` and `kn config refresh`, which the all-in-one binary lacks** | Add them, and test that every command in a runbook exists | S | yes |
+| O9 | Two shared secrets cannot be rotated without stopping everything; the operator has no way into a tenant for support | Accept a current and a previous value; a time-limited grant from the tenant's administrator | M each | no |
+
+Two earlier recommendations gain weight. **Q3** also removes a Postgres C extension that ordinary managed Postgres does not offer.
+**S6** also ends NATS as a single point of failure for every tenant.
+
+## 14. Setup, redesigned around the work
+
+**What is wrong, as seen**
+- **The generated form is the worst part, not the menu.** A new lifecycle asks the administrator to type the object's name, and its
+  states go into a text box. Approvals and connectors are the same. On the 17 generated editors, 37 of 42 structured fields are raw JSON.
+- **No system field has a label.** All 1,335 fields of the 120 system collections lack a display name, so screens show `displayName`,
+  `isSystem` and `profileId`. Every record page shows `createdAt`.
+- **Help is written for us.** 262 field descriptions and 353 setting descriptions cite spec or rule numbers. Permissions do too.
+- **The menu follows features.** 58 entries in 8 groups, 21 of them under Administration. Users and People are two menus over one
+  collection. Git sits under Data model and Sandboxes under Environments.
+- **22 configurable types have no entry**, among them mail wording, shared picklists, decision tables and record buttons.
+- **Nothing is joined around a thing.** Thirteen collections describe an object, each on its own screen. An API used in a flow takes 4
+  records over 8 screens.
+
+**What is right, and is the model:** the collection wizard, the object page's five tabs, the org node page, the module pages, the
+credential editor, the flow run viewer, and above all that Setup itself is data.
+
+**The new shape**
+
+| Area | One workspace per | Joins |
+|---|---|---|
+| Objects | object | fields and rules, pages, lists, lifecycle and approvals, automation, **who has access**, protection, used by, history |
+| People and access | person; sign-in | one people list, places they work, access and why, before you deactivate; providers, domains, MFA |
+| Automation | flow | design, runs, schedule, used by |
+| Pages and look | page | pages, menu, theme, domains |
+| Messages and documents | message | mail wording with preview and test send, categories, templates, mail log |
+| Integrations and apps | connection; module | address, secret, operations, calls, inbound, used by |
+| Environments and releases | release | changes since the last release, plan, sandboxes, git, drift, applies |
+| Health and compliance | – | needs attention, quotas, audit, erasure and retention |
+| Advanced | – | today's plain lists, which all stay |
+
+Operator pages move to a Platform area that only operators see. The **Setup home** shows what needs attention, what changed lately, and
+"I want to…" links for the common jobs. A new workspace starts with a checklist whose ticks come from real state.
+
+**Features that would make it better, most valuable first:** where used, on every item (the API exists, two screens use it); search
+that finds a flow, field or mail by name, not only a page; access explained for a person and for an object; preview and test send
+for mails; guided set-up for sign-in and for a connection; what a change does to existing rows, before saving; "which feature do I
+use?" help on each page. The comparison found the same list in Salesforce, ServiceNow and Power Platform. It found no product that
+previews the number of affected rows, so that would be ahead of them.
+
+**How to do it**
+1. **Repair first (one PR).** Draw choices, references and every JSON field that has a schema; labels for system fields; help text
+   without spec numbers; the dead links; the missing menu entries. This helps every screen and is right whatever else is decided.
+2. **Prove it on Objects and Integrations (one PR)**, then repeat five tasks with someone new to the product. Targets: an API used in
+   a flow in 3 screens, not 8; an approval started from the object; no typed names and no JSON in either.
+3. **Then the other areas.** One review judged 6 to 8 ordinary PRs in all. Nobody has tried it.
+
+**Rule: a workspace is a view. A new block needs a reason.** The reporting setup screen took 457 lines of its own code; six of those would
+undo sections 2 to 6. Old list addresses stay, so links and tests keep working. Step 1 uses the form engine that stage 4 moves to, so
+do not improve the old one.
+
+## 15. Order
+
+| Step | Contents | When |
+|---|---|---|
+| **C0** | Direction on paper: Q14 to Q20, the "from idea to production" page, the which-tool guide, the runbook fixes (O8), entry pages that still promise module micro-frontends | now |
+| **C1. Nothing lost** | O1, O2, O3, O4, G5, G6, G7, G13; the plan prints what it already counts; a warning before "required" | **before any real data** |
+| **C2. Usable by people** | G1, G2, G3; Setup repair (section 14, step 1) | before the first tenant moves |
+| **C3. One path** | G4, save from the sandbox's commit, `requires` with modules, seed data beside the tree, affected rows in the plan | before a tenant has two environments |
+| **C4. Setup** | Objects and Integrations, then the rest; where used; search | with stage 4 |
+| **C5. Daily work** | G8 to G12; tests for rules; the local module loop and `kelta module` commands | as tenants need them |
+| **C6. At scale** | O5 before a second installation; O6 and O9 before a contract that asks; O7 before many tenants | by trigger |
+
+C1 and C2 come before stages 2 to 6. They protect data and make built features usable; the later stages make the code smaller.
+Stage 1 and C1 can run together. C1 to C3 are mostly security paths, so Craig's review time is the limit.
+
+**Accept, and only document:** no promise of a data-safe undo; directory sync (SCIM) and SAML until a customer needs them; no four-eyes
+step inside the platform, because the pull request is one; no bundle uninstall; no module downgrade; secrets typed once per
+environment; restoring one tenant by copying records back from a restored cluster.
+
+## 16. Not covered by part two
+
+- Most findings come from reading. The live walk covered Setup, one new object, its fields, one record, and config export and plan,
+  as a platform administrator on an empty workspace. No sandbox, module install, restore, upgrade or mail was run.
+- The gaps marked "no" in the Checked column rest on one review each. Repeat them before writing a spec.
+- Accessibility, speed with many records, languages, Android, and the private staging manifests and backups.
+- The comparison with other products used public pages, and many vendor claims only through search summaries.
