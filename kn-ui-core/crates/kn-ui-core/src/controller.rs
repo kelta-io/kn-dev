@@ -182,6 +182,8 @@ const FIRST_PARTY: [&str; 3] = ["kn", "shell", "core"];
 const LAUNCHABLE_FLOWS: &str = "launchable-flows";
 /// The prefix of a label read's catalog key (`controller/labels.rs`).
 const LABELS: &str = "labels:";
+/// The prefix of the catalog keys of a list of reports (kn-dev spec p11/07).
+pub(crate) const REPORT_LISTS: &str = "reports:";
 const FILTER_OPERATORS: [&str; 19] = [
     "eq",
     "neq",
@@ -2543,8 +2545,13 @@ impl Controller {
             }
             // Kn-dev spec p8/23 R15: the caller's launchable flows, one page (the first 200); a flow
             // beyond it is not known to be launchable, so its action stays hidden.
-            Some(document) if key == LAUNCHABLE_FLOWS || key.starts_with(LABELS) => {
+            Some(document)
+                if key == LAUNCHABLE_FLOWS
+                    || key.starts_with(LABELS)
+                    || key.starts_with(REPORT_LISTS) =>
+            {
                 read.status = Catalog::Ready(document["data"].clone());
+                crate::models::record_reports::keep(io, env, key, &document["data"]);
             }
             Some(document) => {
                 read.status = Catalog::Ready(document["data"]["attributes"].clone());
@@ -2575,6 +2582,36 @@ impl Controller {
             "/api/activity-sources".to_owned(),
             vec![("sort".to_owned(), "name".to_owned())],
         )
+    }
+
+    /// A list of reports (kn-dev spec p11/07 R1, R7), read once per session under `key`, which
+    /// starts with [`REPORT_LISTS`].
+    pub(crate) fn reports_list(
+        &mut self,
+        io: &mut Io,
+        node: &str,
+        key: &str,
+        query: &[(&str, String)],
+    ) -> Catalog {
+        let query = query
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), value.clone()))
+            .collect();
+        self.catalog(io, node, key, "/api/reports".to_owned(), query)
+    }
+
+    /// A list the core kept from another session, as if it had been read under `key`.
+    pub(crate) fn give_list(&mut self, key: &str, rows: Value) {
+        self.catalogs
+            .entry(key.to_owned())
+            .or_insert_with(|| CatalogRead {
+                status: Catalog::Ready(rows),
+                waiting: BTreeSet::new(),
+                rows: Vec::new(),
+                pages: 0,
+                path: String::new(),
+                query: Vec::new(),
+            });
     }
 
     /// A catalog's state as last read, without asking for it.

@@ -94,6 +94,8 @@ pub(crate) fn text(controller: &Controller, node: &str, env: &Env<'_>) -> Option
             let attributes = &row["attributes"];
             if attributes["conditional"] == true {
                 "condition"
+            } else if attributes["flow"].is_string() {
+                "flow"
             } else {
                 str_of(attributes, "cron").map_or("several", rhythm)
             }

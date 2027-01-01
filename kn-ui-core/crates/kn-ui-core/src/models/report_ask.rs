@@ -68,14 +68,16 @@ fn refused(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str, 
     controller.set_local(io, node, "ask", ask);
 }
 
-/// Sends a question; `about` is the report or the draft it is on, as relationships.
+/// Sends a question; `on` is the report or the draft it is on, as relationships, `about` the kind
+/// of record it is about (kn-dev spec p11/07 R8).
 pub(crate) fn send(
     controller: &mut Controller,
     io: &mut Io,
     env: &Env<'_>,
     node: &str,
     question: &str,
-    about: Value,
+    on: Value,
+    about: Option<Value>,
 ) {
     if controller.block_busy(node, "ask") {
         return;
@@ -85,11 +87,14 @@ pub(crate) fn send(
         refused(controller, io, env, node, "needed");
         return;
     }
-    let attributes = object([
+    let mut attributes = object([
         ("question", Value::from(question)),
         ("timeZone", Value::from(env.time_zone)),
     ]);
-    let request = write("POST", DRAFTS, "report-drafts", None, attributes, about);
+    if let Some(about) = about {
+        attributes["about"] = about;
+    }
+    let request = write("POST", DRAFTS, "report-drafts", None, attributes, on);
     let mut ask = kept(controller, node);
     ask["status"] = Value::from("sending");
     ask["error"] = Value::Null;
@@ -217,7 +222,7 @@ pub(crate) fn event(
         ),
         "ask" => {
             let question = text(controller, node);
-            send(controller, io, env, node, &question, Value::Null);
+            send(controller, io, env, node, &question, Value::Null, None);
         }
         _ => return false,
     }

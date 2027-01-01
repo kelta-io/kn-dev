@@ -214,6 +214,9 @@ pub(crate) struct Io {
     pub(crate) refused: Vec<u64>,
     /// R40: the collections held on the host's socket, by how many blocks hold each.
     collections: BTreeMap<String, u32>,
+    /// The reports that take a record of a collection, with when they were read (kn-dev spec
+    /// p11/07 R7).
+    pub(crate) kept_reports: BTreeMap<String, (jiff::Timestamp, Value)>,
     next_effect: u64,
     next_uuid: u64,
     /// The host's random seed (kn-dev spec p8/32 R17): with it, this core's UUIDs differ from

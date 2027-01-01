@@ -287,6 +287,14 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
 - **On paper** (kn-dev spec p11/05 R3): `paper: true` in the host's context mounts every tab's panel and every accordion
   item's children, and writes out a report's chosen values. kn-core alone sets it: `core-report-files` runs the core
   natively, gives it a finished result and reads its tree once.
+- **Reports in other places** (kn-dev spec p11/07 R1–R13). `{reportPage: {embed}}` is a report inside another page: it reads the
+  report and sends one run, and no options, summary, files, subscription or address (`report.rs` `embedded`). Its run takes a kept
+  result of `maxAgeSeconds` (a block asks for 900, Refresh for none). Two embedded runs go at a time over every session of the core
+  (`core.rs` `embeds_sent`); `REPORT_BUSY` waits 2 to 16 seconds, a minute in all. `models/report_block.rs` is `kn.report` (one read
+  for every name on the page), `models/record_reports.rs` the Reports tab (asked only once the record is drawn, kept five minutes),
+  `models/home_reports.rs` Home's cards over the own setting `ui.home.reports`, and "Add to Home". These blocks give a `target`; the
+  renderer opens it as a session of its own. `report_from_list.rs` writes a definition of a list and what it leaves out, for the
+  effect `report.build`.
 - **Adapters** (`invoke`). `module` is one `POST /api/module-action-calls` (spec p6/06 C15);
   `outcome: output` has the page's sources read again (`Controller::reread`). `flow.launch`
   (spec p3/12 C13, kn-dev spec p8/19 R16, R17) reads `GET /api/launchable-flows` with

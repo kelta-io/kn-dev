@@ -354,7 +354,7 @@ fn ask(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str, ques
     let Some(about) = draft_of(controller).map(about) else {
         return;
     };
-    report_ask::send(controller, io, env, node, question, about);
+    report_ask::send(controller, io, env, node, question, about, None);
 }
 
 /// The conversation's events; false for another's.

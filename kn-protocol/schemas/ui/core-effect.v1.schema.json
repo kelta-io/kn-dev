@@ -11,6 +11,7 @@
     { "$ref": "#/$defs/navigate" },
     { "$ref": "#/$defs/openExternal" },
     { "$ref": "#/$defs/routeQuery" },
+    { "$ref": "#/$defs/reportBuild" },
     { "$ref": "#/$defs/toast" },
     { "$ref": "#/$defs/confirm" },
     { "$ref": "#/$defs/focus" },
@@ -104,6 +105,17 @@
         "session": { "$ref": "render-tree.v1.schema.json#/$defs/sessionId" },
         "query": { "type": "object", "additionalProperties": { "type": "string" } },
         "history": { "enum": ["replace", "push", "pop", "parameters"], "default": "replace", "description": "Kn-dev spec p8/28 R13. `replace` (default) is the list's. A drawer's effect carries only `panel` and `panelValue` in `query` (`push` on open, `pop` on close): the host changes those two parameters and keeps every other one. `push` goes through the host's router with a mark in the entry's state; `pop` goes back when the current entry is marked, else replaces. `parameters` is a report page's (kn-dev spec p11/02 R29): `query` holds every chosen value as `p.<key>`; the host drops each `p.` parameter it has, sets these and pushes one entry, so Back restores the values before. Apple handles `parameters` and ignores the others." }
+      }
+    },
+    "reportBuild": {
+      "type": "object",
+      "required": ["kind", "definition", "leftOut"],
+      "additionalProperties": false,
+      "description": "A list handed to the report builder (kn-dev spec p11/07 R12, R13): a new report no one has saved. Emitted only for a host with the capability `report-builder`. The host says `leftOut` before the builder opens, keeps the definition until the builder has read it, once, and never replaces an unsaved report without asking.",
+      "properties": {
+        "kind": { "const": "report.build" },
+        "definition": { "type": "object", "description": "A `reporting/report.v1` definition." },
+        "leftOut": { "type": "array", "items": { "type": "string" }, "description": "What of the list the report does not hold, a line each, already written." }
       }
     },
     "openExternal": {

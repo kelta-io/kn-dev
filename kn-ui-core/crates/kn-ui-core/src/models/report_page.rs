@@ -23,8 +23,8 @@ use crate::json::{empty_object, object, str_of};
 use crate::models::record_list::{link, link_with_query};
 use crate::models::report_ask::Sent;
 use crate::models::{
-    record_input, report_ask, report_changed, report_draft, report_drill, report_files,
-    report_sent, report_share, report_summary,
+    home_reports, record_input, report_ask, report_block, report_changed, report_draft,
+    report_drill, report_files, report_sent, report_share, report_summary,
 };
 use crate::report::{Kind, Origin, PREFIX, Param, ReportState};
 
@@ -138,7 +138,7 @@ pub(crate) fn node_of(controller: &Controller) -> Option<String> {
     controller.report.as_ref().map(|report| report.node.clone())
 }
 
-fn report_id(controller: &Controller) -> String {
+pub(crate) fn report_id(controller: &Controller) -> String {
     controller
         .report
         .as_ref()
@@ -148,7 +148,7 @@ fn report_id(controller: &Controller) -> String {
 
 // ---- notices ----
 
-fn notices(controller: &Controller, node: &str) -> Vec<Value> {
+pub(crate) fn notices(controller: &Controller, node: &str) -> Vec<Value> {
     controller
         .local(node, "notices")
         .and_then(Value::as_array)
@@ -242,7 +242,7 @@ fn put(controller: &mut Controller, io: &mut Io, env: &Env<'_>, param: &Param, v
     }
 }
 
-fn params(controller: &Controller) -> Vec<Param> {
+pub(crate) fn params(controller: &Controller) -> Vec<Param> {
     controller
         .report
         .as_ref()
@@ -337,6 +337,7 @@ pub(crate) fn sync(controller: &mut Controller, io: &mut Io, env: &Env<'_>) -> b
         .as_ref()
         .is_some_and(|report| report.origin == Origin::Draft && !report_draft::runs(report))
         || controller.block_busy(&node, "first")
+        || report_block::misfit(controller)
     {
         return false;
     }
@@ -375,7 +376,7 @@ pub(crate) fn sync(controller: &mut Controller, io: &mut Io, env: &Env<'_>) -> b
 }
 
 /// The chosen values as the address holds them.
-fn query_of(controller: &Controller, values: &Map<String, Value>) -> Map<String, Value> {
+pub(crate) fn query_of(controller: &Controller, values: &Map<String, Value>) -> Map<String, Value> {
     params(controller)
         .iter()
         .filter_map(|param| {
@@ -433,6 +434,13 @@ fn run_request(
         );
     }
     attributes["mode"] = Value::from(mode);
+    let embed = controller
+        .report
+        .as_ref()
+        .and_then(|report| report.embed.as_ref());
+    if let Some(seconds) = embed.and_then(|embed| embed.max_age) {
+        attributes["maxAgeSeconds"] = Value::from(seconds);
+    }
     if mode == "live"
         && controller
             .report
@@ -468,23 +476,43 @@ fn run(controller: &mut Controller, io: &mut Io, env: &Env<'_>) {
 }
 
 /// Sends the run, and answers the values it was asked for.
-fn ask(controller: &mut Controller, io: &mut Io, env: &Env<'_>) -> Option<Map<String, Value>> {
+pub(crate) fn ask(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+) -> Option<Map<String, Value>> {
     let node = node_of(controller)?;
     let values = wanted(controller, env).ok()?;
+    if report_block::misfit(controller) {
+        return None;
+    }
     controller.block_cancel(io, &node, "retry");
-    let request = run_request(controller, env, &values, "live");
     if let Some(report) = controller.report.as_mut() {
         report.sent = Some(values.clone());
         report.waiting = None;
     }
-    if !controller.block_http(io, &node, "run", request) {
-        run_failed(controller, io, env, "blocks.report.notice.failed");
+    if !report_block::queued(controller, io, &node) {
+        send(controller, io, env, &node, &values);
     }
     controller.touched(io);
     Some(values)
 }
 
-fn run_failed(controller: &mut Controller, io: &mut Io, env: &Env<'_>, key: &str) {
+/// Sends the run of `values`.
+pub(crate) fn send(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    values: &Map<String, Value>,
+) {
+    let request = run_request(controller, env, values, "live");
+    if !controller.block_http(io, node, "run", request) {
+        run_failed(controller, io, env, "blocks.report.notice.failed");
+    }
+}
+
+pub(crate) fn run_failed(controller: &mut Controller, io: &mut Io, env: &Env<'_>, key: &str) {
     let text = message(env, key, &[]);
     if let Some(report) = controller.report.as_mut() {
         report.failed = Some(text.clone());
@@ -511,9 +539,14 @@ fn run_answered(
             .local(node, "tried")
             .and_then(Value::as_u64)
             .unwrap_or(0);
-        if tried < RETRIES {
+        let (times, longest) = if report_block::is_embedded(controller) {
+            report_block::RETRY
+        } else {
+            (RETRIES, u64::MAX)
+        };
+        if tried < times {
             controller.set_local(io, node, "tried", Value::from(tried + 1));
-            controller.block_timer(io, node, "retry", RETRY_MS << tried);
+            controller.block_timer(io, node, "retry", (RETRY_MS << tried).min(longest));
             return;
         }
     }
@@ -536,15 +569,13 @@ fn run_answered(
                 .as_ref()
                 .and_then(|report| report.sent.clone())
                 .unwrap_or_default();
-            show(
-                controller,
-                io,
-                env,
-                node,
-                result,
-                values,
-                env.now.parse().ok(),
-            );
+            // A kept result says when it was built (kn-dev spec p11/07 R5).
+            let built = str_of(&result, "ranAt")
+                .filter(|_| report_block::is_embedded(controller))
+                .unwrap_or(env.now)
+                .parse()
+                .ok();
+            show(controller, io, env, node, result, values, built);
             if let Some(body) = reply.ok_body() {
                 report_summary::ran(controller, io, node, &body["data"]);
             }
@@ -745,6 +776,10 @@ pub(crate) fn start(controller: &mut Controller, io: &mut Io, env: &Env<'_>, nod
     let Some(report) = controller.report.as_ref() else {
         return;
     };
+    if report.embed.is_some() {
+        report_block::opened(controller, io, env);
+        return;
+    }
     let origin = report.origin;
     let summary = report.page()["summary"] == true;
     if origin == Origin::Draft {
@@ -913,6 +948,9 @@ pub(crate) fn answered(
                 None => failed(controller, io, env, "blocks.report.notice.copyFailed"),
             }
         }
+        step if home_reports::page_owns(step) => {
+            home_reports::page_answered(controller, io, env, node, step, reply);
+        }
         step if step.starts_with("sent") => {
             report_sent::answered(controller, io, env, node, step, reply);
         }
@@ -1022,7 +1060,7 @@ pub(crate) fn event(
         "ask" if asks(controller, env) => {
             let question = report_ask::text(controller, node);
             let about = object([("report", linkage("reports", &report_id(controller)))]);
-            report_ask::send(controller, io, env, node, &question, about);
+            report_ask::send(controller, io, env, node, &question, about, None);
         }
         _ => return false,
     }
@@ -1030,10 +1068,8 @@ pub(crate) fn event(
 }
 
 fn action(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str, key: &str) {
-    let Some(report) = controller.report.as_ref() else {
-        return;
-    };
     if key == "refresh" {
+        report_block::refreshed(controller);
         // A preset is resolved again, so "this month" is this month's.
         for param in params(controller) {
             if let (Kind::DateRange, Ok(value)) = (param.kind, param.value(controller)) {
@@ -1041,6 +1077,14 @@ fn action(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str, k
             }
         }
         run_with_summary(controller, io, env);
+        return;
+    }
+    let Some(report) = controller.report.as_ref() else {
+        return;
+    };
+    if key == "addToHome" && report.origin == Origin::Saved && home_reports::adds(controller, env) {
+        notice(controller, io, "action", None, None);
+        home_reports::add_page(controller, io, env, node);
         return;
     }
     if key == "stopGetting" {
@@ -1066,6 +1110,9 @@ fn action(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str, k
 
 /// Whether the page offers the action now.
 fn allowed(report: &ReportState, key: &str, env: &Env<'_>) -> bool {
+    if report.embed.is_some() {
+        return false;
+    }
     match report.origin {
         Origin::Draft => !env.read_only && report_draft::actions(report).contains(&key),
         Origin::Given => key == "refresh",
@@ -1086,7 +1133,7 @@ pub(crate) fn builds(controller: &Controller, env: &Env<'_>) -> bool {
 /// The way into the builder (kn-dev spec p11/04 R1, R5): a saved report's **Edit**, off with the
 /// reason where its definition is withheld, or a draft's **Edit in builder**.
 fn edit_item(controller: &Controller, report: &ReportState, env: &Env<'_>) -> Option<Value> {
-    if !builds(controller, env) {
+    if !builds(controller, env) || report.embed.is_some() {
         return None;
     }
     let of = |id: &str| Map::from_iter([("id".to_owned(), Value::from(id))]);
@@ -1776,6 +1823,26 @@ pub(crate) fn model(controller: &Controller, node: &str, env: &Env<'_>) -> Value
             .unwrap_or(actions.len());
         actions.insert(at, schedule);
     }
+    if report.origin == Origin::Saved
+        && report.embed.is_none()
+        && home_reports::adds(controller, env)
+    {
+        let at = actions
+            .iter()
+            .position(|action| str_of(action, "place") == Some("menu"))
+            .unwrap_or(actions.len());
+        actions.insert(
+            at,
+            object([
+                ("key", Value::from("addToHome")),
+                (
+                    "label",
+                    Value::from(message(env, "blocks.report.action.addToHome", &[])),
+                ),
+                ("place", Value::from("menu")),
+            ]),
+        );
+    }
     if report.origin == Origin::Saved && !env.read_only && report_sent::stops(controller, node) {
         actions.push(object([
             ("key", Value::from("stopGetting")),
@@ -1789,6 +1856,8 @@ pub(crate) fn model(controller: &Controller, node: &str, env: &Env<'_>) -> Value
     let items: Vec<Value> = report
         .params
         .iter()
+        // One with no input is the page's choice, not the reader's (kn-dev spec p11/07 R1).
+        .filter(|param| controller.node(&param.node).is_some())
         .map(|param| {
             let clear = !param.required && param.value(controller) != Ok(Value::Null);
             object([
@@ -1813,7 +1882,11 @@ pub(crate) fn model(controller: &Controller, node: &str, env: &Env<'_>) -> Value
         .collect();
     let busy = ["first", "pause", "run", "retry"]
         .iter()
-        .any(|step| controller.block_busy(node, step));
+        .any(|step| controller.block_busy(node, step))
+        || report
+            .embed
+            .as_ref()
+            .is_some_and(|embed| embed.turn.is_some());
     let own = |name: &str| report.text(name).map_or(Value::Null, Value::from);
     let mut model = object([
         (
@@ -1882,7 +1955,9 @@ pub(crate) fn model(controller: &Controller, node: &str, env: &Env<'_>) -> Value
         ),
         ("draft", report_draft::model(controller, node, report, env)),
     ]);
-    if let Some(download) = report_files::model(report, env) {
+    if report.embed.is_some() {
+        model["embed"] = report_block::embed_model(controller, node, report, env);
+    } else if let Some(download) = report_files::model(report, env) {
         model["download"] = download;
     }
     model

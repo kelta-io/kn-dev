@@ -42,6 +42,21 @@
               "minLength": 1,
               "maxLength": 64,
               "description": "An IANA zone. Default: the caller's own, then `UTC`."
+            },
+            "about": {
+              "type": "object",
+              "required": [
+                "collection"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "collection": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              },
+              "description": "The question is asked on a record's page (kn-dev spec p11/07 R8): the report begins with a choice of one record of this collection, which a report can start from. Which record is not sent. Only for a new report: with `report`, `definition` or `previous` it is refused."
             }
           }
         },

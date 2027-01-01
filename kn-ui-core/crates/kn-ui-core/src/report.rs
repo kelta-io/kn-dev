@@ -71,9 +71,26 @@ pub(crate) enum Origin {
     Given,
 }
 
+/// A report drawn inside another page (kn-dev spec p11/07 R1): what its session was opened with,
+/// and its place among the runs of such reports.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Embed {
+    /// A kept result this young will do (R5); none asks for a run of its own.
+    pub(crate) max_age: Option<u64>,
+    /// The rows it shows of a table, when not all.
+    pub(crate) rows: Option<usize>,
+    /// Its run waits for a place since this turn (R4).
+    pub(crate) turn: Option<u64>,
+    /// The report does not take a value the page gives it, so nothing runs: it would answer for
+    /// everything (R1).
+    pub(crate) misfit: bool,
+}
+
 /// The open report of a session.
 pub(crate) struct ReportState {
     pub(crate) origin: Origin,
+    /// It stands on another page.
+    pub(crate) embed: Option<Embed>,
     /// The saved report's or the draft's; empty for a given definition.
     pub(crate) id: String,
     /// The definition the page runs when it names no saved report.
@@ -208,7 +225,7 @@ impl ReportState {
     /// Takes a run's answer.
     pub(crate) fn answered(
         &mut self,
-        result: Value,
+        mut result: Value,
         parameters: Map<String, Value>,
         at: Option<jiff::Timestamp>,
         env: &Env<'_>,
@@ -220,10 +237,32 @@ impl ReportState {
                 Some((str_of(dataset, "key")?.to_owned(), block_form(dataset, env)))
             })
             .collect();
+        if let Some(rows) = self.embed.as_ref().and_then(|embed| embed.rows) {
+            self.cut(&mut result, rows);
+        }
         self.received = at;
         self.result = Some(result);
         self.failed = None;
         self.shown = parameters;
+    }
+
+    /// Only the first `rows` of every table (kn-dev spec p11/07 R9).
+    fn cut(&mut self, result: &mut Value, rows: usize) {
+        for form in self.forms.values_mut() {
+            if let Some(all) = form["rows"].as_array_mut() {
+                all.truncate(rows);
+            }
+        }
+        for dataset in result["datasets"].as_array_mut().into_iter().flatten() {
+            if list_of(dataset, "rows").len() > rows {
+                dataset["more"] = Value::Bool(true);
+            }
+            for part in ["rows", "cells"] {
+                if let Some(all) = dataset.get_mut(part).and_then(Value::as_array_mut) {
+                    all.truncate(rows);
+                }
+            }
+        }
     }
 
     pub(crate) fn param(&self, key: &str) -> Option<&Param> {
@@ -716,6 +755,7 @@ pub(crate) fn open(
     ]);
     let state = ReportState {
         origin: Origin::Saved,
+        embed: None,
         id: str_of(resource, "id")?.to_owned(),
         definition: None,
         first: Map::new(),
@@ -759,6 +799,79 @@ pub(crate) fn given(
     report.origin = Origin::Given;
     report.definition = definition.cloned();
     report.first = given["parameters"].as_object().cloned().unwrap_or_default();
+    Some((view, report))
+}
+
+/// The rows a card shows of a report's table.
+const CARD_ROWS: usize = 5;
+
+/// The nodes `named`, each with what it holds.
+fn named_blocks(nodes: &[Value], named: &[Value], out: &mut Vec<Value>) {
+    for node in nodes {
+        if named.contains(&node["id"]) {
+            out.push(node.clone());
+        } else {
+            for slot in node["slots"].as_object().into_iter().flat_map(Map::values) {
+                named_blocks(slot.as_array().map_or(&[], Vec::as_slice), named, out);
+            }
+        }
+    }
+}
+
+/// What a card shows of a layout (kn-dev spec p11/07 R9): its first figures with its first chart;
+/// with neither its first table, which is then the `true`.
+fn card_blocks(layout: &Value) -> (Vec<Value>, bool) {
+    let nodes = walk_nodes(layout.get("nodes"));
+    let is = |node: &&&Value, kind: &str| node["type"] == kind;
+    let mut kept: Vec<Value> = nodes
+        .iter()
+        .skip_while(|node| !is(node, "kn.stat"))
+        .take_while(|node| is(node, "kn.stat"))
+        .chain(nodes.iter().find(|node| is(node, "kn.chart")))
+        .map(|node| (*node).clone())
+        .collect();
+    let table = kept.is_empty();
+    if table {
+        kept.extend(
+            nodes
+                .iter()
+                .find(|node| is(node, "kn.data-table") || is(node, "kn.pivot"))
+                .map(|node| (*node).clone()),
+        );
+    }
+    (kept, table)
+}
+
+/// [`open`] for a report on another page (kn-dev spec p11/07 R1): `{id, parameters, blocks?,
+/// compact?, inputs?, maxAgeSeconds?}`. It starts with the values it came with.
+pub(crate) fn embedded(
+    resource: &Value,
+    embed: &Value,
+    catalog: &BTreeMap<String, Value>,
+    env: &Env<'_>,
+) -> Option<(Value, ReportState)> {
+    let mut resource = resource.clone();
+    let layout = &mut resource["attributes"]["page"]["layout"];
+    let mut cut = None;
+    if let Some(named) = embed.get("blocks").and_then(Value::as_array) {
+        let mut kept = Vec::new();
+        named_blocks(list_of(layout, "nodes"), named, &mut kept);
+        layout["nodes"] = Value::Array(kept);
+    } else if embed["compact"] == true && layout.is_object() {
+        let (kept, table) = card_blocks(layout);
+        layout["nodes"] = Value::Array(kept);
+        cut = table.then_some(CARD_ROWS);
+    }
+    let (mut view, mut report) = open(&resource, catalog, env)?;
+    if embed["inputs"] != true {
+        view["nodes"][0]["slots"]["parameters"] = Value::Array(Vec::new());
+    }
+    report.first = embed["parameters"].as_object().cloned().unwrap_or_default();
+    report.embed = Some(Embed {
+        max_age: embed["maxAgeSeconds"].as_u64(),
+        rows: cut,
+        ..Embed::default()
+    });
     Some((view, report))
 }
 
@@ -1134,13 +1247,49 @@ pub(crate) fn said(controller: &Controller, env: &Env<'_>, sources: &[String]) -
         return Some(stopped(text, action));
     }
     let lines: Vec<Value> = words.notes(found).into_iter().map(Value::from).collect();
-    if lines.is_empty() {
+    // A report on another page says it once, under its blocks (kn-dev spec p11/07 R1).
+    if lines.is_empty() || report.embed.is_some() {
         return None;
     }
     Some(object([
         ("lines", Value::Array(lines)),
         ("stopped", Value::Null),
     ]))
+}
+
+/// What the data sets of the drawn blocks say of themselves, each line once (kn-dev spec p11/07
+/// R1): what was hidden is added up.
+pub(crate) fn said_once(controller: &Controller, env: &Env<'_>) -> Vec<String> {
+    let Some(report) = controller.report.as_ref() else {
+        return Vec::new();
+    };
+    let mut read = BTreeSet::new();
+    for node in walk_nodes(controller.definition.get("nodes")) {
+        let own = str_of(&node["props"], "source").map(str::to_owned);
+        for source in controller.sources_of(node).into_iter().chain(own) {
+            read.extend(dataset_of(controller, &source).map(str::to_owned));
+        }
+    }
+    let mut all = object([("notes", Value::Array(Vec::new())), ("rows", Value::Null)]);
+    for dataset in read.iter().filter_map(|key| report.dataset(key)) {
+        for name in ["rows", "columns", "values"] {
+            let count = |from: &Value| from["hidden"][name].as_u64().unwrap_or(0);
+            let sum = count(&all) + count(dataset);
+            all["hidden"][name] = Value::from(sum);
+        }
+        for note in list_of(dataset, "notes") {
+            if let Some(notes) = all["notes"].as_array_mut()
+                && !notes.contains(note)
+            {
+                notes.push(note.clone());
+            }
+        }
+        if dataset["more"] == true {
+            all["more"] = Value::Bool(true);
+        }
+    }
+    let say = |key: &str, values: &[(&str, Value)]| message(env, key, values);
+    DataWords::new(&say, env.time_zone, env.locale).notes(&all)
 }
 
 /// A value column of a dataset with the currency its figures share, as a block's `format`.

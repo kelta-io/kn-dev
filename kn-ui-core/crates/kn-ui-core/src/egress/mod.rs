@@ -403,6 +403,16 @@ impl Io {
         ]));
     }
 
+    /// A `report.build` effect (kn-dev spec p11/07 R12): a report no one has saved yet, for the
+    /// host's report builder, and what of the list it does not hold. It names no destination.
+    pub(crate) fn report_build(&mut self, definition: Value, left_out: Vec<String>) {
+        self.effects.push(object([
+            ("kind", Value::from("report.build")),
+            ("definition", definition),
+            ("leftOut", Value::from(left_out)),
+        ]));
+    }
+
     /// An `openExternal` effect for a URL that passes [`external_url`]; false otherwise.
     pub(crate) fn open_external(&mut self, url: &str, new_tab: bool) -> bool {
         let Some(url) = external_url(url) else {

@@ -1377,6 +1377,19 @@
         "disabled": { "oneOf": [{ "type": "null" }, { "type": "object", "required": ["reason"], "additionalProperties": false, "properties": { "reason": { "type": "string" } } }] }
       }
     },
+    "report": {
+      "type": "object",
+      "required": [
+        "label"
+      ],
+      "additionalProperties": false,
+      "description": "**Report on this list** beside Export (kn-dev spec p11/07 R12), for a reader who builds reports on this host; `report` makes the core emit `report.build`. Not on a system collection's list, a limited one, a preview, a read-only session or a compact page.",
+      "properties": {
+        "label": {
+          "type": "string"
+        }
+      }
+    },
     "body": {
       "description": "Views mode only: what the list shows. `busy`, `unavailable` (a missing view or a filter that cannot be sent), `modeEmpty` (the mode needs a field the collection lacks), `error`, `empty`, `table` (with `groups` and their totals when grouped), `split` (kn-dev spec p8/36: the list beside its record; `open {key}` chooses, `groups` as the table's), `kanban` (`moveCard {key, lane}`), `gallery`, `calendar` (`calendarStep {by}`, `calendarToday`, `calendarDay {day}`).",
       "oneOf": [

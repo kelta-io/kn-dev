@@ -28,6 +28,7 @@ mod read_only;
 mod record_view;
 mod relative;
 mod report;
+mod report_from_list;
 mod rich_text;
 mod routes;
 mod theme;

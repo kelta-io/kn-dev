@@ -2062,6 +2062,103 @@
       },
       "events": [],
       "slots": []
+    },
+    {
+      "key": "kn.report",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "surface": "runtime",
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "blocks": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 30,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true,
+            "x-kn-order": 2
+          },
+          "compact": {
+            "default": false,
+            "type": "boolean",
+            "x-kn-order": 3
+          },
+          "parameters": {
+            "additionalProperties": {
+              "x-kn-bindable": true
+            },
+            "type": "object",
+            "x-kn-order": 1
+          },
+          "report": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string",
+            "x-kn-order": 0,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "reports"
+            }
+          }
+        },
+        "required": [
+          "report"
+        ],
+        "type": "object"
+      },
+      "events": [],
+      "slots": []
+    },
+    {
+      "key": "kn.record-reports",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "surface": "runtime",
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "events": [],
+      "slots": []
+    },
+    {
+      "key": "kn.home-reports",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "surface": "runtime",
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "events": [],
+      "slots": []
     }
   ],
   "cases": [
@@ -12557,6 +12654,171 @@
         }
       ],
       "schemaValid": true
+    },
+    {
+      "name": "report on a page",
+      "description": "Kn-dev spec p11/07 R1: a workspace report with a value and a route parameter.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "sales",
+            "type": "kn.report",
+            "componentVersion": "1.0.0",
+            "props": {
+              "report": "sales",
+              "parameters": {
+                "period": {
+                  "preset": "this-month"
+                },
+                "account": {
+                  "$route": "id"
+                }
+              },
+              "compact": true
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "report in a report's layout",
+      "description": "Kn-dev spec p11/07 R1.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "sales",
+            "type": "kn.report",
+            "componentVersion": "1.0.0",
+            "props": {
+              "report": "sales",
+              "parameters": {
+                "period": {
+                  "preset": "this-month"
+                },
+                "account": {
+                  "$route": "id"
+                }
+              },
+              "compact": true
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_COMPONENT_PLACEMENT",
+          "pointer": "/nodes/0/type"
+        }
+      ],
+      "schemaValid": true,
+      "report": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "a record's reports in a report's layout",
+      "description": "Kn-dev spec p11/07 R1.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "about",
+            "type": "kn.record-reports",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_COMPONENT_PLACEMENT",
+          "pointer": "/nodes/0/type"
+        }
+      ],
+      "schemaValid": true,
+      "report": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "a person's reports in a report's layout",
+      "description": "Kn-dev spec p11/07 R1.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "own",
+            "type": "kn.home-reports",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_COMPONENT_PLACEMENT",
+          "pointer": "/nodes/0/type"
+        }
+      ],
+      "schemaValid": true,
+      "report": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "a person's reports on a page",
+      "description": "Kn-dev spec p11/07 R9.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "own",
+            "type": "kn.home-reports",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true,
+      "onlyErrors": true
     }
   ]
 }

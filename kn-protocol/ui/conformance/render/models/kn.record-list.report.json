@@ -1,0 +1,1254 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "table"
+      },
+      "bundle": null,
+      "events": [],
+      "framesPage": true,
+      "key": "kn.record-list",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "columnLayout": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string",
+                  "x-kn-bindable": true
+                }
+              },
+              "required": [
+                "field"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "defaultSort": {
+            "pattern": "^-?[a-zA-Z][a-zA-Z0-9_]*$",
+            "type": "string"
+          },
+          "emptyState": {
+            "additionalProperties": false,
+            "properties": {
+              "hint": {
+                "maxLength": 500,
+                "type": "string",
+                "x-kn-bindable": true
+              },
+              "hintPermission": {
+                "pattern": "^[A-Z][A-Z0-9_]*$",
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 200,
+                "type": "string",
+                "x-kn-bindable": true
+              }
+            },
+            "type": "object"
+          },
+          "filters": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "control": {
+                  "enum": [
+                    "select",
+                    "text",
+                    "toggle",
+                    "reference"
+                  ]
+                },
+                "field": {
+                  "type": "string"
+                },
+                "filterValue": {},
+                "label": {
+                  "type": "string",
+                  "x-kn-bindable": true
+                },
+                "op": {
+                  "type": "string"
+                },
+                "options": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "filterValue": {},
+                      "label": {
+                        "type": "string",
+                        "x-kn-bindable": true
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "whenOff": {}
+              },
+              "required": [
+                "control",
+                "field",
+                "label",
+                "op"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "fixedFilters": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "op": {
+                  "type": "string"
+                },
+                "value": {
+                  "x-kn-bindable": true
+                }
+              },
+              "required": [
+                "field",
+                "op",
+                "value"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "hierarchy": {
+            "enum": [
+              "tree",
+              "scoped"
+            ],
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "routes": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "type": "string"
+              },
+              "edit": {
+                "type": "string"
+              },
+              "list": {
+                "type": "string"
+              },
+              "new": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "list"
+            ],
+            "type": "object"
+          },
+          "rowActions": {
+            "items": {
+              "enum": [
+                "delete",
+                "edit"
+              ]
+            },
+            "type": "array"
+          },
+          "rowParams": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "selectState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          },
+          "selectable": {
+            "default": false,
+            "type": "boolean"
+          },
+          "servedColumns": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "attribute": {
+                  "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string",
+                  "x-kn-bindable": true
+                },
+                "options": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "label": {
+                        "type": "string",
+                        "x-kn-bindable": true
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "label"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                "type": {
+                  "default": "text",
+                  "enum": [
+                    "text",
+                    "datetime",
+                    "choice"
+                  ]
+                }
+              },
+              "required": [
+                "attribute",
+                "label"
+              ],
+              "type": "object"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "slots": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "tree": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "view": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "type": "string"
+          },
+          "views": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "collection",
+          "routes"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.17.0"
+    }
+  ],
+  "context": {
+    "capabilities": [
+      "report-builder"
+    ],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "Report on this list (kn-dev spec p11/07 R12, R13): the effect `report.build` with the new report, and what of the list it leaves out.",
+  "manifest": {
+    "messages": {},
+    "principal": {
+      "id": "u1",
+      "permissions": {
+        "objectPermissions": {
+          "deals": {
+            "canRead": true
+          }
+        },
+        "systemPermissions": {
+          "CREATE_REPORTS": true
+        }
+      }
+    },
+    "routes": [
+      {
+        "area": "app",
+        "name": "core.app.report",
+        "path": "/app/reports/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            },
+            "id": {
+              "$route": "id"
+            }
+          },
+          "ref": "kn.report-page"
+        }
+      },
+      {
+        "area": "app",
+        "name": "core.app.report-draft",
+        "path": "/app/report-drafts/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "draft": {
+              "$route": "id"
+            }
+          },
+          "ref": "kn.report-page"
+        }
+      },
+      {
+        "area": "app",
+        "name": "core.app.reports",
+        "path": "/app/reports",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            },
+            "id": {
+              "$route": "id"
+            }
+          },
+          "ref": "x"
+        }
+      },
+      {
+        "area": "app",
+        "name": "core.app.records",
+        "path": "/app/o/:collection",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            },
+            "id": {
+              "$route": "id"
+            }
+          },
+          "ref": "kn.record-list"
+        }
+      },
+      {
+        "area": "app",
+        "name": "core.app.record",
+        "path": "/app/o/:collection/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            },
+            "id": {
+              "$route": "id"
+            }
+          },
+          "ref": "kn.record-detail"
+        }
+      }
+    ],
+    "settings": {}
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "collection": "deals",
+              "type": "subscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "headers": {},
+            "id": "e1",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/deals",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e2",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e3",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/field-types",
+            "query": [
+              [
+                "sort",
+                "key"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e4",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "table",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "list",
+                        "key": "kn.record-list",
+                        "kind": "component",
+                        "model": {
+                          "loadingText": "blocks.list.loading",
+                          "status": "loading",
+                          "title": ""
+                        },
+                        "props": {
+                          "collection": "deals",
+                          "columns": [
+                            "title",
+                            "seats",
+                            "margin"
+                          ],
+                          "routes": {
+                            "detail": "core.app.record",
+                            "list": "core.app.records"
+                          }
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-list",
+                        "version": "1.16.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "area": "app",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.16.0",
+                "events": {},
+                "id": "list",
+                "kind": "component",
+                "props": {
+                  "collection": "deals",
+                  "columns": [
+                    "title",
+                    "seats",
+                    "margin"
+                  ],
+                  "routes": {
+                    "detail": "core.app.record",
+                    "list": "core.app.records"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "name": "x.list"
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/title",
+                "value": "Deals"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e1",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayName": "Deals",
+                "fields": [
+                  {
+                    "displayName": "Title",
+                    "name": "title",
+                    "operators": [
+                      {
+                        "name": "eq",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "icontains",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "gte",
+                        "operand": "value"
+                      }
+                    ],
+                    "type": "STRING"
+                  },
+                  {
+                    "displayName": "Stage",
+                    "name": "stage",
+                    "operators": [
+                      {
+                        "name": "eq",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "icontains",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "gte",
+                        "operand": "value"
+                      }
+                    ],
+                    "picklist": {
+                      "stage": true,
+                      "values": []
+                    },
+                    "type": "PICKLIST"
+                  },
+                  {
+                    "displayName": "Region",
+                    "name": "region",
+                    "operators": [
+                      {
+                        "name": "eq",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "icontains",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "gte",
+                        "operand": "value"
+                      }
+                    ],
+                    "picklist": {
+                      "values": []
+                    },
+                    "type": "PICKLIST"
+                  },
+                  {
+                    "displayName": "Seats",
+                    "name": "seats",
+                    "operators": [
+                      {
+                        "name": "eq",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "icontains",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "gte",
+                        "operand": "value"
+                      }
+                    ],
+                    "type": "INTEGER"
+                  },
+                  {
+                    "displayName": "Score",
+                    "name": "score",
+                    "operators": [
+                      {
+                        "name": "eq",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "icontains",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "gte",
+                        "operand": "value"
+                      }
+                    ],
+                    "type": "DECIMAL"
+                  },
+                  {
+                    "displayName": "Days",
+                    "name": "days",
+                    "operators": [
+                      {
+                        "name": "eq",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "icontains",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "gte",
+                        "operand": "value"
+                      }
+                    ],
+                    "type": "INTEGER"
+                  },
+                  {
+                    "displayName": "Visits",
+                    "name": "visits",
+                    "operators": [
+                      {
+                        "name": "eq",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "icontains",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "gte",
+                        "operand": "value"
+                      }
+                    ],
+                    "type": "INTEGER"
+                  },
+                  {
+                    "displayName": "Amount",
+                    "name": "amount",
+                    "operators": [
+                      {
+                        "name": "eq",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "icontains",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "gte",
+                        "operand": "value"
+                      }
+                    ],
+                    "type": "CURRENCY"
+                  },
+                  {
+                    "displayName": "Open",
+                    "name": "open",
+                    "operators": [
+                      {
+                        "name": "eq",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "icontains",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "gte",
+                        "operand": "value"
+                      }
+                    ],
+                    "type": "BOOLEAN"
+                  },
+                  {
+                    "displayName": "Closed",
+                    "name": "closedAt",
+                    "operators": [
+                      {
+                        "name": "eq",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "icontains",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "gte",
+                        "operand": "value"
+                      }
+                    ],
+                    "type": "DATETIME"
+                  },
+                  {
+                    "displayName": "Owner",
+                    "name": "owner",
+                    "operators": [
+                      {
+                        "name": "eq",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "icontains",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "gte",
+                        "operand": "value"
+                      }
+                    ],
+                    "type": "REFERENCE"
+                  },
+                  {
+                    "computed": true,
+                    "displayName": "Margin",
+                    "name": "margin",
+                    "operators": [
+                      {
+                        "name": "eq",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "icontains",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "gte",
+                        "operand": "value"
+                      }
+                    ],
+                    "type": "FORMULA"
+                  }
+                ],
+                "name": "deals"
+              },
+              "id": "deals",
+              "type": "collection-definitions"
+            }
+          },
+          "headers": {},
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e5",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/deals",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e6",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/create",
+                "value": null
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/favorite",
+                "value": {
+                  "params": {
+                    "collection": "deals"
+                  },
+                  "route": "core.app.records"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/filters",
+                "value": []
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/filtersLabel",
+                "value": "blocks.list.filters"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/list",
+                "value": {
+                  "error": null,
+                  "fetching": true,
+                  "status": "loading"
+                }
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/loadingText"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/search",
+                "value": {
+                  "label": "blocks.list.search",
+                  "placeholder": "blocks.list.searchPlaceholder",
+                  "text": ""
+                }
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e3",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "key": "STRING",
+                  "renderer": "text"
+                },
+                "id": "STRING",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "key": "INTEGER",
+                  "renderer": "integer"
+                },
+                "id": "INTEGER",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "key": "PICKLIST",
+                  "renderer": "picklist"
+                },
+                "id": "PICKLIST",
+                "type": "field-types"
+              }
+            ],
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 25,
+                "total": 0
+              }
+            }
+          },
+          "headers": {},
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/columns",
+                "value": [
+                  {
+                    "field": "title",
+                    "label": "Title",
+                    "sort": null,
+                    "sortable": true
+                  },
+                  {
+                    "field": "seats",
+                    "label": "Seats",
+                    "sort": null,
+                    "sortable": true
+                  },
+                  {
+                    "field": "margin",
+                    "label": "Margin",
+                    "sort": null,
+                    "sortable": false
+                  }
+                ]
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/list/fetching",
+                "value": false
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/list/status",
+                "value": "ready"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/pagination",
+                "value": {
+                  "clampedSize": null,
+                  "page": 1,
+                  "pages": null,
+                  "total": 0
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/report",
+                "value": {
+                  "label": "blocks.list.report"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/rows",
+                "value": [
+                  {
+                    "cells": [
+                      {
+                        "text": "A"
+                      },
+                      {
+                        "numeric": true,
+                        "text": "⟦number:2|digits=3⟧"
+                      },
+                      {
+                        "text": "—"
+                      }
+                    ],
+                    "key": "d1",
+                    "link": {
+                      "params": {
+                        "collection": "deals",
+                        "id": "d1"
+                      },
+                      "route": "core.app.record"
+                    }
+                  }
+                ]
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e5",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "seats": 2,
+                  "title": "A"
+                },
+                "id": "d1",
+                "type": "deals"
+              }
+            ],
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 25,
+                "total": 0
+              }
+            }
+          },
+          "headers": {},
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e7",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/deals",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e8",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/list/fetching",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "search",
+        "node": "list",
+        "payload": {
+          "value": "acme"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/list/fetching",
+                "value": false
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e7",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "seats": 2,
+                  "title": "A"
+                },
+                "id": "d1",
+                "type": "deals"
+              }
+            ],
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 25,
+                "total": 0
+              }
+            }
+          },
+          "headers": {},
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "definition": {
+              "datasets": [
+                {
+                  "collection": "deals",
+                  "key": "main",
+                  "rows": [
+                    {
+                      "field": "stage",
+                      "key": "group"
+                    }
+                  ],
+                  "title": "blocks.list.report.by",
+                  "values": [
+                    {
+                      "fn": "count",
+                      "key": "count",
+                      "label": "Deals"
+                    },
+                    {
+                      "field": "seats",
+                      "fn": "sum",
+                      "key": "sum1"
+                    }
+                  ]
+                },
+                {
+                  "collection": "deals",
+                  "fields": [
+                    {
+                      "field": "title",
+                      "key": "c1"
+                    },
+                    {
+                      "field": "seats",
+                      "key": "c2"
+                    }
+                  ],
+                  "key": "records",
+                  "kind": "records",
+                  "title": "Deals"
+                }
+              ],
+              "schemaVersion": 1
+            },
+            "kind": "report.build",
+            "leftOut": [
+              "blocks.list.report.column"
+            ]
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "report",
+        "node": "list",
+        "payload": {},
+        "session": "s1"
+      }
+    }
+  ]
+}

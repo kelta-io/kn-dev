@@ -1,0 +1,2888 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "accordion"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.accordion",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "multiple": {
+            "default": false,
+            "type": "boolean"
+          },
+          "persist": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "accepts": [
+            "kn.accordion-item"
+          ],
+          "multiple": true,
+          "name": "items",
+          "x-kn-design": "expand-all"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0"
+    },
+    {
+      "a11y": {
+        "pattern": "accordion"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.accordion-item",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "defaultOpen": {
+            "default": false,
+            "type": "boolean"
+          },
+          "headingLevel": {
+            "default": 3,
+            "maximum": 6,
+            "minimum": 2,
+            "type": "integer"
+          },
+          "key": {
+            "pattern": "^[a-z][a-z0-9-]{0,39}$",
+            "type": "string"
+          },
+          "summary": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "title": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "required": [
+          "key",
+          "title"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0"
+    },
+    {
+      "a11y": {
+        "pattern": "region"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.card",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "emphasis": {
+            "default": "outline",
+            "enum": [
+              "outline",
+              "filled"
+            ],
+            "type": "string"
+          },
+          "headingLevel": {
+            "default": 3,
+            "maximum": 6,
+            "minimum": 2,
+            "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string",
+              "x-kn-bindable": true
+            },
+            "type": "object"
+          },
+          "route": {
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "actions"
+        },
+        {
+          "multiple": true,
+          "name": "children"
+        },
+        {
+          "multiple": true,
+          "name": "footer"
+        }
+      ],
+      "surface": "runtime",
+      "version": "2.2.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-composer",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "record": {
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "framesPage": true,
+      "key": "kn.record-detail",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "id": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "routes": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "type": "string"
+              },
+              "edit": {
+                "type": "string"
+              },
+              "list": {
+                "type": "string"
+              },
+              "new": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "list"
+            ],
+            "type": "object"
+          },
+          "slots": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "collection",
+          "id"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "body"
+        },
+        {
+          "multiple": true,
+          "name": "footer"
+        },
+        {
+          "multiple": true,
+          "name": "header"
+        },
+        {
+          "multiple": true,
+          "name": "rail"
+        },
+        {
+          "multiple": true,
+          "name": "tabs"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.7.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-field",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "display": {
+            "additionalProperties": false,
+            "properties": {
+              "align": {
+                "enum": [
+                  "start",
+                  "end"
+                ],
+                "type": "string"
+              },
+              "format": {
+                "additionalProperties": false,
+                "properties": {
+                  "accounting": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "age": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "currency": {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string",
+                    "x-kn-bindable": true
+                  },
+                  "currencyDisplay": {
+                    "enum": [
+                      "symbol",
+                      "narrowSymbol",
+                      "code",
+                      "name"
+                    ],
+                    "type": "string"
+                  },
+                  "dateForm": {
+                    "enum": [
+                      "medium",
+                      "full",
+                      "time",
+                      "monthDay",
+                      "monthYear",
+                      "year",
+                      "weekday"
+                    ],
+                    "type": "string"
+                  },
+                  "digits": {
+                    "maximum": 6,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "grouping": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "enum": [
+                      "number",
+                      "integer",
+                      "percent",
+                      "duration",
+                      "bytes",
+                      "currency",
+                      "unit",
+                      "datetime",
+                      "date",
+                      "text"
+                    ],
+                    "type": "string"
+                  },
+                  "minDigits": {
+                    "maximum": 6,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "notation": {
+                    "enum": [
+                      "standard",
+                      "compact"
+                    ],
+                    "type": "string"
+                  },
+                  "scale": {
+                    "default": "fraction",
+                    "enum": [
+                      "fraction",
+                      "points"
+                    ],
+                    "type": "string"
+                  },
+                  "signDisplay": {
+                    "enum": [
+                      "auto",
+                      "always",
+                      "exceptZero",
+                      "negative"
+                    ],
+                    "type": "string"
+                  },
+                  "unit": {
+                    "maxLength": 40,
+                    "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                    "type": "string"
+                  },
+                  "unitDisplay": {
+                    "enum": [
+                      "short",
+                      "narrow",
+                      "long"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object",
+                "x-kn-value-format": true
+              },
+              "icon": {
+                "maxLength": 50,
+                "minLength": 1,
+                "type": "string",
+                "x-kn-icon": true
+              },
+              "rules": {
+                "items": {
+                  "additionalProperties": false,
+                  "anyOf": [
+                    {
+                      "required": [
+                        "icon"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "tone"
+                      ]
+                    }
+                  ],
+                  "properties": {
+                    "icon": {
+                      "maxLength": 50,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-kn-icon": true
+                    },
+                    "tone": {
+                      "enum": [
+                        "success",
+                        "info",
+                        "warning",
+                        "danger",
+                        "neutral"
+                      ],
+                      "type": "string"
+                    },
+                    "when": {
+                      "maxLength": 4096,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "when"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              "valueIcon": {
+                "enum": [
+                  "flag"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "field": {
+            "type": "string"
+          },
+          "help": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "readOnly": {
+            "type": "boolean"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "span": {
+            "default": 1,
+            "maximum": 4,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.2.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-header",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "avatarField": {
+            "type": "string"
+          },
+          "highlightFields": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "format": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "accounting": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "age": {
+                          "default": true,
+                          "type": "boolean"
+                        },
+                        "currency": {
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string",
+                          "x-kn-bindable": true
+                        },
+                        "currencyDisplay": {
+                          "enum": [
+                            "symbol",
+                            "narrowSymbol",
+                            "code",
+                            "name"
+                          ],
+                          "type": "string"
+                        },
+                        "dateForm": {
+                          "enum": [
+                            "medium",
+                            "full",
+                            "time",
+                            "monthDay",
+                            "monthYear",
+                            "year",
+                            "weekday"
+                          ],
+                          "type": "string"
+                        },
+                        "digits": {
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "grouping": {
+                          "default": true,
+                          "type": "boolean"
+                        },
+                        "kind": {
+                          "enum": [
+                            "number",
+                            "integer",
+                            "percent",
+                            "duration",
+                            "bytes",
+                            "currency",
+                            "unit",
+                            "datetime",
+                            "date",
+                            "text"
+                          ],
+                          "type": "string"
+                        },
+                        "minDigits": {
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "notation": {
+                          "enum": [
+                            "standard",
+                            "compact"
+                          ],
+                          "type": "string"
+                        },
+                        "scale": {
+                          "default": "fraction",
+                          "enum": [
+                            "fraction",
+                            "points"
+                          ],
+                          "type": "string"
+                        },
+                        "signDisplay": {
+                          "enum": [
+                            "auto",
+                            "always",
+                            "exceptZero",
+                            "negative"
+                          ],
+                          "type": "string"
+                        },
+                        "unit": {
+                          "maxLength": 40,
+                          "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                          "type": "string"
+                        },
+                        "unitDisplay": {
+                          "enum": [
+                            "short",
+                            "narrow",
+                            "long"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "type": "object",
+                      "x-kn-value-format": true
+                    },
+                    "label": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "path": {
+                      "maxLength": 400,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "format": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "accounting": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "age": {
+                          "default": true,
+                          "type": "boolean"
+                        },
+                        "currency": {
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string",
+                          "x-kn-bindable": true
+                        },
+                        "currencyDisplay": {
+                          "enum": [
+                            "symbol",
+                            "narrowSymbol",
+                            "code",
+                            "name"
+                          ],
+                          "type": "string"
+                        },
+                        "dateForm": {
+                          "enum": [
+                            "medium",
+                            "full",
+                            "time",
+                            "monthDay",
+                            "monthYear",
+                            "year",
+                            "weekday"
+                          ],
+                          "type": "string"
+                        },
+                        "digits": {
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "grouping": {
+                          "default": true,
+                          "type": "boolean"
+                        },
+                        "kind": {
+                          "enum": [
+                            "number",
+                            "integer",
+                            "percent",
+                            "duration",
+                            "bytes",
+                            "currency",
+                            "unit",
+                            "datetime",
+                            "date",
+                            "text"
+                          ],
+                          "type": "string"
+                        },
+                        "minDigits": {
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "notation": {
+                          "enum": [
+                            "standard",
+                            "compact"
+                          ],
+                          "type": "string"
+                        },
+                        "scale": {
+                          "default": "fraction",
+                          "enum": [
+                            "fraction",
+                            "points"
+                          ],
+                          "type": "string"
+                        },
+                        "signDisplay": {
+                          "enum": [
+                            "auto",
+                            "always",
+                            "exceptZero",
+                            "negative"
+                          ],
+                          "type": "string"
+                        },
+                        "unit": {
+                          "maxLength": 40,
+                          "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                          "type": "string"
+                        },
+                        "unitDisplay": {
+                          "enum": [
+                            "short",
+                            "narrow",
+                            "long"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "type": "object",
+                      "x-kn-value-format": true
+                    },
+                    "formula": {
+                      "maxLength": 4096,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "label": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "formula",
+                    "label"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "maxItems": 6,
+            "type": "array"
+          },
+          "metaFields": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "format": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "accounting": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "age": {
+                          "default": true,
+                          "type": "boolean"
+                        },
+                        "currency": {
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string",
+                          "x-kn-bindable": true
+                        },
+                        "currencyDisplay": {
+                          "enum": [
+                            "symbol",
+                            "narrowSymbol",
+                            "code",
+                            "name"
+                          ],
+                          "type": "string"
+                        },
+                        "dateForm": {
+                          "enum": [
+                            "medium",
+                            "full",
+                            "time",
+                            "monthDay",
+                            "monthYear",
+                            "year",
+                            "weekday"
+                          ],
+                          "type": "string"
+                        },
+                        "digits": {
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "grouping": {
+                          "default": true,
+                          "type": "boolean"
+                        },
+                        "kind": {
+                          "enum": [
+                            "number",
+                            "integer",
+                            "percent",
+                            "duration",
+                            "bytes",
+                            "currency",
+                            "unit",
+                            "datetime",
+                            "date",
+                            "text"
+                          ],
+                          "type": "string"
+                        },
+                        "minDigits": {
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "notation": {
+                          "enum": [
+                            "standard",
+                            "compact"
+                          ],
+                          "type": "string"
+                        },
+                        "scale": {
+                          "default": "fraction",
+                          "enum": [
+                            "fraction",
+                            "points"
+                          ],
+                          "type": "string"
+                        },
+                        "signDisplay": {
+                          "enum": [
+                            "auto",
+                            "always",
+                            "exceptZero",
+                            "negative"
+                          ],
+                          "type": "string"
+                        },
+                        "unit": {
+                          "maxLength": 40,
+                          "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                          "type": "string"
+                        },
+                        "unitDisplay": {
+                          "enum": [
+                            "short",
+                            "narrow",
+                            "long"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "type": "object",
+                      "x-kn-value-format": true
+                    },
+                    "label": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "path": {
+                      "maxLength": 400,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "format": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "accounting": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "age": {
+                          "default": true,
+                          "type": "boolean"
+                        },
+                        "currency": {
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string",
+                          "x-kn-bindable": true
+                        },
+                        "currencyDisplay": {
+                          "enum": [
+                            "symbol",
+                            "narrowSymbol",
+                            "code",
+                            "name"
+                          ],
+                          "type": "string"
+                        },
+                        "dateForm": {
+                          "enum": [
+                            "medium",
+                            "full",
+                            "time",
+                            "monthDay",
+                            "monthYear",
+                            "year",
+                            "weekday"
+                          ],
+                          "type": "string"
+                        },
+                        "digits": {
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "grouping": {
+                          "default": true,
+                          "type": "boolean"
+                        },
+                        "kind": {
+                          "enum": [
+                            "number",
+                            "integer",
+                            "percent",
+                            "duration",
+                            "bytes",
+                            "currency",
+                            "unit",
+                            "datetime",
+                            "date",
+                            "text"
+                          ],
+                          "type": "string"
+                        },
+                        "minDigits": {
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "notation": {
+                          "enum": [
+                            "standard",
+                            "compact"
+                          ],
+                          "type": "string"
+                        },
+                        "scale": {
+                          "default": "fraction",
+                          "enum": [
+                            "fraction",
+                            "points"
+                          ],
+                          "type": "string"
+                        },
+                        "signDisplay": {
+                          "enum": [
+                            "auto",
+                            "always",
+                            "exceptZero",
+                            "negative"
+                          ],
+                          "type": "string"
+                        },
+                        "unit": {
+                          "maxLength": 40,
+                          "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                          "type": "string"
+                        },
+                        "unitDisplay": {
+                          "enum": [
+                            "short",
+                            "narrow",
+                            "long"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "type": "object",
+                      "x-kn-value-format": true
+                    },
+                    "formula": {
+                      "maxLength": 4096,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "label": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "formula",
+                    "label"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "type": "array"
+          },
+          "statusField": {
+            "type": "string"
+          },
+          "titleFields": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "format": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "accounting": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "age": {
+                          "default": true,
+                          "type": "boolean"
+                        },
+                        "currency": {
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string",
+                          "x-kn-bindable": true
+                        },
+                        "currencyDisplay": {
+                          "enum": [
+                            "symbol",
+                            "narrowSymbol",
+                            "code",
+                            "name"
+                          ],
+                          "type": "string"
+                        },
+                        "dateForm": {
+                          "enum": [
+                            "medium",
+                            "full",
+                            "time",
+                            "monthDay",
+                            "monthYear",
+                            "year",
+                            "weekday"
+                          ],
+                          "type": "string"
+                        },
+                        "digits": {
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "grouping": {
+                          "default": true,
+                          "type": "boolean"
+                        },
+                        "kind": {
+                          "enum": [
+                            "number",
+                            "integer",
+                            "percent",
+                            "duration",
+                            "bytes",
+                            "currency",
+                            "unit",
+                            "datetime",
+                            "date",
+                            "text"
+                          ],
+                          "type": "string"
+                        },
+                        "minDigits": {
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "notation": {
+                          "enum": [
+                            "standard",
+                            "compact"
+                          ],
+                          "type": "string"
+                        },
+                        "scale": {
+                          "default": "fraction",
+                          "enum": [
+                            "fraction",
+                            "points"
+                          ],
+                          "type": "string"
+                        },
+                        "signDisplay": {
+                          "enum": [
+                            "auto",
+                            "always",
+                            "exceptZero",
+                            "negative"
+                          ],
+                          "type": "string"
+                        },
+                        "unit": {
+                          "maxLength": 40,
+                          "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                          "type": "string"
+                        },
+                        "unitDisplay": {
+                          "enum": [
+                            "short",
+                            "narrow",
+                            "long"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "type": "object",
+                      "x-kn-value-format": true
+                    },
+                    "label": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "path": {
+                      "maxLength": 400,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "format": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "accounting": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "age": {
+                          "default": true,
+                          "type": "boolean"
+                        },
+                        "currency": {
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string",
+                          "x-kn-bindable": true
+                        },
+                        "currencyDisplay": {
+                          "enum": [
+                            "symbol",
+                            "narrowSymbol",
+                            "code",
+                            "name"
+                          ],
+                          "type": "string"
+                        },
+                        "dateForm": {
+                          "enum": [
+                            "medium",
+                            "full",
+                            "time",
+                            "monthDay",
+                            "monthYear",
+                            "year",
+                            "weekday"
+                          ],
+                          "type": "string"
+                        },
+                        "digits": {
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "grouping": {
+                          "default": true,
+                          "type": "boolean"
+                        },
+                        "kind": {
+                          "enum": [
+                            "number",
+                            "integer",
+                            "percent",
+                            "duration",
+                            "bytes",
+                            "currency",
+                            "unit",
+                            "datetime",
+                            "date",
+                            "text"
+                          ],
+                          "type": "string"
+                        },
+                        "minDigits": {
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "notation": {
+                          "enum": [
+                            "standard",
+                            "compact"
+                          ],
+                          "type": "string"
+                        },
+                        "scale": {
+                          "default": "fraction",
+                          "enum": [
+                            "fraction",
+                            "points"
+                          ],
+                          "type": "string"
+                        },
+                        "signDisplay": {
+                          "enum": [
+                            "auto",
+                            "always",
+                            "exceptZero",
+                            "negative"
+                          ],
+                          "type": "string"
+                        },
+                        "unit": {
+                          "maxLength": 40,
+                          "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                          "type": "string"
+                        },
+                        "unitDisplay": {
+                          "enum": [
+                            "short",
+                            "narrow",
+                            "long"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "type": "object",
+                      "x-kn-value-format": true
+                    },
+                    "formula": {
+                      "maxLength": 4096,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "label": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "formula",
+                    "label"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.4.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-reports",
+      "props": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-section",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collapsed": {
+            "default": false,
+            "type": "boolean"
+          },
+          "columns": {
+            "default": 2,
+            "maximum": 4,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "count": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-kn-bindable": true
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.2.0"
+    },
+    {
+      "a11y": {
+        "pattern": "grid"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.related-list",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string"
+          },
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "create": {
+            "default": false,
+            "type": "boolean"
+          },
+          "delete": {
+            "default": false,
+            "type": "boolean"
+          },
+          "edit": {
+            "default": false,
+            "type": "boolean"
+          },
+          "field": {
+            "type": "string"
+          },
+          "limit": {
+            "default": 5,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxDepth": {
+            "default": 3,
+            "maximum": 5,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "minRows": {
+            "default": 0,
+            "maximum": 20,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "orderField": {
+            "type": "string"
+          },
+          "parentField": {
+            "type": "string"
+          },
+          "sortDirection": {
+            "default": "asc",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "type": "string"
+          },
+          "sortField": {
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "totals": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "measure": {
+                  "enum": [
+                    "sum",
+                    "avg",
+                    "min",
+                    "max",
+                    "count"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "measure"
+              ],
+              "type": "object"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "totalsOf": {
+            "default": "all",
+            "enum": [
+              "all",
+              "roots"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "collection",
+          "field"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.3.0"
+    },
+    {
+      "a11y": {
+        "pattern": "navigation"
+      },
+      "bundle": null,
+      "events": [
+        "change"
+      ],
+      "key": "kn.stage-path",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "editable": {
+            "default": true,
+            "type": "boolean"
+          },
+          "field": {
+            "maxLength": 100,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+            "type": "string"
+          },
+          "guidance": {
+            "maxLength": 100,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+            "type": "string"
+          },
+          "stageFilter": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "x-kn-bindable": true
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "stageSort": {
+            "maxLength": 100,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+            "type": "string"
+          },
+          "terminal": {
+            "items": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "type": "array"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.2.1"
+    },
+    {
+      "a11y": {
+        "pattern": "list"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.timeline",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "type": "boolean"
+          },
+          "actor": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "detail": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "groupByDay": {
+            "default": true,
+            "type": "boolean"
+          },
+          "icon": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "key": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "limit": {
+            "default": 5,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "order": {
+            "default": "desc",
+            "enum": [
+              "desc",
+              "asc"
+            ],
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "selectState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          },
+          "source": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-source": true
+          },
+          "step": {
+            "default": 5,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "time": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "title": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "tone": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.1.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "The reports about a record (kn-dev spec p11/07 R6 to R8): the last tab, there once the answer is; the first report with its inputs, the others as links, and the question.",
+  "manifest": {
+    "messages": {},
+    "principal": {
+      "id": "u1",
+      "permissions": {
+        "objectPermissions": {
+          "items": {
+            "canCreate": true,
+            "canEdit": true,
+            "canRead": true
+          }
+        },
+        "systemPermissions": {}
+      }
+    },
+    "routes": [
+      {
+        "area": "app",
+        "name": "core.app.report",
+        "path": "/app/reports/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            },
+            "id": {
+              "$route": "id"
+            }
+          },
+          "ref": "kn.report-page"
+        }
+      },
+      {
+        "area": "app",
+        "name": "core.app.report-draft",
+        "path": "/app/report-drafts/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "draft": {
+              "$route": "id"
+            }
+          },
+          "ref": "kn.report-page"
+        }
+      },
+      {
+        "area": "app",
+        "name": "core.app.reports",
+        "path": "/app/reports",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            },
+            "id": {
+              "$route": "id"
+            }
+          },
+          "ref": "x"
+        }
+      },
+      {
+        "area": "app",
+        "name": "core.app.records",
+        "path": "/app/o/:collection",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            },
+            "id": {
+              "$route": "id"
+            }
+          },
+          "ref": "kn.record-list"
+        }
+      },
+      {
+        "area": "app",
+        "name": "core.app.record",
+        "path": "/app/o/:collection/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            },
+            "id": {
+              "$route": "id"
+            }
+          },
+          "ref": "kn.record-detail"
+        }
+      }
+    ],
+    "settings": {}
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e1",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/items",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e2",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "params": {
+            "collection": "items",
+            "id": "r1"
+          },
+          "recordPage": {
+            "collection": "items"
+          }
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "collection": "items",
+              "type": "subscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "headers": {},
+            "id": "e3",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/field-types",
+            "query": [
+              [
+                "sort",
+                "key"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e4",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "record",
+                        "key": "kn.record-detail",
+                        "kind": "component",
+                        "model": {
+                          "loadingText": "blocks.detail.loading",
+                          "status": "loading"
+                        },
+                        "props": {
+                          "collection": "items",
+                          "id": "r1"
+                        },
+                        "slots": {
+                          "header": [
+                            {
+                              "a11y": {
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "header",
+                              "key": "kn.record-header",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {},
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-header",
+                              "version": "1.4.0"
+                            }
+                          ],
+                          "rail": [
+                            {
+                              "a11y": {
+                                "label": "blocks.detail.activity",
+                                "role": "accordion",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "activity",
+                              "key": "kn.accordion",
+                              "kind": "component",
+                              "model": {
+                                "open": [],
+                                "regions": true
+                              },
+                              "props": {
+                                "label": "blocks.detail.activity"
+                              },
+                              "slots": {
+                                "items": [
+                                  {
+                                    "a11y": {
+                                      "label": "blocks.detail.activity",
+                                      "role": "accordion",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "activity-item",
+                                    "key": "kn.accordion-item",
+                                    "kind": "component",
+                                    "model": {
+                                      "headingLevel": 3,
+                                      "open": false,
+                                      "region": true
+                                    },
+                                    "props": {
+                                      "key": "activity",
+                                      "title": "blocks.detail.activity"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-activity-item",
+                                    "version": "1.1.0"
+                                  }
+                                ]
+                              },
+                              "status": "ready",
+                              "testId": "view-node-activity",
+                              "version": "1.1.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "blocks.detail.recordInfo",
+                                "role": "region",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "record-info",
+                              "key": "kn.card",
+                              "kind": "component",
+                              "model": {
+                                "headingLevel": 3,
+                                "link": null
+                              },
+                              "props": {
+                                "title": "blocks.detail.recordInfo"
+                              },
+                              "slots": {
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "record-info-fields",
+                                    "key": "kn.record-section",
+                                    "kind": "component",
+                                    "model": {
+                                      "collapsed": false,
+                                      "columns": 1,
+                                      "shows": true,
+                                      "title": null
+                                    },
+                                    "props": {
+                                      "columns": 1
+                                    },
+                                    "slots": {
+                                      "children": [
+                                        {
+                                          "a11y": {
+                                            "role": "none",
+                                            "traits": []
+                                          },
+                                          "busy": false,
+                                          "events": [],
+                                          "id": "field-createdAt",
+                                          "key": "kn.record-field",
+                                          "kind": "component",
+                                          "model": {
+                                            "status": "loading"
+                                          },
+                                          "props": {
+                                            "field": "createdAt"
+                                          },
+                                          "slots": {},
+                                          "status": "ready",
+                                          "testId": "view-node-field-createdAt",
+                                          "version": "1.2.0"
+                                        }
+                                      ]
+                                    },
+                                    "status": "ready",
+                                    "testId": "view-node-record-info-fields",
+                                    "version": "1.2.0"
+                                  }
+                                ]
+                              },
+                              "status": "ready",
+                              "testId": "view-node-record-info",
+                              "version": "2.2.0"
+                            }
+                          ],
+                          "tabs": [
+                            {
+                              "a11y": {
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "reports",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 1,
+                                "shows": false,
+                                "tab": "reports",
+                                "title": null
+                              },
+                              "props": {
+                                "columns": 1
+                              },
+                              "slots": {
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "record-reports",
+                                    "key": "kn.record-reports",
+                                    "kind": "component",
+                                    "model": {
+                                      "status": "hidden"
+                                    },
+                                    "props": {},
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-record-reports",
+                                    "version": "1.0.0"
+                                  }
+                                ]
+                              },
+                              "status": "ready",
+                              "testId": "view-node-reports",
+                              "version": "1.2.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-record",
+                        "version": "1.7.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e1",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "composer": [],
+                "displayField": "title",
+                "displayName": "Items",
+                "fields": [
+                  {
+                    "name": "title",
+                    "type": "STRING"
+                  },
+                  {
+                    "name": "createdAt",
+                    "type": "DATETIME"
+                  }
+                ],
+                "name": "items",
+                "trackHistory": true
+              },
+              "id": "items",
+              "relationships": {
+                "collection": {
+                  "data": {
+                    "id": "c1",
+                    "type": "collections"
+                  }
+                }
+              },
+              "type": "collection-definitions"
+            }
+          },
+          "headers": {},
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e5",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items/r1",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e6",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e3",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "key": "STRING",
+                  "renderer": "text"
+                },
+                "id": "STRING",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "key": "RICH_TEXT",
+                  "renderer": "rich_text"
+                },
+                "id": "RICH_TEXT",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "key": "LOOKUP",
+                  "renderer": "reference"
+                },
+                "id": "LOOKUP",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "key": "DATE",
+                  "renderer": "date"
+                },
+                "id": "DATE",
+                "type": "field-types"
+              }
+            ],
+            "links": {
+              "next": null
+            }
+          },
+          "headers": {},
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e7",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/me/setting-values",
+            "query": [
+              [
+                "filter[key]",
+                "ui.recent"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e8",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e9",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/reports",
+            "query": [
+              [
+                "filter[forCollection]",
+                "items"
+              ],
+              [
+                "sort",
+                "displayName"
+              ],
+              [
+                "page[size]",
+                "50"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e10",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "record",
+                "op": "add",
+                "path": "/model/actions",
+                "value": []
+              },
+              {
+                "id": "record",
+                "op": "add",
+                "path": "/model/activityPlaced",
+                "value": true
+              },
+              {
+                "id": "record",
+                "op": "add",
+                "path": "/model/collection",
+                "value": "items"
+              },
+              {
+                "id": "record",
+                "op": "add",
+                "path": "/model/edit",
+                "value": null
+              },
+              {
+                "id": "record",
+                "op": "add",
+                "path": "/model/etag",
+                "value": null
+              },
+              {
+                "id": "record",
+                "op": "add",
+                "path": "/model/favorite",
+                "value": null
+              },
+              {
+                "id": "record",
+                "op": "add",
+                "path": "/model/fields",
+                "value": [
+                  {
+                    "editLabel": "blocks.detail.editField",
+                    "editable": true,
+                    "field": "title",
+                    "label": "title",
+                    "value": {
+                      "text": "One"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "record",
+                "op": "add",
+                "path": "/model/groups",
+                "value": [
+                  {
+                    "label": "blocks.detail.details",
+                    "name": "details"
+                  },
+                  {
+                    "label": "blocks.history.tab",
+                    "name": "history"
+                  }
+                ]
+              },
+              {
+                "id": "record",
+                "op": "remove",
+                "path": "/model/loadingText"
+              },
+              {
+                "id": "record",
+                "op": "add",
+                "path": "/model/menu",
+                "value": []
+              },
+              {
+                "id": "record",
+                "op": "add",
+                "path": "/model/menuLabel",
+                "value": "blocks.detail.moreActions"
+              },
+              {
+                "id": "record",
+                "op": "add",
+                "path": "/model/rail",
+                "value": true
+              },
+              {
+                "id": "record",
+                "op": "add",
+                "path": "/model/railLabel",
+                "value": "blocks.detail.rail"
+              },
+              {
+                "id": "record",
+                "op": "add",
+                "path": "/model/record",
+                "value": {
+                  "attributes": {
+                    "createdAt": "2026-03-01T08:00:00Z",
+                    "title": "One",
+                    "updatedAt": "2026-03-01T08:00:00Z"
+                  },
+                  "id": "r1",
+                  "relationships": {
+                    "createdBy": {
+                      "data": {
+                        "id": "u2",
+                        "type": "users"
+                      }
+                    }
+                  },
+                  "type": "items"
+                }
+              },
+              {
+                "id": "record",
+                "op": "add",
+                "path": "/model/relatedLists",
+                "value": []
+              },
+              {
+                "id": "record",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "record",
+                "op": "add",
+                "path": "/model/systemCollection",
+                "value": false
+              },
+              {
+                "id": "record",
+                "op": "add",
+                "path": "/model/tab",
+                "value": "details"
+              },
+              {
+                "id": "record",
+                "op": "add",
+                "path": "/model/tabsLabel",
+                "value": "blocks.detail.tabs"
+              },
+              {
+                "id": "record",
+                "op": "add",
+                "path": "/model/title",
+                "value": "One"
+              },
+              {
+                "id": "record",
+                "op": "add",
+                "path": "/model/trackHistory",
+                "value": true
+              },
+              {
+                "id": "header",
+                "op": "add",
+                "path": "/model/avatar",
+                "value": null
+              },
+              {
+                "id": "header",
+                "op": "add",
+                "path": "/model/meta",
+                "value": []
+              },
+              {
+                "id": "header",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "header",
+                "op": "add",
+                "path": "/model/title",
+                "value": "One"
+              },
+              {
+                "id": "field-createdAt",
+                "op": "add",
+                "path": "/model/editLabel",
+                "value": "blocks.detail.editField"
+              },
+              {
+                "id": "field-createdAt",
+                "op": "add",
+                "path": "/model/editable",
+                "value": true
+              },
+              {
+                "id": "field-createdAt",
+                "op": "add",
+                "path": "/model/field",
+                "value": "createdAt"
+              },
+              {
+                "id": "field-createdAt",
+                "op": "add",
+                "path": "/model/help",
+                "value": null
+              },
+              {
+                "id": "field-createdAt",
+                "op": "add",
+                "path": "/model/label",
+                "value": "createdAt"
+              },
+              {
+                "id": "field-createdAt",
+                "op": "add",
+                "path": "/model/span",
+                "value": 1
+              },
+              {
+                "id": "field-createdAt",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "field-createdAt",
+                "op": "add",
+                "path": "/model/value",
+                "value": {
+                  "text": "2026-03-01T08:00:00Z"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e5",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "createdAt": "2026-03-01T08:00:00Z",
+                "title": "One",
+                "updatedAt": "2026-03-01T08:00:00Z"
+              },
+              "id": "r1",
+              "relationships": {
+                "createdBy": {
+                  "data": {
+                    "id": "u2",
+                    "type": "users"
+                  }
+                }
+              },
+              "type": "items"
+            }
+          },
+          "headers": {},
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "record",
+                "op": "add",
+                "path": "/model/groups/-",
+                "value": {
+                  "label": "blocks.recordReports.title",
+                  "name": "reports"
+                }
+              },
+              {
+                "id": "reports",
+                "op": "replace",
+                "path": "/model/shows",
+                "value": true
+              },
+              {
+                "id": "record-reports",
+                "op": "add",
+                "path": "/model/ask",
+                "value": null
+              },
+              {
+                "id": "record-reports",
+                "op": "add",
+                "path": "/model/more",
+                "value": [
+                  {
+                    "key": "a",
+                    "label": "Aging",
+                    "link": {
+                      "params": {
+                        "id": "a"
+                      },
+                      "query": {
+                        "p.item": "r1"
+                      },
+                      "route": "core.app.report"
+                    },
+                    "owner": "Ada"
+                  }
+                ]
+              },
+              {
+                "id": "record-reports",
+                "op": "add",
+                "path": "/model/moreTitle",
+                "value": "blocks.recordReports.more"
+              },
+              {
+                "id": "record-reports",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "record-reports",
+                "op": "add",
+                "path": "/model/target",
+                "value": {
+                  "reportPage": {
+                    "embed": {
+                      "id": "b",
+                      "inputs": true,
+                      "maxAgeSeconds": 900,
+                      "parameters": {
+                        "item": "r1"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "id": "record-reports",
+                "op": "add",
+                "path": "/model/title",
+                "value": "Bookings"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e9",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "displayName": "Aging",
+                  "forParameter": "item",
+                  "lastRunAt": null,
+                  "name": "a",
+                  "ownerName": "Ada",
+                  "visibility": "private"
+                },
+                "id": "a",
+                "type": "reports"
+              },
+              {
+                "attributes": {
+                  "displayName": "Bookings",
+                  "forParameter": "item",
+                  "lastRunAt": null,
+                  "name": "b",
+                  "ownerName": null,
+                  "visibility": "workspace"
+                },
+                "id": "b",
+                "type": "reports"
+              }
+            ]
+          },
+          "headers": {},
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {
+              "Accept": "application/vnd.api+json"
+            },
+            "id": "e11",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/report-options",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e12",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "open",
+        "node": "record-reports",
+        "payload": {},
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "record-reports",
+                "op": "replace",
+                "path": "/model/ask",
+                "value": {
+                  "error": null,
+                  "label": "blocks.report.ask.recordLabel",
+                  "maxLength": 2000,
+                  "note": [
+                    "blocks.report.ask.sent"
+                  ],
+                  "status": "ready",
+                  "submit": "blocks.report.ask.reportSubmit",
+                  "value": ""
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e11",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "ask": true
+              },
+              "id": "me",
+              "type": "report-options"
+            }
+          },
+          "headers": {},
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "record-reports",
+                "op": "replace",
+                "path": "/model/ask/value",
+                "value": "How many were late?"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "question",
+        "node": "record-reports",
+        "payload": {
+          "value": "How many were late?"
+        },
+        "session": "s1"
+      }
+    }
+  ]
+}

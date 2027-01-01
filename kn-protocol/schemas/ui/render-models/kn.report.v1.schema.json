@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.report.v1.schema.json",
+  "title": "kn.report render model v1",
+  "description": "The `model` of a `kn.report` node (kn-dev spec p11/07 R1, R3): which report to draw, with which values. The report itself is a session of its own, opened with `target`. `status`: `loading` while the reports of the page's blocks are found, in one read; `ready`; `hidden` (no such report for this reader, a `$route` value the page does not have, or a portal page); `error` (`$retry` reads again).",
+  "type": "object",
+  "required": [
+    "status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "status": {
+      "enum": [
+        "loading",
+        "ready",
+        "hidden",
+        "error"
+      ],
+      "description": "`hidden`: draw nothing (a `kn.section` of only hidden blocks is not drawn)."
+    },
+    "title": {
+      "type": "string",
+      "description": "The report's name: the heading, and the region's name."
+    },
+    "target": {
+      "type": "object",
+      "description": "The target the renderer opens a nested session with, when the block comes near the screen (`core-input.v1` `reportPage.embed`).",
+      "required": [
+        "reportPage"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "reportPage": {
+          "type": "object",
+          "required": [
+            "embed"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "embed": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/core-input.v1.schema.json#/$defs/embed"
+            }
+          }
+        }
+      }
+    },
+    "errorText": {
+      "type": "string"
+    },
+    "retryLabel": {
+      "type": "string",
+      "description": "The button's text; it sends `$retry`."
+    }
+  }
+}

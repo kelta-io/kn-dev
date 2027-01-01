@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-reports.v1.schema.json",
+  "title": "kn.record-reports render model v1",
+  "description": "The `model` of a `kn.record-reports` node (kn-dev spec p11/07 R6–R8): the reports about the record of the enclosing `kn.record-detail`. `hidden` until the collection's reports are read, and when there is none. `target` opens the one this reader ran last, with its inputs and already narrowed to this record. Events: `open` once, when the block is first drawn (the core then reads whether Ask is on), `question {value}` and `ask`.",
+  "type": "object",
+  "required": [
+    "status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "status": {
+      "enum": [
+        "hidden",
+        "ready"
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "target": {
+      "type": "object",
+      "description": "The target the renderer opens a nested session with, when the block comes near the screen (`core-input.v1` `reportPage.embed`).",
+      "required": [
+        "reportPage"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "reportPage": {
+          "type": "object",
+          "required": [
+            "embed"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "embed": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/core-input.v1.schema.json#/$defs/embed"
+            }
+          }
+        }
+      }
+    },
+    "moreTitle": {
+      "type": "string"
+    },
+    "more": {
+      "type": "array",
+      "description": "The other reports; each opens on its own page with the record in its address.",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "owner",
+          "link"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "link": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.report-page.v1.schema.json#/$defs/link"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "ask": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.report-page.v1.schema.json#/$defs/ask"
+        }
+      ],
+      "description": "The question about this collection; the model is told the collection, never which record."
+    }
+  }
+}

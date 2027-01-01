@@ -312,13 +312,36 @@ fn the_actions_are_the_ones_the_caller_may_do() {
             .map(|action| action["key"].as_str().unwrap_or_default().to_owned())
             .collect::<Vec<_>>()
     };
-    assert_eq!(keys(&[]), ["refresh"]);
+    assert_eq!(keys(&[]), ["refresh", "addToHome"]);
     assert_eq!(
         keys(ALL),
         [
-            "refresh", "share", "copy", "rename", "move", "publish", "delete"
+            "refresh",
+            "share",
+            "copy",
+            "addToHome",
+            "rename",
+            "move",
+            "publish",
+            "delete"
         ]
     );
+}
+
+/// Kn-dev spec p11/07 R17b: one that a flow sends has no days of its own.
+#[test]
+fn a_report_a_flow_sends_says_so() {
+    let mut server = server(ALL);
+    let options = json!({"data": {"type": "report-options", "id": "mine", "attributes": {
+        "ask": false, "summaries": false, "delivery": {"schedules": true}}}});
+    server.insert("GET /api/report-options".to_owned(), (200, options));
+    let sent = json!({"data": [{"type": "report-subscriptions", "id": "rfs1", "attributes": {"cron": null,
+        "flow": "weekly-rounds", "conditional": false, "mine": false, "stopped": false}}]});
+    server.insert("GET /api/report-subscriptions".to_owned(), (200, sent));
+    let page = crate::models::report_harness::open_scheduling(server, json!({}));
+    let audience = page.model(KEY)["audience"].clone();
+    let audience = audience.as_str().unwrap_or_default();
+    assert!(audience.ends_with("Sent to you by a flow"), "{audience}");
 }
 
 /// Kn-dev spec p11/06 R19, R27, R30: the way to a schedule, who sends the page, and the stop.
@@ -738,14 +761,36 @@ pub(crate) fn record_in(
         "kn.text-input",
         crate::models::report_ask::KEY,
         "kn.page-header",
+        "kn.section",
+        "kn.record-list",
+        crate::models::report_block::KEY,
+        crate::models::record_reports::KEY,
+        crate::models::home_reports::KEY,
     ];
     // A fixture carries what its own pages draw.
     let drawn = page.core.tree("s1").expect("the session").to_string();
+    // The core writes a record's page with what the catalog has.
+    let record = drawn.contains("\"kn.record-detail\"");
     let mut entries = catalog();
     if let Some(all) = entries.as_array_mut() {
         all.retain(|entry| {
-            used.iter()
-                .any(|key| entry["key"] == *key && drawn.contains(&format!("\"{key}\"")))
+            let key = entry["key"].as_str().unwrap_or_default();
+            drawn.contains(&format!("\"{key}\"")) && used.contains(&key)
+                || record
+                    && [
+                        "kn.accordion",
+                        "kn.accordion-item",
+                        "kn.card",
+                        "kn.record-composer",
+                        "kn.record-detail",
+                        "kn.record-field",
+                        "kn.record-header",
+                        "kn.record-section",
+                        "kn.related-list",
+                        "kn.stage-path",
+                        "kn.timeline",
+                    ]
+                    .contains(&key)
         });
     }
     let steps: Vec<Value> = page
