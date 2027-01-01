@@ -1,0 +1,56 @@
+id: core.metadata.fields
+name: 'Fields: add, edit, remove'
+area: core.metadata
+decision: port
+decisionSource: reviewed
+why: ''
+target:
+  repo: kn-core
+  phase: 1
+status: complete
+owns:
+- system-collection:fields
+- table:field
+docs: []
+tests:
+- e2e:admin/collections/collection-fields.spec.ts › *
+- harness:FieldTenantScopingScenarioTest#*
+- router-golden:*_shared_system_field
+- router-golden:*platform_non_system_field*
+- router-golden:child_*_other_tenant_not_found
+- 'kn-acc:api/tests/router-golden/child.spec.ts › router goldens: /api/{parent}/{parentId}/{child}
+  › child_delete_other_tenant_not_found'
+- 'kn-acc:api/tests/router-golden/child.spec.ts › router goldens: /api/{parent}/{parentId}/{child}
+  › child_get_other_tenant_not_found'
+- 'kn-acc:api/tests/router-golden/child.spec.ts › router goldens: /api/{parent}/{parentId}/{child}
+  › child_get_platform_non_system_field_not_found'
+- 'kn-acc:api/tests/router-golden/child.spec.ts › router goldens: /api/{parent}/{parentId}/{child}
+  › child_get_shared_system_field'
+- 'kn-acc:api/tests/router-golden/child.spec.ts › router goldens: /api/{parent}/{parentId}/{child}
+  › child_patch_other_tenant_not_found'
+- 'kn-acc:api/tests/router-golden/get.spec.ts › router goldens: GET /api/{collection}/{id}
+  › get_platform_non_system_field_not_found'
+- 'kn-acc:api/tests/router-golden/get.spec.ts › router goldens: GET /api/{collection}/{id}
+  › get_shared_system_field'
+- kn-acc:ui/tests/admin/collections/collection-fields.spec.ts
+- kn-dev:acceptance/ui/tests/admin/collection-fields.spec.ts
+- kn-dev:acceptance/api/tests/fields.spec.ts
+- kn-dev:acceptance/ui/tests/admin/formula-fields.spec.ts
+- kn-dev:acceptance/ui/tests/admin/setup-forms.spec.ts
+notes: 'finding: CLAUDE.md lists `kelta.config.field.changed`, but field changes publish
+  on `kelta.config.collection.changed` (FieldConfigEventPublisher); the doc row is
+  stale.
+
+  Fields are served as a child resource of collections (`/api/collections/{id}/fields`)
+  and as the `fields` system collection.
+
+  Slice p1/07 built 2026-11-01 (kn-core v0.8.0): `fields` hooks (name and type rules
+  with aliases stored canonical, the stored `columnName`, column clashes `COLUMN_NAME_CONFLICT`,
+  immutable name, type and target, derived reference attributes, `uniqueConstraint`
+  builds or drops its index, deleting values needs `?force=true`, audit fields refuse
+  API writes); each field is a column added or dropped in the write''s `TenantTx`.
+  Fields are written at `/api/fields` with `collectionId` (no child route in Phase
+  1). kn-acceptance `kn/api/tests/fields.spec.ts` runs when slices 06, 08, 09a and
+  10 land, so the row stays open until it passes.
+
+  '
