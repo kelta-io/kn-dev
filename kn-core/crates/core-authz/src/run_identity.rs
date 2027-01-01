@@ -28,6 +28,10 @@ fn only_the_record_tools_build_it() {
             // Kn-dev spec p10/02 R25: `record.transaction` is a record tool and acts as the run's
             // identity, as the others do.
             "kn-core/src/record_tools/transaction.rs",
+            // Kn-dev spec p11/05 R22: kn-notify's read of a report file names its person. This identity
+            // only opens the transaction that reads the file's own row by that person; they act, and
+            // every check is made, as `calculations/acting.rs` builds them at the row's place.
+            "kn-core/src/reports/files.rs",
         ])
     );
 }

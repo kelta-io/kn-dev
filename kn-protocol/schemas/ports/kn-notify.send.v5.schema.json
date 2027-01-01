@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ports/kn-notify.send.v5.schema.json",
+  "title": "Port kn-notify.send v5",
+  "description": "kn-notify's port `kn-notify.send`, version 5 (kn-dev spec p11/05 R20 to R25): version 4 (`kn-notify.send.v4.schema.json`) unchanged, and `notify` takes `attachments`. Only a call whose caller is exactly `kn-core` may have them; from any other caller the member is `Notify.Invalid` with `cause` `not allowed at /attachments`. A caller names a file; it never sends bytes or an address to fetch. They go with the `email` channel alone; kn-notify reads each from its owner right before every attempt, and the mail is sent with all of them or not at all. A provider of version 5 serves versions 1 to 4 unchanged (p4/07 C1). Core does not check this schema (p4/07 D3). The root is the `send` input.",
+  "$ref": "kn-notify.send.v4.schema.json",
+  "$defs": {
+    "input": {
+      "$ref": "kn-notify.send.v4.schema.json#/$defs/input"
+    },
+    "output": {
+      "$ref": "kn-notify.send.v4.schema.json#/$defs/output"
+    },
+    "notifyInput": {
+      "type": "object",
+      "required": [
+        "templateKey"
+      ],
+      "additionalProperties": false,
+      "description": "Version 4's `notify` input and `attachments`. `attachments` needs `recipient`: a file is one person's, so there is no `target` with it.",
+      "properties": {
+        "recipient": {
+          "$ref": "kn-notify.send.v4.schema.json#/$defs/notifyInput/properties/recipient"
+        },
+        "target": {
+          "$ref": "kn-notify.send.v4.schema.json#/$defs/notifyInput/properties/target"
+        },
+        "templateKey": {
+          "$ref": "kn-notify.send.v4.schema.json#/$defs/notifyInput/properties/templateKey"
+        },
+        "locale": {
+          "$ref": "kn-notify.send.v4.schema.json#/$defs/notifyInput/properties/locale"
+        },
+        "variables": {
+          "$ref": "kn-notify.send.v4.schema.json#/$defs/notifyInput/properties/variables"
+        },
+        "channels": {
+          "$ref": "kn-notify.send.v4.schema.json#/$defs/notifyInput/properties/channels"
+        },
+        "idempotencyKey": {
+          "$ref": "kn-notify.send.v4.schema.json#/$defs/notifyInput/properties/idempotencyKey"
+        },
+        "record": {
+          "$ref": "kn-notify.send.v4.schema.json#/$defs/notifyInput/properties/record"
+        },
+        "collapseKey": {
+          "$ref": "kn-notify.send.v4.schema.json#/$defs/notifyInput/properties/collapseKey"
+        },
+        "params": {
+          "$ref": "kn-notify.send.v4.schema.json#/$defs/notifyInput/properties/params"
+        },
+        "attachments": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": {
+            "$ref": "#/$defs/attachment"
+          }
+        }
+      }
+    },
+    "attachment": {
+      "type": "object",
+      "required": [
+        "kind",
+        "id",
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "report-file",
+          "description": "Whose file it is: `report-file` is kn-core's (`openapi/internal/reports.yaml`)."
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "x-kn-internal-id": true
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\u0000-\\u001f\\u007f/\\\\]+$",
+          "description": "The name the mail shows."
+        }
+      },
+      "description": "A file by its name and id. Its type is what its owner answers: PDF, an Excel workbook or CSV, checked against its first bytes."
+    },
+    "notifyOutput": {
+      "$ref": "kn-notify.send.v4.schema.json#/$defs/notifyOutput"
+    },
+    "statusesInput": {
+      "$ref": "kn-notify.send.v4.schema.json#/$defs/statusesInput"
+    },
+    "statusesOutput": {
+      "$ref": "kn-notify.send.v4.schema.json#/$defs/statusesOutput"
+    },
+    "errorName": {
+      "$ref": "kn-notify.send.v4.schema.json#/$defs/errorName"
+    }
+  },
+  "examples": [
+    {
+      "to": "ada@example.com",
+      "templateKey": "acc_shop.welcome"
+    }
+  ]
+}

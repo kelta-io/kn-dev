@@ -227,6 +227,7 @@ fn auto_submitted_no_sends_no_header() {
             None,
             &headers,
             None,
+            &[],
         )
         .unwrap();
         // Prepared keeps its message private; its Message-ID and the formatted text are what

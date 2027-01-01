@@ -1,0 +1,3176 @@
+{
+  "blocks": [
+    {
+      "kind": "heading",
+      "level": 2,
+      "text": "Shares and ranks"
+    },
+    {
+      "kind": "heading",
+      "level": 3,
+      "text": "Share by city"
+    },
+    {
+      "alt": "Share by city: Share chart of Amount, 9 points from City 1 to City 9",
+      "height": 240.0,
+      "kind": "chart",
+      "legend": [],
+      "marks": [
+        {
+          "fill": {
+            "pattern": 0
+          },
+          "kind": "path",
+          "path": [
+            {
+              "move": [
+                120.00333333333333,
+                2.0
+              ]
+            },
+            {
+              "cubic": [
+                176.71146766022758,
+                2.0011456829766003,
+                225.39946497722872,
+                42.3407094424309,
+                235.94333333333327,
+                98.06000000000002
+              ]
+            },
+            {
+              "line": [
+                191.88333333333333,
+                106.4
+              ]
+            },
+            {
+              "cubic": [
+                185.3475142445787,
+                71.85396286711773,
+                155.16219576386112,
+                46.842310547814215,
+                120.00333333333333,
+                46.84000000000002
+              ]
+            },
+            "close"
+          ],
+          "stroke": "paper",
+          "width": 2
+        },
+        {
+          "fill": {
+            "pattern": 1
+          },
+          "kind": "path",
+          "path": [
+            {
+              "move": [
+                235.94333333333333,
+                98.06
+              ]
+            },
+            {
+              "cubic": [
+                245.08898330405555,
+                146.4011608311473,
+                223.28184164471776,
+                195.3436876437071,
+                181.22333333333336,
+                220.87
+              ]
+            },
+            {
+              "line": [
+                157.9633333333333,
+                182.54
+              ]
+            },
+            {
+              "cubic": [
+                184.03630500439806,
+                166.7122032274049,
+                197.55388444815793,
+                136.3693819170312,
+                191.88333333333338,
+                106.39999999999999
+              ]
+            },
+            "close"
+          ],
+          "stroke": "paper",
+          "width": 2
+        },
+        {
+          "fill": {
+            "pattern": 2
+          },
+          "kind": "path",
+          "path": [
+            {
+              "move": [
+                181.22333333333336,
+                220.87
+              ]
+            },
+            {
+              "cubic": [
+                145.41109366316545,
+                242.60599506492787,
+                100.75933185265285,
+                243.72495329645622,
+                63.90333333333331,
+                223.81
+              ]
+            },
+            {
+              "line": [
+                85.22333333333336,
+                184.36
+              ]
+            },
+            {
+              "cubic": [
+                108.07397543985604,
+                196.70873713465235,
+                135.7588433115381,
+                196.016044537368,
+                157.9633333333333,
+                182.53999999999996
+              ]
+            },
+            "close"
+          ],
+          "stroke": "paper",
+          "width": 2
+        },
+        {
+          "fill": {
+            "pattern": 3
+          },
+          "kind": "path",
+          "path": [
+            {
+              "move": [
+                63.90333333333331,
+                223.81
+              ]
+            },
+            {
+              "cubic": [
+                33.32997979516017,
+                207.2878965223963,
+                11.594280344450851,
+                178.12891240824828,
+                4.493333333333339,
+                144.10999999999999
+              ]
+            },
+            {
+              "line": [
+                48.383333333333326,
+                134.95
+              ]
+            },
+            {
+              "cubic": [
+                52.78830913350697,
+                156.0413292278585,
+                66.26657591181964,
+                174.11845087596996,
+                85.22333333333336,
+                184.36
+              ]
+            },
+            "close"
+          ],
+          "stroke": "paper",
+          "width": 2
+        },
+        {
+          "fill": {
+            "pattern": 4
+          },
+          "kind": "path",
+          "path": [
+            {
+              "move": [
+                4.493333333333339,
+                144.11
+              ]
+            },
+            {
+              "cubic": [
+                -1.1771753767463053,
+                116.95376578359796,
+                2.901602268733427,
+                88.66786768486742,
+                16.01333333333332,
+                64.22000000000006
+              ]
+            },
+            {
+              "line": [
+                55.53333333333336,
+                85.42
+              ]
+            },
+            {
+              "cubic": [
+                47.4019011063524,
+                100.57623087902869,
+                44.87037249442761,
+                118.11281999072511,
+                48.38333333333327,
+                134.94999999999993
+              ]
+            },
+            "close"
+          ],
+          "stroke": "paper",
+          "width": 2
+        },
+        {
+          "fill": {
+            "pattern": 5
+          },
+          "kind": "path",
+          "path": [
+            {
+              "move": [
+                16.01333333333332,
+                64.22
+              ]
+            },
+            {
+              "cubic": [
+                36.566431175556716,
+                25.90545422272787,
+                76.52420910697703,
+                1.9976463287671842,
+                120.00333333333333,
+                2.000000000000014
+              ]
+            },
+            {
+              "line": [
+                120.00333333333333,
+                46.84
+              ]
+            },
+            {
+              "cubic": [
+                93.04686680348937,
+                46.84065238560263,
+                68.27464842761219,
+                61.66479051095303,
+                55.53333333333336,
+                85.42
+              ]
+            },
+            "close"
+          ],
+          "stroke": "paper",
+          "width": 2
+        },
+        {
+          "anchor": "middle",
+          "cut": false,
+          "kind": "text",
+          "most": 131.688,
+          "size": 14.0,
+          "strong": true,
+          "text": "€5,022.00",
+          "tone": "ink",
+          "x": 120.00333333333333,
+          "y": 120.0
+        },
+        {
+          "height": 12,
+          "kind": "rect",
+          "tone": {
+            "pattern": 0
+          },
+          "width": 12,
+          "x": 264.0,
+          "y": 64.0
+        },
+        {
+          "anchor": "start",
+          "cut": true,
+          "kind": "text",
+          "most": 184.18666666666667,
+          "size": 11.0,
+          "text": "City 9",
+          "tone": "ink",
+          "x": 282.0,
+          "y": 70.0
+        },
+        {
+          "anchor": "end",
+          "cut": false,
+          "group": 2,
+          "kind": "text",
+          "most": 62.455999999999996,
+          "size": 11.0,
+          "text": "22%",
+          "tone": "ink",
+          "x": 538.8063999999999,
+          "y": 70.0
+        },
+        {
+          "anchor": "end",
+          "cut": false,
+          "group": 2,
+          "kind": "text",
+          "most": 133.23946666666666,
+          "size": 11.0,
+          "text": "€1,106.00",
+          "tone": "muted",
+          "x": 680.3733333333333,
+          "y": 70.0
+        },
+        {
+          "height": 12,
+          "kind": "rect",
+          "tone": {
+            "pattern": 1
+          },
+          "width": 12,
+          "x": 264.0,
+          "y": 84.0
+        },
+        {
+          "anchor": "start",
+          "cut": true,
+          "kind": "text",
+          "most": 184.18666666666667,
+          "size": 11.0,
+          "text": "City 8",
+          "tone": "ink",
+          "x": 282.0,
+          "y": 90.0
+        },
+        {
+          "anchor": "end",
+          "cut": false,
+          "group": 2,
+          "kind": "text",
+          "most": 62.455999999999996,
+          "size": 11.0,
+          "text": "19.3%",
+          "tone": "ink",
+          "x": 538.8063999999999,
+          "y": 90.0
+        },
+        {
+          "anchor": "end",
+          "cut": false,
+          "group": 2,
+          "kind": "text",
+          "most": 133.23946666666666,
+          "size": 11.0,
+          "text": "€969.00",
+          "tone": "muted",
+          "x": 680.3733333333333,
+          "y": 90.0
+        },
+        {
+          "height": 12,
+          "kind": "rect",
+          "tone": {
+            "pattern": 2
+          },
+          "width": 12,
+          "x": 264.0,
+          "y": 104.0
+        },
+        {
+          "anchor": "start",
+          "cut": true,
+          "kind": "text",
+          "most": 184.18666666666667,
+          "size": 11.0,
+          "text": "City 7",
+          "tone": "ink",
+          "x": 282.0,
+          "y": 110.0
+        },
+        {
+          "anchor": "end",
+          "cut": false,
+          "group": 2,
+          "kind": "text",
+          "most": 62.455999999999996,
+          "size": 11.0,
+          "text": "16.6%",
+          "tone": "ink",
+          "x": 538.8063999999999,
+          "y": 110.0
+        },
+        {
+          "anchor": "end",
+          "cut": false,
+          "group": 2,
+          "kind": "text",
+          "most": 133.23946666666666,
+          "size": 11.0,
+          "text": "€832.00",
+          "tone": "muted",
+          "x": 680.3733333333333,
+          "y": 110.0
+        },
+        {
+          "height": 12,
+          "kind": "rect",
+          "tone": {
+            "pattern": 3
+          },
+          "width": 12,
+          "x": 264.0,
+          "y": 124.0
+        },
+        {
+          "anchor": "start",
+          "cut": true,
+          "kind": "text",
+          "most": 184.18666666666667,
+          "size": 11.0,
+          "text": "City 6",
+          "tone": "ink",
+          "x": 282.0,
+          "y": 130.0
+        },
+        {
+          "anchor": "end",
+          "cut": false,
+          "group": 2,
+          "kind": "text",
+          "most": 62.455999999999996,
+          "size": 11.0,
+          "text": "13.8%",
+          "tone": "ink",
+          "x": 538.8063999999999,
+          "y": 130.0
+        },
+        {
+          "anchor": "end",
+          "cut": false,
+          "group": 2,
+          "kind": "text",
+          "most": 133.23946666666666,
+          "size": 11.0,
+          "text": "€695.00",
+          "tone": "muted",
+          "x": 680.3733333333333,
+          "y": 130.0
+        },
+        {
+          "height": 12,
+          "kind": "rect",
+          "tone": {
+            "pattern": 4
+          },
+          "width": 12,
+          "x": 264.0,
+          "y": 144.0
+        },
+        {
+          "anchor": "start",
+          "cut": true,
+          "kind": "text",
+          "most": 184.18666666666667,
+          "size": 11.0,
+          "text": "City 5",
+          "tone": "ink",
+          "x": 282.0,
+          "y": 150.0
+        },
+        {
+          "anchor": "end",
+          "cut": false,
+          "group": 2,
+          "kind": "text",
+          "most": 62.455999999999996,
+          "size": 11.0,
+          "text": "11.1%",
+          "tone": "ink",
+          "x": 538.8063999999999,
+          "y": 150.0
+        },
+        {
+          "anchor": "end",
+          "cut": false,
+          "group": 2,
+          "kind": "text",
+          "most": 133.23946666666666,
+          "size": 11.0,
+          "text": "€558.00",
+          "tone": "muted",
+          "x": 680.3733333333333,
+          "y": 150.0
+        },
+        {
+          "height": 12,
+          "kind": "rect",
+          "tone": {
+            "pattern": 5
+          },
+          "width": 12,
+          "x": 264.0,
+          "y": 164.0
+        },
+        {
+          "anchor": "start",
+          "cut": true,
+          "kind": "text",
+          "most": 184.18666666666667,
+          "size": 11.0,
+          "text": "Other",
+          "tone": "ink",
+          "x": 282.0,
+          "y": 170.0
+        },
+        {
+          "anchor": "end",
+          "cut": false,
+          "group": 2,
+          "kind": "text",
+          "most": 62.455999999999996,
+          "size": 11.0,
+          "text": "17.2%",
+          "tone": "ink",
+          "x": 538.8063999999999,
+          "y": 170.0
+        },
+        {
+          "anchor": "end",
+          "cut": false,
+          "group": 2,
+          "kind": "text",
+          "most": 133.23946666666666,
+          "size": 11.0,
+          "text": "€862.00",
+          "tone": "muted",
+          "x": 680.3733333333333,
+          "y": 170.0
+        }
+      ],
+      "width": 680.3733333333333
+    },
+    {
+      "kind": "heading",
+      "level": 3,
+      "text": "Ranked"
+    },
+    {
+      "alt": "Ranked: Bar chart of Amount, 9 points from City 1 to City 9. Average: €558.00",
+      "height": 208.0,
+      "kind": "chart",
+      "legend": [],
+      "marks": [
+        {
+          "anchor": "start",
+          "cut": true,
+          "kind": "text",
+          "most": 204.112,
+          "size": 11.0,
+          "text": "City 1",
+          "tone": "ink",
+          "x": 0.0,
+          "y": 8.0
+        },
+        {
+          "height": 16.0,
+          "kind": "rect",
+          "tone": {
+            "slot": 0
+          },
+          "width": 3.4020012055455098,
+          "x": 216.112,
+          "y": 0.0
+        },
+        {
+          "dashes": [
+            3.0,
+            3.0
+          ],
+          "kind": "path",
+          "path": [
+            {
+              "move": [
+                405.9436672694394,
+                -2.0
+              ]
+            },
+            {
+              "line": [
+                405.9436672694394,
+                18.0
+              ]
+            }
+          ],
+          "stroke": "ink",
+          "width": 1.0
+        },
+        {
+          "anchor": "start",
+          "cut": false,
+          "group": 1,
+          "kind": "text",
+          "most": 454.85933212778787,
+          "size": 11.0,
+          "text": "€10.00",
+          "tone": "ink",
+          "x": 225.5140012055455,
+          "y": 8.0
+        },
+        {
+          "anchor": "start",
+          "cut": true,
+          "kind": "text",
+          "most": 204.112,
+          "size": 11.0,
+          "text": "City 2",
+          "tone": "ink",
+          "x": 0.0,
+          "y": 32.0
+        },
+        {
+          "height": 16.0,
+          "kind": "rect",
+          "tone": {
+            "slot": 0
+          },
+          "width": 50.009417721518986,
+          "x": 216.112,
+          "y": 24.0
+        },
+        {
+          "dashes": [
+            3.0,
+            3.0
+          ],
+          "kind": "path",
+          "path": [
+            {
+              "move": [
+                405.9436672694394,
+                22.0
+              ]
+            },
+            {
+              "line": [
+                405.9436672694394,
+                42.0
+              ]
+            }
+          ],
+          "stroke": "ink",
+          "width": 1.0
+        },
+        {
+          "anchor": "start",
+          "cut": false,
+          "group": 1,
+          "kind": "text",
+          "most": 408.25191561181435,
+          "size": 11.0,
+          "text": "€147.00",
+          "tone": "ink",
+          "x": 272.121417721519,
+          "y": 32.0
+        },
+        {
+          "anchor": "start",
+          "cut": true,
+          "kind": "text",
+          "most": 204.112,
+          "size": 11.0,
+          "text": "City 3",
+          "tone": "ink",
+          "x": 0.0,
+          "y": 56.0
+        },
+        {
+          "height": 16.0,
+          "kind": "rect",
+          "tone": {
+            "slot": 0
+          },
+          "width": 96.61683423749247,
+          "x": 216.112,
+          "y": 48.0
+        },
+        {
+          "dashes": [
+            3.0,
+            3.0
+          ],
+          "kind": "path",
+          "path": [
+            {
+              "move": [
+                405.9436672694394,
+                46.0
+              ]
+            },
+            {
+              "line": [
+                405.9436672694394,
+                66.0
+              ]
+            }
+          ],
+          "stroke": "ink",
+          "width": 1.0
+        },
+        {
+          "anchor": "start",
+          "cut": false,
+          "group": 1,
+          "kind": "text",
+          "most": 361.64449909584084,
+          "size": 11.0,
+          "text": "€284.00",
+          "tone": "ink",
+          "x": 318.7288342374925,
+          "y": 56.0
+        },
+        {
+          "anchor": "start",
+          "cut": true,
+          "kind": "text",
+          "most": 204.112,
+          "size": 11.0,
+          "text": "City 4",
+          "tone": "ink",
+          "x": 0.0,
+          "y": 80.0
+        },
+        {
+          "height": 16.0,
+          "kind": "rect",
+          "tone": {
+            "slot": 0
+          },
+          "width": 143.22425075346595,
+          "x": 216.112,
+          "y": 72.0
+        },
+        {
+          "dashes": [
+            3.0,
+            3.0
+          ],
+          "kind": "path",
+          "path": [
+            {
+              "move": [
+                405.9436672694394,
+                70.0
+              ]
+            },
+            {
+              "line": [
+                405.9436672694394,
+                90.0
+              ]
+            }
+          ],
+          "stroke": "ink",
+          "width": 1.0
+        },
+        {
+          "anchor": "start",
+          "cut": false,
+          "group": 1,
+          "kind": "text",
+          "most": 315.0370825798674,
+          "size": 11.0,
+          "text": "€421.00",
+          "tone": "ink",
+          "x": 365.33625075346595,
+          "y": 80.0
+        },
+        {
+          "anchor": "start",
+          "cut": true,
+          "kind": "text",
+          "most": 204.112,
+          "size": 11.0,
+          "text": "City 5",
+          "tone": "ink",
+          "x": 0.0,
+          "y": 104.0
+        },
+        {
+          "height": 16.0,
+          "kind": "rect",
+          "tone": {
+            "slot": 0
+          },
+          "width": 189.83166726943944,
+          "x": 216.112,
+          "y": 96.0
+        },
+        {
+          "dashes": [
+            3.0,
+            3.0
+          ],
+          "kind": "path",
+          "path": [
+            {
+              "move": [
+                405.9436672694394,
+                94.0
+              ]
+            },
+            {
+              "line": [
+                405.9436672694394,
+                114.0
+              ]
+            }
+          ],
+          "stroke": "ink",
+          "width": 1.0
+        },
+        {
+          "anchor": "start",
+          "cut": false,
+          "group": 1,
+          "kind": "text",
+          "most": 268.42966606389393,
+          "size": 11.0,
+          "text": "€558.00",
+          "tone": "ink",
+          "x": 411.9436672694394,
+          "y": 104.0
+        },
+        {
+          "anchor": "start",
+          "cut": true,
+          "kind": "text",
+          "most": 204.112,
+          "size": 11.0,
+          "text": "City 6",
+          "tone": "ink",
+          "x": 0.0,
+          "y": 128.0
+        },
+        {
+          "height": 16.0,
+          "kind": "rect",
+          "tone": {
+            "slot": 0
+          },
+          "width": 236.43908378541295,
+          "x": 216.112,
+          "y": 120.0
+        },
+        {
+          "dashes": [
+            3.0,
+            3.0
+          ],
+          "kind": "path",
+          "path": [
+            {
+              "move": [
+                405.9436672694394,
+                118.0
+              ]
+            },
+            {
+              "line": [
+                405.9436672694394,
+                138.0
+              ]
+            }
+          ],
+          "stroke": "ink",
+          "width": 1.0
+        },
+        {
+          "anchor": "start",
+          "cut": false,
+          "group": 1,
+          "kind": "text",
+          "most": 221.82224954792036,
+          "size": 11.0,
+          "text": "€695.00",
+          "tone": "ink",
+          "x": 458.55108378541297,
+          "y": 128.0
+        },
+        {
+          "anchor": "start",
+          "cut": true,
+          "kind": "text",
+          "most": 204.112,
+          "size": 11.0,
+          "text": "City 7",
+          "tone": "ink",
+          "x": 0.0,
+          "y": 152.0
+        },
+        {
+          "height": 16.0,
+          "kind": "rect",
+          "tone": {
+            "slot": 0
+          },
+          "width": 283.0465003013864,
+          "x": 216.112,
+          "y": 144.0
+        },
+        {
+          "dashes": [
+            3.0,
+            3.0
+          ],
+          "kind": "path",
+          "path": [
+            {
+              "move": [
+                405.9436672694394,
+                142.0
+              ]
+            },
+            {
+              "line": [
+                405.9436672694394,
+                162.0
+              ]
+            }
+          ],
+          "stroke": "ink",
+          "width": 1.0
+        },
+        {
+          "anchor": "start",
+          "cut": false,
+          "group": 1,
+          "kind": "text",
+          "most": 175.2148330319469,
+          "size": 11.0,
+          "text": "€832.00",
+          "tone": "ink",
+          "x": 505.1585003013864,
+          "y": 152.0
+        },
+        {
+          "anchor": "start",
+          "cut": true,
+          "kind": "text",
+          "most": 204.112,
+          "size": 11.0,
+          "text": "City 8",
+          "tone": "ink",
+          "x": 0.0,
+          "y": 176.0
+        },
+        {
+          "height": 16.0,
+          "kind": "rect",
+          "tone": {
+            "slot": 0
+          },
+          "width": 329.6539168173599,
+          "x": 216.112,
+          "y": 168.0
+        },
+        {
+          "dashes": [
+            3.0,
+            3.0
+          ],
+          "kind": "path",
+          "path": [
+            {
+              "move": [
+                405.9436672694394,
+                166.0
+              ]
+            },
+            {
+              "line": [
+                405.9436672694394,
+                186.0
+              ]
+            }
+          ],
+          "stroke": "ink",
+          "width": 1.0
+        },
+        {
+          "anchor": "start",
+          "cut": false,
+          "group": 1,
+          "kind": "text",
+          "most": 128.60741651597345,
+          "size": 11.0,
+          "text": "€969.00",
+          "tone": "ink",
+          "x": 551.7659168173599,
+          "y": 176.0
+        },
+        {
+          "anchor": "start",
+          "cut": true,
+          "kind": "text",
+          "most": 204.112,
+          "size": 11.0,
+          "text": "City 9",
+          "tone": "ink",
+          "x": 0.0,
+          "y": 200.0
+        },
+        {
+          "height": 16.0,
+          "kind": "rect",
+          "tone": {
+            "slot": 0
+          },
+          "width": 376.26133333333337,
+          "x": 216.112,
+          "y": 192.0
+        },
+        {
+          "dashes": [
+            3.0,
+            3.0
+          ],
+          "kind": "path",
+          "path": [
+            {
+              "move": [
+                405.9436672694394,
+                190.0
+              ]
+            },
+            {
+              "line": [
+                405.9436672694394,
+                210.0
+              ]
+            }
+          ],
+          "stroke": "ink",
+          "width": 1.0
+        },
+        {
+          "anchor": "start",
+          "cut": false,
+          "group": 1,
+          "kind": "text",
+          "most": 82.0,
+          "size": 11.0,
+          "text": "€1,106.00",
+          "tone": "ink",
+          "x": 598.3733333333333,
+          "y": 200.0
+        }
+      ],
+      "width": 680.3733333333333
+    },
+    {
+      "kind": "notes",
+      "lines": [
+        "Average: €558.00"
+      ]
+    },
+    {
+      "kind": "heading",
+      "level": 2,
+      "text": "Areas and dots"
+    },
+    {
+      "columns": [
+        [
+          {
+            "kind": "heading",
+            "level": 3,
+            "text": "Stacked"
+          },
+          {
+            "alt": "Stacked: Area chart of Open, Won, Lost, 5 points from North to Overseas and other territories",
+            "height": 240.0,
+            "kind": "chart",
+            "legend": [
+              {
+                "dashes": [],
+                "shows": "fill",
+                "slot": 0,
+                "text": "Open"
+              },
+              {
+                "dashes": [],
+                "shows": "fill",
+                "slot": 1,
+                "text": "Won"
+              },
+              {
+                "dashes": [],
+                "shows": "fill",
+                "slot": 2,
+                "text": "Lost"
+              }
+            ],
+            "marks": [
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      216.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      216.0
+                    ]
+                  }
+                ],
+                "stroke": "hair",
+                "width": 1.0
+              },
+              {
+                "anchor": "end",
+                "cut": false,
+                "group": 0,
+                "kind": "text",
+                "most": 42.0,
+                "size": 10.0,
+                "text": "€0.00",
+                "tone": "muted",
+                "x": 42.0,
+                "y": 216.0
+              },
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      164.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      164.0
+                    ]
+                  }
+                ],
+                "stroke": "hair",
+                "width": 1.0
+              },
+              {
+                "anchor": "end",
+                "cut": false,
+                "group": 0,
+                "kind": "text",
+                "most": 42.0,
+                "size": 10.0,
+                "text": "€50,000.00",
+                "tone": "muted",
+                "x": 42.0,
+                "y": 164.0
+              },
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      112.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      112.0
+                    ]
+                  }
+                ],
+                "stroke": "hair",
+                "width": 1.0
+              },
+              {
+                "anchor": "end",
+                "cut": false,
+                "group": 0,
+                "kind": "text",
+                "most": 42.0,
+                "size": 10.0,
+                "text": "€100,000.00",
+                "tone": "muted",
+                "x": 42.0,
+                "y": 112.0
+              },
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      60.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      60.0
+                    ]
+                  }
+                ],
+                "stroke": "hair",
+                "width": 1.0
+              },
+              {
+                "anchor": "end",
+                "cut": false,
+                "group": 0,
+                "kind": "text",
+                "most": 42.0,
+                "size": 10.0,
+                "text": "€150,000.00",
+                "tone": "muted",
+                "x": 42.0,
+                "y": 60.0
+              },
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      8.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      8.0
+                    ]
+                  }
+                ],
+                "stroke": "hair",
+                "width": 1.0
+              },
+              {
+                "anchor": "end",
+                "cut": false,
+                "group": 0,
+                "kind": "text",
+                "most": 42.0,
+                "size": 10.0,
+                "text": "€200,000.00",
+                "tone": "muted",
+                "x": 42.0,
+                "y": 8.0
+              },
+              {
+                "anchor": "middle",
+                "cut": true,
+                "kind": "text",
+                "most": 48.16999999999999,
+                "size": 10.0,
+                "text": "North",
+                "tone": "muted",
+                "x": 75.09,
+                "y": 229.0
+              },
+              {
+                "anchor": "middle",
+                "cut": true,
+                "kind": "text",
+                "most": 48.16999999999999,
+                "size": 10.0,
+                "text": "South",
+                "tone": "muted",
+                "x": 129.26,
+                "y": 229.0
+              },
+              {
+                "anchor": "middle",
+                "cut": true,
+                "kind": "text",
+                "most": 48.16999999999999,
+                "size": 10.0,
+                "text": "East",
+                "tone": "muted",
+                "x": 183.43,
+                "y": 229.0
+              },
+              {
+                "anchor": "middle",
+                "cut": true,
+                "kind": "text",
+                "most": 48.16999999999999,
+                "size": 10.0,
+                "text": "West",
+                "tone": "muted",
+                "x": 237.6,
+                "y": 229.0
+              },
+              {
+                "anchor": "middle",
+                "cut": true,
+                "kind": "text",
+                "most": 48.16999999999999,
+                "size": 10.0,
+                "text": "Overseas and other territories",
+                "tone": "muted",
+                "x": 291.77,
+                "y": 229.0
+              },
+              {
+                "dashes": [],
+                "fill": {
+                  "wash": 0
+                },
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      75.09,
+                      203.16
+                    ]
+                  },
+                  {
+                    "line": [
+                      129.26,
+                      190.32
+                    ]
+                  },
+                  {
+                    "line": [
+                      183.43,
+                      177.48
+                    ]
+                  },
+                  {
+                    "line": [
+                      237.6,
+                      164.64
+                    ]
+                  },
+                  {
+                    "line": [
+                      291.77,
+                      151.81
+                    ]
+                  },
+                  {
+                    "line": [
+                      291.77,
+                      216.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      237.6,
+                      216.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      183.43,
+                      216.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      129.26,
+                      216.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      75.09,
+                      216.0
+                    ]
+                  },
+                  "close"
+                ],
+                "stroke": {
+                  "slot": 0
+                },
+                "width": 2
+              },
+              {
+                "dashes": [],
+                "fill": {
+                  "wash": 1
+                },
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      75.09,
+                      188.55
+                    ]
+                  },
+                  {
+                    "line": [
+                      129.26,
+                      162.88
+                    ]
+                  },
+                  {
+                    "line": [
+                      183.43,
+                      137.2
+                    ]
+                  },
+                  {
+                    "line": [
+                      237.6,
+                      111.52
+                    ]
+                  },
+                  {
+                    "line": [
+                      291.77,
+                      85.84
+                    ]
+                  },
+                  {
+                    "line": [
+                      291.77,
+                      151.81
+                    ]
+                  },
+                  {
+                    "line": [
+                      237.6,
+                      164.64
+                    ]
+                  },
+                  {
+                    "line": [
+                      183.43,
+                      177.48
+                    ]
+                  },
+                  {
+                    "line": [
+                      129.26,
+                      190.32
+                    ]
+                  },
+                  {
+                    "line": [
+                      75.09,
+                      203.16
+                    ]
+                  },
+                  "close"
+                ],
+                "stroke": {
+                  "slot": 1
+                },
+                "width": 2
+              },
+              {
+                "dashes": [],
+                "fill": {
+                  "wash": 2
+                },
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      75.09,
+                      172.18
+                    ]
+                  },
+                  {
+                    "line": [
+                      129.26,
+                      133.66
+                    ]
+                  },
+                  {
+                    "line": [
+                      183.43,
+                      95.15
+                    ]
+                  },
+                  {
+                    "line": [
+                      237.6,
+                      56.63
+                    ]
+                  },
+                  {
+                    "line": [
+                      291.77,
+                      18.11
+                    ]
+                  },
+                  {
+                    "line": [
+                      291.77,
+                      85.84
+                    ]
+                  },
+                  {
+                    "line": [
+                      237.6,
+                      111.52
+                    ]
+                  },
+                  {
+                    "line": [
+                      183.43,
+                      137.2
+                    ]
+                  },
+                  {
+                    "line": [
+                      129.26,
+                      162.88
+                    ]
+                  },
+                  {
+                    "line": [
+                      75.09,
+                      188.55
+                    ]
+                  },
+                  "close"
+                ],
+                "stroke": {
+                  "slot": 2
+                },
+                "width": 2
+              },
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      216.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      216.0
+                    ]
+                  }
+                ],
+                "stroke": "muted",
+                "width": 1.0
+              }
+            ],
+            "width": 330.8533333333333
+          },
+          {
+            "kind": "notes",
+            "lines": [
+              "1 row is hidden from you",
+              "A record related to several others is counted once for each."
+            ]
+          }
+        ],
+        [
+          {
+            "kind": "heading",
+            "level": 3,
+            "text": "Amount against figure 1"
+          },
+          {
+            "alt": "Amount against figure 1: Scatter chart of Figure 1, 9 points from City 1 to City 9",
+            "height": 240.0,
+            "kind": "chart",
+            "legend": [],
+            "marks": [
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      216.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      216.0
+                    ]
+                  }
+                ],
+                "stroke": "hair",
+                "width": 1.0
+              },
+              {
+                "anchor": "end",
+                "cut": false,
+                "group": 0,
+                "kind": "text",
+                "most": 42.0,
+                "size": 10.0,
+                "text": "0",
+                "tone": "muted",
+                "x": 42.0,
+                "y": 216.0
+              },
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      146.67
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      146.67
+                    ]
+                  }
+                ],
+                "stroke": "hair",
+                "width": 1.0
+              },
+              {
+                "anchor": "end",
+                "cut": false,
+                "group": 0,
+                "kind": "text",
+                "most": 42.0,
+                "size": 10.0,
+                "text": "500",
+                "tone": "muted",
+                "x": 42.0,
+                "y": 146.67
+              },
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      77.33
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      77.33
+                    ]
+                  }
+                ],
+                "stroke": "hair",
+                "width": 1.0
+              },
+              {
+                "anchor": "end",
+                "cut": false,
+                "group": 0,
+                "kind": "text",
+                "most": 42.0,
+                "size": 10.0,
+                "text": "1,000",
+                "tone": "muted",
+                "x": 42.0,
+                "y": 77.33
+              },
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      8.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      8.0
+                    ]
+                  }
+                ],
+                "stroke": "hair",
+                "width": 1.0
+              },
+              {
+                "anchor": "end",
+                "cut": false,
+                "group": 0,
+                "kind": "text",
+                "most": 42.0,
+                "size": 10.0,
+                "text": "1,500",
+                "tone": "muted",
+                "x": 42.0,
+                "y": 8.0
+              },
+              {
+                "anchor": "middle",
+                "cut": true,
+                "kind": "text",
+                "most": 84.28,
+                "size": 10.0,
+                "text": "0",
+                "tone": "muted",
+                "x": 48.0,
+                "y": 229.0
+              },
+              {
+                "anchor": "middle",
+                "cut": true,
+                "kind": "text",
+                "most": 84.28,
+                "size": 10.0,
+                "text": "500",
+                "tone": "muted",
+                "x": 138.28,
+                "y": 229.0
+              },
+              {
+                "anchor": "middle",
+                "cut": true,
+                "kind": "text",
+                "most": 84.28,
+                "size": 10.0,
+                "text": "1,000",
+                "tone": "muted",
+                "x": 228.57,
+                "y": 229.0
+              },
+              {
+                "anchor": "end",
+                "cut": true,
+                "kind": "text",
+                "most": 51.143333333333274,
+                "size": 10.0,
+                "text": "1,500",
+                "tone": "muted",
+                "x": 330.8533333333333,
+                "y": 229.0
+              },
+              {
+                "fill": {
+                  "slot": 0
+                },
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      45.81,
+                      210.31
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      45.81,
+                      212.5191389993232,
+                      47.60086100067683,
+                      214.31,
+                      49.81,
+                      214.31
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      52.019138999323175,
+                      214.31,
+                      53.81,
+                      212.5191389993232,
+                      53.81,
+                      210.31
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      53.81,
+                      208.10086100067682,
+                      52.019138999323175,
+                      206.31,
+                      49.81,
+                      206.31
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      47.60086100067683,
+                      206.31,
+                      45.81,
+                      208.10086100067682,
+                      45.81,
+                      210.31
+                    ]
+                  },
+                  "close"
+                ],
+                "stroke": "paper",
+                "width": 1
+              },
+              {
+                "fill": {
+                  "slot": 0
+                },
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      70.54,
+                      191.32
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      70.54,
+                      193.52913899932318,
+                      72.33086100067683,
+                      195.32,
+                      74.54,
+                      195.32
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      76.74913899932318,
+                      195.32,
+                      78.54,
+                      193.52913899932318,
+                      78.54,
+                      191.32
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      78.54,
+                      189.1108610006768,
+                      76.74913899932318,
+                      187.32,
+                      74.54,
+                      187.32
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      72.33086100067683,
+                      187.32,
+                      70.54,
+                      189.1108610006768,
+                      70.54,
+                      191.32
+                    ]
+                  },
+                  "close"
+                ],
+                "stroke": "paper",
+                "width": 1
+              },
+              {
+                "fill": {
+                  "slot": 0
+                },
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      95.28,
+                      172.32
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      95.28,
+                      174.52913899932318,
+                      97.07086100067683,
+                      176.32,
+                      99.28,
+                      176.32
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      101.48913899932317,
+                      176.32,
+                      103.28,
+                      174.52913899932318,
+                      103.28,
+                      172.32
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      103.28,
+                      170.1108610006768,
+                      101.48913899932317,
+                      168.32,
+                      99.28,
+                      168.32
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      97.07086100067683,
+                      168.32,
+                      95.28,
+                      170.1108610006768,
+                      95.28,
+                      172.32
+                    ]
+                  },
+                  "close"
+                ],
+                "stroke": "paper",
+                "width": 1
+              },
+              {
+                "fill": {
+                  "slot": 0
+                },
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      120.02,
+                      153.32
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      120.01999991482123,
+                      154.74906241641847,
+                      120.78239558915894,
+                      156.06957058102165,
+                      122.01999993117447,
+                      156.7841018138199
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      123.25760427319,
+                      157.49863304661812,
+                      124.78239572680997,
+                      157.49863304661812,
+                      126.0200000688255,
+                      156.7841018138199
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      127.25760441084103,
+                      156.06957058102165,
+                      128.02000008517874,
+                      154.74906241641847,
+                      128.01999999999998,
+                      153.32
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      128.02000008517874,
+                      151.89093758358152,
+                      127.25760441084103,
+                      150.57042941897834,
+                      126.0200000688255,
+                      149.8558981861801
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      124.78239572680997,
+                      149.14136695338186,
+                      123.25760427319,
+                      149.14136695338186,
+                      122.01999993117447,
+                      149.8558981861801
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      120.78239558915894,
+                      150.57042941897834,
+                      120.01999991482123,
+                      151.89093758358152,
+                      120.01999999999998,
+                      153.32
+                    ]
+                  },
+                  "close"
+                ],
+                "stroke": "paper",
+                "width": 1
+              },
+              {
+                "fill": {
+                  "slot": 0
+                },
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      144.76,
+                      134.32
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      144.76,
+                      136.52913899932318,
+                      146.5508610006768,
+                      138.32,
+                      148.76,
+                      138.32
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      150.96913899932318,
+                      138.32,
+                      152.76,
+                      136.52913899932318,
+                      152.76,
+                      134.32
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      152.76,
+                      132.1108610006768,
+                      150.96913899932318,
+                      130.32,
+                      148.76,
+                      130.32
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      146.5508610006768,
+                      130.32,
+                      144.76,
+                      132.1108610006768,
+                      144.76,
+                      134.32
+                    ]
+                  },
+                  "close"
+                ],
+                "stroke": "paper",
+                "width": 1
+              },
+              {
+                "fill": {
+                  "slot": 0
+                },
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      169.5,
+                      115.33
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      169.5,
+                      117.53913899932317,
+                      171.2908610006768,
+                      119.33,
+                      173.5,
+                      119.33
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      175.7091389993232,
+                      119.33,
+                      177.5,
+                      117.53913899932317,
+                      177.5,
+                      115.33
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      177.5,
+                      113.12086100067683,
+                      175.7091389993232,
+                      111.33,
+                      173.5,
+                      111.33
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      171.2908610006768,
+                      111.33,
+                      169.5,
+                      113.12086100067683,
+                      169.5,
+                      115.33
+                    ]
+                  },
+                  "close"
+                ],
+                "stroke": "paper",
+                "width": 1
+              },
+              {
+                "fill": {
+                  "slot": 0
+                },
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      194.23,
+                      96.33
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      194.23,
+                      98.53913899932317,
+                      196.0208610006768,
+                      100.33,
+                      198.23,
+                      100.33
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      200.43913899932318,
+                      100.33,
+                      202.23,
+                      98.53913899932317,
+                      202.23,
+                      96.33
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      202.23,
+                      94.12086100067683,
+                      200.43913899932318,
+                      92.33,
+                      198.23,
+                      92.33
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      196.0208610006768,
+                      92.33,
+                      194.23,
+                      94.12086100067683,
+                      194.23,
+                      96.33
+                    ]
+                  },
+                  "close"
+                ],
+                "stroke": "paper",
+                "width": 1
+              },
+              {
+                "fill": {
+                  "slot": 0
+                },
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      218.97,
+                      77.33
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      218.97,
+                      79.53913899932317,
+                      220.7608610006768,
+                      81.33,
+                      222.97,
+                      81.33
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      225.1791389993232,
+                      81.33,
+                      226.97,
+                      79.53913899932317,
+                      226.97,
+                      77.33
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      226.97,
+                      75.12086100067683,
+                      225.1791389993232,
+                      73.33,
+                      222.97,
+                      73.33
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      220.7608610006768,
+                      73.33,
+                      218.97,
+                      75.12086100067683,
+                      218.97,
+                      77.33
+                    ]
+                  },
+                  "close"
+                ],
+                "stroke": "paper",
+                "width": 1
+              },
+              {
+                "fill": {
+                  "slot": 0
+                },
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      243.71,
+                      58.33
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      243.71,
+                      60.53913899932317,
+                      245.50086100067682,
+                      62.33,
+                      247.71,
+                      62.33
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      249.9191389993232,
+                      62.33,
+                      251.71,
+                      60.53913899932317,
+                      251.71,
+                      58.33
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      251.71,
+                      56.120861000676825,
+                      249.9191389993232,
+                      54.33,
+                      247.71,
+                      54.33
+                    ]
+                  },
+                  {
+                    "cubic": [
+                      245.50086100067682,
+                      54.33,
+                      243.71,
+                      56.120861000676825,
+                      243.71,
+                      58.33
+                    ]
+                  },
+                  "close"
+                ],
+                "stroke": "paper",
+                "width": 1
+              },
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      216.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      216.0
+                    ]
+                  }
+                ],
+                "stroke": "muted",
+                "width": 1.0
+              }
+            ],
+            "width": 330.8533333333333
+          },
+          {
+            "kind": "notes",
+            "lines": [
+              "Across: Amount. Up: Figure 1."
+            ]
+          }
+        ]
+      ],
+      "gap": 14.0,
+      "kind": "columns"
+    },
+    {
+      "kind": "break"
+    },
+    {
+      "kind": "heading",
+      "level": 2,
+      "text": "The list"
+    },
+    {
+      "kind": "heading",
+      "level": 3,
+      "text": "Invoices"
+    },
+    {
+      "figures": [
+        false,
+        false,
+        false,
+        true,
+        false
+      ],
+      "heads": [
+        [
+          {
+            "text": "Number"
+          },
+          {
+            "text": "Customer"
+          },
+          {
+            "text": "Due"
+          },
+          {
+            "text": "Amount"
+          },
+          {
+            "text": "Paid"
+          }
+        ]
+      ],
+      "kind": "table",
+      "names": 1,
+      "rows": [
+        {
+          "cells": [
+            "INV-00001",
+            "Customer 1 of the long-established trading houses",
+            "Mar 1, 2026",
+            "$0.25",
+            "Yes"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00002",
+            "Customer 2 of the long-established trading houses",
+            "Mar 2, 2026",
+            "€311.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00003",
+            "Customer 3 of the long-established trading houses",
+            "Mar 3, 2026",
+            "€622.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00004",
+            "No access",
+            "Mar 4, 2026",
+            "€933.25",
+            "Yes"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00005",
+            "Customer 5 of the long-established trading houses",
+            "Mar 5, 2026",
+            "€1,244.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00006",
+            "Customer 6 of the long-established trading houses",
+            "Mar 6, 2026",
+            "$1,555.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00007",
+            "Customer 7 of the long-established trading houses",
+            "Mar 7, 2026",
+            "€1,866.25",
+            "Yes"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00008",
+            "Customer 8 of the long-established trading houses",
+            "Mar 8, 2026",
+            "€2,177.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00009",
+            "Customer 9 of the long-established trading houses",
+            "Mar 9, 2026",
+            "€2,488.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00010",
+            "Customer 10 of the long-established trading houses",
+            "Mar 10, 2026",
+            "€2,799.25",
+            "Yes"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00011",
+            "No access",
+            "Mar 11, 2026",
+            "$3,110.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00012",
+            "Customer 12 of the long-established trading houses",
+            "Mar 12, 2026",
+            "€3,421.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00013",
+            "Customer 13 of the long-established trading houses",
+            "Mar 13, 2026",
+            "€3,732.25",
+            "Yes"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00014",
+            "Customer 14 of the long-established trading houses",
+            "Mar 14, 2026",
+            "€4,043.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00015",
+            "Customer 15 of the long-established trading houses",
+            "Mar 15, 2026",
+            "€4,354.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00016",
+            "Customer 16 of the long-established trading houses",
+            "Mar 16, 2026",
+            "$4,665.25",
+            "Yes"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00017",
+            "Customer 17 of the long-established trading houses",
+            "Mar 17, 2026",
+            "€4,976.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00018",
+            "No access",
+            "Mar 18, 2026",
+            "€5,287.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00019",
+            "Customer 19 of the long-established trading houses",
+            "Mar 19, 2026",
+            "€5,598.25",
+            "Yes"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00020",
+            "Customer 20 of the long-established trading houses",
+            "Mar 20, 2026",
+            "€5,909.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00021",
+            "Customer 21 of the long-established trading houses",
+            "Mar 21, 2026",
+            "$6,220.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00022",
+            "Customer 22 of the long-established trading houses",
+            "Mar 22, 2026",
+            "€6,531.25",
+            "Yes"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00023",
+            "Customer 23 of the long-established trading houses",
+            "Mar 23, 2026",
+            "€6,842.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00024",
+            "Customer 24 of the long-established trading houses",
+            "Mar 24, 2026",
+            "€7,153.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00025",
+            "No access",
+            "Mar 25, 2026",
+            "€7,464.25",
+            "Yes"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00026",
+            "Customer 26 of the long-established trading houses",
+            "Mar 26, 2026",
+            "$7,775.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00027",
+            "Customer 27 of the long-established trading houses",
+            "Mar 27, 2026",
+            "€8,086.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00028",
+            "Customer 28 of the long-established trading houses",
+            "Mar 28, 2026",
+            "€8,397.25",
+            "Yes"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00029",
+            "Customer 29 of the long-established trading houses",
+            "Mar 1, 2026",
+            "€8,708.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00030",
+            "Customer 30 of the long-established trading houses",
+            "Mar 2, 2026",
+            "€19.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00031",
+            "Customer 31 of the long-established trading houses",
+            "Mar 3, 2026",
+            "$330.25",
+            "Yes"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00032",
+            "No access",
+            "Mar 4, 2026",
+            "€641.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00033",
+            "Customer 33 of the long-established trading houses",
+            "Mar 5, 2026",
+            "€952.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00034",
+            "Customer 34 of the long-established trading houses",
+            "Mar 6, 2026",
+            "€1,263.25",
+            "Yes"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00035",
+            "Customer 35 of the long-established trading houses",
+            "Mar 7, 2026",
+            "€1,574.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00036",
+            "Customer 36 of the long-established trading houses",
+            "Mar 8, 2026",
+            "$1,885.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00037",
+            "Customer 37 of the long-established trading houses",
+            "Mar 9, 2026",
+            "€2,196.25",
+            "Yes"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00038",
+            "Customer 38 of the long-established trading houses",
+            "Mar 10, 2026",
+            "€2,507.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00039",
+            "No access",
+            "Mar 11, 2026",
+            "€2,818.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00040",
+            "Customer 40 of the long-established trading houses",
+            "Mar 12, 2026",
+            "€3,129.25",
+            "Yes"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00041",
+            "Customer 41 of the long-established trading houses",
+            "Mar 13, 2026",
+            "$3,440.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00042",
+            "Customer 42 of the long-established trading houses",
+            "Mar 14, 2026",
+            "€3,751.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00043",
+            "Customer 43 of the long-established trading houses",
+            "Mar 15, 2026",
+            "€4,062.25",
+            "Yes"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00044",
+            "Customer 44 of the long-established trading houses",
+            "Mar 16, 2026",
+            "€4,373.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00045",
+            "Customer 45 of the long-established trading houses",
+            "Mar 17, 2026",
+            "€4,684.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00046",
+            "No access",
+            "Mar 18, 2026",
+            "$4,995.25",
+            "Yes"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00047",
+            "Customer 47 of the long-established trading houses",
+            "Mar 19, 2026",
+            "€5,306.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00048",
+            "Customer 48 of the long-established trading houses",
+            "Mar 20, 2026",
+            "€5,617.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00049",
+            "Customer 49 of the long-established trading houses",
+            "Mar 21, 2026",
+            "€5,928.25",
+            "Yes"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00050",
+            "Customer 50 of the long-established trading houses",
+            "Mar 22, 2026",
+            "€6,239.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00051",
+            "Customer 51 of the long-established trading houses",
+            "Mar 23, 2026",
+            "$6,550.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00052",
+            "Customer 52 of the long-established trading houses",
+            "Mar 24, 2026",
+            "€6,861.25",
+            "Yes"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00053",
+            "No access",
+            "Mar 25, 2026",
+            "€7,172.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00054",
+            "Customer 54 of the long-established trading houses",
+            "Mar 26, 2026",
+            "€7,483.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00055",
+            "Customer 55 of the long-established trading houses",
+            "Mar 27, 2026",
+            "€7,794.25",
+            "Yes"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00056",
+            "Customer 56 of the long-established trading houses",
+            "Mar 28, 2026",
+            "$8,105.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00057",
+            "Customer 57 of the long-established trading houses",
+            "Mar 1, 2026",
+            "€8,416.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00058",
+            "Customer 58 of the long-established trading houses",
+            "Mar 2, 2026",
+            "€8,727.25",
+            "Yes"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00059",
+            "Customer 59 of the long-established trading houses",
+            "Mar 3, 2026",
+            "€38.25",
+            "No"
+          ]
+        },
+        {
+          "cells": [
+            "INV-00060",
+            "No access",
+            "Mar 4, 2026",
+            "€349.25",
+            "No"
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "notes",
+      "lines": [
+        "1 column is hidden from you",
+        "There are more records than shown here."
+      ]
+    }
+  ],
+  "brand": "Example",
+  "chosen": [],
+  "foot": "March 31, 2026, 14:00 CEST · Data visible to Ada Example",
+  "language": "en-US",
+  "lines": [],
+  "margins": [
+    42.5,
+    42.5,
+    56.7
+  ],
+  "pages": "Page {page} of {pages}",
+  "palette": [
+    {
+      "color": "#4f46e5"
+    },
+    {
+      "color": "#0e7490",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              -2.0,
+              2.0
+            ]
+          },
+          {
+            "line": [
+              2.0,
+              -2.0
+            ]
+          },
+          {
+            "move": [
+              0.0,
+              8.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              0.0
+            ]
+          },
+          {
+            "move": [
+              6.0,
+              10.0
+            ]
+          },
+          {
+            "line": [
+              10.0,
+              6.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1.5
+      }
+    },
+    {
+      "color": "#c2410c",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              -2.0,
+              6.0
+            ]
+          },
+          {
+            "line": [
+              2.0,
+              10.0
+            ]
+          },
+          {
+            "move": [
+              0.0,
+              0.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              8.0
+            ]
+          },
+          {
+            "move": [
+              6.0,
+              -2.0
+            ]
+          },
+          {
+            "line": [
+              10.0,
+              2.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1.5
+      }
+    },
+    {
+      "color": "#15803d",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              0.0,
+              4.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              4.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1.5
+      }
+    },
+    {
+      "color": "#be185d",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              4.0,
+              0.0
+            ]
+          },
+          {
+            "line": [
+              4.0,
+              8.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1.5
+      }
+    },
+    {
+      "color": "#7c3aed",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              0.0,
+              4.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              4.0
+            ]
+          },
+          {
+            "move": [
+              4.0,
+              0.0
+            ]
+          },
+          {
+            "line": [
+              4.0,
+              8.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1
+      }
+    },
+    {
+      "color": "#a16207",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              0.0,
+              8.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              0.0
+            ]
+          },
+          {
+            "move": [
+              0.0,
+              0.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              8.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1
+      }
+    },
+    {
+      "color": "#475569",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              4.0,
+              4.0
+            ]
+          },
+          {
+            "line": [
+              4.0,
+              4.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 3.5
+      }
+    }
+  ],
+  "size": [
+    595.28,
+    841.89
+  ],
+  "title": "Every kind of chart"
+}

@@ -195,6 +195,13 @@ pub(crate) fn open_as(server: Server, input: Value) -> Page {
     open_in(server, input, manifest(), context())
 }
 
+/// [`open_as`] as kn-core opens a page for paper (kn-dev spec p11/05 R3).
+pub(crate) fn open_paper(server: Server, input: Value) -> Page {
+    let mut context = context();
+    context["paper"] = json!(true);
+    open_in(server, input, manifest(), context)
+}
+
 /// [`open_as`] where the host can draw the report builder and the reader makes reports (kn-dev
 /// spec p11/04 R1).
 pub(crate) fn open_building(server: Server, input: Value) -> Page {
@@ -213,6 +220,30 @@ pub(crate) fn open_building(server: Server, input: Value) -> Page {
         }
     }
     open_in(server, input, manifest, context)
+}
+
+/// The saved report's page with `query` on a host that offers `capabilities`, for a reader who
+/// holds `permissions` (kn-dev spec p11/05 R27).
+pub(crate) fn open_saving(
+    server: Server,
+    query: Value,
+    capabilities: &[&str],
+    permissions: &[&str],
+) -> Page {
+    let (manifest, context) = saving(capabilities, permissions);
+    let input = json!({"kind": "open", "sizeClass": "regular",
+        "target": {"reportPage": {"id": "rpt1"}, "query": query}});
+    open_in(server, input, manifest, context)
+}
+
+/// The manifest and the context of [`open_saving`].
+pub(crate) fn saving(capabilities: &[&str], permissions: &[&str]) -> (Value, Value) {
+    let (mut manifest, mut context) = (manifest(), context());
+    context["capabilities"] = json!(capabilities);
+    for permission in permissions {
+        manifest["principal"]["permissions"]["systemPermissions"][*permission] = json!(true);
+    }
+    (manifest, context)
 }
 
 fn open_in(server: Server, input: Value, manifest: Value, context: Value) -> Page {

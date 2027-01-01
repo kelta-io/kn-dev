@@ -68,6 +68,26 @@ Table `report_version`, one row per save that changes the title, the description
 - "I cannot see the versions" from someone who can edit the report: expected. Only the owner can.
 - A version may fail today's check (a field was deleted). It can still be opened in the builder and repaired.
 
+## Files: PDF, Excel, CSV (kn-dev spec p11/05)
+
+A file is one job of the queue kind `core.report.file`, for one person, sealed like a stored result and
+deleted after `reports.files.retention-hours`. Mailing one is a second job, `core.report.file-mail`.
+
+- "My file failed": its person sees the reason in `problem.code`. `REPORT_FILE_TOO_LARGE` has what there is
+  too much of (`of`: `pages`, `records`, `bytes`, `content`) and the most there may be. A PDF ends at about 30,000
+  table cells whatever the page limit says; Excel does not.
+- "The button is missing, or a list is missing in the file": downloads need `EXPORT_REPORTS`, and rows of
+  records also `EXPORT_RECORDS`. A data set grouped by a unique field counts as rows of records.
+- `429 REPORT_FILE_LIMIT`: `reports.files.max-per-user-per-hour`. A deleted file still counts in its hour.
+  `409 REPORT_FILE_STORAGE_FULL`: `reports.files.max-tenant-bytes`; it empties as files expire.
+- `409 REPORT_RESULT_OUTDATED` on a file that was there a minute ago: expected, for the same reasons as a
+  finished run, and also when its person may no longer export.
+- "The mail never came": in kn-notify's email log the delivery `FAILED` with `ATTACHMENT_UNAVAILABLE` means core
+  refused the file when the mail was about to go: it was deleted, it expired, or its person's access changed.
+  A mail is never sent without its file. One that was too large to attach goes with a link instead.
+  A person who switched reports off for mail, or whose address is suppressed, gets only the in-app notice.
+- The same hourly job `core.reports.retention` deletes files past their time.
+
 ## Stored results
 
 - `report_run_result` holds each result sealed under the workspace's data key of the purpose `documents`.

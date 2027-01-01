@@ -349,6 +349,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
             // only where `BarcodeDetector` exists (p2/45 §5 Q1), and locates where the browser can.
             capabilities: [
               'ink',
+              'save-files',
               ...(scannerAvailable() ? ['scanner'] : []),
               ...(geolocation === undefined ? [] : ['location']),
               ...(latest.current.builds ? ['report-builder'] : []),
@@ -441,6 +442,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
         renderer: 'web',
         capabilities: [
           'ink',
+          'save-files',
           ...(scannerAvailable() ? ['scanner'] : []),
           ...(geolocation === undefined ? [] : ['location']),
           ...(builds ? ['report-builder'] : []),

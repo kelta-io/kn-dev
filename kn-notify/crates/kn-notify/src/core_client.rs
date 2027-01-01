@@ -94,6 +94,16 @@ struct WebSubscription {
     #[serde(deserialize_with = "secret")]
     auth: Secret<String>,
 }
+/// Why core gave no file for a mail (kn-dev spec p11/05 R22).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileError {
+    /// It is not there, or not this person's to have any more: no attempt will find it.
+    Gone,
+    /// It has more bytes than the mail may carry.
+    TooLarge,
+    /// Core did not answer as it should; another attempt may.
+    Unavailable,
+}
 
 /// Why the vault did not hand over the relay credential. Holds no body, name or value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1003,6 +1013,61 @@ impl Client {
         })
         .await
         .map_err(|_| Error::Timeout)?
+    }
+    /// The report file `id` of `tenant` for `recipient`, whose it must be, with the type core says
+    /// it has (kn-dev spec p11/05 R22): at most `max` bytes, read whole within `timeout`.
+    pub async fn report_file(
+        &self,
+        tenant: Uuid,
+        id: Uuid,
+        recipient: Uuid,
+        timeout: Duration,
+        max: usize,
+    ) -> Result<(String, Vec<u8>), FileError> {
+        let mut url = self
+            .url(&[
+                "internal",
+                "report-files",
+                &tenant.to_string(),
+                &id.to_string(),
+                "content",
+            ])
+            .map_err(|_| FileError::Unavailable)?;
+        url.query_pairs_mut()
+            .append_pair("recipient", &recipient.to_string());
+        let read = async {
+            let response = self
+                .http
+                .get(url)
+                .bearer_auth(self.token.expose())
+                .send()
+                .await
+                .map_err(|_| FileError::Unavailable)?;
+            match response.status() {
+                reqwest::StatusCode::OK => {}
+                // Gone, or not this person's to have any more.
+                reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::CONFLICT => {
+                    return Err(FileError::Gone);
+                }
+                _ => return Err(FileError::Unavailable),
+            }
+            let media_type = response
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default()
+                .to_owned();
+            let bytes = Self::body(response, max)
+                .await
+                .map_err(|error| match error {
+                    Error::TooLarge => FileError::TooLarge,
+                    _ => FileError::Unavailable,
+                })?;
+            Ok((media_type, bytes))
+        };
+        tokio::time::timeout(timeout, read)
+            .await
+            .map_err(|_| FileError::Unavailable)?
     }
     /// Reads current routability and display context.
     pub async fn tenant(&self, tenant: Uuid, timeout: Duration) -> Result<Option<Tenant>, Error> {

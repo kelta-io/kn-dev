@@ -44,6 +44,12 @@ suites:                                # in run order
   - { id: kn-reports-builder, dir: acceptance/api, fixture: kn-api, grep: "@p11-04", cases: 4, timeout: 900 }
   # The builder's two screens and the chart kinds (p11/04).
   - { id: kn-reports-builder-ui, dir: acceptance/ui-runtime, fixture: kn-ui-runtime, grep: "@p11-04", cases: 19, timeout: 1800 }
+  # A report as PDF, Excel and CSV: who may have one, what is left out, the limits (p11/05).
+  - { id: kn-reports-files, dir: acceptance/api, fixture: kn-api, grep: "@p11-05", cases: 7, timeout: 1800 }
+  # A report file by mail (p11/05).
+  - { id: kn-reports-files-mail, dir: acceptance/automation, fixture: kn-automation, grep: "@p11-05", cases: 2, timeout: 900 }
+  # The Download menu and the builder's PDF screen (p11/05).
+  - { id: kn-reports-files-ui, dir: acceptance/ui-runtime, fixture: kn-ui-runtime, grep: "@p11-05", cases: 3, timeout: 1800 }
 exclude: []
 timeouts:                              # seconds, except run
   run: 120                             # minutes

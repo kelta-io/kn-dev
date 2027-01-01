@@ -39,6 +39,7 @@ core-events.workspace = true
 core-metadata.workspace = true
 core-modules.workspace = true
 core-calculations.workspace = true
+core-report-files.workspace = true
 core-reporting.workspace = true
 core-connectors.workspace = true
 core-wasm.workspace = true

@@ -1,0 +1,1383 @@
+{
+  "blocks": [
+    {
+      "items": [
+        {
+          "change": "+11.1 % vs previous period",
+          "label": "Amount",
+          "value": "€581,025.50"
+        },
+        {
+          "label": "Deals",
+          "value": "581"
+        }
+      ],
+      "kind": "tiles"
+    },
+    {
+      "kind": "notes",
+      "lines": [
+        "1 row is hidden from you",
+        "A record related to several others is counted once for each."
+      ]
+    },
+    {
+      "columns": [
+        [
+          {
+            "kind": "heading",
+            "level": 2,
+            "text": "Amount by region"
+          },
+          {
+            "alt": "Amount by region: Bar chart of Open, Won, Lost, 5 points from North to Overseas and other territories",
+            "height": 240.0,
+            "kind": "chart",
+            "legend": [
+              {
+                "dashes": [],
+                "shows": "fill",
+                "slot": 0,
+                "text": "Open"
+              },
+              {
+                "dashes": [],
+                "shows": "fill",
+                "slot": 1,
+                "text": "Won"
+              },
+              {
+                "dashes": [],
+                "shows": "fill",
+                "slot": 2,
+                "text": "Lost"
+              }
+            ],
+            "marks": [
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      216.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      216.0
+                    ]
+                  }
+                ],
+                "stroke": "hair",
+                "width": 1.0
+              },
+              {
+                "anchor": "end",
+                "cut": false,
+                "group": 0,
+                "kind": "text",
+                "most": 42.0,
+                "size": 10.0,
+                "text": "€0.00",
+                "tone": "muted",
+                "x": 42.0,
+                "y": 216.0
+              },
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      164.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      164.0
+                    ]
+                  }
+                ],
+                "stroke": "hair",
+                "width": 1.0
+              },
+              {
+                "anchor": "end",
+                "cut": false,
+                "group": 0,
+                "kind": "text",
+                "most": 42.0,
+                "size": 10.0,
+                "text": "€50,000.00",
+                "tone": "muted",
+                "x": 42.0,
+                "y": 164.0
+              },
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      112.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      112.0
+                    ]
+                  }
+                ],
+                "stroke": "hair",
+                "width": 1.0
+              },
+              {
+                "anchor": "end",
+                "cut": false,
+                "group": 0,
+                "kind": "text",
+                "most": 42.0,
+                "size": 10.0,
+                "text": "€100,000.00",
+                "tone": "muted",
+                "x": 42.0,
+                "y": 112.0
+              },
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      60.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      60.0
+                    ]
+                  }
+                ],
+                "stroke": "hair",
+                "width": 1.0
+              },
+              {
+                "anchor": "end",
+                "cut": false,
+                "group": 0,
+                "kind": "text",
+                "most": 42.0,
+                "size": 10.0,
+                "text": "€150,000.00",
+                "tone": "muted",
+                "x": 42.0,
+                "y": 60.0
+              },
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      8.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      8.0
+                    ]
+                  }
+                ],
+                "stroke": "hair",
+                "width": 1.0
+              },
+              {
+                "anchor": "end",
+                "cut": false,
+                "group": 0,
+                "kind": "text",
+                "most": 42.0,
+                "size": 10.0,
+                "text": "€200,000.00",
+                "tone": "muted",
+                "x": 42.0,
+                "y": 8.0
+              },
+              {
+                "anchor": "middle",
+                "cut": true,
+                "kind": "text",
+                "most": 48.16999999999999,
+                "size": 10.0,
+                "text": "North",
+                "tone": "muted",
+                "x": 75.09,
+                "y": 229.0
+              },
+              {
+                "anchor": "middle",
+                "cut": true,
+                "kind": "text",
+                "most": 48.16999999999999,
+                "size": 10.0,
+                "text": "South",
+                "tone": "muted",
+                "x": 129.26,
+                "y": 229.0
+              },
+              {
+                "anchor": "middle",
+                "cut": true,
+                "kind": "text",
+                "most": 48.16999999999999,
+                "size": 10.0,
+                "text": "East",
+                "tone": "muted",
+                "x": 183.43,
+                "y": 229.0
+              },
+              {
+                "anchor": "middle",
+                "cut": true,
+                "kind": "text",
+                "most": 48.16999999999999,
+                "size": 10.0,
+                "text": "West",
+                "tone": "muted",
+                "x": 237.6,
+                "y": 229.0
+              },
+              {
+                "anchor": "middle",
+                "cut": true,
+                "kind": "text",
+                "most": 48.16999999999999,
+                "size": 10.0,
+                "text": "Overseas and other territories",
+                "tone": "muted",
+                "x": 291.77,
+                "y": 229.0
+              },
+              {
+                "height": 12.84,
+                "kind": "rect",
+                "tone": {
+                  "pattern": 0
+                },
+                "width": 43.34,
+                "x": 53.42,
+                "y": 203.16
+              },
+              {
+                "height": 25.68,
+                "kind": "rect",
+                "tone": {
+                  "pattern": 0
+                },
+                "width": 43.34,
+                "x": 107.59,
+                "y": 190.32
+              },
+              {
+                "height": 38.52,
+                "kind": "rect",
+                "tone": {
+                  "pattern": 0
+                },
+                "width": 43.34,
+                "x": 161.76,
+                "y": 177.48
+              },
+              {
+                "height": 51.36,
+                "kind": "rect",
+                "tone": {
+                  "pattern": 0
+                },
+                "width": 43.34,
+                "x": 215.93,
+                "y": 164.64
+              },
+              {
+                "height": 64.19,
+                "kind": "rect",
+                "tone": {
+                  "pattern": 0
+                },
+                "width": 43.34,
+                "x": 270.1,
+                "y": 151.81
+              },
+              {
+                "height": 14.61,
+                "kind": "rect",
+                "tone": {
+                  "pattern": 1
+                },
+                "width": 43.34,
+                "x": 53.42,
+                "y": 188.55
+              },
+              {
+                "height": 27.45,
+                "kind": "rect",
+                "tone": {
+                  "pattern": 1
+                },
+                "width": 43.34,
+                "x": 107.59,
+                "y": 162.88
+              },
+              {
+                "height": 40.28,
+                "kind": "rect",
+                "tone": {
+                  "pattern": 1
+                },
+                "width": 43.34,
+                "x": 161.76,
+                "y": 137.2
+              },
+              {
+                "height": 53.12,
+                "kind": "rect",
+                "tone": {
+                  "pattern": 1
+                },
+                "width": 43.34,
+                "x": 215.93,
+                "y": 111.52
+              },
+              {
+                "height": 65.96,
+                "kind": "rect",
+                "tone": {
+                  "pattern": 1
+                },
+                "width": 43.34,
+                "x": 270.1,
+                "y": 85.84
+              },
+              {
+                "height": 16.38,
+                "kind": "rect",
+                "tone": {
+                  "pattern": 2
+                },
+                "width": 43.34,
+                "x": 53.42,
+                "y": 172.18
+              },
+              {
+                "height": 29.21,
+                "kind": "rect",
+                "tone": {
+                  "pattern": 2
+                },
+                "width": 43.34,
+                "x": 107.59,
+                "y": 133.66
+              },
+              {
+                "height": 42.05,
+                "kind": "rect",
+                "tone": {
+                  "pattern": 2
+                },
+                "width": 43.34,
+                "x": 161.76,
+                "y": 95.15
+              },
+              {
+                "height": 54.89,
+                "kind": "rect",
+                "tone": {
+                  "pattern": 2
+                },
+                "width": 43.34,
+                "x": 215.93,
+                "y": 56.63
+              },
+              {
+                "height": 67.73,
+                "kind": "rect",
+                "tone": {
+                  "pattern": 2
+                },
+                "width": 43.34,
+                "x": 270.1,
+                "y": 18.11
+              },
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      216.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      216.0
+                    ]
+                  }
+                ],
+                "stroke": "muted",
+                "width": 1.0
+              }
+            ],
+            "width": 330.8533333333333
+          },
+          {
+            "kind": "notes",
+            "lines": [
+              "1 row is hidden from you",
+              "A record related to several others is counted once for each."
+            ]
+          }
+        ],
+        [
+          {
+            "kind": "heading",
+            "level": 2,
+            "text": "Amount by region, as lines"
+          },
+          {
+            "alt": "Amount by region, as lines: Line chart of Open, Won, Lost, 5 points from North to Overseas and other territories. Average: €38,735.50",
+            "height": 240.0,
+            "kind": "chart",
+            "legend": [
+              {
+                "dashes": [],
+                "shows": "line",
+                "slot": 0,
+                "text": "Open"
+              },
+              {
+                "dashes": [
+                  6.0,
+                  3.0
+                ],
+                "shows": "line",
+                "slot": 1,
+                "text": "Won"
+              },
+              {
+                "dashes": [
+                  2.0,
+                  3.0
+                ],
+                "shows": "line",
+                "slot": 2,
+                "text": "Lost"
+              }
+            ],
+            "marks": [
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      216.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      216.0
+                    ]
+                  }
+                ],
+                "stroke": "hair",
+                "width": 1.0
+              },
+              {
+                "anchor": "end",
+                "cut": false,
+                "group": 0,
+                "kind": "text",
+                "most": 42.0,
+                "size": 10.0,
+                "text": "€0.00",
+                "tone": "muted",
+                "x": 42.0,
+                "y": 216.0
+              },
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      164.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      164.0
+                    ]
+                  }
+                ],
+                "stroke": "hair",
+                "width": 1.0
+              },
+              {
+                "anchor": "end",
+                "cut": false,
+                "group": 0,
+                "kind": "text",
+                "most": 42.0,
+                "size": 10.0,
+                "text": "€20,000.00",
+                "tone": "muted",
+                "x": 42.0,
+                "y": 164.0
+              },
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      112.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      112.0
+                    ]
+                  }
+                ],
+                "stroke": "hair",
+                "width": 1.0
+              },
+              {
+                "anchor": "end",
+                "cut": false,
+                "group": 0,
+                "kind": "text",
+                "most": 42.0,
+                "size": 10.0,
+                "text": "€40,000.00",
+                "tone": "muted",
+                "x": 42.0,
+                "y": 112.0
+              },
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      60.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      60.0
+                    ]
+                  }
+                ],
+                "stroke": "hair",
+                "width": 1.0
+              },
+              {
+                "anchor": "end",
+                "cut": false,
+                "group": 0,
+                "kind": "text",
+                "most": 42.0,
+                "size": 10.0,
+                "text": "€60,000.00",
+                "tone": "muted",
+                "x": 42.0,
+                "y": 60.0
+              },
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      8.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      8.0
+                    ]
+                  }
+                ],
+                "stroke": "hair",
+                "width": 1.0
+              },
+              {
+                "anchor": "end",
+                "cut": false,
+                "group": 0,
+                "kind": "text",
+                "most": 42.0,
+                "size": 10.0,
+                "text": "€80,000.00",
+                "tone": "muted",
+                "x": 42.0,
+                "y": 8.0
+              },
+              {
+                "anchor": "middle",
+                "cut": true,
+                "kind": "text",
+                "most": 48.16999999999999,
+                "size": 10.0,
+                "text": "North",
+                "tone": "muted",
+                "x": 75.09,
+                "y": 229.0
+              },
+              {
+                "anchor": "middle",
+                "cut": true,
+                "kind": "text",
+                "most": 48.16999999999999,
+                "size": 10.0,
+                "text": "South",
+                "tone": "muted",
+                "x": 129.26,
+                "y": 229.0
+              },
+              {
+                "anchor": "middle",
+                "cut": true,
+                "kind": "text",
+                "most": 48.16999999999999,
+                "size": 10.0,
+                "text": "East",
+                "tone": "muted",
+                "x": 183.43,
+                "y": 229.0
+              },
+              {
+                "anchor": "middle",
+                "cut": true,
+                "kind": "text",
+                "most": 48.16999999999999,
+                "size": 10.0,
+                "text": "West",
+                "tone": "muted",
+                "x": 237.6,
+                "y": 229.0
+              },
+              {
+                "anchor": "middle",
+                "cut": true,
+                "kind": "text",
+                "most": 48.16999999999999,
+                "size": 10.0,
+                "text": "Overseas and other territories",
+                "tone": "muted",
+                "x": 291.77,
+                "y": 229.0
+              },
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      75.09,
+                      183.9
+                    ]
+                  },
+                  {
+                    "line": [
+                      129.26,
+                      151.8
+                    ]
+                  },
+                  {
+                    "line": [
+                      183.43,
+                      119.71
+                    ]
+                  },
+                  {
+                    "line": [
+                      237.6,
+                      87.61
+                    ]
+                  },
+                  {
+                    "line": [
+                      291.77,
+                      55.51
+                    ]
+                  }
+                ],
+                "stroke": {
+                  "slot": 0
+                },
+                "width": 2
+              },
+              {
+                "dashes": [
+                  6.0,
+                  3.0
+                ],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      75.09,
+                      179.48
+                    ]
+                  },
+                  {
+                    "line": [
+                      129.26,
+                      147.38
+                    ]
+                  },
+                  {
+                    "line": [
+                      183.43,
+                      115.29
+                    ]
+                  },
+                  {
+                    "line": [
+                      237.6,
+                      83.19
+                    ]
+                  },
+                  {
+                    "line": [
+                      291.77,
+                      51.09
+                    ]
+                  }
+                ],
+                "stroke": {
+                  "slot": 1
+                },
+                "width": 2
+              },
+              {
+                "dashes": [
+                  2.0,
+                  3.0
+                ],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      75.09,
+                      175.06
+                    ]
+                  },
+                  {
+                    "line": [
+                      129.26,
+                      142.96
+                    ]
+                  },
+                  {
+                    "line": [
+                      183.43,
+                      110.87
+                    ]
+                  },
+                  {
+                    "line": [
+                      237.6,
+                      78.77
+                    ]
+                  },
+                  {
+                    "line": [
+                      291.77,
+                      46.67
+                    ]
+                  }
+                ],
+                "stroke": {
+                  "slot": 2
+                },
+                "width": 2
+              },
+              {
+                "dashes": [],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      216.0
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      216.0
+                    ]
+                  }
+                ],
+                "stroke": "muted",
+                "width": 1.0
+              },
+              {
+                "dashes": [
+                  6.0,
+                  4.0
+                ],
+                "kind": "path",
+                "path": [
+                  {
+                    "move": [
+                      48.0,
+                      115.29
+                    ]
+                  },
+                  {
+                    "line": [
+                      318.8533333333333,
+                      115.29
+                    ]
+                  }
+                ],
+                "stroke": "ink",
+                "width": 1.0
+              },
+              {
+                "anchor": "end",
+                "kind": "text",
+                "size": 10.0,
+                "text": "Average: €38,735.50",
+                "tone": "ink",
+                "x": 318.8533333333333,
+                "y": 107.29
+              }
+            ],
+            "width": 330.8533333333333
+          },
+          {
+            "kind": "notes",
+            "lines": [
+              "1 row is hidden from you",
+              "A record related to several others is counted once for each."
+            ]
+          }
+        ]
+      ],
+      "gap": 14.0,
+      "kind": "columns"
+    },
+    {
+      "kind": "text",
+      "paragraphs": [
+        {
+          "depth": 0,
+          "spans": [
+            {
+              "marks": [],
+              "text": "Amounts are in "
+            },
+            {
+              "marks": [
+                "bold"
+              ],
+              "text": "euros"
+            },
+            {
+              "marks": [],
+              "text": ". "
+            },
+            {
+              "marks": [],
+              "text": "Terms"
+            }
+          ],
+          "style": "body"
+        },
+        {
+          "depth": 1,
+          "marker": "•",
+          "spans": [
+            {
+              "marks": [],
+              "text": "Won deals count once."
+            }
+          ],
+          "style": "body"
+        },
+        {
+          "depth": 1,
+          "marker": "•",
+          "spans": [
+            {
+              "marks": [
+                "italic"
+              ],
+              "text": "Lost deals stay in the total."
+            }
+          ],
+          "style": "body"
+        }
+      ]
+    },
+    {
+      "figures": [
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "heads": [
+        [
+          {
+            "depth": 2,
+            "text": "Region"
+          },
+          {
+            "depth": 1,
+            "span": 2,
+            "text": "Open"
+          },
+          {
+            "depth": 1,
+            "span": 2,
+            "text": "Won"
+          },
+          {
+            "depth": 1,
+            "span": 2,
+            "text": "Lost"
+          },
+          {
+            "depth": 1,
+            "span": 2,
+            "text": "Total"
+          }
+        ],
+        [
+          {
+            "depth": 1,
+            "span": 1,
+            "text": "Amount"
+          },
+          {
+            "depth": 1,
+            "span": 1,
+            "text": "Deals"
+          },
+          {
+            "depth": 1,
+            "span": 1,
+            "text": "Amount"
+          },
+          {
+            "depth": 1,
+            "span": 1,
+            "text": "Deals"
+          },
+          {
+            "depth": 1,
+            "span": 1,
+            "text": "Amount"
+          },
+          {
+            "depth": 1,
+            "span": 1,
+            "text": "Deals"
+          },
+          {
+            "depth": 1,
+            "span": 1,
+            "text": "Amount"
+          },
+          {
+            "depth": 1,
+            "span": 1,
+            "text": "Deals"
+          }
+        ]
+      ],
+      "kind": "table",
+      "names": 1,
+      "rows": [
+        {
+          "cells": [
+            "North",
+            "€12,345.50 (+11.1%)",
+            "12",
+            "€14,045.50 (+11.1%)",
+            "14",
+            "€15,745.50 (+11.1%)",
+            "15",
+            "€42,135.50 (+11.1%)",
+            "42"
+          ],
+          "strong": false
+        },
+        {
+          "cells": [
+            "South",
+            "€24,690.50 (+11.1%)",
+            "24",
+            "€26,390.50 (+11.1%)",
+            "26",
+            "€28,090.50 (+11.1%)",
+            "28",
+            "€79,170.50 (+11.1%)",
+            "79"
+          ],
+          "strong": false
+        },
+        {
+          "cells": [
+            "East",
+            "€37,035.50 (+11.1%)",
+            "37",
+            "€38,735.50 (+11.1%)",
+            "38",
+            "€40,435.50 (+11.1%)",
+            "40",
+            "€116,205.50 (+11.1%)",
+            "116"
+          ],
+          "strong": false
+        },
+        {
+          "cells": [
+            "West",
+            "€49,380.50 (+11.1%)",
+            "49",
+            "€51,080.50 (+11.1%)",
+            "51",
+            "€52,780.50 (+11.1%)",
+            "52",
+            "€153,240.50 (+11.1%)",
+            "153"
+          ],
+          "strong": false
+        },
+        {
+          "cells": [
+            "Overseas and other territories",
+            "€61,725.50 (+11.1%)",
+            "61",
+            "€63,425.50 (+11.1%)",
+            "63",
+            "€65,125.50 (+11.1%)",
+            "65",
+            "€190,275.50 (+11.1%)",
+            "190"
+          ],
+          "strong": false
+        },
+        {
+          "cells": [
+            "Total",
+            "€185,175.50 (+11.1%)",
+            "185",
+            "€193,675.50 (+11.1%)",
+            "193",
+            "€202,175.50 (+11.1%)",
+            "202",
+            "€581,025.50 (+11.1%)",
+            "581"
+          ],
+          "strong": true
+        }
+      ]
+    },
+    {
+      "kind": "notes",
+      "lines": [
+        "1 row is hidden from you",
+        "A record related to several others is counted once for each."
+      ]
+    }
+  ],
+  "brand": "Example",
+  "chosen": [
+    [
+      "Period",
+      "This month"
+    ],
+    [
+      "Stage",
+      "Open, Won, Lost, Paused"
+    ],
+    [
+      "Owner",
+      "Ada Example"
+    ]
+  ],
+  "foot": "March 31, 2026, 14:00 CEST · Data visible to Ada Example",
+  "language": "en-US",
+  "lines": [],
+  "margins": [
+    42.5,
+    42.5,
+    56.7
+  ],
+  "pages": "Page {page} of {pages}",
+  "palette": [
+    {
+      "color": "#4f46e5"
+    },
+    {
+      "color": "#0e7490",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              -2.0,
+              2.0
+            ]
+          },
+          {
+            "line": [
+              2.0,
+              -2.0
+            ]
+          },
+          {
+            "move": [
+              0.0,
+              8.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              0.0
+            ]
+          },
+          {
+            "move": [
+              6.0,
+              10.0
+            ]
+          },
+          {
+            "line": [
+              10.0,
+              6.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1.5
+      }
+    },
+    {
+      "color": "#c2410c",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              -2.0,
+              6.0
+            ]
+          },
+          {
+            "line": [
+              2.0,
+              10.0
+            ]
+          },
+          {
+            "move": [
+              0.0,
+              0.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              8.0
+            ]
+          },
+          {
+            "move": [
+              6.0,
+              -2.0
+            ]
+          },
+          {
+            "line": [
+              10.0,
+              2.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1.5
+      }
+    },
+    {
+      "color": "#15803d",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              0.0,
+              4.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              4.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1.5
+      }
+    },
+    {
+      "color": "#be185d",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              4.0,
+              0.0
+            ]
+          },
+          {
+            "line": [
+              4.0,
+              8.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1.5
+      }
+    },
+    {
+      "color": "#7c3aed",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              0.0,
+              4.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              4.0
+            ]
+          },
+          {
+            "move": [
+              4.0,
+              0.0
+            ]
+          },
+          {
+            "line": [
+              4.0,
+              8.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1
+      }
+    },
+    {
+      "color": "#a16207",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              0.0,
+              8.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              0.0
+            ]
+          },
+          {
+            "move": [
+              0.0,
+              0.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              8.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1
+      }
+    },
+    {
+      "color": "#475569",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              4.0,
+              4.0
+            ]
+          },
+          {
+            "line": [
+              4.0,
+              4.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 3.5
+      }
+    }
+  ],
+  "size": [
+    595.28,
+    841.89
+  ],
+  "title": "Sales by region"
+}

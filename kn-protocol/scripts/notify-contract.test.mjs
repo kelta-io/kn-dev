@@ -33,7 +33,7 @@ test('notify templates use the shared collection definition and separate permiss
 test('fifteen English identity defaults validate with optional firstName and secret action links', () => {
   const seeds = read(`${root}/records/message-templates.json`)
   assert.equal(seeds.collection, 'message-templates')
-  assert.deepEqual(seeds.records.map(record => record.key), ['user.invite', 'user.password_reset', 'user.password_changed', 'user.account_locked', 'user.account_unlocked', 'user.password_recovery', 'user.email_verification', 'user.magic_link', 'user.portal_invite', 'user.portal_signup', 'user.mfa_enrolled', 'user.mfa_reset', 'user.mfa_locked', 'user.access_granted', 'user.impersonation_notice', 'notify.relay_test', 'notify.unsubscribe.confirm', 'notify.unsubscribe.done', 'notify.unsubscribe.invalid', 'notify.unsubscribe.unavailable', 'notify.destination_code', 'record.task_assigned'])
+  assert.deepEqual(seeds.records.map(record => record.key), ['user.invite', 'user.password_reset', 'user.password_changed', 'user.account_locked', 'user.account_unlocked', 'user.password_recovery', 'user.email_verification', 'user.magic_link', 'user.portal_invite', 'user.portal_signup', 'user.mfa_enrolled', 'user.mfa_reset', 'user.mfa_locked', 'user.access_granted', 'user.impersonation_notice', 'notify.relay_test', 'notify.unsubscribe.confirm', 'notify.unsubscribe.done', 'notify.unsubscribe.invalid', 'notify.unsubscribe.unavailable', 'notify.destination_code', 'record.task_assigned', 'report.file_ready'])
   for (const row of seeds.records.filter(record => record.key.startsWith('user.'))) {
     assert.equal(template(row), true, JSON.stringify(template.errors))
     assert.equal(row.locale, 'en')
@@ -332,4 +332,20 @@ test('push: a device registration and the APNs payload match their schemas (kn-d
   const sent = { aps: { alert: { title: 'Case assigned', body: 'C-1001 is yours' }, 'thread-id': 'case.assigned', 'mutable-content': 1, sound: 'default' }, kn: { workspace: 'https://app.example.com/acme', notificationId: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0f01', route: 'app.case', params: { id: 'x' } } }
   assert.equal(payload(sent), true, JSON.stringify(payload.errors))
   assert.equal(payload({ ...sent, record: {} }), false, 'nothing beyond aps and kn')
+})
+
+test('port version 5: notify takes report files to attach, by id alone (kn-dev spec p11/05 R20)', () => {
+  const port = new Ajv({ strict: false })
+  addFormats(port)
+  for (const path of ['jsonapi/document', 'notify/message-template.v1', 'notify/email-message.v1', 'notify/notification.v1']) port.addSchema(read(`schemas/${path}.schema.json`))
+  for (const version of [1, 2, 3, 4, 5]) port.addSchema(read(`schemas/ports/kn-notify.send.v${version}.schema.json`))
+  const notify = port.getSchema('https://schemas.kelta.io/kn-protocol/schemas/ports/kn-notify.send.v5.schema.json#/$defs/notifyInput')
+  const file = { kind: 'report-file', id: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0e01', name: 'Won deals 2026-12-30.pdf' }
+  const input = attachments => ({ recipient: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0e02', templateKey: 'report.file_ready', ...(attachments ? { attachments } : {}) })
+  assert.ok(notify(input()), JSON.stringify(notify.errors))
+  assert.ok(notify(input([file])), JSON.stringify(notify.errors))
+  for (const wrong of [
+    [], Array(6).fill(file), [{ ...file, kind: 'attachment' }], [{ ...file, id: 'x' }], [{ ...file, name: '../x.pdf' }], [{ ...file, name: 'a\r\nb' }],
+    [{ ...file, url: 'https://example.com/x.pdf' }], [{ ...file, content: 'AAAA' }],
+  ]) assert.equal(notify(input(wrong)), false, JSON.stringify(wrong))
 })

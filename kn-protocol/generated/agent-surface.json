@@ -2945,6 +2945,46 @@
     {
       "area": "core/reports",
       "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-files",
+      "operationId": "createReportFile",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/05 R19: a file leaves Kelta, so only the person themself makes one; an assistant shows the report instead."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-files/{id}",
+      "operationId": "getReportFile",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/05 R19: a file leaves Kelta, so only the person themself makes one; an assistant shows the report instead."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/report-files/{id}",
+      "operationId": "mailReportFile",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/05 R19: a file leaves Kelta, so only the person themself makes one; an assistant shows the report instead."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/report-files/{id}",
+      "operationId": "deleteReportFile",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/05 R19: a file leaves Kelta, so only the person themself makes one; an assistant shows the report instead."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/report-grantees",
       "operationId": "listReportGrantees",
@@ -2965,6 +3005,16 @@
       "expose": "never",
       "reason": "refused",
       "detail": "Kn-dev spec p11/03 R18: an assistant writes reports itself, and it asks for no summary."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-paper-previews",
+      "operationId": "createReportPaperPreview",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/05 R19: a file leaves Kelta, so only the person themself makes one; an assistant shows the report instead."
     },
     {
       "area": "core/reports",

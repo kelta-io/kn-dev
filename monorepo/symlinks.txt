@@ -10,6 +10,9 @@ kn-core/crates/core-authz/tree-operations.json
 kn-core/crates/kn-core/deprecations.json
 kn-core/crates/core-query/date-range-presets.json
 kn-core/crates/core-query/date-range-vectors
+kn-core/crates/core-report-files/theme-scale-defaults.json
+kn-core/crates/core-report-files/view-runtime/compiled.json
+kn-core/crates/core-report-files/view-runtime/messages.json
 kn-core/crates/core-wasm/wit
 kn-core/crates/documents-render/wit
 kn-core/metadata/system/records/components.json

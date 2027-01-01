@@ -10122,6 +10122,54 @@
     [],
     []
   ],
+  "models/kn.report-page.download.json": [
+    [
+      [
+        "/api/reports/rpt1",
+        []
+      ]
+    ],
+    [
+      [
+        "/api/report-options",
+        []
+      ],
+      [
+        "/api/report-runs",
+        [
+          [
+            "filter[report][eq]",
+            "rpt1"
+          ],
+          [
+            "filter[mode][eq]",
+            "background"
+          ],
+          [
+            "sort",
+            "-createdAt"
+          ],
+          [
+            "page[size]",
+            "1"
+          ]
+        ]
+      ]
+    ],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [
+      [
+        "/api/report-files/f1",
+        []
+      ]
+    ],
+    []
+  ],
   "models/kn.report-page.draft-questions.json": [
     [
       [

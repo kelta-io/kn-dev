@@ -69,18 +69,21 @@ pub(crate) const UPLOAD_HEADERS: [&str; 3] =
 
 /// A workspace file the host saves (`files.save` of `/api/…`, kn-dev spec p8/26 R26).
 pub(crate) struct SaveRequest<'a> {
-    /// `/api/{collection}/_export` or `/api/bulk-jobs/{id}/results`.
+    /// `/api/{collection}/_export`, `/api/bulk-jobs/{id}/results` or
+    /// `/api/report-files/{id}/content`.
     pub(crate) path: &'a str,
     pub(crate) query: &'a [(String, String)],
-    /// `text/csv` or `application/json`.
+    /// The one media type asked for: [`save_type_allowed`].
     pub(crate) accept: &'a str,
     /// The file's name when the answer names none.
     pub(crate) name: &'a str,
 }
 
-/// Whether `path` is one of the two workspace files a `files.save` may fetch from `/api/`: a
-/// collection's `_export` (`/api/<name>/_export`) or a bulk job's results
-/// (`/api/bulk-jobs/<id>/results`), each segment plain letters, digits, `-` and `_`.
+/// Whether `path` is one of the three workspace files a `files.save` may fetch from `/api/`: a
+/// collection's `_export` (`/api/<name>/_export`), a bulk job's results
+/// (`/api/bulk-jobs/<id>/results`) or the caller's own report file
+/// (`/api/report-files/<id>/content`, kn-dev spec p11/05 R27), each segment plain letters, digits,
+/// `-` and `_`.
 pub(crate) fn save_path_allowed(path: &str) -> bool {
     let plain = |segment: &str| {
         !segment.is_empty()
@@ -94,8 +97,23 @@ pub(crate) fn save_path_allowed(path: &str) -> bool {
     let segments: Vec<&str> = path.trim_start_matches("/api/").split('/').collect();
     match segments[..] {
         [name, "_export"] => plain(name),
-        ["bulk-jobs", id, "results"] => plain(id),
+        ["bulk-jobs", id, "results"] | ["report-files", id, "content"] => plain(id),
         _ => false,
+    }
+}
+
+/// Whether a saved file of `path` may be asked for as `accept`: a report's file is a PDF, a workbook
+/// or a CSV, any other a CSV or JSON.
+fn save_type_allowed(path: &str, accept: &str) -> bool {
+    if path.starts_with("/api/report-files/") {
+        matches!(
+            accept,
+            "application/pdf"
+                | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                | "text/csv"
+        )
+    } else {
+        matches!(accept, "text/csv" | "application/json")
     }
 }
 
@@ -278,12 +296,12 @@ impl Io {
     }
 
     /// A `files.save` of one of the workspace's own files (kn-dev spec p8/26 R26): a list's
-    /// `GET /api/{collection}/_export` or a bulk job's `GET /api/bulk-jobs/{id}/results`, by the
-    /// `accept` it names (`text/csv` or `application/json`), with the request's `query` pairs. The
+    /// `GET /api/{collection}/_export`, a bulk job's `GET /api/bulk-jobs/{id}/results` or a report
+    /// file's content, by the `accept` it names, with the request's `query` pairs. The
     /// host `GET`s it through its client and saves the bytes on the device, no more than
     /// [`MAX_SAVE_BYTES`]; no byte enters the core. A read-only session never emits it, and a path,
-    /// a query name or an `accept` outside [`save_path_allowed`], [`save_query_allowed`] and the two
-    /// types is refused (`None`, nothing emitted).
+    /// a query name or an `accept` outside [`save_path_allowed`], [`save_query_allowed`] and
+    /// [`save_type_allowed`] is refused (`None`, nothing emitted).
     pub(crate) fn save(
         &mut self,
         session: u64,
@@ -292,7 +310,7 @@ impl Io {
     ) -> Option<u64> {
         if self.read_only.contains(&session)
             || !save_path_allowed(file.path)
-            || !matches!(file.accept, "text/csv" | "application/json")
+            || !save_type_allowed(file.path, file.accept)
             || !file
                 .query
                 .iter()

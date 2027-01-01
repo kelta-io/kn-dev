@@ -152,22 +152,28 @@ export interface FilesSaveEffect {
   readonly accept?: string;
 }
 
-/** The two workspace files `files.save` may read besides a module route's (spec p8/26 R26). */
-const API_FILE_PATH = /^\/api\/(?:[A-Za-z][A-Za-z0-9_-]*\/_export|bulk-jobs\/[A-Za-z0-9_-]+\/results)$/;
-const API_FILE_TYPES: readonly string[] = ['text/csv', 'application/json'];
+/**
+ * The workspace files `files.save` may read besides a module route's, each with its types: a list's
+ * export and a bulk job's results (spec p8/26 R26), and the caller's own report file (p11/05 R27).
+ */
+const API_FILES: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
+  [/^\/api\/(?:[A-Za-z][A-Za-z0-9_-]*\/_export|bulk-jobs\/[A-Za-z0-9_-]+\/results)$/, ['text/csv', 'application/json']],
+  [
+    /^\/api\/report-files\/[A-Za-z0-9_-]+\/content$/,
+    ['application/pdf', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'text/csv'],
+  ],
+];
 
 /**
  * Whether `files.save` of `effect` may reach the host: a module route's file (`/modules/…`), or an
- * `/api/<collection>/_export` or `/api/bulk-jobs/<id>/results` file asked for as `text/csv` or
- * `application/json` with its query pairs. Anything else under `/api/` is refused.
+ * `/api/…` file of `API_FILES` asked for as one of its types, with its query pairs. Anything else
+ * under `/api/` is refused.
  */
 export function saveAllowed(effect: FilesSaveEffect): boolean {
   if (!pathAllowed(effect.path)) return false;
   if (effect.path.startsWith('/modules/')) return true;
   return (
-    API_FILE_PATH.test(effect.path) &&
-    effect.accept !== undefined &&
-    API_FILE_TYPES.includes(effect.accept) &&
+    API_FILES.some(([path, types]) => path.test(effect.path) && types.includes(effect.accept ?? '')) &&
     (effect.query ?? []).every(
       (pair) => Array.isArray(pair) && pair.length === 2 && pair.every((v) => typeof v === 'string'),
     )

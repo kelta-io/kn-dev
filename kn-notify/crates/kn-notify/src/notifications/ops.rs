@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::{Ctx, Failure, Input, api::input_from};
 use crate::api::{Api, unavailable};
-use crate::{core_client, ports, tools};
+use crate::{attachments, core_client, ports, tools};
 
 /// The key core calls the action by, in the call's `action`.
 pub const ACTION: &str = "notify";
@@ -124,6 +124,27 @@ pub async fn action(
     }
 }
 
+/// The input of `call` without its files, and the files (kn-dev spec p11/05 R20, R23). They are
+/// core's alone to name: any other caller, and every earlier version, is refused.
+fn attached(call: &ports::Call) -> Result<(Value, Vec<attachments::Reference>), Value> {
+    let mut parameters = call.input.expose().clone();
+    let Some(named) = parameters
+        .as_object_mut()
+        .and_then(|object| object.remove(attachments::MEMBER))
+    else {
+        return Ok((parameters, Vec::new()));
+    };
+    let is_core = matches!(&call.caller, ports::Caller::System(id) if id == attachments::CALLER);
+    if !is_core || call.version < attachments::SINCE {
+        return Err(error(
+            "Notify.Invalid",
+            "not allowed at /attachments".to_owned(),
+        ));
+    }
+    let files = attachments::parse(named).map_err(|cause| error("Notify.Invalid", cause))?;
+    Ok((parameters, files))
+}
+
 /// `notify`: the port's operation. The call id is the idempotency key unless the input names one
 /// (R28); a module that is not a system module is capped and may not use a secret variable.
 pub async fn port_notify(
@@ -138,14 +159,22 @@ pub async fn port_notify(
         .tenant(typed)
         .await
         .map_err(|_| unavailable())?;
-    let input = match input_of(
-        call.input.expose(),
+    let (parameters, attachments) = match attached(call) {
+        Ok(split) => split,
+        Err(answer) => return Ok(answer),
+    };
+    let mut input = match input_of(
+        &parameters,
         values.variable_bytes(),
         Some(call.call_id.to_string()),
     ) {
         Ok(input) => input,
         Err(answer) => return Ok(answer),
     };
+    if !attachments.is_empty() && input.recipient.is_none() {
+        return Ok(error("Notify.Invalid", "required at /recipient".to_owned()));
+    }
+    input.attachments = attachments;
     let (source, module, system) = match &call.caller {
         ports::Caller::System(id) => (id.as_str(), None, true),
         ports::Caller::Module(id) => (ports::SOURCE_MODULE, Some(id.as_str()), false),

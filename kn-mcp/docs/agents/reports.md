@@ -189,6 +189,7 @@ A warning or a notice does not stop a run; read it in the answer's `problems`:
 - `METRIC_TIME_FIELD_DIFFERS`, `METRIC_DIMENSION_NOT_DECLARED`: the metric is used in a way its owner
   did not declare, so say so with the number.
 - `REPORT_LIMIT_BY_CALC`: the limit follows a calculation, so every group is read first.
+- `REPORT_PAGE_BREAK_UNUSED`: a page of the PDF was to start at a block the `layout` no longer has.
 
 ## Read the answer
 

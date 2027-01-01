@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report.v1.schema.json",
   "title": "Report definition v1",
-  "description": "A report's question (kn-dev spec p11/01 R1–R17): the datasets it asks for and the parameters a reader may choose. It is always run as the person reading it. `core_reporting::check` is the one judge of a definition: it reports every problem at its JSON pointer (`report-problems.json`), an unknown member included, so this schema is the format's reference and not a second checker. `paper` is not a member yet.",
+  "description": "A report's question (kn-dev spec p11/01 R1–R17): the datasets it asks for and the parameters a reader may choose. It is always run as the person reading it. `core_reporting::check` is the one judge of a definition: it reports every problem at its JSON pointer (`report-problems.json`), an unknown member included, so this schema is the format's reference and not a second checker.",
   "type": "object",
   "required": [
     "schemaVersion",
@@ -36,6 +36,9 @@
     },
     "summary": {
       "$ref": "#/$defs/summary"
+    },
+    "paper": {
+      "$ref": "#/$defs/paper"
     }
   },
   "$defs": {
@@ -1145,6 +1148,41 @@
             "$ref": "#/$defs/key"
           },
           "description": "Only these; every one when absent."
+        }
+      }
+    },
+    "paper": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How the report is printed (kn-dev spec p11/05 R1). A reader never sees it on screen.",
+      "properties": {
+        "size": {
+          "enum": [
+            "A4",
+            "LETTER",
+            "A3",
+            "LEGAL"
+          ],
+          "description": "Left out: the workspace's `reports.paper.size`."
+        },
+        "orientation": {
+          "enum": [
+            "portrait",
+            "landscape"
+          ],
+          "default": "portrait"
+        },
+        "breakBefore": {
+          "type": "array",
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9_-]*$",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "description": "The `id`s of the blocks that start a new page. One inside a `kn.grid` starts it with its whole grid."
         }
       }
     }

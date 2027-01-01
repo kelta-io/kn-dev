@@ -164,9 +164,10 @@ impl Sent {
                 }
             }
         }
-        // What a summary is told is not the drafting model's to change.
+        // What a summary is told is not the drafting model's to change, nor how a report is printed.
         if let Some(sent) = sent.as_object_mut() {
             sent.remove("summary");
+            sent.remove("paper");
         }
         if leave_out_personal {
             out.personal = names(definition)
@@ -521,6 +522,10 @@ pub fn read(answer: &Value, sent: &Sent, summaries: bool) -> Result<Answer, Stri
         };
         if let Some(summary) = summary {
             map.insert("summary".into(), summary);
+        }
+        map.remove("paper");
+        if let Some(paper) = sent.before.as_ref().and_then(|before| before.get("paper")) {
+            map.insert("paper".into(), paper.clone());
         }
         if let Some(own) = map.get_mut("layout") {
             layout::completed(own);

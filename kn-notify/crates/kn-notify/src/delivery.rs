@@ -98,6 +98,11 @@ pub enum Failure {
     /// p9/08 R20); retried with backoff, as a relay timeout is. Its code is
     /// `TENANT_UNAVAILABLE`: a failed read of the tenant's values.
     SettingsUnavailable,
+    /// An attached file is gone, is not its person's any more, or is not what it says it is (kn-dev
+    /// spec p11/05 R22, R23). Permanent: a mail never goes without one.
+    AttachmentUnavailable,
+    /// Core did not answer the read of an attached file; retried with backoff.
+    AttachmentUnread,
 }
 
 impl Failure {
@@ -121,6 +126,7 @@ impl Failure {
                 | Self::VaultUnavailable
                 | Self::TenantUnavailable
                 | Self::SettingsUnavailable
+                | Self::AttachmentUnread
         )
     }
     /// Stable log/API diagnostic category, without addresses, variables or reply text.
@@ -143,6 +149,7 @@ impl Failure {
             Self::AttemptsExhausted => "ATTEMPTS_EXHAUSTED",
             Self::UnsubscribeNotConfigured => "UNSUBSCRIBE_NOT_CONFIGURED",
             Self::TenantUnavailable | Self::SettingsUnavailable => "TENANT_UNAVAILABLE",
+            Self::AttachmentUnavailable | Self::AttachmentUnread => "ATTACHMENT_UNAVAILABLE",
         }
     }
     /// Bounded persisted explanation built exclusively from allowlisted text/numeric codes.
@@ -174,6 +181,10 @@ impl Failure {
             }
             Self::SettingsUnavailable => {
                 "Core did not answer the sender name read; the attempt is retried"
+            }
+            Self::AttachmentUnavailable => "An attached file is not available any more",
+            Self::AttachmentUnread => {
+                "Core did not answer the read of an attached file; the attempt is retried"
             }
         };
         let status = match self {
@@ -355,6 +366,8 @@ mod tests {
             Failure::Protocol,
             Failure::TooLarge,
             Failure::AttemptsExhausted,
+            Failure::AttachmentUnavailable,
+            Failure::AttachmentUnread,
         ] {
             let diagnostic = failure.diagnostic();
             assert!(diagnostic.len() < 500);

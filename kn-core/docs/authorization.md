@@ -864,6 +864,13 @@ editable}`. `reports` is the first. No code names `reports` to decide access.
 - **A run in the background** has the identity of the person who asked for it, read again when it starts
   (`RecordGate::bound_run_identity`), and asks again whether they may open the report. A delegated
   caller runs live only.
+- **A report as a file** (kn-dev spec p11/05 R14–R19): `EXPORT_REPORTS`, and for rows of records also
+  `EXPORT_RECORDS`; without the second they are left out and the file says so, and a report of nothing else is
+  `403`. A data set grouped by a unique field counts as rows of records (`core_reporting::sound::Sound::records`).
+  Only the person themself asks for one and reads one: a connected app, an assistant or staff acting as them is `403`,
+  an administrator `404`. Every read checks again the file's person, what they could see when it was made (the
+  fingerprint of a kept result) and both permissions. `GET /internal/report-files/{tenantId}/{id}/content`, for
+  kn-notify, rebuilds the person from the file's own row, runs the same checks, and answers one `404` for every refusal.
 - **`GET /api/admin/report-registrations`** (`MANAGE_REPORTS`, the root) says that every report exists,
   with its name and owner and no content. `GET /api/report-grantees` (`SHARE_REPORTS`) finds active
   people, profiles and nodes by name; below the root only people in the directory of the caller's

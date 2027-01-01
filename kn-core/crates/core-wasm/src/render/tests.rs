@@ -325,6 +325,53 @@ fn call_of<R>(request: R, settings: RenderSettings) -> RenderCall<R> {
     }
 }
 
+fn report_request(report: &str) -> ReportRequest {
+    ReportRequest {
+        report: report.to_owned(),
+        fonts: request("").fonts,
+        now: "2026-12-28T10:00:00+01:00".to_owned(),
+        output: OutputKind::Pdf(PdfOptions {
+            viewer_pages: 0,
+            dpi: 96,
+        }),
+    }
+}
+
+/// Spec p11/05 R3: a report crosses whole, and its render keeps the limits of every other.
+#[tokio::test]
+async fn a_report_crosses_and_keeps_the_limits() {
+    let (sandbox, renderer) = sandbox_with(&bootstrap()).await;
+    let base = RenderSettings::default();
+    let run = async |report: &str, settings| {
+        let call = call_of(report_request(report), settings);
+        sandbox.render_report(&renderer, call).await.outcome
+    };
+    let output = run("echo", base).await.unwrap();
+    assert_eq!(output.pdf.unwrap(), b"1|2026-12-28T10:00:00+01:00");
+    assert_eq!((output.page_count, output.pages.len()), (3, 1));
+    assert_eq!(output.warnings[0].count, 1);
+    let layout = RenderError {
+        kind: ErrorKind::Layout,
+        pointer: None,
+    };
+    assert_eq!(run("no such", base).await, Err(RenderFailure::Guest(layout)));
+    let small = RenderSettings {
+        max_input_bytes: caps::RENDER_INPUT_BYTES.0,
+        max_output_bytes: caps::RENDER_OUTPUT_BYTES.0,
+        ..base
+    };
+    assert_eq!(run("big", small).await, Err(RenderFailure::OutputTooLarge));
+    assert_eq!(
+        run(&"x".repeat(2 << 20), small).await,
+        Err(RenderFailure::InputTooLarge)
+    );
+    let short = RenderSettings {
+        deadline_ms: 200,
+        ..base
+    };
+    assert_eq!(run("spin", short).await, Err(RenderFailure::Deadline));
+}
+
 /// Spec p6/17 R27: a form request and an inspected PDF cross whole, and so do their answers and
 /// their closed errors.
 #[tokio::test]

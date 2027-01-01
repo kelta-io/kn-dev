@@ -216,6 +216,14 @@ impl Values {
     pub fn core_timeout(&self) -> Duration {
         Duration::from_millis(self.number("notify.core-call.timeout-ms"))
     }
+    /// The deadline of one read of an attached file from core (kn-dev spec p11/05 R22).
+    pub fn attachment_timeout(&self) -> Duration {
+        Duration::from_millis(self.number("notify.core-call.attachment-timeout-ms"))
+    }
+    /// The most bytes of all files of one mail, before their encoding (kn-dev spec p11/05 R24).
+    pub fn attachment_bytes(&self) -> usize {
+        usize::try_from(self.capped("notify.email.max-attachment-bytes")).unwrap_or(0)
+    }
     /// Complete SMTP attempt deadline.
     pub fn smtp_timeout(&self) -> Duration {
         Duration::from_millis(self.number("notify.smtp.timeout-ms"))
@@ -763,8 +771,8 @@ mod tests {
         // p8/02 R52's four push ones.
         // Plus p10/13's channel, quiet-hours, sms, inbox, deliveries, destinations, fcm,
         // idempotency and provider settings.
-        // Plus p6/14's browser push time to live.
-        assert_eq!(definitions.len(), 83);
+        // Plus p6/14's browser push time to live, and p11/05's two of attached files.
+        assert_eq!(definitions.len(), 85);
         assert!(
             definitions.iter().all(
                 |definition| definition.owner == OWNER && definition.key.starts_with("notify.")

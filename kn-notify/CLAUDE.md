@@ -489,6 +489,26 @@ and `statuses`; `ports::VERSION` is 3 and v1 and v2 calls are served as before.
 - Tests: `ports::tests::{statuses_answer_only_the_calling_modules_messages,
   statuses_of_another_tenant_are_absent, v1_and_v2_calls_unchanged, statuses_input_rules}`.
 
+## Attachments (kn-dev spec p11/05 R20–R25, security path)
+
+Port version 5: the operation `notify` takes `attachments`, at most five `{kind, id, name}`; the one `kind` is
+`report-file`. `src/attachments.rs`.
+
+- **Core alone names a file** (`ports.rs`): any other caller, a module included, is `Notify.Invalid`. The REST
+  route, the flow actions and the other operations have no such member. `recipient` is then a user id.
+- **Never bytes, never an address.** The queue, the database and the logs hold the reference only (migration
+  `0017`); it goes when the delivery is over, and the email log never serves it.
+- **Read for each attempt** (`worker.rs`, inside the lease renewal): `core_client` reads core's
+  `GET /internal/report-files/{tenantId}/{id}/content?recipient=<user>` under
+  `notify.core-call.attachment-timeout-ms`, and stops at `notify.email.max-attachment-bytes` for all files of the
+  mail together. A PDF and a workbook are checked by their first bytes, a CSV for being UTF-8.
+- **All or nothing.** Refused, gone, too large or not what it says: the delivery is `FAILED` `ATTACHMENT_UNAVAILABLE`, no
+  mail. Core out of reach is an attempt that is tried again.
+- **Email alone** carries files. The in-app row and the push of the same notice link to the report.
+- `notify.message.max-bytes` still judges the words; files have their own limit (`smtp::encoded`).
+- Tests: `smtp::tests::files_are_attached`, `worker::tests::files_are_read_for_each_attempt`,
+  `ports::it::files_are_cores_alone_to_name`, `acceptance/automation/tests/notify-attachments.spec.ts`.
+
 ## Push to native Apple apps (spec p8/02 R52, R53, security path)
 
 [Spec p8/02](../specs/p8/02-renderer-apple.md) §2.I; kn-protocol `openapi/notify/push.yaml`,

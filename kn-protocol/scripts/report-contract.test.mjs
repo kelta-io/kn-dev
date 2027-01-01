@@ -223,3 +223,38 @@ test('every fix in the list of problems is an edit the checker knows', () => {
     }
   }
 })
+
+// Kn-dev spec p11/05 §7: paper, files and paper previews.
+test('a report says how it is printed', () => {
+  const [first] = report.examples
+  const paper = (member) => isReport({ ...first, paper: member })
+  assert.ok(paper({}), JSON.stringify(isReport.errors))
+  assert.ok(paper({ size: 'LEGAL', orientation: 'landscape', breakBefore: ['by-month'] }), JSON.stringify(isReport.errors))
+  for (const wrong of [{ size: 'A5' }, { orientation: 'up' }, { breakBefore: [''] }, { footer: true }]) assert.equal(paper(wrong), false, JSON.stringify(wrong))
+})
+
+test('a report file is asked for, mailed to its person and described', () => {
+  const ask = named('report-file')
+  const file = (attributes, relationships = { report: { data: { type: 'reports', id: 'x' } } }) => ({ data: { type: 'report-files', attributes, relationships } })
+  assert.ok(ask(file({ format: 'pdf' })), JSON.stringify(ask.errors))
+  assert.ok(ask(file({ format: 'csv', dataset: 'won', parameters: { since: '2026-01-01' }, timeZone: 'Europe/Berlin', emailMe: true })), JSON.stringify(ask.errors))
+  assert.equal(ask(file({ format: 'docx' })), false)
+  assert.equal(ask(file({})), false)
+  assert.equal(ask(file({ format: 'pdf', recipient: 'x' })), false, 'nobody else gets it')
+  assert.equal(ask(file({ format: 'pdf' }, {})), false)
+  const mail = named('report-file', '#/$defs/patch')
+  const patch = (attributes) => ({ data: { type: 'report-files', id: 'x', attributes } })
+  assert.ok(mail(patch({ emailMe: true })), JSON.stringify(mail.errors))
+  assert.ok(mail(patch({ emailMe: false })), JSON.stringify(mail.errors))
+  assert.equal(mail(patch({})), false)
+  assert.equal(mail(patch({ emailMe: true, recipient: 'x' })), false)
+})
+
+test('a paper preview has at most three pages', () => {
+  const ask = named('report-paper-preview')
+  const preview = (attributes) => ({ data: { type: 'report-paper-previews', attributes } })
+  assert.ok(ask(preview({ definition: {} })), JSON.stringify(ask.errors))
+  assert.ok(ask(preview({ definition: {}, pages: [1, 2, 9] })), JSON.stringify(ask.errors))
+  assert.equal(ask(preview({ definition: {}, pages: [1, 2, 3, 4] })), false)
+  assert.equal(ask(preview({})), false)
+})

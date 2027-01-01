@@ -23,8 +23,8 @@ use crate::json::{empty_object, object, str_of};
 use crate::models::record_list::{link, link_with_query};
 use crate::models::report_ask::Sent;
 use crate::models::{
-    record_input, report_ask, report_changed, report_draft, report_drill, report_share,
-    report_summary,
+    record_input, report_ask, report_changed, report_draft, report_drill, report_files,
+    report_share, report_summary,
 };
 use crate::report::{Kind, Origin, PREFIX, Param, ReportState};
 
@@ -155,7 +155,7 @@ fn notices(controller: &Controller, node: &str) -> Vec<Value> {
 }
 
 /// Sets the notice `key`, or takes it away.
-fn notice(
+pub(crate) fn notice(
     controller: &mut Controller,
     io: &mut Io,
     key: &str,
@@ -188,7 +188,7 @@ fn notice(
     controller.set_local(io, &node, "notices", Value::Array(all));
 }
 
-fn dismiss(env: &Env<'_>) -> Option<String> {
+pub(crate) fn dismiss(env: &Env<'_>) -> Option<String> {
     Some(message(env, "blocks.report.dismiss", &[]))
 }
 
@@ -297,7 +297,7 @@ pub(crate) fn chosen(controller: &Controller) -> Map<String, Value> {
 
 /// The values that differ from the report's own, as a run takes them; `Err` is what the reader
 /// must put right first.
-fn wanted(controller: &Controller, env: &Env<'_>) -> Result<Map<String, Value>, String> {
+pub(crate) fn wanted(controller: &Controller, env: &Env<'_>) -> Result<Map<String, Value>, String> {
     let mut out = Map::new();
     for param in params(controller) {
         let label = Value::from(param.label.as_str());
@@ -783,6 +783,7 @@ pub(crate) fn start(controller: &mut Controller, io: &mut Io, env: &Env<'_>, nod
         ],
     );
     controller.block_http(io, node, "latest", latest);
+    report_files::start(controller, io, node);
 }
 
 /// `report-options` answered; a failed read offers nothing.
@@ -906,6 +907,9 @@ pub(crate) fn answered(
                 None => failed(controller, io, env, "blocks.report.notice.copyFailed"),
             }
         }
+        step if step.starts_with("file") => {
+            report_files::answered(controller, io, env, node, step, reply);
+        }
         step if step.starts_with("dialog") => {
             dialog_answered(controller, io, env, node, step, reply);
         }
@@ -946,6 +950,7 @@ pub(crate) fn fired(
             }
         }
         "share-pause" => report_share::find(controller, io, node),
+        "file-slow" | "file-poll" => report_files::fired(controller, io, env, node, step),
         _ => {}
     }
 }
@@ -961,9 +966,11 @@ pub(crate) fn event(
     let key = str_of(payload, "key").unwrap_or_default();
     match name {
         "action" => action(controller, io, env, node, key),
+        "download" => report_files::choose(controller, io, env, node, key),
         "notice" => match key {
             "run" => run(controller, io, env),
             "background" => background_action(controller, io, node),
+            "file" => report_files::pressed(controller, io, env, node),
             _ => {}
         },
         "dismiss" => notice(controller, io, key, None, None),
@@ -1033,6 +1040,7 @@ fn action(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str, k
     notice(controller, io, "action", None, None);
     match key {
         "share" => report_share::open(controller, io, env, node),
+        "email" => report_files::choose(controller, io, env, node, key),
         "copy" => copy(controller, io, env, node),
         "saveChanges" => report_draft::save_changes(controller, io, env, node),
         "rename" | "move" | "publish" | "takeBack" | "delete" | "save" | "saveAsNew" => {
@@ -1047,6 +1055,7 @@ fn allowed(report: &ReportState, key: &str, env: &Env<'_>) -> bool {
     match report.origin {
         Origin::Draft => !env.read_only && report_draft::actions(report).contains(&key),
         Origin::Given => key == "refresh",
+        Origin::Saved if key == "email" => report_files::mails(report, env),
         Origin::Saved => key == "refresh" || (report.may(key) && !env.read_only),
     }
 }
@@ -1534,11 +1543,15 @@ fn words(controller: &Controller, param: &Param, env: &Env<'_>) -> String {
                 ],
             ),
         },
-        Value::Array(items) if param.kind == Kind::Reference || items.len() > 3 => message(
-            env,
-            "blocks.report.chosen",
-            &[("count", Value::from(items.len()))],
-        ),
+        Value::Array(items)
+            if param.kind == Kind::Reference || (items.len() > 3 && !env.paper()) =>
+        {
+            message(
+                env,
+                "blocks.report.chosen",
+                &[("count", Value::from(items.len()))],
+            )
+        }
         Value::Array(items) => items.iter().map(one).collect::<Vec<_>>().join(", "),
         _ if param.kind == Kind::Reference => controller
             .block_props(&param.node)
@@ -1683,6 +1696,7 @@ pub(crate) fn model(controller: &Controller, node: &str, env: &Env<'_>) -> Value
         ("refresh", "bar"),
         ("share", "bar"),
         ("copy", "bar"),
+        ("email", "menu"),
         ("rename", "menu"),
         ("move", "menu"),
         ("publish", "menu"),
@@ -1744,7 +1758,7 @@ pub(crate) fn model(controller: &Controller, node: &str, env: &Env<'_>) -> Value
         .iter()
         .any(|step| controller.block_busy(node, step));
     let own = |name: &str| report.text(name).map_or(Value::Null, Value::from);
-    object([
+    let mut model = object([
         (
             "title",
             report
@@ -1804,12 +1818,16 @@ pub(crate) fn model(controller: &Controller, node: &str, env: &Env<'_>) -> Value
             },
         ),
         ("draft", report_draft::model(controller, node, report, env)),
-    ])
+    ]);
+    if let Some(download) = report_files::model(report, env) {
+        model["download"] = download;
+    }
+    model
 }
 
 #[cfg(test)]
 #[path = "report_page_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "report_ai_tests.rs"]

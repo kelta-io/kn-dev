@@ -10,12 +10,12 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-441 operations, 126 system collections.
+446 operations, 126 system collections.
 
 | Agent path | Operations |
 |---|---|
 | tool read | 112 |
-| never (refused) | 100 |
+| never (refused) | 105 |
 | never (platform) | 60 |
 | tool plan | 37 |
 | never (caller-credential) | 32 |
@@ -531,8 +531,13 @@ tool serves it.
 | PATCH | `/api/report-drafts/{id}` | cancelReportDraft | never (refused) |  | Kn-dev spec p11/03 R19: a draft is for the person who asked. |
 | POST | `/api/report-drills` | drillReport | tool read | reports | The records behind one figure of a report, as you. |
 | POST | `/api/report-drivers` | explainReportChange | tool read | reports | What moved one figure of a report, as you. |
+| POST | `/api/report-files` | createReportFile | never (refused) |  | Kn-dev spec p11/05 R19: a file leaves Kelta, so only the person themself makes one; an assistant shows the report instead. |
+| GET | `/api/report-files/{id}` | getReportFile | never (refused) |  | Kn-dev spec p11/05 R19: a file leaves Kelta, so only the person themself makes one; an assistant shows the report instead. |
+| PATCH | `/api/report-files/{id}` | mailReportFile | never (refused) |  | Kn-dev spec p11/05 R19: a file leaves Kelta, so only the person themself makes one; an assistant shows the report instead. |
+| DELETE | `/api/report-files/{id}` | deleteReportFile | never (refused) |  | Kn-dev spec p11/05 R19: a file leaves Kelta, so only the person themself makes one; an assistant shows the report instead. |
 | GET | `/api/report-grantees` | listReportGrantees | tool read | reports | Finds who you can share a report with. |
 | GET | `/api/report-options` | getReportOptions | never (refused) |  | Kn-dev spec p11/03 R18: an assistant writes reports itself, and it asks for no summary. |
+| POST | `/api/report-paper-previews` | createReportPaperPreview | never (refused) |  | Kn-dev spec p11/05 R19: a file leaves Kelta, so only the person themself makes one; an assistant shows the report instead. |
 | POST | `/api/report-previews` | previewReport | tool read | reports | Runs a report definition as you and answers its tables; stores nothing. |
 | GET | `/api/report-runs` | listReportRuns | never (platform) |  | The generic list of report-runs: list_records reads it. |
 | POST | `/api/report-runs` | runReport | tool read | reports | Runs a saved report as you and answers its tables. |

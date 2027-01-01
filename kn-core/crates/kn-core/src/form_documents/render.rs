@@ -58,7 +58,12 @@ impl Sources for Unrendered {
 }
 
 /// The share of `tenant` in `kind`'s slots.
-fn share(tenant: TenantId, limits: &DocumentSettings, kind: RenderKind, left: std::time::Duration) -> RenderShare {
+pub(crate) fn share(
+    tenant: TenantId,
+    limits: &DocumentSettings,
+    kind: RenderKind,
+    left: std::time::Duration,
+) -> RenderShare {
     RenderShare {
         tenant: tenant.as_uuid(),
         max_concurrent: match kind {
@@ -314,8 +319,18 @@ pub(crate) mod fake {
         })
     }
 
-    pub(super) fn pdf(items: &str) -> Option<Vec<u8>> {
+    pub(crate) fn pdf(items: &str) -> Option<Vec<u8>> {
         on().then(|| format!("%PDF-1.7 {items}").into_bytes())
+    }
+
+    /// A report of one page.
+    pub(crate) fn report(pdf: Vec<u8>) -> core_wasm::render::ReportOutput {
+        core_wasm::render::ReportOutput {
+            pdf: Some(pdf),
+            page_count: 1,
+            pages: Vec::new(),
+            warnings: Vec::new(),
+        }
     }
 
     pub(super) fn output(pdf: Vec<u8>) -> FormOutput {

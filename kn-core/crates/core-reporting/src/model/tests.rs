@@ -185,6 +185,40 @@ fn parameters() {
     assert!(found.iter().any(|p| p.ends_with("/parameters/0/default")), "{found:?}");
 }
 
+/// Kn-dev spec p11/05 R1: how a report is printed.
+#[test]
+fn paper_member() {
+    let with = |paper: Value| {
+        let mut definition = one(&json!({}));
+        definition["layout"] = json!({"nodes": [{"kind": "component", "id": "words", "type": "kn.text",
+            "componentVersion": "1.0.0", "props": {"content": {"type": "doc", "version": 1, "children": [
+                {"type": "paragraph", "children": [{"type": "text", "text": "Hello"}]}]}}}]});
+        definition["paper"] = paper;
+        definition
+    };
+    for paper in [
+        json!({}),
+        json!({"size": "LETTER", "orientation": "landscape", "breakBefore": ["words"]}),
+    ] {
+        assert_eq!(found(&with(paper)), Vec::<String>::new());
+    }
+    for (paper, problem) in [
+        (json!({"footer": true}), "REPORT_MEMBER_UNKNOWN /paper/footer"),
+        (json!({"size": "A5"}), "REPORT_MEMBER_INVALID /paper/size"),
+        (json!({"orientation": "up"}), "REPORT_MEMBER_INVALID /paper/orientation"),
+        (
+            json!({"breakBefore": ["words", "words"]}),
+            "REPORT_MEMBER_INVALID /paper/breakBefore/1",
+        ),
+        (
+            json!({"breakBefore": ["gone"]}),
+            "REPORT_PAGE_BREAK_UNUSED /paper/breakBefore/0",
+        ),
+    ] {
+        assert_eq!(found(&with(paper)), [problem]);
+    }
+}
+
 /// Kn-dev spec p11/03 R29: what a report says about its summary.
 #[test]
 fn summary_member() {

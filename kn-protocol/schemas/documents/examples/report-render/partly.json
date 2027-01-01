@@ -1,0 +1,485 @@
+{
+  "blocks": [
+    {
+      "kind": "notes",
+      "lines": [
+        "A list of records was left out. You need permission to export records."
+      ]
+    },
+    {
+      "kind": "heading",
+      "level": 2,
+      "text": "Summary"
+    },
+    {
+      "kind": "text",
+      "paragraphs": [
+        {
+          "spans": [
+            {
+              "text": "The south grew by 10%."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "notes",
+      "lines": [
+        "It covers only the parts you can see.",
+        "Written by AI from the figures on this page. Every number is taken from the report."
+      ]
+    },
+    {
+      "items": [
+        {
+          "change": "+11.1 % vs previous period",
+          "label": "Umsatz",
+          "value": "581.025,50 €"
+        },
+        {
+          "change": "You don't have access to this data",
+          "label": "Kosten",
+          "value": "—"
+        }
+      ],
+      "kind": "tiles"
+    },
+    {
+      "kind": "notes",
+      "lines": [
+        "1 row is hidden from you",
+        "A record related to several others is counted once for each."
+      ]
+    },
+    {
+      "kind": "heading",
+      "level": 2,
+      "text": "Kosten"
+    },
+    {
+      "kind": "notes",
+      "lines": [
+        "You don't have access to this data"
+      ]
+    },
+    {
+      "figures": [
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "heads": [
+        [
+          {
+            "depth": 2,
+            "text": "Region"
+          },
+          {
+            "depth": 1,
+            "span": 2,
+            "text": "Open"
+          },
+          {
+            "depth": 1,
+            "span": 2,
+            "text": "Won"
+          },
+          {
+            "depth": 1,
+            "span": 2,
+            "text": "Lost"
+          },
+          {
+            "depth": 1,
+            "span": 2,
+            "text": "Total"
+          }
+        ],
+        [
+          {
+            "depth": 1,
+            "span": 1,
+            "text": "Amount"
+          },
+          {
+            "depth": 1,
+            "span": 1,
+            "text": "Deals"
+          },
+          {
+            "depth": 1,
+            "span": 1,
+            "text": "Amount"
+          },
+          {
+            "depth": 1,
+            "span": 1,
+            "text": "Deals"
+          },
+          {
+            "depth": 1,
+            "span": 1,
+            "text": "Amount"
+          },
+          {
+            "depth": 1,
+            "span": 1,
+            "text": "Deals"
+          },
+          {
+            "depth": 1,
+            "span": 1,
+            "text": "Amount"
+          },
+          {
+            "depth": 1,
+            "span": 1,
+            "text": "Deals"
+          }
+        ]
+      ],
+      "kind": "table",
+      "names": 1,
+      "rows": [
+        {
+          "cells": [
+            "North",
+            "12.345,50 € (+11,1 %)",
+            "12",
+            "14.045,50 € (+11,1 %)",
+            "14",
+            "15.745,50 € (+11,1 %)",
+            "15",
+            "42.135,50 € (+11,1 %)",
+            "42"
+          ],
+          "strong": false
+        },
+        {
+          "cells": [
+            "South",
+            "24.690,50 € (+11,1 %)",
+            "24",
+            "26.390,50 € (+11,1 %)",
+            "26",
+            "28.090,50 € (+11,1 %)",
+            "28",
+            "79.170,50 € (+11,1 %)",
+            "79"
+          ],
+          "strong": false
+        },
+        {
+          "cells": [
+            "East",
+            "37.035,50 € (+11,1 %)",
+            "37",
+            "38.735,50 € (+11,1 %)",
+            "38",
+            "40.435,50 € (+11,1 %)",
+            "40",
+            "116.205,50 € (+11,1 %)",
+            "116"
+          ],
+          "strong": false
+        },
+        {
+          "cells": [
+            "West",
+            "49.380,50 € (+11,1 %)",
+            "49",
+            "51.080,50 € (+11,1 %)",
+            "51",
+            "52.780,50 € (+11,1 %)",
+            "52",
+            "153.240,50 € (+11,1 %)",
+            "153"
+          ],
+          "strong": false
+        },
+        {
+          "cells": [
+            "Overseas and other territories",
+            "61.725,50 € (+11,1 %)",
+            "61",
+            "63.425,50 € (+11,1 %)",
+            "63",
+            "65.125,50 € (+11,1 %)",
+            "65",
+            "190.275,50 € (+11,1 %)",
+            "190"
+          ],
+          "strong": false
+        },
+        {
+          "cells": [
+            "Total",
+            "185.175,50 € (+11,1 %)",
+            "185",
+            "193.675,50 € (+11,1 %)",
+            "193",
+            "202.175,50 € (+11,1 %)",
+            "202",
+            "581.025,50 € (+11,1 %)",
+            "581"
+          ],
+          "strong": true
+        }
+      ]
+    },
+    {
+      "kind": "notes",
+      "lines": [
+        "1 row is hidden from you",
+        "A record related to several others is counted once for each."
+      ]
+    }
+  ],
+  "brand": "Example",
+  "chosen": [],
+  "foot": "March 31, 2026, 14:00 CEST · Data visible to Ada Example",
+  "language": "de-DE",
+  "lines": [],
+  "margins": [
+    42.5,
+    42.5,
+    56.7
+  ],
+  "pages": "Page {page} of {pages}",
+  "palette": [
+    {
+      "color": "#4f46e5"
+    },
+    {
+      "color": "#0e7490",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              -2.0,
+              2.0
+            ]
+          },
+          {
+            "line": [
+              2.0,
+              -2.0
+            ]
+          },
+          {
+            "move": [
+              0.0,
+              8.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              0.0
+            ]
+          },
+          {
+            "move": [
+              6.0,
+              10.0
+            ]
+          },
+          {
+            "line": [
+              10.0,
+              6.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1.5
+      }
+    },
+    {
+      "color": "#c2410c",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              -2.0,
+              6.0
+            ]
+          },
+          {
+            "line": [
+              2.0,
+              10.0
+            ]
+          },
+          {
+            "move": [
+              0.0,
+              0.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              8.0
+            ]
+          },
+          {
+            "move": [
+              6.0,
+              -2.0
+            ]
+          },
+          {
+            "line": [
+              10.0,
+              2.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1.5
+      }
+    },
+    {
+      "color": "#15803d",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              0.0,
+              4.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              4.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1.5
+      }
+    },
+    {
+      "color": "#be185d",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              4.0,
+              0.0
+            ]
+          },
+          {
+            "line": [
+              4.0,
+              8.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1.5
+      }
+    },
+    {
+      "color": "#7c3aed",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              0.0,
+              4.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              4.0
+            ]
+          },
+          {
+            "move": [
+              4.0,
+              0.0
+            ]
+          },
+          {
+            "line": [
+              4.0,
+              8.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1
+      }
+    },
+    {
+      "color": "#a16207",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              0.0,
+              8.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              0.0
+            ]
+          },
+          {
+            "move": [
+              0.0,
+              0.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              8.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1
+      }
+    },
+    {
+      "color": "#475569",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              4.0,
+              4.0
+            ]
+          },
+          {
+            "line": [
+              4.0,
+              4.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 3.5
+      }
+    }
+  ],
+  "size": [
+    595.28,
+    841.89
+  ],
+  "title": "Umsatz"
+}

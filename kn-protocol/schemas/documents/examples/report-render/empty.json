@@ -1,0 +1,299 @@
+{
+  "blocks": [
+    {
+      "items": [
+        {
+          "label": "Amount",
+          "value": "—"
+        }
+      ],
+      "kind": "tiles"
+    },
+    {
+      "kind": "heading",
+      "level": 2,
+      "text": "Amount by city"
+    },
+    {
+      "kind": "notes",
+      "lines": [
+        "No data in this range"
+      ]
+    },
+    {
+      "kind": "heading",
+      "level": 2,
+      "text": "By city"
+    },
+    {
+      "kind": "notes",
+      "lines": [
+        "Nothing matches these choices."
+      ]
+    },
+    {
+      "kind": "notes",
+      "lines": [
+        "Nothing matches these choices."
+      ]
+    },
+    {
+      "kind": "heading",
+      "level": 2,
+      "text": "Invoices"
+    },
+    {
+      "kind": "notes",
+      "lines": [
+        "Nothing to show"
+      ]
+    },
+    {
+      "kind": "notes",
+      "lines": [
+        "1 column is hidden from you",
+        "There are more records than shown here."
+      ]
+    }
+  ],
+  "brand": "Example",
+  "chosen": [],
+  "foot": "March 31, 2026, 14:00 CEST · Data visible to Ada Example",
+  "language": "en-US",
+  "lines": [],
+  "margins": [
+    42.5,
+    42.5,
+    56.7
+  ],
+  "pages": "Page {page} of {pages}",
+  "palette": [
+    {
+      "color": "#4f46e5"
+    },
+    {
+      "color": "#0e7490",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              -2.0,
+              2.0
+            ]
+          },
+          {
+            "line": [
+              2.0,
+              -2.0
+            ]
+          },
+          {
+            "move": [
+              0.0,
+              8.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              0.0
+            ]
+          },
+          {
+            "move": [
+              6.0,
+              10.0
+            ]
+          },
+          {
+            "line": [
+              10.0,
+              6.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1.5
+      }
+    },
+    {
+      "color": "#c2410c",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              -2.0,
+              6.0
+            ]
+          },
+          {
+            "line": [
+              2.0,
+              10.0
+            ]
+          },
+          {
+            "move": [
+              0.0,
+              0.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              8.0
+            ]
+          },
+          {
+            "move": [
+              6.0,
+              -2.0
+            ]
+          },
+          {
+            "line": [
+              10.0,
+              2.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1.5
+      }
+    },
+    {
+      "color": "#15803d",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              0.0,
+              4.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              4.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1.5
+      }
+    },
+    {
+      "color": "#be185d",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              4.0,
+              0.0
+            ]
+          },
+          {
+            "line": [
+              4.0,
+              8.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1.5
+      }
+    },
+    {
+      "color": "#7c3aed",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              0.0,
+              4.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              4.0
+            ]
+          },
+          {
+            "move": [
+              4.0,
+              0.0
+            ]
+          },
+          {
+            "line": [
+              4.0,
+              8.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1
+      }
+    },
+    {
+      "color": "#a16207",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              0.0,
+              8.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              0.0
+            ]
+          },
+          {
+            "move": [
+              0.0,
+              0.0
+            ]
+          },
+          {
+            "line": [
+              8.0,
+              8.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 1
+      }
+    },
+    {
+      "color": "#475569",
+      "tile": {
+        "path": [
+          {
+            "move": [
+              4.0,
+              4.0
+            ]
+          },
+          {
+            "line": [
+              4.0,
+              4.0
+            ]
+          }
+        ],
+        "size": 8,
+        "width": 3.5
+      }
+    }
+  ],
+  "size": [
+    595.28,
+    841.89
+  ],
+  "title": "Nothing yet"
+}

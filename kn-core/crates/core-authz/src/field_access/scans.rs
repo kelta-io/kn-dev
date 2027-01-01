@@ -408,6 +408,9 @@ fn direct_store_reads_are_the_checked_list() {
     assert_eq!(
         users_of(&reads),
         set(&[
+            // Kn-dev spec p11/05 R10: the address of the report page, for a file's About sheet: the
+            // `ui-routes` row, no record.
+            "kn-core/src/reports/contents.rs",
             // Kn-dev spec p10/13 R13: the template save validator reads the channel and category
             // rows it checks parts against; it serves none of them.
             "core-metadata/src/message_templates.rs",
@@ -784,6 +787,13 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/reports/drafts.rs",
             "kn-core/src/reports/summaries.rs",
             "kn-core/src/reports/summarizing.rs",
+            // Kn-dev spec p11/05: a person's own files of reports (`report_file`, always with their
+            // user id, the bytes sealed), the name of the report one is of, and the messages its
+            // words come from. A record's figures are read through the report engine.
+            "kn-core/src/reports/contents.rs",
+            "kn-core/src/reports/files.rs",
+            "kn-core/src/reports/filing.rs",
+            "kn-core/src/reports/mailing.rs",
             // Kn-dev spec p11/04 R6 to R8: what a report said before, to its owner alone or, a
             // workspace report's, to a publisher at the root; it holds no record's figure.
             "kn-core/src/reports/versions.rs",

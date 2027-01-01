@@ -1,6 +1,7 @@
 /** `kn.report-page`'s web renderer over the core's models (kn-dev spec p11/02 R34–R40). */
 import type { RenderModelReportPage } from '@kn/protocol';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderBlock } from '../testing/render.tsx';
@@ -9,6 +10,7 @@ import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 import { ChildNodeContext } from '../view-runtime/runtime.ts';
 import pivot from './conformance/kn.pivot.json' with { type: 'json' };
 import compact from './conformance/kn.report-page.compact.json' with { type: 'json' };
+import downloads from './conformance/kn.report-page.download.json' with { type: 'json' };
 import page from './conformance/kn.report-page.json' with { type: 'json' };
 import messages from './conformance/kn.report-page.messages.json' with { type: 'json' };
 import share from './conformance/kn.report-page.share.json' with { type: 'json' };
@@ -69,6 +71,56 @@ describe('the header', () => {
     draw({ ...at(page, 4), busy: true });
     expect(screen.getByTestId('kn-report-page').getAttribute('aria-busy')).toBe('true');
     expect(screen.getAllByTestId('kn-report-action')[0]?.getAttribute('aria-busy')).toBe('true');
+  });
+});
+
+describe('the report as a file (kn-dev spec p11/05 R27, R29)', () => {
+  const offered: RenderModelReportPage = {
+    ...at(page, 4),
+    download: {
+      label: 'Download',
+      items: [
+        { key: 'pdf', label: 'PDF' },
+        { key: 'csv', label: 'CSV', disabled: { reason: 'You need permission to export records.' } },
+      ],
+    },
+  };
+
+  it('has the menu the core made', () => {
+    const made = at(downloads, 2);
+    draw(made);
+    expect(screen.queryByTestId('kn-report-download')).not.toBeNull();
+    expect(made.download?.items.map(({ key }) => key)).toContain('pdf');
+  });
+
+  it('asks for a format, and says why one is off', async () => {
+    const user = userEvent.setup();
+    const dispatch = draw(offered);
+    await user.click(screen.getByTestId('kn-report-download'));
+    const off = screen.getByTestId('kn-report-download-csv');
+    expect(off.getAttribute('aria-disabled')).toBe('true');
+    expect(off.textContent).toContain('You need permission');
+    await user.click(screen.getByTestId('kn-report-download-pdf'));
+    expect(dispatch.mock.calls).toEqual([['download', { key: 'pdf' }]]);
+  });
+
+  it('print line: is there after a print, leaves, and only where there is a PDF', () => {
+    const dispatch = draw(offered);
+    expect(screen.queryByTestId('kn-report-print')).toBeNull();
+    fireEvent(window, new Event('beforeprint'));
+    const line = screen.getByTestId('kn-report-print');
+    expect(line.className).toContain('print:hidden');
+    fireEvent.click(within(line).getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByTestId('kn-report-print')).toBeNull();
+    fireEvent(window, new Event('beforeprint'));
+    fireEvent.click(within(screen.getByTestId('kn-report-print')).getByRole('button', { name: 'Download' }));
+    expect(dispatch).toHaveBeenCalledWith('download', { key: 'pdf' });
+  });
+
+  it('print line: is not there for a person who may not download', () => {
+    draw(at(page, 4));
+    fireEvent(window, new Event('beforeprint'));
+    expect(screen.queryByTestId('kn-report-print')).toBeNull();
   });
 });
 

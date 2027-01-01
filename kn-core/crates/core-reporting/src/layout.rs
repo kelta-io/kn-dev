@@ -523,8 +523,9 @@ fn block(id: &str, key: &str, props: Value, children: Vec<Value>) -> Value {
 }
 
 /// The layout the caller of `datasets` gets. `datasets` is `None` when the definition has an error
-/// for them: nothing runs, and every dataset says so where it would stand.
-pub(crate) fn page(definition: &Definition, datasets: Option<&[sound::Dataset]>) -> Value {
+/// for them: nothing runs, and every dataset says so where it would stand. Nothing of the datasets
+/// at the places `left_out` is in it, their name neither (kn-dev spec p11/05 R17).
+pub(crate) fn page(definition: &Definition, datasets: Option<&[sound::Dataset]>, left_out: &BTreeSet<usize>) -> Value {
     let seen: Vec<Option<Names>> = (0..definition.datasets.len())
         .map(|place| {
             let datasets = datasets?;
@@ -536,7 +537,8 @@ pub(crate) fn page(definition: &Definition, datasets: Option<&[sound::Dataset]>)
             let mut page = Page {
                 definition,
                 seen: &seen,
-                stopped: BTreeSet::new(),
+                stopped: left_out.clone(),
+                left_out,
             };
             nodes.iter().filter_map(|node| page.node(node)).collect()
         }
@@ -544,10 +546,17 @@ pub(crate) fn page(definition: &Definition, datasets: Option<&[sound::Dataset]>)
             .datasets
             .iter()
             .enumerate()
+            .filter(|(place, _)| !left_out.contains(place))
             .flat_map(|(place, dataset)| made(place, dataset, datasets.and_then(|all| all.get(place))))
             .collect(),
     };
-    view(definition, nodes)
+    let mut page = view(definition, nodes);
+    for place in left_out {
+        if let Some(sources) = page["sources"].as_object_mut() {
+            sources.remove(&source_name(*place));
+        }
+    }
+    page
 }
 
 struct Page<'d> {
@@ -556,6 +565,7 @@ struct Page<'d> {
     seen: &'d [Option<Names>],
     /// The datasets already said to hold nothing: once is enough (R36).
     stopped: BTreeSet<usize>,
+    left_out: &'d BTreeSet<usize>,
 }
 
 impl Page<'_> {
@@ -616,7 +626,7 @@ impl Page<'_> {
         let closed = source
             .into_iter()
             .chain(named.iter().map(|(place, _)| *place))
-            .find(|place| self.seen.get(*place).is_none_or(Option::is_none));
+            .find(|place| self.left_out.contains(place) || self.seen.get(*place).is_none_or(Option::is_none));
         if let Some(place) = closed {
             return self.stopped(place, node);
         }

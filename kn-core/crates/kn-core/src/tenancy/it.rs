@@ -365,9 +365,10 @@ async fn provisions_an_active_tenant_with_its_package_and_admin(pool: PgPoolOpti
     // 71: kn-dev spec p11/01 R45 gives `CREATE_REPORTS` to the same six.
     // 81: kn-dev spec p11/02 R21 gives `SHARE_REPORTS` to the same six, `PUBLISH_REPORTS` to System Administrator,
     // Contract Manager and Solution Manager, and `MANAGE_REPORTS` to System Administrator.
-    assert_eq!(grants.len(), 81, "the row is the grant (spec p2/04 R3): only held rows");
+    // 87: kn-dev spec p11/05 R17 gives `EXPORT_REPORTS` to the same six.
+    assert_eq!(grants.len(), 87, "the row is the grant (spec p2/04 R3): only held rows");
     let admin_grants = grants.iter().filter(|(p, _)| p == "System Administrator").count();
-    assert_eq!(admin_grants, 45);
+    assert_eq!(admin_grants, 46);
     assert!(
         grants.iter().all(|(_, name)| name != "MANAGE_TENANTS"),
         "no profile row names the grant (C10)"

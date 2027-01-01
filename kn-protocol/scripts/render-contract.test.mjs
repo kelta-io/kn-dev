@@ -1,7 +1,8 @@
 // The document renderer's contract (kn-dev spec p6/12 C17, C18; spec p6/17 R27): the WIT package
-// `kn:render@1.2.0` parses, its world `renderer` imports nothing (no WASI, no host function, not
-// even a types interface) and exports exactly `render`, `render-form` and `inspect`; the values of
-// a request and the items of a form request validate.
+// `kn:render@1.3.0` parses, its world `renderer` imports nothing (no WASI, no host function, not
+// even a types interface) and exports exactly `render`, `render-form`, `render-report` (spec
+// p11/05 R3) and `inspect`; the values of a request, the items of a form request and the pages of a
+// report request validate.
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -15,20 +16,21 @@ const WIT_DIR = join(root, 'wit/kn-render')
 const read = (path) => JSON.parse(readFileSync(join(root, path), 'utf8'))
 const lines = (wit, keyword) => wit.split('\n').map((l) => l.trim()).filter((l) => l.startsWith(`${keyword} `))
 
-test('the world `renderer` imports nothing and exports its three functions', async () => {
+test('the world `renderer` imports nothing and exports its four functions', async () => {
   const wit = await witOf(await componentNew(await componentEmbed({ dummy: true, witPath: WIT_DIR, world: 'renderer' })))
   assert.deepEqual(lines(wit, 'import'), [])
   assert.deepEqual(lines(wit, 'export').sort(), [
     'export inspect: func(pdf: list<u8>) -> result<inspection, render-error>;',
     'export render-form: func(request: form-request) -> result<form-output, render-error>;',
+    'export render-report: func(request: report-request) -> result<report-output, render-error>;',
     'export render: func(request: request) -> result<output, render-error>;',
   ])
 })
 
-test('every WIT file is in the package kn:render@1.2.0', () => {
+test('every WIT file is in the package kn:render@1.3.0', () => {
   const files = readdirSync(WIT_DIR).sort()
   assert.deepEqual(files, ['render.wit'])
-  for (const file of files) assert.match(readFileSync(join(WIT_DIR, file), 'utf8'), /^package kn:render@1\.2\.0;\n/, file)
+  for (const file of files) assert.match(readFileSync(join(WIT_DIR, file), 'utf8'), /^package kn:render@1\.3\.0;\n/, file)
 })
 
 test('the error kinds are closed and carry no text', () => {
@@ -85,4 +87,19 @@ test('the form item vectors validate, and an item of another shape does not', ()
   assert.equal(one({ cells: 0 }), false)
   assert.equal(one({ align: 'left' }), false)
   assert.equal(one({ note: 'x' }), false)
+})
+
+test('the pages of four reports validate, and a block or a tone nobody draws does not', () => {
+  const ajv = new Ajv({ strict: false, allErrors: true })
+  const validate = ajv.compile(read('schemas/documents/report-render.v1.schema.json'))
+  const dir = 'schemas/documents/examples/report-render'
+  const files = readdirSync(join(root, dir)).sort()
+  assert.deepEqual(files, ['empty.json', 'overview.json', 'partly.json', 'tabs.json', 'wide.json'])
+  for (const file of files) {
+    assert.equal(validate(read(`${dir}/${file}`)), true, `${file}: ${ajv.errorsText(validate.errors).slice(0, 600)}`)
+  }
+  const overview = read(`${dir}/overview.json`)
+  assert.equal(validate({ ...overview, blocks: [{ kind: 'source', text: '#panic()' }] }), false)
+  const mark = { kind: 'rect', x: 0, y: 0, width: 1, height: 1, tone: 'red' }
+  assert.equal(validate({ ...overview, blocks: [{ kind: 'chart', alt: '', width: 1, height: 1, marks: [mark] }] }), false)
 })

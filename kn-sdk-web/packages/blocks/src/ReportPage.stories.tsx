@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import pivot from './report/conformance/kn.pivot.json' with { type: 'json' };
 import library from './report/conformance/kn.report-ask.json' with { type: 'json' };
 import compact from './report/conformance/kn.report-page.compact.json' with { type: 'json' };
+import download from './report/conformance/kn.report-page.download.json' with { type: 'json' };
 import draft from './report/conformance/kn.report-page.draft.json' with { type: 'json' };
 import questions from './report/conformance/kn.report-page.draft-questions.json' with { type: 'json' };
 import page from './report/conformance/kn.report-page.json' with { type: 'json' };
@@ -15,6 +16,7 @@ import { PivotNode } from './report/Pivot.tsx';
 import { ReportAskNode } from './report/ReportAsk.tsx';
 import { ReportPageNode } from './report/ReportPage.tsx';
 import { FakeBlocks, sampleServer } from './testing/harness.tsx';
+import { useOpened } from './testing/opened.ts';
 import { fixtureNode, readable } from './testing/reportFixture.ts';
 import { ChildNodeContext } from './view-runtime/runtime.ts';
 
@@ -121,6 +123,15 @@ export const Share: Story = () => <Page of={model(share, 9)} />;
 export const ShareWithEveryone: Story = () => <Page of={model(share, 13)} />;
 
 export const Drill: Story = () => <Page of={model(pivot, 6)} />;
+
+/** What the report can be taken as (kn-dev spec p11/05 R27). */
+export const Download: Story = () => {
+  useOpened('kn-report-download');
+  return <Page of={model(download, 3)} />;
+};
+
+/** A file that took longer than ten seconds: it is mailed, unless the reader waits. */
+export const DownloadMailed: Story = () => <Page of={model(download, 7)} />;
 
 /** The library's question (kn-dev spec p11/03 R40). */
 export const Ask: Story = () => (

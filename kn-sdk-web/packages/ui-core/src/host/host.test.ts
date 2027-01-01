@@ -121,7 +121,7 @@ describe('execute', () => {
     });
   });
 
-  it('saves a list export and job results only with their path, accept and query', async () => {
+  it('saves a list export, job results and a report file only with their path, accept and query', async () => {
     const saveFile = vi.fn(() => Promise.resolve<AnswerResult>({ status: 200, headers: {} }));
     const save = (fields: Record<string, unknown>) =>
       execute(
@@ -138,7 +138,9 @@ describe('execute', () => {
       status: 200,
       headers: {},
     });
-    expect(saveFile).toHaveBeenCalledTimes(2);
+    const report = '/api/report-files/rpf1/content';
+    expect(await save({ path: report, accept: 'application/pdf', query: [] })).toEqual({ status: 200, headers: {} });
+    expect(saveFile).toHaveBeenCalledTimes(3);
     // No accept, another media type, another /api/ path, a dot segment or a bad query is refused.
     for (const refused of [
       { path: '/api/items/_export', query },
@@ -146,10 +148,14 @@ describe('execute', () => {
       { path: '/api/items', accept: 'text/csv', query },
       { path: '/api/items/../_export', accept: 'text/csv', query },
       { path: '/api/items/_export', accept: 'text/csv', query: [['a']] },
+      { path: '/api/items/_export', accept: 'application/pdf', query },
+      { path: report, accept: 'application/json', query: [] },
+      { path: '/api/report-files/rpf1', accept: 'application/pdf', query: [] },
+      { path: '/api/report-files/a/b/content', accept: 'application/pdf', query: [] },
     ]) {
       expect(await save(refused)).toEqual({ failure: 'network' });
     }
-    expect(saveFile).toHaveBeenCalledTimes(2);
+    expect(saveFile).toHaveBeenCalledTimes(3);
   });
 
   it('hands focus, the theme and inert actions to the host, and answers none of them', () => {

@@ -370,6 +370,14 @@ the inherited value. Read from the caller's view at each request.
 | `reports.max-shares` | 50 | 1–500 | the shares of one report |
 | `reports.versions.max-per-report` | 50 | 1–500 | the versions kept of one report, the present one included; a lower value applies at its next save (kn-dev spec p11/04 R6) |
 | `reports.grantees.max-per-minute` | 60 | 5–600 | one person's searches for whom to share with |
+| `reports.paper.size` | `A4` | `A4`, `LETTER`, `A3`, `LEGAL` | the page size of a report's PDF when the report names none (kn-dev spec p11/05 R1); a tenant sets its own |
+| `reports.files.max-pages` | 100 | 1–500 | a report with more pages has no PDF |
+| `reports.files.max-records` | 50000 | 1–100000 | the rows one list of records has in Excel or CSV, never above `data-export.max-rows` |
+| `reports.files.retention-hours` | 24 | 1–168 | how long a file is kept, sealed |
+| `reports.files.max-per-user-per-hour` | 30 | 0–1000 | the files one person makes in an hour; `0` stops them |
+| `reports.files.max-bytes` | 10485760 | 1 KiB–32 MiB | one file |
+| `reports.files.max-tenant-bytes` | 1073741824 | 1 MiB–100 GiB | all kept files of a tenant. Checked when a file is asked for, so files being made at once can pass it a little |
+| `reports.files.summary-seconds` | 30 | 0–120 | how long a file waits for its summary |
 
 `reports.ai.*` (kn-dev spec p11/03 R15–R17; read by kn-core `reports::ai::Ai::of` before every call to a
 model). The first six decide what is sent and to whom: a tenant sets them, with `MANAGE_LLM_MODELS`

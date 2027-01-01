@@ -647,6 +647,8 @@ fn ui_message_readers_name_the_set() {
         "core-authz/src/internal/sign_in.rs",
         "core-authz/src/ui_messages.rs",
         "kn-core/src/config_git.rs",
+        // Kn-dev spec p11/05 R2: the words of a report's file, the base set's, as the page has them.
+        "kn-core/src/reports/contents.rs",
     ];
     let mut found: Vec<String> = sources()
         .into_iter()

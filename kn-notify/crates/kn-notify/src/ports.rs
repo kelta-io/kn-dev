@@ -55,7 +55,7 @@ pub const OP_STATUSES: &str = "statuses";
 /// The version kn-notify provides; it serves every version up to it (kn-dev spec p4/07 C1):
 /// version 2 (spec p6/06 C13) adds the header members and the output's `messageId`; version 3
 /// (spec p6/08 C14) adds `statuses`.
-pub const VERSION: u64 = 4;
+pub const VERSION: u64 = 5;
 /// The first version with `statuses`.
 pub const STATUSES_VERSION: u64 = 3;
 /// The operation that notifies on every channel (kn-dev spec p10/13 R27).

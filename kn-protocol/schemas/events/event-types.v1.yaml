@@ -2351,6 +2351,21 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["collection", "format", "rows", "columns", "includeIds"], "properties": {"collection": {"type": "string", "minLength": 1, "maxLength": 63}, "format": {"type": "string", "enum": ["csv", "json"]}, "rows": {"type": "integer", "minimum": 0}, "columns": {"type": "integer", "minimum": 0}, "includeIds": {"type": "boolean"}}}
     since: p8/26
     examples: [examples/audit.data-export.created.json]
+  - eventType: report.exported
+    displayName: "Report exported"
+    description: "A file of a saved report was made for its person to take away (kn-dev spec p11/05 R19). The target is the report; the actor is the person. Details carry the format, the number of data sets and rows and whether rows of records were in it: never a title, a value or a chosen value."
+    category: record
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.report.exported
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["format", "datasets", "rows", "records"], "properties": {"format": {"type": "string", "enum": ["pdf", "xlsx", "csv"]}, "datasets": {"type": "integer", "minimum": 0}, "rows": {"type": "integer", "minimum": 0}, "records": {"type": "boolean"}}}
+    since: p11/05
+    examples: [examples/audit.report.exported.json]
   - eventType: bulk-job.cancelled
     displayName: "Bulk job cancelled"
     description: "A queued or running bulk record job was cancelled: no further row is written, rows already committed stay (kn-dev spec p6/09 C14, C16). The target is the bulk-jobs row; the actor is the cancelling user."

@@ -237,6 +237,30 @@ struct New<'a> {
     request: Option<Value>,
 }
 
+/// Logs the run that the file of a report was made from, and answers its id (kn-dev spec p11/05 R14).
+pub(super) async fn filed(
+    tx: &mut TenantTx<'_>,
+    report: Uuid,
+    user: Uuid,
+    parameters: &Map<String, Value>,
+    began: (jiff::Timestamp, i32),
+    read: &super::contents::Read,
+) -> Result<Uuid, ApiError> {
+    let new = New {
+        id: Uuid::now_v7(),
+        report,
+        user,
+        mode: "background",
+        status: "completed",
+        parameters,
+        began: Some(began),
+        datasets: read.contents.ended(),
+        hash: &read.hash,
+        request: None,
+    };
+    Ok(insert(tx, new).await?.id)
+}
+
 /// Stores `new` and answers it. The report may be gone since it was read.
 async fn insert(tx: &mut TenantTx<'_>, new: New<'_>) -> Result<Run, ApiError> {
     let stored = sqlx::query(
@@ -674,6 +698,7 @@ pub(crate) async fn forget_results(tx: &mut TenantTx<'_>) -> Result<(), sqlx::Er
     let tenant = tx.tenant().as_uuid();
     ai::forget(tx).await?;
     super::versions::forget(tx).await?;
+    super::files::forget(tx).await?;
     sqlx::query("DELETE FROM report_run_result WHERE tenant_id = $1")
         .bind(tenant)
         .execute(tx.conn())

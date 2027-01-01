@@ -5,28 +5,34 @@ expression: by_profile
 {
     "Contract Manager": [
         "CREATE_REPORTS",
+        "EXPORT_REPORTS",
         "PUBLISH_REPORTS",
         "SHARE_REPORTS",
     ],
     "Marketing User": [
         "CREATE_REPORTS",
+        "EXPORT_REPORTS",
         "SHARE_REPORTS",
     ],
     "Read Only": [
         "CREATE_REPORTS",
+        "EXPORT_REPORTS",
         "SHARE_REPORTS",
     ],
     "Solution Manager": [
         "CREATE_REPORTS",
+        "EXPORT_REPORTS",
         "PUBLISH_REPORTS",
         "SHARE_REPORTS",
     ],
     "Standard User": [
         "CREATE_REPORTS",
+        "EXPORT_REPORTS",
         "SHARE_REPORTS",
     ],
     "System Administrator": [
         "CREATE_REPORTS",
+        "EXPORT_REPORTS",
         "MANAGE_REPORTS",
         "PUBLISH_REPORTS",
         "SHARE_REPORTS",

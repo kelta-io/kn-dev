@@ -1018,6 +1018,161 @@
       "exposure": "admin"
     },
     {
+      "key": "reports.paper.size",
+      "label": "Paper size of reports",
+      "description": "The page size of a report's PDF when the report names none (kn-dev spec p11/05 R1).",
+      "category": "reports",
+      "schema": {
+        "type": "string",
+        "enum": [
+          "A4",
+          "LETTER",
+          "LEGAL",
+          "A3"
+        ]
+      },
+      "default": "A4",
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.files.max-pages",
+      "label": "Most pages of a report's PDF",
+      "description": "A report with more pages has no PDF: its person is told to shorten it or to take Excel (kn-dev spec p11/05 R8). A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.files.max-records",
+      "label": "Most rows of a list in a report's file",
+      "description": "The most rows one list of records has in an Excel or CSV file, and never more than `data-export.max-rows`; a list with more makes no file (kn-dev spec p11/05 R13). A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 50000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.files.retention-hours",
+      "label": "Hours a report file is kept",
+      "description": "How long a file made of a report is kept, encrypted, for the person who made it (kn-dev spec p11/05 R15). A tenant or tier value may only lower the inherited one.",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 168,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 24,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.files.max-per-user-per-hour",
+      "label": "Report files per person per hour",
+      "description": "The files of reports one person may make in an hour (kn-dev spec p11/05 R19); `0` stops them. A tenant or tier value may only lower the inherited one.",
+      "category": "limits",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.files.max-bytes",
+      "label": "Largest report file",
+      "description": "The most bytes of one file of a report (kn-dev spec p11/05 R19). A tenant or tier value may only lower the inherited one.",
+      "category": "limits",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 33554432,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 10485760,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.files.max-tenant-bytes",
+      "label": "Report files kept per tenant",
+      "description": "The bytes of all report files of a tenant that are still kept; past it no new one is made (kn-dev spec p11/05 R19). A tenant or tier value may only lower the inherited one.",
+      "category": "limits",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 107374182400,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 1073741824,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.files.summary-seconds",
+      "label": "Longest wait for a file's summary",
+      "description": "How long a file waits for the summary of its figures; then it is made without one (kn-dev spec p11/05 R30). A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 120,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "calendar.week-start",
       "label": "First day of the week",
       "description": "The ISO weekday a week starts on (1 = Monday, 7 = Sunday): week time buckets of an aggregate and the date range input's weekly presets both start on it.",

@@ -1,0 +1,333 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/documents/report-render.v1.schema.json",
+  "title": "Report on paper v1 (kn-dev spec p11/05 R2-R7)",
+  "description": "What stands on the pages of a report, in order, every text written and formatted: the `report` of `kn:render`'s `report-request`. kn-core makes it from the report's page as the shared UI core draws it, and places every chart's marks with `kn-chart`; the component only sets it. Lengths are points, and a drawing's are pixels (0.75 point). Every text is data, never source (K4). `kn-core/crates/core-report-files` writes it and `kn-core/crates/documents-render` reads it; `examples/report-render/` are four reports.",
+  "type": "object",
+  "required": ["title", "language", "size", "margins", "foot", "pages", "palette", "blocks"],
+  "additionalProperties": false,
+  "properties": {
+    "title": { "type": "string" },
+    "language": { "type": "string", "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$", "description": "A BCP 47 tag." },
+    "size": { "$ref": "#/$defs/point", "description": "The sheet's width and height." },
+    "margins": {
+      "type": "array",
+      "description": "Over, beside and under what stands on the sheet.",
+      "prefixItems": [{ "type": "number" }, { "type": "number" }, { "type": "number" }],
+      "items": false,
+      "minItems": 3
+    },
+    "brand": { "type": ["string", "null"], "description": "The workspace's name, over the title." },
+    "lines": { "$ref": "#/$defs/texts", "description": "Under the title, such as what the file leaves out." },
+    "chosen": {
+      "type": "array",
+      "description": "The chosen values, each its name and its words.",
+      "items": {
+        "type": "array",
+        "prefixItems": [{ "type": "string" }, { "type": "string" }],
+        "items": false,
+        "minItems": 2
+      }
+    },
+    "foot": { "type": "string", "description": "On every page." },
+    "pages": { "type": "string", "description": "On every page, with `{page}` and `{pages}` in it." },
+    "palette": {
+      "type": "array",
+      "description": "A chart's colours by slot, each with the pattern that tells it apart without colour.",
+      "items": {
+        "type": "object",
+        "required": ["color"],
+        "additionalProperties": false,
+        "properties": {
+          "color": { "type": "string", "pattern": "^#[0-9a-f]{6}$" },
+          "tile": {
+            "type": "object",
+            "required": ["size", "width", "path"],
+            "additionalProperties": false,
+            "properties": {
+              "size": { "type": "number", "exclusiveMinimum": 0 },
+              "width": { "type": "number", "exclusiveMinimum": 0 },
+              "path": { "$ref": "#/$defs/path" }
+            }
+          }
+        }
+      }
+    },
+    "blocks": { "$ref": "#/$defs/blocks" }
+  },
+  "$defs": {
+    "texts": { "type": "array", "items": { "type": "string" } },
+    "point": {
+      "type": "array",
+      "prefixItems": [{ "type": "number" }, { "type": "number" }],
+      "items": false,
+      "minItems": 2
+    },
+    "blocks": { "type": "array", "items": { "$ref": "#/$defs/block" } },
+    "block": {
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "What follows starts a page.",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "properties": { "kind": { "const": "break" } }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "level", "text"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "heading" },
+            "level": { "type": "integer", "minimum": 2, "maximum": 6, "description": "The report's title is the first." },
+            "text": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "paragraphs"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "text" },
+            "paragraphs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["spans"],
+                "additionalProperties": false,
+                "properties": {
+                  "style": { "enum": ["body", "heading", "quote"], "default": "body" },
+                  "marker": { "type": ["string", "null"], "description": "What stands before a list's item." },
+                  "depth": { "type": "integer", "minimum": 0, "maximum": 8, "default": 0 },
+                  "spans": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["text"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "text": { "type": "string" },
+                        "marks": { "type": "array", "items": { "enum": ["bold", "italic", "underline", "strike"] } }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "What a block says about itself: what was hidden or did not run.",
+          "required": ["kind", "lines"],
+          "additionalProperties": false,
+          "properties": { "kind": { "const": "notes" }, "lines": { "$ref": "#/$defs/texts" } }
+        },
+        {
+          "type": "object",
+          "description": "Single figures, up to four beside each other (R5).",
+          "required": ["kind", "items"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "tiles" },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["label", "value"],
+                "additionalProperties": false,
+                "properties": {
+                  "label": { "type": "string" },
+                  "value": { "type": "string" },
+                  "change": { "type": ["string", "null"] }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "gap", "columns"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "columns" },
+            "gap": { "type": "number", "minimum": 0 },
+            "columns": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/blocks" } }
+          }
+        },
+        {
+          "type": "object",
+          "description": "A table (R6). One too wide is set smaller, then in parts, each with the names of its rows.",
+          "required": ["kind", "heads", "names", "figures", "rows"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "table" },
+            "heads": {
+              "type": "array",
+              "description": "The heading rows. The first begins with the heads of the names.",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["text"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "text": { "type": "string" },
+                    "span": { "type": "integer", "minimum": 1, "default": 1 },
+                    "depth": { "type": "integer", "minimum": 1, "default": 1 }
+                  }
+                }
+              }
+            },
+            "names": { "type": "integer", "minimum": 0, "description": "How many of the first columns name a row." },
+            "figures": {
+              "type": "array",
+              "items": { "type": "boolean" },
+              "description": "For each column whether it holds figures: at the end of their cell, never cut or wrapped."
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["cells"],
+                "additionalProperties": false,
+                "properties": {
+                  "cells": { "$ref": "#/$defs/texts" },
+                  "strong": { "type": "boolean", "default": false, "description": "A subtotal or a total." }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "A chart's marks as `kn-chart` placed them.",
+          "required": ["kind", "alt", "width", "height", "marks"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "chart" },
+            "alt": { "type": "string", "description": "The sentence a screen reader gets (R7)." },
+            "width": { "type": "number", "exclusiveMinimum": 0 },
+            "height": { "type": "number", "exclusiveMinimum": 0 },
+            "legend": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["text", "slot", "shows"],
+                "additionalProperties": false,
+                "properties": {
+                  "text": { "type": "string" },
+                  "slot": { "$ref": "#/$defs/slot" },
+                  "shows": { "enum": ["fill", "line", "dot"] },
+                  "dashes": { "$ref": "#/$defs/dashes" }
+                }
+              }
+            },
+            "marks": { "type": "array", "items": { "$ref": "#/$defs/mark" } }
+          }
+        }
+      ]
+    },
+    "slot": { "type": "integer", "minimum": 0, "description": "An entry of `palette`; past its end it begins again." },
+    "dashes": { "type": "array", "items": { "type": "number", "minimum": 0 } },
+    "path": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          { "const": "close" },
+          {
+            "type": "object",
+            "required": ["move"],
+            "additionalProperties": false,
+            "properties": { "move": { "$ref": "#/$defs/point" } }
+          },
+          {
+            "type": "object",
+            "required": ["line"],
+            "additionalProperties": false,
+            "properties": { "line": { "$ref": "#/$defs/point" } }
+          },
+          {
+            "type": "object",
+            "required": ["cubic"],
+            "additionalProperties": false,
+            "properties": {
+              "cubic": {
+                "type": "array",
+                "description": "Two control points and the end.",
+                "items": { "type": "number" },
+                "minItems": 6,
+                "maxItems": 6
+              }
+            }
+          }
+        ]
+      }
+    },
+    "tone": {
+      "oneOf": [
+        { "enum": ["hair", "muted", "ink", "paper"] },
+        {
+          "type": "object",
+          "description": "A slot's colour, the same with its pattern, or that light, for what lies under a line.",
+          "minProperties": 1,
+          "maxProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "slot": { "$ref": "#/$defs/slot" },
+            "pattern": { "$ref": "#/$defs/slot" },
+            "wash": { "$ref": "#/$defs/slot" }
+          }
+        }
+      ]
+    },
+    "mark": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "x", "y", "width", "height", "tone"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "rect" },
+            "x": { "type": "number" },
+            "y": { "type": "number" },
+            "width": { "type": "number" },
+            "height": { "type": "number" },
+            "tone": { "$ref": "#/$defs/tone" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "path"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "path" },
+            "path": { "$ref": "#/$defs/path" },
+            "fill": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/tone" }] },
+            "stroke": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/tone" }] },
+            "width": { "type": "number", "minimum": 0 },
+            "dashes": { "$ref": "#/$defs/dashes" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "x", "y", "text", "anchor", "size", "tone"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "text" },
+            "x": { "type": "number" },
+            "y": { "type": "number", "description": "The middle of the line." },
+            "text": { "type": "string" },
+            "anchor": { "enum": ["start", "middle", "end"] },
+            "size": { "type": "number", "exclusiveMinimum": 0 },
+            "tone": { "$ref": "#/$defs/tone" },
+            "strong": { "type": "boolean" },
+            "most": { "type": ["number", "null"], "description": "The room it has: a longer one is set smaller." },
+            "group": { "type": ["integer", "null"], "minimum": 0, "maximum": 255, "description": "Texts of one group are set in one size." },
+            "cut": { "type": "boolean", "description": "A name still too long ends with an ellipsis. A figure is never cut (R6)." }
+          }
+        }
+      ]
+    }
+  }
+}

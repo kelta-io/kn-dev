@@ -175,13 +175,18 @@ glob = ["kn-apple/**", "scripts/apple_hygiene.py", "scripts/test_apple_hygiene.p
 jobs = ["apple"]
 
 # The compiled catalogs the app bundles by symlink (spec p8/02 R13): the core admits every node
-# against them. And the components' messages it bundles the same way (R36).
+# against them. And the components' messages it bundles the same way (R36). core-report-files embeds
+# the blocks' two: a report on paper is the same core's tree (kn-dev spec p11/05 R3).
 [[path]]
 glob = [
   "kn-sdk-web/packages/blocks/src/view-runtime/compiled.json",
   "kn-sdk-web/packages/blocks/src/view-runtime/messages.json",
-  "kn-shell/src/views/compiled.json",
 ]
+rust = ["core-report-files"]
+jobs = ["apple"]
+
+[[path]]
+glob = ["kn-shell/src/views/compiled.json"]
 jobs = ["apple"]
 
 # The MCP server embeds these Markdown files in its binary. Other documentation remains
@@ -204,6 +209,13 @@ jobs = ["mcp-view"]
 glob = ["kn-protocol/ui/mcp-view/**", "kn-protocol/schemas/mcp/**"]
 rust = ["kn-mcp", "kn", "kn-ui-core"]
 jobs = ["protocol", "mcp-view"]
+
+# The theme's scale, which core-report-files embeds too: a chart on paper has its colors (kn-dev spec
+# p11/05 R6). Before kn-protocol/ui/**: first match wins.
+[[path]]
+glob = ["kn-protocol/ui/theme-scale-defaults.json"]
+rust = ["core-report-files"]
+jobs = ["protocol", "apple"]
 
 # The UI contracts the apple renderer reads in place (theme tokens and scale, the menu actions,
 # the conformance fixtures): the protocol job, and the macOS job.

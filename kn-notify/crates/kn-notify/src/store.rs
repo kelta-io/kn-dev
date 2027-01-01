@@ -339,6 +339,10 @@ pub struct Attempt {
     /// The message's org node (kn-dev spec p9/08 R19), `None` for the root: each attempt reads
     /// `notify.from.name` there (R20).
     pub org_node: Option<Uuid>,
+    /// Whose mail it is, for one that carries files.
+    pub user: Option<Uuid>,
+    /// The files to read and attach (kn-dev spec p11/05 R22).
+    pub attachments: Vec<crate::attachments::Reference>,
 }
 /// Broker disposition after inspecting durable state.
 pub enum Claim {
@@ -362,7 +366,7 @@ pub async fn claim(
     max_attempts: u32,
 ) -> Result<Claim, Error> {
     let tenant = tx.tenant().as_uuid();
-    let row=sqlx::query("SELECT status,attempts,source,bulk,recipient,subject,body_html,body_text,reply_to,from_name,from_address,in_reply_to,reference_ids,auto_submitted,message_id,org_node_id,(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms,(extract(epoch FROM next_attempt_at)*1000)::bigint AS due_ms,(extract(epoch FROM lease_until)*1000)::bigint AS lease_ms FROM notify.email_message WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
+    let row=sqlx::query("SELECT status,attempts,source,bulk,recipient,user_id,attachments,subject,body_html,body_text,reply_to,from_name,from_address,in_reply_to,reference_ids,auto_submitted,message_id,org_node_id,(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms,(extract(epoch FROM next_attempt_at)*1000)::bigint AS due_ms,(extract(epoch FROM lease_until)*1000)::bigint AS lease_ms FROM notify.email_message WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(tenant).bind(id).fetch_optional(tx.conn()).await?;
     let Some(row) = row else {
         return Ok(Claim::Ack);
@@ -390,7 +394,7 @@ pub async fn claim(
         Admission::Defer(delay) => Ok(Claim::Defer(delay)),
         Admission::Claim { attempt, .. } => {
             if u32::try_from(attempts).map_err(|_| Error::Integrity)? >= max_attempts {
-                sqlx::query("UPDATE notify.email_message SET status='FAILED',lease_until=NULL,body_html=NULL,body_text=NULL,last_error=$3 WHERE tenant_id=$1 AND id=$2")
+                sqlx::query("UPDATE notify.email_message SET status='FAILED',lease_until=NULL,body_html=NULL,body_text=NULL,attachments=NULL,last_error=$3 WHERE tenant_id=$1 AND id=$2")
                     .bind(tenant).bind(id).bind(Failure::AttemptsExhausted.diagnostic()).execute(tx.conn()).await?;
                 return Ok(Claim::Exhausted {
                     source: row.try_get("source")?,
@@ -434,6 +438,11 @@ pub async fn claim(
                 },
                 message_id: row.try_get("message_id")?,
                 org_node: row.try_get("org_node_id")?,
+                user: row.try_get("user_id")?,
+                attachments: row
+                    .try_get::<Option<sqlx::types::Json<Vec<_>>>, _>("attachments")?
+                    .map(|files| files.0)
+                    .unwrap_or_default(),
             })))
         }
     }
@@ -465,7 +474,7 @@ pub async fn sent(
     relay: &str,
 ) -> Result<bool, Error> {
     let tenant = tx.tenant().as_uuid();
-    Ok(sqlx::query("UPDATE notify.email_message SET status='SENT',sent_at=clock_timestamp(),relay_message_id=$4,relay=$5,lease_until=NULL,last_error=NULL,body_html=NULL,body_text=NULL WHERE tenant_id=$1 AND id=$2 AND status='SENDING' AND attempts=$3")
+    Ok(sqlx::query("UPDATE notify.email_message SET status='SENT',sent_at=clock_timestamp(),relay_message_id=$4,relay=$5,lease_until=NULL,last_error=NULL,body_html=NULL,body_text=NULL,attachments=NULL WHERE tenant_id=$1 AND id=$2 AND status='SENDING' AND attempts=$3")
         .bind(tenant).bind(id).bind(fence).bind(message_id).bind(relay).execute(tx.conn()).await?.rows_affected()==1)
 }
 /// Records only allowlisted failure diagnostics, retains bodies for retry, and atomically clears
@@ -498,7 +507,7 @@ pub async fn failed(
             failure.diagnostic(),
         ),
     };
-    let changed=sqlx::query("UPDATE notify.email_message SET status=$4,next_attempt_at=to_timestamp($5::bigint::double precision/1000),lease_until=NULL,last_error=$6,relay=$7,body_html=CASE WHEN $4='FAILED' THEN NULL ELSE body_html END,body_text=CASE WHEN $4='FAILED' THEN NULL ELSE body_text END WHERE tenant_id=$1 AND id=$2 AND status='SENDING' AND attempts=$3")
+    let changed=sqlx::query("UPDATE notify.email_message SET status=$4,next_attempt_at=to_timestamp($5::bigint::double precision/1000),lease_until=NULL,last_error=$6,relay=$7,body_html=CASE WHEN $4='FAILED' THEN NULL ELSE body_html END,body_text=CASE WHEN $4='FAILED' THEN NULL ELSE body_text END,attachments=CASE WHEN $4='FAILED' THEN NULL ELSE attachments END WHERE tenant_id=$1 AND id=$2 AND status='SENDING' AND attempts=$3")
         .bind(tenant).bind(id).bind(fence).bind(status).bind(due).bind(diagnostic).bind(relay).execute(tx.conn()).await?.rows_affected()==1;
     Ok(changed.then_some(outcome))
 }

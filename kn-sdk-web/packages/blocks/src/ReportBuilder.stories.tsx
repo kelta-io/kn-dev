@@ -1,7 +1,7 @@
 import type { Story, StoryDefault } from '@ladle/react';
-import { useEffect } from 'react';
 import { ReportBuilder } from './report-builder/ReportBuilder.tsx';
 import { FakeBlocks, sampleServer } from './testing/harness.tsx';
+import { useOpened } from './testing/opened.ts';
 import { fakePort, START } from './testing/reportBuilder.ts';
 import { ReportCore } from './testing/reportCore.tsx';
 
@@ -35,20 +35,6 @@ const WRONG = fakePort({
   }),
 });
 
-/** Opens a part of the builder as a person would, once it is drawn. */
-function useOpened(testId: string): void {
-  useEffect(() => {
-    const timer = setInterval(() => {
-      const found = document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
-      if (found === null) return;
-      clearInterval(timer);
-      found.focus();
-      found.click();
-    }, 20);
-    return () => clearInterval(timer);
-  }, [testId]);
-}
-
 export const Data: Story = () => (
   <FakeBlocks server={sampleServer()}>
     <ReportCore>
@@ -71,6 +57,12 @@ export const Filters: Story = () => {
 
 export const Layout: Story = () => {
   useOpened('kn-report-builder-layout');
+  return <Data />;
+};
+
+/** The pages as they would be printed (kn-dev spec p11/05 R28). */
+export const Pdf: Story = () => {
+  useOpened('kn-report-builder-pdf');
   return <Data />;
 };
 

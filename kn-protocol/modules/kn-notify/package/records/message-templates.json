@@ -568,6 +568,47 @@
         ],
         "additionalProperties": false
       }
+    },
+    {
+      "key": "report.file_ready",
+      "locale": "en",
+      "name": "Report file ready",
+      "category": "reports",
+      "subject": "Your report is ready",
+      "text": "{{ report }}\n\n{% if attached %}The file you asked for is attached.{% else %}The file you asked for is too large to attach.{% endif %}{% if address %}\n\n{% if attached %}Open the report:{% else %}Sign in to download it:{% endif %} {{ address }}{% endif %}\n\nIt shows what you could see in {{ tenant.name }} when it was made.",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p><strong>{{ report }}</strong></p><p>{% if attached %}The file you asked for is attached.{% else %}The file you asked for is too large to attach.{% endif %}</p>{% if address %}<p><a href=\"{{ address }}\">{% if attached %}Open the report{% else %}Sign in to download it{% endif %}</a></p>{% endif %}<p>It shows what you could see in {{ tenant.name }} when it was made.</p></body></html>",
+      "channels": {
+        "in-app": {
+          "title": "Your report is ready",
+          "body": "{{ report }}",
+          "route": "core.app.report"
+        },
+        "push": {
+          "title": "Your report is ready",
+          "body": "{{ report }}"
+        }
+      },
+      "variables": {
+        "type": "object",
+        "properties": {
+          "report": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "attached": {
+            "type": "boolean"
+          },
+          "address": {
+            "type": "string",
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "report",
+          "attached"
+        ],
+        "additionalProperties": false
+      }
     }
   ]
 }

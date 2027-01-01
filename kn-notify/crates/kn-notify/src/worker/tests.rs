@@ -501,6 +501,16 @@ impl Bench {
             headers,
         )
         .await;
+        self.next(core, settings, roots).await;
+        id
+    }
+    /// One delivery attempt of the next queued message.
+    async fn next(
+        &self,
+        core: crate::core_client::Client,
+        settings: NotifySettings,
+        roots: crate::tls::Roots,
+    ) {
         let consumer = queue::consumer(&self.js, settings.platform().lease())
             .await
             .unwrap();
@@ -521,7 +531,6 @@ impl Bench {
             crate::api::tests::test_keys(),
         );
         worker.deliver(message).await.unwrap();
-        id
     }
     /// The message's status, attempts and last error.
     async fn row(&self, id: uuid::Uuid) -> (String, i32, Option<String>) {
@@ -835,5 +844,124 @@ async fn the_platform_relay_keeps_its_address(pool: PgPoolOptions, connect: PgCo
         [format!("orgNode={node}&key=notify.from.name")],
         "only the name is read at the node"
     );
+    bench.stop().await;
+}
+
+/// Core's `GET /internal/report-files/{tenantId}/{id}/content`, which answers what it is told to.
+struct Files {
+    answer: std::sync::Mutex<(u16, &'static str, Vec<u8>)>,
+    reads: std::sync::Mutex<Vec<String>>,
+}
+async fn files_core() -> (Arc<Files>, crate::core_client::Client) {
+    use axum::{extract::State, http::StatusCode, response::IntoResponse as _};
+    let core = Arc::new(Files {
+        answer: std::sync::Mutex::new((503, "", Vec::new())),
+        reads: std::sync::Mutex::new(Vec::new()),
+    });
+    let content = async |State(core): State<Arc<Files>>, request: axum::extract::Request| {
+        let token = request.headers().get("authorization");
+        assert_eq!(token.unwrap(), "Bearer internal-test-token");
+        core.reads.lock().unwrap().push(request.uri().to_string());
+        let (status, media_type, bytes) = core.answer.lock().unwrap().clone();
+        (
+            StatusCode::from_u16(status).unwrap(),
+            [("content-type", media_type)],
+            bytes,
+        )
+            .into_response()
+    };
+    let router = axum::Router::new()
+        .route(
+            "/internal/report-files/{tenant}/{id}/content",
+            axum::routing::get(content),
+        )
+        .with_state(core.clone());
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = url::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let token = kn_config::Secret::new("internal-test-token".to_owned());
+    let client = crate::core_client::Client::new(base, token).unwrap();
+    (core, client)
+}
+
+/// Kn-dev spec p11/05 R21 to R24: a file is read for its mail's own person right before an attempt.
+/// While core does not answer, the mail waits; once it says there is no such file, or what came is
+/// too large or not what it says, the mail fails and nothing was sent. No byte of it is kept.
+#[sqlx::test(migrations = false)]
+async fn files_are_read_for_each_attempt(pool: PgPoolOptions, connect: PgConnectOptions) {
+    const PDF: &str = "application/pdf";
+    let bench = Bench::new(pool, connect).await;
+    let (core, client) = files_core().await;
+    let (file, person) = (uuid::Uuid::now_v7(), uuid::Uuid::now_v7());
+    let tenant = bench.stack.a.id().as_uuid();
+    // No relay listens where nothing may be sent.
+    let run = async |port: u16| {
+        let id = store::tests::add(&bench.stack, &bench.stack.a, "kn-core", None).await;
+        let mut admin = bench.stack.tdb.admin().await;
+        sqlx::query("UPDATE notify.email_message SET user_id=$2, attachments=$3 WHERE id=$1")
+            .bind(id)
+            .bind(person)
+            .bind(json!([{"kind": "report-file", "id": file, "name": "Won deals.pdf"}]))
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        let limit = [("notify.email.max-attachment-bytes", json!(64))];
+        let settings = settings_with(port, &limit).await;
+        bench
+            .next(client.clone(), settings, crate::tls::Roots::webpki())
+            .await;
+        let kept: bool = sqlx::query_scalar(
+            "SELECT attachments IS NOT NULL FROM notify.email_message WHERE id=$1",
+        )
+        .bind(id)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+        let (status, _, error) = bench.row(id).await;
+        (status, error.unwrap_or_default(), kept)
+    };
+    let answers = |status: u16, media_type: &'static str, bytes: &[u8]| {
+        *core.answer.lock().unwrap() = (status, media_type, bytes.to_vec());
+    };
+    for (status, media_type, bytes, left, code) in [
+        (404, "", &b""[..], "FAILED", "ATTACHMENT_UNAVAILABLE"),
+        (409, "", b"", "FAILED", "ATTACHMENT_UNAVAILABLE"),
+        (200, PDF, b"<html>", "FAILED", "ATTACHMENT_UNAVAILABLE"),
+        (
+            200,
+            "text/html",
+            b"<html>",
+            "FAILED",
+            "ATTACHMENT_UNAVAILABLE",
+        ),
+        (200, PDF, &[b'%'; 65], "FAILED", "TOO_LARGE"),
+    ] {
+        answers(status, media_type, bytes);
+        let (found, error, kept) = run(9).await;
+        assert_eq!(
+            (found.as_str(), kept),
+            (left, false),
+            "{status} {media_type}"
+        );
+        assert!(error.starts_with(code), "{status}: {error}");
+        assert!(!error.contains("Won deals"), "{error}");
+    }
+    let (port, smtp) = relay_server().await;
+    answers(200, PDF, b"%PDF-1.7 SECRET FIGURES");
+    let (found, error, kept) = run(port).await;
+    assert_eq!((found.as_str(), error.as_str(), kept), ("SENT", "", false));
+    let data = smtp.await.unwrap();
+    assert!(data.contains("JVBERi0xLjcgU0VDUkVUIEZJR1VSRVM="), "{data}");
+    assert!(data.contains("Won deals.pdf"), "{data}");
+    for refused in [503, 401] {
+        answers(refused, "", b"");
+        let (found, error, kept) = run(9).await;
+        assert_eq!((found.as_str(), kept), ("QUEUED", true), "{refused}");
+        assert!(error.starts_with("ATTACHMENT_UNAVAILABLE"), "{error}");
+    }
+    let reads = core.reads.lock().unwrap().clone();
+    assert_eq!(reads.len(), 8);
+    let path = format!("/internal/report-files/{tenant}/{file}/content?recipient={person}");
+    assert!(reads.iter().all(|read| *read == path), "{reads:?}");
     bench.stop().await;
 }

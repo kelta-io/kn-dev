@@ -3,6 +3,7 @@
 //! `kn-notify.send` are served to core's signed native calls ([`module_calls`]).
 //!
 //! Templates are read fresh from Core; queued mail content remains in tenant-scoped storage.
+pub mod attachments;
 pub mod channels;
 pub mod cli;
 pub mod core_client;

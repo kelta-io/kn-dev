@@ -1,0 +1,32 @@
+[package]
+name = "core-report-files"
+license = "Apache-2.0"
+description = "A report as a file (kn-dev spec p11/05), the pure part: its page through the shared UI core, its workbook, its CSV and their names. No I/O: kn-core runs the report, renders the page and keeps the bytes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The one writer of an exported value, and its guard against formulas.
+core-api.workspace = true
+# The versions of `documents-render`, so a report and a document write a number alike.
+fixed_decimal = { version = "0.7.3", default-features = false }
+icu = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
+icu_experimental = { version = "0.7.0", default-features = false, features = ["compiled_data"] }
+jiff.workspace = true
+# The core's own zone data, as in kn-mcp.
+jiff-tzdb = "=0.1.9"
+kn-chart.workspace = true
+kn-ui-core.workspace = true
+serde_json.workspace = true
+rust_xlsxwriter = { version = "0.109.0", default-features = false }
+
+[dev-dependencies]
+# Reads a workbook back.
+calamine = { version = "0.41.0", default-features = false }
+zip.workspace = true

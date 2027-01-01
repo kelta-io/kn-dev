@@ -328,7 +328,7 @@
         "renderer": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
         "capabilities": {
           "type": "array",
-          "items": { "enum": ["capture", "share", "scanner", "location", "ink"] },
+          "items": { "enum": ["capture", "share", "scanner", "location", "ink", "report-builder", "save-files"] },
           "uniqueItems": true
         },
         "seed": {"type": "string", "pattern": "^[0-9a-fA-F]{32}$", "description": "Kn-dev spec p8/32 R17: random per core instance; the core's UUIDs, so its idempotency keys, are built from it. Only the first context's counts."},
@@ -336,6 +336,10 @@
         "safeMode": {
           "type": "boolean",
           "description": "Safe mode (kn-dev spec p2/41): a view opened while true reads `GET /api/ui/safe/views/{name}` with no watch, and is re-read and re-admitted every `ui.manifest.recheck-seconds` (R37)."
+        },
+        "paper": {
+          "type": "boolean",
+          "description": "The page is drawn on paper (kn-dev spec p11/05 R3): every tab's panel and every accordion item's children mount, and a report's chosen values are written out instead of counted. kn-core alone sets it."
         },
         "appearance": {
           "type": "object",

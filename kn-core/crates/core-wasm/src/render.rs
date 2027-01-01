@@ -1,9 +1,9 @@
 //! Renders (kn-dev spec p6/12 C18, C21): the sandbox's second entry point, beside
 //! [`Sandbox::run`]. A render guest is first-party code of the world `kn:render/renderer`
-//! (kn-protocol `wit/kn-render/`): three exports and **no import**. [`Sandbox::render`] makes a
-//! document from a template; [`Sandbox::render_form`] places items over an official PDF's pages and
-//! [`Sandbox::inspect`] lists a PDF's pages and form fields (spec p6/17 R27). All three run the same
-//! way:
+//! (kn-protocol `wit/kn-render/`): four exports and **no import**. [`Sandbox::render`] makes a
+//! document from a template; [`Sandbox::render_form`] places items over an official PDF's pages,
+//! [`Sandbox::inspect`] lists a PDF's pages and form fields (spec p6/17 R27) and
+//! [`Sandbox::render_report`] sets a report's pages (spec p11/05 R3). All four run the same way:
 //!
 //! - **An empty linker.** [`Sandbox::compile_renderer`] links a renderer through a `Linker` that
 //!   holds nothing, so `instantiate_pre` fails on any import, and refuses a component whose type
@@ -41,6 +41,8 @@ mod tests;
 pub const EXPORT: &str = "render";
 /// The export [`Sandbox::render_form`] calls.
 pub const EXPORT_FORM: &str = "render-form";
+/// The export [`Sandbox::render_report`] calls.
+pub const EXPORT_REPORT: &str = "render-report";
 /// The export [`Sandbox::inspect`] calls.
 pub const EXPORT_INSPECT: &str = "inspect";
 
@@ -197,6 +199,28 @@ impl FormRequest {
     }
 }
 
+/// `report-request`: what stands on a report's pages.
+#[derive(Clone, Debug, PartialEq, Eq, ComponentType, Lower)]
+#[component(record)]
+pub struct ReportRequest {
+    /// The pages, JSON (`schemas/documents/report-render.v1.schema.json`).
+    pub report: String,
+    /// Noto Sans.
+    pub fonts: Vec<Font>,
+    /// The time it is made, a local date-time with its offset.
+    pub now: String,
+    /// What to make.
+    pub output: OutputKind,
+}
+
+impl ReportRequest {
+    /// The bytes a request carries: what `wasm.render.max-input-bytes` bounds.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        self.report.len() + font_bytes(&self.fonts) + self.now.len() + self.output.bytes()
+    }
+}
+
 /// `page`: one rasterized page.
 #[derive(Clone, Debug, PartialEq, Eq, ComponentType, Lift)]
 #[component(record)]
@@ -298,6 +322,29 @@ impl FormOutput {
     pub fn bytes(&self) -> usize {
         let overflow: usize = self.overflow.iter().map(String::len).sum();
         self.pdf.as_ref().map_or(0, Vec::len) + page_bytes(&self.pages) + overflow + self.warnings.len() * 8
+    }
+}
+
+/// `report-output`.
+#[derive(Clone, Debug, PartialEq, Eq, ComponentType, Lift)]
+#[component(record)]
+pub struct ReportOutput {
+    /// The PDF, for a `pdf` request.
+    pub pdf: Option<Vec<u8>>,
+    /// The report's pages.
+    #[component(name = "page-count")]
+    pub page_count: u32,
+    /// The rasterized pages.
+    pub pages: Vec<Page>,
+    /// The warnings.
+    pub warnings: Vec<Warning>,
+}
+
+impl ReportOutput {
+    /// The bytes an output carries: what `wasm.render.max-output-bytes` bounds.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        self.pdf.as_ref().map_or(0, Vec::len) + page_bytes(&self.pages) + self.warnings.len() * 8
     }
 }
 
@@ -458,7 +505,7 @@ pub enum ErrorKind {
 // ----- The exports -----
 
 /// One export of the world: its input, its output and what the limits count of each. Implemented
-/// for [`Request`], [`FormRequest`] and, for `inspect`, the PDF's bytes.
+/// for [`Request`], [`FormRequest`], [`ReportRequest`] and, for `inspect`, the PDF's bytes.
 trait Export: ComponentType + Lower + Send + Sync + 'static {
     type Output: ComponentType + Lift + Send + Sync + 'static;
 
@@ -495,6 +542,22 @@ impl Export for FormRequest {
     }
 
     fn output_bytes(output: &FormOutput) -> usize {
+        output.bytes()
+    }
+}
+
+impl Export for ReportRequest {
+    type Output = ReportOutput;
+
+    fn index(renderer: &Renderer) -> &ComponentExportIndex {
+        &renderer.render_report
+    }
+
+    fn input_bytes(&self) -> usize {
+        self.bytes()
+    }
+
+    fn output_bytes(output: &ReportOutput) -> usize {
         output.bytes()
     }
 }
@@ -940,6 +1003,7 @@ pub struct Renderer {
     pre: InstancePre<RenderState>,
     render: ComponentExportIndex,
     render_form: ComponentExportIndex,
+    render_report: ComponentExportIndex,
     inspect: ComponentExportIndex,
     digest: Digest,
     compiled_bytes: usize,
@@ -1008,6 +1072,7 @@ impl Sandbox {
             pre,
             render: export(EXPORT)?,
             render_form: export(EXPORT_FORM)?,
+            render_report: export(EXPORT_REPORT)?,
             inspect: export(EXPORT_INSPECT)?,
             digest: sha256(code),
             compiled_bytes: (image.end as usize).saturating_sub(image.start as usize),
@@ -1039,6 +1104,16 @@ impl Sandbox {
         renderer: &Arc<Renderer>,
         call: RenderCall<FormRequest>,
     ) -> RenderReport<FormOutput> {
+        self.run_export(renderer, call).await
+    }
+
+    /// Sets a report's pages (spec p11/05 R3), exactly as [`Self::render`] runs: the same slots,
+    /// admission, limits and abort on drop.
+    pub async fn render_report(
+        self: &Arc<Self>,
+        renderer: &Arc<Renderer>,
+        call: RenderCall<ReportRequest>,
+    ) -> RenderReport<ReportOutput> {
         self.run_export(renderer, call).await
     }
 

@@ -111,6 +111,25 @@ impl Guest for Probe {
         }
     }
 
+    fn render_report(request: ReportRequest) -> Result<ReportOutput, RenderError> {
+        match request.report.as_str() {
+            "echo" => Ok(ReportOutput {
+                pdf: Some(format!("{}|{}", request.fonts.len(), request.now).into_bytes()),
+                page_count: 3,
+                pages: vec![Page { number: 1, width: 3, height: 4, png: vec![5] }],
+                warnings: vec![Warning { code: WarningCode::MissingGlyphs, count: 1 }],
+            }),
+            "big" => Ok(ReportOutput {
+                pdf: Some(vec![7; 2_000_000]),
+                page_count: 1,
+                pages: Vec::new(),
+                warnings: Vec::new(),
+            }),
+            "spin" => spin(),
+            _ => Err(RenderError { kind: ErrorKind::Layout, pointer: None }),
+        }
+    }
+
     fn inspect(pdf: Vec<u8>) -> Result<Inspection, RenderError> {
         match pdf.as_slice() {
             b"echo" => Ok(Inspection {

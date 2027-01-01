@@ -366,7 +366,7 @@ Shallow checkout history is fetched explicitly or verification fails, never gues
 
 ## Reports (kn-dev spec p11/02)
 
-- `kn.report-page` 1.1.0 (`src/report/ReportPage.tsx`, its dialogs, Share and drill drawer in `ReportDialogs.tsx`)
+- `kn.report-page` 1.2.0 (`src/report/ReportPage.tsx`, its dialogs, Share and drill drawer in `ReportDialogs.tsx`)
   and `kn.pivot` 1.0.0 (`src/report/Pivot.tsx`): both draw a core model only, with no standalone form. `kn.pivot`
   is a `role="grid"` with a roving tab stop (arrows, Home, End; Enter opens the drill), or an outline at compact;
   a shade never carries a meaning alone, since the figure stays in the cell. Both are allowed only in a report's
@@ -384,6 +384,9 @@ Shallow checkout history is fetched explicitly or verification fails, never gues
   table with the same figures). Model text is drawn as text, never as markup. New words are announced once.
 - Tests and stories draw the core's recorded fixtures (`src/testing/reportFixture.ts`, through the symlink
   `src/report/conformance`); `ReportPage.core.test.tsx` runs the committed WASM.
+- Kn-dev spec p11/05: 1.2.0's **Download** menu draws the model's `download` (an item may be disabled with its reason);
+  the core owns the file's life and the web host saves it (`files.save` of `/api/report-files/{id}/content`, `API_FILES`).
+  The browser's own Print opens a dismissible line that names Download; it is not printed.
 
 ## The report builder (kn-dev spec p11/04)
 
@@ -395,6 +398,10 @@ Shallow checkout history is fetched explicitly or verification fails, never gues
   says: problems, fixes (RFC 6902 operations), `reading`, `blocks` and `stops` come from `POST /api/report-checks` with
   `forBuilder`. A new rule or fix goes in core-reporting, not here.
 - The page on the stage is the core's report page (`reportDefinition`), never a second drawing of a report.
+- **The PDF tab** (kn-dev spec p11/05 R28): `PdfScreen.tsx` shows pages as pictures from `POST /api/report-paper-previews`.
+  `paper.ts` (pure, no React) holds the size, the orientation, the page breaks and `Paper`: 600 ms after the last change, three
+  pages at a time, a newer request stops the older, and only once the check says the report is valid. `Outline.tsx` is the
+  outline of the layout and the PDF tab, with "Start on a new page".
 - **`@kn/blocks/design`** (`src/design/`) is the one stage of both builders: overlay, measuring, drop targets. A builder
   gives it its nodes, slots, selection and edits through one interface (`kn-shell/mfe/setup/.../builder/` and
   `report-builder/stage.ts`). It is on the lazy list of the shared packages (`LAZY_FACADES`, `packages/mfe-vite`):

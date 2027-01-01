@@ -1,5 +1,6 @@
 //! `core.reports.retention` (kn-dev spec p11/02 R7, R28, R32): deletes runs older than
-//! `reports.runs.retention-days`, and each kept result once its time is over. A waiting or running
+//! `reports.runs.retention-days`, and each kept result, draft, summary and file (p11/05 R15) once its
+//! time is over. A waiting or running
 //! run stays.
 
 use std::sync::Arc;
@@ -33,6 +34,10 @@ const DRAFTS: &str = "DELETE FROM report_draft WHERE tenant_id = $1 AND id IN \
 const SUMMARIES: &str = "DELETE FROM report_summary WHERE tenant_id = $1 AND id IN \
      (SELECT id FROM report_summary WHERE tenant_id = $1 AND expires_at <= $2::text::timestamptz LIMIT $3)";
 
+/// Files, and the empty rows of deleted ones.
+const FILES: &str = "DELETE FROM report_file WHERE tenant_id = $1 AND id IN \
+     (SELECT id FROM report_file WHERE tenant_id = $1 AND expires_at <= $2::text::timestamptz LIMIT $3)";
+
 /// The type's handler.
 pub(crate) struct ReportsRetention {
     db: Db,
@@ -51,7 +56,13 @@ impl ReportsRetention {
         let age = Duration::from_secs(view.u64_or(DAYS, 90).saturating_mul(86_400));
         let cutoff = now.checked_sub(age)?;
         let (mut deleted, mut remaining) = (0, false);
-        for (sql, before) in [(EXPIRED, now), (DRAFTS, now), (SUMMARIES, now), (OLD, cutoff)] {
+        for (sql, before) in [
+            (EXPIRED, now),
+            (DRAFTS, now),
+            (SUMMARIES, now),
+            (FILES, now),
+            (OLD, cutoff),
+        ] {
             let mut more = true;
             for _ in 0..ROUNDS {
                 let binding = kn_db::NodeBinding::root("kn-core:reports/retention");

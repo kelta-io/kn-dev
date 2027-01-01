@@ -4,9 +4,11 @@ use crate::bindings::{
     self, ErrorKind as WitErrorKind, Font, FormOutput as WitFormOutput, FormRequest as WitFormRequest, Guest,
     Inspection as WitInspection, Output as WitOutput, OutputKind as WitOutputKind, Page, PageSize as WitPageSize,
     PdfField as WitPdfField, PdfFieldKind as WitPdfFieldKind, PlacedValue, RenderError as WitRenderError,
-    Request as WitRequest, Warning, WarningCode, Widget as WitWidget, WidgetBorder as WitWidgetBorder,
+    ReportOutput as WitReportOutput, ReportRequest as WitReportRequest, Request as WitRequest, Warning, WarningCode,
+    Widget as WitWidget, WidgetBorder as WitWidgetBorder,
 };
 use crate::forms::{Border, FieldKind, FormRequest, PdfField, Widget, inspect, render_form};
+use crate::report::{ReportRequest, render_report};
 use crate::{Asset, ErrorKind, FontFile, OutputKind, PageImage, RenderError, Request, render};
 
 struct Renderer;
@@ -68,6 +70,22 @@ impl Guest for Renderer {
             page_count: output.page_count,
             pages: pages(output.pages),
             overflow: output.overflow,
+            warnings: warnings(output.missing_glyphs, 0),
+        })
+    }
+
+    fn render_report(request: WitReportRequest) -> Result<WitReportOutput, WitRenderError> {
+        let request = ReportRequest {
+            report: request.report,
+            fonts: fonts(request.fonts),
+            now: request.now,
+            output: output_kind(request.output),
+        };
+        let output = render_report(request).map_err(wit_error)?;
+        Ok(WitReportOutput {
+            pdf: output.pdf,
+            page_count: output.page_count,
+            pages: pages(output.pages),
             warnings: warnings(output.missing_glyphs, 0),
         })
     }

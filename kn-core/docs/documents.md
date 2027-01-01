@@ -67,7 +67,7 @@ measured: a template without one pays nothing.
 | Part | Where |
 |---|---|
 | Source: Typst 0.15.1, the block-tree compiler, the ICU4X formatter, the `World` | `crates/documents-render/` (its own workspace, [`BUILD.md`](../crates/documents-render/BUILD.md)) |
-| The contract: three exports (`render`; `render-form` and `inspect` for official PDF forms, spec p6/17), no import | kn-protocol `wit/kn-render/render.wit` (`kn:render/renderer@1.2.0`) |
+| The contract: four exports (`render`; `render-form` and `inspect` for official PDF forms, spec p6/17; `render-report`, kn-dev spec p11/05), no import | kn-protocol `wit/kn-render/render.wit` (`kn:render/renderer@1.3.0`) |
 | The build, reproducible | `scripts/build-renderer.sh build` (CI: `Wasm renderer`, two builds, one digest) |
 | The vendored component and its digest | `crates/core-documents/engine/kn-render.wasm`, `.sha256` (CI: `Guards`) |
 | The committed digest the source builds | `crates/documents-render/kn-render.wasm.sha256` |
@@ -301,6 +301,41 @@ names come from `POST /form-template-inspections`, never from the uploaded file 
 - **An unfinished write** is still refused by core; the editor replaces that refusal's text with the record, the field and what is missing.
 - **Time zone.** With none set, Settings shows `users.timezone.default` from `/api/admin/settings`, or says only that the workspace's is
   used when the admin may not read it.
+
+## Reports on paper (kn-dev spec p11/05)
+
+`render-report` typesets one page document, kn-protocol `documents/report-render.v1`, into a PDF or page
+pictures. The document is made before it, outside the sandbox, by `core-report-files` (`page`): it opens
+the saved report in the shared UI core (`kn-ui-core`, natively, on a blocking thread with its own bound),
+reads the core's tree once, and writes what it finds as headings, rows, tables and chart shapes
+(`kn-chart`). So there is one reading of a layout, and the component knows nothing of reports. Its source
+is `documents-render/src/report/`. As everywhere in the renderer, every text is an entry of `sys.inputs`
+and never source.
+
+- A table repeats its heading row, is set smaller down to 7 pt, then goes on in further strips with the row
+  names repeated. Rows have a fixed height, so a long table does not cost a second layout.
+- The PDF is tagged (headings, tables, the language, a sentence for each chart).
+- Nothing is cut: more pages than `reports.files.max-pages`, or a table that runs out of memory or fuel,
+  is `REPORT_FILE_TOO_LARGE`.
+
+**Measured** 2027-01-01 on an Apple M5 Pro as in C39's record below, with one table per report (rows x
+columns). Limits: 80 G of fuel, 384 MiB.
+
+| Table | Pages | Fuel | Peak memory | Time | PDF |
+|---|---|---|---|---|---|
+| 30 x 4 | 1 | 0.16 G | 16 MiB | 12 ms | 36 KB |
+| 1,150 x 6 | 20 | 4.79 G | 88 MiB | 0.32 s | 1.2 MB |
+| 5,900 x 4 | 102 | 15.6 G | 265 MiB | 1.02 s | 4.5 MB |
+| 5,900 x 5 | 102 | 20.2 G | 322 MiB | 1.33 s | 5.4 MB |
+| 4,500 x 6 | 78 | 18.8 G | 307 MiB | 1.23 s | 4.9 MB |
+| 6,000 x 6 | | | out of memory | | `REPORT_FILE_TOO_LARGE` |
+
+So about 30,000 cells is the end of a PDF; Excel has no such end. The component grew by 242 KB to
+38.87 MB, and its serial compile took 18.3 s against 23.7 s for the old one on the same Mac minutes apart:
+the difference is the machine's load, not the change. **What was tried first and dropped:** linking
+`kn-ui-core` and `kn-chart` into the component, as the spec first had it, made it 44.7 MB, and five of its
+66 tests of existing documents failed, because Typst and the core then share feature flags of the crates
+they both use.
 
 ## Spike: the numbers the limits are set from (C39)
 

@@ -63,17 +63,28 @@ pub(super) async fn page<R: Decides>(
     zone: (String, TimeZone),
 ) -> Result<(Paged, Checked, Facts), ApiError> {
     let mut facts = facts(asks, view, zone);
+    let (paged, checked) = page_without(asks, definition, &mut facts, &[]).await?;
+    Ok((paged, checked, facts))
+}
+
+/// [`page`] with nothing of the datasets `left_out` (kn-dev spec p11/05 R17).
+pub(super) async fn page_without<R: Decides>(
+    asks: &mut Asks<'_, '_, R>,
+    definition: &Value,
+    facts: &mut Facts,
+    left_out: &[String],
+) -> Result<(Paged, Checked), ApiError> {
     let (mut paged, checked) = loop {
-        let (paged, checked) = core_reporting::page(definition, &facts);
+        let (paged, checked) = core_reporting::page::without(definition, facts, left_out);
         if checked.needs.is_empty() {
             break (paged, checked);
         }
-        read(asks, &checked.needs, &mut facts).await?;
+        read(asks, &checked.needs, facts).await?;
     };
     let asked: Vec<Labels> = paged.options.iter().map(|(_, labels)| labels.clone()).collect();
     let labels = labels(asks, &asked).await?;
     paged.label(labels);
-    Ok((paged, checked, facts))
+    Ok((paged, checked))
 }
 
 /// What `definition` reads, in words, one entry per dataset (kn-dev spec p11/03 R23).
