@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import type { UiRouteRow } from '../boot/loads.ts';
 import { collection, hit, hits } from '../search/testing.ts';
 import { apiError, list, renderShell, SEED_ROUTES } from '../testing/shell.tsx';
 import { search } from './results.ts';
@@ -94,5 +95,54 @@ describe('command palette', () => {
     const dialog = screen.getByRole('dialog');
     expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
     expect(within(dialog).queryByText('Nothing found')).toBeNull();
+  });
+
+  const REPORT: UiRouteRow = {
+    id: 'core.app.report',
+    name: 'core.app.report',
+    path: '/app/reports/:id',
+    area: 'app',
+    chrome: 'app',
+    target: { kind: 'component', ref: 'kn.report-page', params: { id: { $route: 'id' } } },
+    title: 'Report',
+    description: null,
+    icon: 'chart-column',
+    permissions: [],
+    setupCategory: null,
+    enabled: true,
+    sortOrder: 0,
+  };
+  const reports = (...titles: string[]) =>
+    list(titles.map((displayName, n) => ({ type: 'reports', id: `r${n}`, attributes: { displayName } })) as never);
+
+  it('offers reports beside the records, and opens one', async () => {
+    const view = renderShell('/app/home', {
+      rows: [...SEED_ROUTES, REPORT],
+      api: {
+        ...API,
+        'GET /api/_search': () => apiError(503, 'DATABASE_BUSY'),
+        'GET /api/reports': () => reports('Jobs by region'),
+      },
+    });
+    await view.user.click(await screen.findByTestId('command-palette-button'));
+    await view.user.type(await screen.findByRole('combobox'), 'JOBS');
+    const group = await screen.findByRole('group', { name: 'Reports' });
+    const asked = view.requests.find((r) => r.path === '/api/reports')?.query;
+    expect([asked?.get('filter[q]'), asked?.get('page[size]')]).toEqual(['JOBS', '5']);
+    expect(screen.getByTestId('palette-search-error')).toBeInTheDocument();
+    await view.user.click(within(group).getByRole('option', { name: 'Jobs by region' }));
+    await waitFor(() => expect(view.router.state.location.pathname).toBe('/acme-co/app/reports/r0'));
+  });
+
+  it('a failed report search leaves the records alone, and is not "nothing found"', async () => {
+    const view = renderShell('/app/home', {
+      rows: [...SEED_ROUTES, REPORT],
+      api: { ...API, 'GET /api/_search': () => hits([]), 'GET /api/reports': () => apiError(503, 'DATABASE_BUSY') },
+    });
+    await view.user.click(await screen.findByTestId('command-palette-button'));
+    await view.user.type(await screen.findByRole('combobox'), 'zzqx');
+    expect(await screen.findByTestId('palette-reports-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('palette-search-error')).toBeNull();
+    expect(screen.queryByText('Nothing found')).toBeNull();
   });
 });
