@@ -1,6 +1,6 @@
 //! `kn.pivot`'s model (kn-dev spec p11/02 R37, R38): a grouped dataset of a report's result as a
-//! grid with every text written, or, in a compact size class, as an outline whose outer rows open
-//! a level at a time. Pure over the result; what is open is the report's (`ReportState.opened`),
+//! grid with every text written, or, in a compact size class, as an outline whose rows open a level
+//! at a time, then their columns. Pure over the result; what is open is the report's (`ReportState.opened`),
 //! and `drill` is the page's work (`report_page.rs`).
 
 use std::collections::BTreeSet;
@@ -15,6 +15,9 @@ use crate::report::{change, dataset_of, datum_text, key_label, number_of};
 pub(crate) const KEY: &str = "kn.pivot";
 /// The strengths of a shaded cell.
 const STEPS: f64 = 5.0;
+
+/// The rows of an outline that are open.
+type Opened = BTreeSet<String>;
 
 fn list_of<'a>(value: &'a Value, name: &str) -> &'a [Value] {
     value
@@ -266,46 +269,75 @@ impl<'a> Grid<'a> {
         ])
     }
 
-    /// The column an outline shows: the whole row's when there is one.
-    fn outline_column(&self) -> usize {
+    /// Every value of one row in one column: an outline leaves none out (R38). Each
+    /// says its own name when there are several.
+    fn figures(&self, row: usize, column: usize) -> Value {
+        let several = self.values.len() > 1;
+        let figures = self.values.iter().enumerate().filter_map(|(value, own)| {
+            let figure = self.figure(row, column, value, None);
+            let text = figure.get("text")?.clone();
+            let label = own.get("label").filter(|_| several).cloned();
+            Some(object([
+                ("label", label.unwrap_or(Value::Null)),
+                ("text", text),
+                (
+                    "change",
+                    figure.get("change").cloned().unwrap_or(Value::Null),
+                ),
+                ("column", Value::from(column * self.values.len() + value)),
+                ("drill", Value::Bool(self.drill)),
+            ]))
+        });
+        Value::Array(figures.collect())
+    }
+
+    /// The column a row of the outline shows at once: its only one, or the whole row's.
+    fn outline_column(&self) -> Option<usize> {
+        if self.column_keys.is_empty() {
+            return Some(0);
+        }
         self.columns
             .iter()
             .position(|column| kind_of(column) == "total")
-            .unwrap_or(0)
     }
 
-    /// One entry of the outline: `figures` is the row its figure is of.
-    #[allow(clippy::too_many_arguments)]
-    fn entry(
+    /// A row of the result as one entry, which opens its columns where the table has any.
+    fn member(
         &self,
-        key: String,
-        kind: &str,
-        level: usize,
+        at: (usize, &str, usize),
         label: String,
-        figures: Option<usize>,
-        open: Option<bool>,
-    ) -> Value {
-        let column = self.outline_column();
-        let figure = figures.map_or(Value::Null, |row| self.figure(row, column, 0, None));
-        object([
-            ("key", Value::from(key)),
-            ("kind", Value::from(kind)),
-            ("level", Value::from(level)),
-            ("label", Value::from(label)),
-            ("drill", Value::Bool(self.drill && !figure.is_null())),
-            ("text", figure.get("text").cloned().unwrap_or(Value::Null)),
-            (
-                "change",
-                figure.get("change").cloned().unwrap_or(Value::Null),
-            ),
-            ("column", Value::from(column * self.values.len())),
-            ("expandable", Value::Bool(open.is_some())),
-            ("open", Value::Bool(open == Some(true))),
-        ])
+        opened: &Opened,
+        out: &mut Vec<Value>,
+    ) {
+        let (row, kind, level) = at;
+        let split = !self.column_keys.is_empty();
+        let open = split.then(|| opened.contains(&split_id(&self.rows[row])));
+        let key = format!("r{row}");
+        out.push(entry(&key, kind, level, label, self.shown(row), open));
+        if open != Some(true) {
+            return;
+        }
+        for (column, member) in self.columns.iter().enumerate() {
+            let kind = kind_of(member);
+            let figures = self.figures(row, column);
+            if kind != "total" && figures != Value::Array(Vec::new()) {
+                let name = self.name(self.column_keys, member);
+                let key = format!("r{row}.{column}");
+                out.push(entry(&key, kind, level + 1, name, figures, None));
+            }
+        }
+    }
+
+    /// What a row shows before it is opened.
+    fn shown(&self, row: usize) -> Value {
+        self.outline_column().map_or_else(
+            || Value::Array(Vec::new()),
+            |column| self.figures(row, column),
+        )
     }
 
     /// The outline's rows under `prefix`, a level at a time (R38).
-    fn outline(&self, prefix: &[Value], opened: &BTreeSet<String>, out: &mut Vec<Value>) {
+    fn outline(&self, prefix: &[Value], opened: &Opened, out: &mut Vec<Value>) {
         let level = prefix.len();
         let depth = self.row_keys.len();
         let mut seen: BTreeSet<String> = BTreeSet::new();
@@ -316,27 +348,13 @@ impl<'a> Grid<'a> {
             }
             let Some(key) = keys.get(level) else {
                 if kind_of(member) == "other" {
-                    out.push(self.entry(
-                        format!("r{index}"),
-                        "other",
-                        level,
-                        self.special(member),
-                        Some(index),
-                        None,
-                    ));
+                    self.member((index, "other", level), self.special(member), opened, out);
                 }
                 continue;
             };
             let label = key_label(&self.row_keys[level], key, self.env);
             if level + 1 == depth {
-                out.push(self.entry(
-                    format!("r{index}"),
-                    "group",
-                    level,
-                    label,
-                    Some(index),
-                    None,
-                ));
+                self.member((index, "group", level), label, opened, out);
                 continue;
             }
             let own = &keys[..=level];
@@ -349,14 +367,9 @@ impl<'a> Grid<'a> {
                 .iter()
                 .position(|row| kind_of(row) == "subtotal" && list_of(row, "keys") == own);
             let open = opened.contains(&id);
-            out.push(self.entry(
-                format!("g{index}.{level}"),
-                "group",
-                level,
-                label,
-                figures,
-                Some(open),
-            ));
+            let figures = figures.map_or_else(|| Value::Array(Vec::new()), |row| self.shown(row));
+            let key = format!("g{index}.{level}");
+            out.push(entry(&key, "group", level, label, figures, Some(open)));
             if open {
                 self.outline(own, opened, out);
             }
@@ -364,18 +377,36 @@ impl<'a> Grid<'a> {
         if level == 0 {
             for (index, member) in self.rows.iter().enumerate() {
                 if kind_of(member) == "total" {
-                    out.push(self.entry(
-                        format!("r{index}"),
-                        "total",
-                        0,
-                        self.special(member),
-                        Some(index),
-                        None,
-                    ));
+                    self.member((index, "total", 0), self.special(member), opened, out);
                 }
             }
         }
     }
+}
+
+/// One entry of the outline; `open` is `None` for one that opens nothing.
+fn entry(
+    key: &str,
+    kind: &str,
+    level: usize,
+    label: String,
+    figures: Value,
+    open: Option<bool>,
+) -> Value {
+    object([
+        ("key", Value::from(key)),
+        ("kind", Value::from(kind)),
+        ("level", Value::from(level)),
+        ("label", Value::from(label)),
+        ("figures", figures),
+        ("expandable", Value::Bool(open.is_some())),
+        ("open", Value::Bool(open == Some(true))),
+    ])
+}
+
+/// What the report keeps of a row whose columns are open; an outer row's is its keys alone.
+fn split_id(row: &Value) -> String {
+    format!("{} {}", kind_of(row), canonical(&row["keys"]))
 }
 
 fn head_cell(text: &str, span: usize, depth: usize) -> Value {
@@ -384,6 +415,22 @@ fn head_cell(text: &str, span: usize, depth: usize) -> Value {
         ("span", Value::from(span)),
         ("depth", Value::from(depth)),
     ])
+}
+
+/// The row of the result an outline row `r<row>` or one of its columns, `r<row>.<column>`, is of.
+fn row_of(key: &str) -> Option<usize> {
+    let row = key.strip_prefix('r')?;
+    row.split_once('.').map_or(row, |(row, _)| row).parse().ok()
+}
+
+/// What `toggle` on an outline row opens or closes.
+fn opens(dataset: &Value, key: &str) -> Option<String> {
+    if let Some(keys) = outer(dataset, key) {
+        return Some(canonical(&Value::from(keys)));
+    }
+    let split = !key.contains('.') && !list_of(dataset, "columnKeys").is_empty();
+    let row = row_of(key).filter(|_| split)?;
+    list_of(dataset, "rows").get(row).map(split_id)
 }
 
 /// The outer keys an outline row `g<row>.<level>` stands for.
@@ -406,7 +453,7 @@ pub(crate) fn figure_of<'a>(
         Some(keys) => rows
             .iter()
             .position(|row| kind_of(row) == "subtotal" && list_of(row, "keys") == keys)?,
-        None => key.strip_prefix('r')?.parse::<usize>().ok()?,
+        None => row_of(key)?,
     };
     let values = list_of(dataset, "values").len();
     let at = usize::try_from(payload.get("column")?.as_u64()?).ok()?;
@@ -543,7 +590,7 @@ pub(crate) fn model(
     )
 }
 
-/// `toggle {row}` opens or closes an outer row of the outline; `drill` is the page's.
+/// `toggle {row}` opens or closes a row of the outline; `drill` is the page's.
 pub(crate) fn event(
     controller: &mut Controller,
     io: &mut crate::io::Io,
@@ -565,13 +612,12 @@ pub(crate) fn event(
             let Some(report) = controller.report.as_mut() else {
                 return true;
             };
-            let Some(keys) = report
+            let Some(id) = report
                 .dataset(&key)
-                .and_then(|dataset| outer(dataset, str_of(payload, "row")?))
+                .and_then(|dataset| opens(dataset, str_of(payload, "row")?))
             else {
                 return true;
             };
-            let id = canonical(&Value::from(keys));
             let opened = report.opened.entry(node.to_owned()).or_default();
             if !opened.remove(&id) {
                 opened.insert(id);

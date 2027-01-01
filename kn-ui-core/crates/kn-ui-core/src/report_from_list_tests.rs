@@ -17,7 +17,10 @@ fn schema(stage: bool) -> Value {
         {"name": "score", "displayName": "Score", "type": "DECIMAL"},
         {"name": "days", "displayName": "Days", "type": "INTEGER"},
         {"name": "visits", "displayName": "Visits", "type": "INTEGER"},
-        {"name": "amount", "displayName": "Amount", "type": "CURRENCY"},
+        {"name": "amount", "displayName": "Amount", "type": "MONEY",
+            "money": {"currency": {"mode": "variable"}}},
+        {"name": "fee", "displayName": "Fee", "type": "MONEY",
+            "money": {"currency": {"mode": "fixed", "code": "EUR"}}},
         {"name": "open", "displayName": "Open", "type": "BOOLEAN"},
         {"name": "closedAt", "displayName": "Closed", "type": "DATETIME"},
         {"name": "owner", "displayName": "Owner", "type": "REFERENCE"},
@@ -31,7 +34,7 @@ fn types() -> FieldTypes {
         ("PICKLIST", "picklist"),
         ("INTEGER", "integer"),
         ("DECIMAL", "number"),
-        ("CURRENCY", "currency"),
+        ("MONEY", "money"),
         ("BOOLEAN", "checkbox"),
         ("DATETIME", "datetime"),
         ("REFERENCE", "reference"),
@@ -82,7 +85,7 @@ fn filtered(condition: Value) -> (Value, Vec<String>) {
 
 #[test]
 fn grouped() {
-    let mut list = listed(&["title", "seats", "days", "score", "visits", "amount"]);
+    let mut list = listed(&["title", "seats", "days", "score", "visits", "amount", "fee"]);
     list.group = Some("region".to_owned());
     list.sort = vec![("seats".to_owned(), true), ("closedAt".to_owned(), false)];
     list.conditions = vec![json!({"field": "region", "op": "in", "value": ["north", "south"]})];
@@ -95,9 +98,8 @@ fn grouped() {
                 "rows": [{"key": "group", "field": "region"}],
                 "values": [
                     {"key": "count", "fn": "count", "label": "Deals"},
-                    {"key": "sum1", "fn": "sum", "field": "seats"},
-                    {"key": "sum2", "fn": "sum", "field": "days"},
-                    {"key": "sum3", "fn": "sum", "field": "score"},
+                    {"key": "sum1", "fn": "sum", "field": "score"},
+                    {"key": "sum2", "fn": "sum", "field": "fee"},
                 ]},
             {"key": "records", "title": "Deals", "kind": "records", "collection": "deals", "filter": filter,
                 "fields": [
@@ -107,11 +109,16 @@ fn grouped() {
                     {"key": "c4", "field": "score"},
                     {"key": "c5", "field": "visits"},
                     {"key": "c6", "field": "amount"},
+                    {"key": "c7", "field": "fee"},
                 ],
                 "sort": [{"by": "c2", "dir": "desc"}]},
         ]})
     );
-    assert!(left_out.is_empty());
+    // An amount may be of several currencies: it is listed, and its sum is said to be missing.
+    assert_eq!(
+        left_out,
+        ["The sum of Amount: amounts in different currencies cannot be added up"]
+    );
 }
 
 #[test]
@@ -313,9 +320,12 @@ fn a_list_hands_it_to_the_host() {
             json!({"all": [{"field": "title", "op": "icontains", "value": "a"}]}),
             "views {views}"
         );
+        // A whole number is listed, and not added up.
         assert_eq!(
-            effect["definition"]["datasets"][0]["values"][1]["field"],
-            "seats"
+            effect["definition"]["datasets"][0]["values"]
+                .as_array()
+                .map(Vec::len),
+            Some(1)
         );
         assert_eq!(
             effect["definition"]["datasets"][1]["fields"]

@@ -117,6 +117,13 @@ describe('a new schedule (R27)', () => {
     expect(port.create.mock.calls[0]?.[1].parameters).toEqual({ region: 'north', period: { preset: 'last-month' } });
   });
 
+  it('goes back to the report with the values it came with', async () => {
+    const { navigate } = await open({}, { query: { 'p.region': 'north' } });
+    choose('value-region', '');
+    fireEvent.click(screen.getByRole('link', { name: 'Cancel' }));
+    expect(navigate).toHaveBeenCalledWith('core.app.report', { id: REPORT_ID }, { query: { 'p.region': 'north' } });
+  });
+
   it('builds the picture with the chosen values, and shows no choices in it', async () => {
     await open();
     choose('value-region', 'north');

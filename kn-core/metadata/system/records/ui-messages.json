@@ -1264,7 +1264,7 @@
     {"key":"core.reports.library.audience","locale":"en","area":"app","text":"Who can open it"},
     {"key":"core.reports.library.empty","locale":"en","area":"app","text":"No reports yet"},
     {"key":"core.reports.library.emptyAsk","locale":"en","area":"app","text":"Ask for one above."},
-    {"key":"core.reports.library.emptyHint","locale":"en","area":"app","text":"Ask an assistant for one, or save one from the API."},
+    {"key":"core.reports.library.emptyHint","locale":"en","area":"app","text":"Build one with New report on a wide screen, or ask a connected assistant for one."},
     {"key":"core.reports.library.everyone","locale":"en","area":"app","text":"For everyone"},
     {"key":"core.reports.library.folder","locale":"en","area":"app","text":"Folder"},
     {"key":"core.reports.library.lastRun","locale":"en","area":"app","text":"Last run"},

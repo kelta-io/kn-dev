@@ -107,7 +107,7 @@ export const DELIVERY: Options['delivery'] = {
 };
 
 export const optionsOf = (delivery: Partial<Options['delivery']> = {}): Options =>
-  ({ ask: false, summaries: true, delivery: { ...DELIVERY, ...delivery } }) as unknown as Options;
+  ({ ask: false, summaries: true, home: true, delivery: { ...DELIVERY, ...delivery } }) as unknown as Options;
 
 const people: Readonly<Record<string, string>> = { [ME]: 'Ada Park', usr_2: 'Ben Ortiz', usr_3: 'Cleo Nkemelu' };
 

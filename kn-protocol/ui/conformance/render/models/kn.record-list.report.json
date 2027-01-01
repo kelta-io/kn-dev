@@ -723,6 +723,11 @@
                   },
                   {
                     "displayName": "Amount",
+                    "money": {
+                      "currency": {
+                        "mode": "variable"
+                      }
+                    },
                     "name": "amount",
                     "operators": [
                       {
@@ -738,7 +743,32 @@
                         "operand": "value"
                       }
                     ],
-                    "type": "CURRENCY"
+                    "type": "MONEY"
+                  },
+                  {
+                    "displayName": "Fee",
+                    "money": {
+                      "currency": {
+                        "code": "EUR",
+                        "mode": "fixed"
+                      }
+                    },
+                    "name": "fee",
+                    "operators": [
+                      {
+                        "name": "eq",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "icontains",
+                        "operand": "value"
+                      },
+                      {
+                        "name": "gte",
+                        "operand": "value"
+                      }
+                    ],
+                    "type": "MONEY"
                   },
                   {
                     "displayName": "Open",
@@ -1206,11 +1236,6 @@
                       "fn": "count",
                       "key": "count",
                       "label": "Deals"
-                    },
-                    {
-                      "field": "seats",
-                      "fn": "sum",
-                      "key": "sum1"
                     }
                   ]
                 },

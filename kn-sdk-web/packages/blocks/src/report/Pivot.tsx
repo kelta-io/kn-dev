@@ -285,69 +285,89 @@ function Grid({ model, dispatch }: { readonly model: Ready; readonly dispatch: D
 }
 
 /** A narrow page (R38): the outer rows with one figure each; a row opens the next level. */
-function Outline({ model, dispatch }: { readonly model: Ready; readonly dispatch: Dispatch }): ReactNode {
+type Entry = Ready['outline'][number];
+
+/** One value of an outline row, under its name when the table has several. */
+function Figure({
+  entry,
+  figure,
+  dispatch,
+}: {
+  readonly entry: Entry;
+  readonly figure: Entry['figures'][number];
+  readonly dispatch: Dispatch;
+}): ReactNode {
   const t = useT();
+  const { label, text, change, column } = figure;
+  const shown = (
+    <>
+      {label === null ? null : <span className="font-normal text-muted-fg text-xs">{label}</span>}
+      <span className="font-medium">{text}</span>
+      {change === null ? null : <Change change={change} />}
+    </>
+  );
+  // Under names the figures of a row stand on one line, whether or not one has a change.
+  const look = cn('flex flex-col items-end text-end tabular-nums', label === null && 'justify-center');
+  if (!figure.drill) return <span className={look}>{shown}</span>;
+  return (
+    <button
+      type="button"
+      data-testid="kn-pivot-cell"
+      data-row={entry.key}
+      data-column={column}
+      aria-label={t('blocks.report.figure', {
+        name: label === null ? entry.label : `${entry.label}, ${label}`,
+        value: change === null ? text : `${text} ${change.text}`,
+      })}
+      className={cn(look, 'min-h-11 underline-offset-2 hover:underline')}
+      onClick={() => dispatch('drill', { row: entry.key, column })}
+    >
+      {shown}
+    </button>
+  );
+}
+
+function Outline({ model, dispatch }: { readonly model: Ready; readonly dispatch: Dispatch }): ReactNode {
   return (
     <ul
       data-testid="kn-pivot-outline"
       aria-label={model.label}
       className="m-0 flex list-none flex-col rounded-lg border border-border bg-surface p-0"
     >
-      {model.outline.map((entry) => {
-        const figure =
-          entry.text === null ? null : (
-            <>
-              <span className="font-medium">{entry.text}</span>
-              {entry.change === null ? null : <Change change={entry.change} />}
-            </>
-          );
-        return (
-          <li
-            key={entry.key}
-            data-kind={entry.kind}
-            data-level={entry.level}
-            className={cn(
-              'flex min-h-11 items-center justify-between gap-3 border-accent border-b px-3 text-sm last:border-b-0',
-              entry.kind === 'total' && 'bg-accent font-semibold',
-            )}
-            style={{ paddingInlineStart: `${0.75 + entry.level}rem` }}
-          >
-            {entry.expandable ? (
-              <button
-                type="button"
-                data-testid="kn-pivot-toggle"
-                data-row={entry.key}
-                aria-expanded={entry.open}
-                className="flex min-h-11 min-w-0 flex-1 items-center gap-1 text-start"
-                onClick={() => dispatch('toggle', { row: entry.key })}
-              >
-                <Icon name={entry.open ? 'chevron-down' : 'chevron-right'} />
-                <span className="min-w-0 break-words">{entry.label}</span>
-              </button>
-            ) : (
-              <span className="min-w-0 flex-1 break-words">{entry.label}</span>
-            )}
-            {entry.drill && figure !== null ? (
-              <button
-                type="button"
-                data-testid="kn-pivot-cell"
-                data-row={entry.key}
-                data-column={entry.column}
-                aria-label={t('blocks.report.figure', {
-                  name: entry.label,
-                  value: entry.change === null ? (entry.text ?? '') : `${entry.text} ${entry.change.text}`,
-                })}
-                className="flex min-h-11 flex-col items-end justify-center tabular-nums underline-offset-2 hover:underline"
-                onClick={() => dispatch('drill', { row: entry.key, column: entry.column })}
-              >
-                {figure}
-              </button>
-            ) : (
-              <span className="flex flex-col items-end tabular-nums">{figure}</span>
-            )}
-          </li>
-        );
-      })}
+      {model.outline.map((entry) => (
+        <li
+          key={entry.key}
+          data-kind={entry.kind}
+          data-level={entry.level}
+          className={cn(
+            'flex min-h-11 items-center justify-between gap-3 border-accent border-b px-3 py-1.5 text-sm last:border-b-0',
+            entry.kind === 'total' && 'bg-accent font-semibold',
+          )}
+          style={{ paddingInlineStart: `${0.75 + entry.level}rem` }}
+        >
+          {entry.expandable ? (
+            <button
+              type="button"
+              data-testid="kn-pivot-toggle"
+              data-row={entry.key}
+              aria-expanded={entry.open}
+              className="flex min-h-11 min-w-0 flex-1 items-center gap-1 text-start"
+              onClick={() => dispatch('toggle', { row: entry.key })}
+            >
+              <Icon name={entry.open ? 'chevron-down' : 'chevron-right'} />
+              <span className="min-w-0 break-words">{entry.label}</span>
+            </button>
+          ) : (
+            <span className="min-w-0 flex-1 break-words">{entry.label}</span>
+          )}
+          {/* Values that do not fit beside each other stand under each other. */}
+          <span className="flex max-w-[65%] shrink-0 flex-wrap justify-end gap-x-4">
+            {entry.figures.map((figure) => (
+              <Figure key={figure.column} entry={entry} figure={figure} dispatch={dispatch} />
+            ))}
+          </span>
+        </li>
+      ))}
     </ul>
   );
 }

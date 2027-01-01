@@ -202,8 +202,10 @@ fn start(controller: &mut Controller, io: &mut Io, env: &Env<'_>, dataset: &str,
     if let Some(definition) = definition {
         attributes["definition"] = definition;
     }
-    // What changed (kn-dev spec p11/03 R43) is asked with the same figure.
-    report_changed::keep(&mut drill, &attributes, before.is_some());
+    // What changed (kn-dev spec p11/03 R43) is asked with the same figure, when there is one before it.
+    if before.is_some() {
+        report_changed::keep(&mut drill, &attributes);
+    }
     let request = write(
         "POST",
         PATH,

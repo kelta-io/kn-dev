@@ -2,6 +2,7 @@
 import { Button, Dialog, ErrorMessage, Skeleton, useLocale } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useState } from 'react';
+import { useBlocks } from '../context.tsx';
 import { CoreView } from '../view-runtime/CoreView.tsx';
 import { useBuilder, useBuilderT } from './context.tsx';
 import type { Written } from './draft.ts';
@@ -31,7 +32,8 @@ export function Versions({ port, open, onClose }: VersionsProps): ReactNode {
     enabled: open && id !== null,
     retry: false,
   });
-  const when = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
+  const timeZone = useBlocks().editing?.timeZone;
+  const when = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone });
   return (
     <Dialog
       open={open}

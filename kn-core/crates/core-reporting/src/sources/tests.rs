@@ -35,6 +35,25 @@ fn field<'v>(card: &'v Card, path: &str) -> Option<&'v Value> {
     fields.iter().find(|field| field["path"] == path)
 }
 
+/// R3: the fields every record has are named in words; a question's card keeps their stored names,
+/// which its recorded answers were given for (R45).
+#[test]
+fn every_records_own_fields_are_named() {
+    let world = measured();
+    let label = |through: bool, path: &str| {
+        let asked = Wanted {
+            through,
+            ..wanted("deals", &[], 1)
+        };
+        field(&of(&world, asked).unwrap(), path).unwrap()["label"].clone()
+    };
+    assert_eq!(label(false, "createdAt"), "Created at");
+    assert_eq!(label(false, "createdBy"), "Created by");
+    assert_eq!(label(true, "createdAt"), "createdAt");
+    // A workspace's own field without a name keeps the one it has.
+    assert_eq!(label(false, "closedOn"), "closedOn");
+}
+
 const METRIC: &str = r#"{"metrics": [{"name": "won", "displayName": "Won deals", "collection": "deals",
     "measure": {"kind": "sum", "field": "amount.amount"}, "timeField": "closedOn", "synonyms": ["bookings"],
     "description": "What was won.", "dimensions": [{"field": "stage"}, {"field": "ownedBy", "label": "Seller"}]}]}"#;

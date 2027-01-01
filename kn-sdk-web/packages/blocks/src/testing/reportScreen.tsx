@@ -8,7 +8,12 @@ import type { Report } from '../report-builder/types.ts';
 import { renderBlock } from './render.tsx';
 import { FakeTimers, fakePort, fakeStorage, loadedOf, START, settle } from './reportBuilder.ts';
 
-export async function renderPart(ui: ReactNode, report: Report = START, change: Partial<BuilderPort> = {}) {
+export async function renderPart(
+  ui: ReactNode,
+  report: Report = START,
+  change: Partial<BuilderPort> = {},
+  around: Parameters<typeof renderBlock>[1] = {},
+) {
   const timers = new FakeTimers();
   const store = new BuilderStore({
     port: fakePort({ load: async () => loadedOf(report), ...change }),
@@ -19,7 +24,7 @@ export async function renderPart(ui: ReactNode, report: Report = START, change: 
   });
   await store.open('rpt_1');
   await settle();
-  const view = renderBlock(<BuilderProvider value={store}>{ui}</BuilderProvider>);
+  const view = renderBlock(<BuilderProvider value={store}>{ui}</BuilderProvider>, around);
   const pass = (ms: number): Promise<void> => act(() => timers.pass(ms));
   return { ...view, store, pass };
 }

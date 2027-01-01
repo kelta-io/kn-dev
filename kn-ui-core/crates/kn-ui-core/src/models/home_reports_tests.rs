@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use crate::UiCore;
 use crate::models::entry_harness::{Page, Server, http};
 use crate::models::report_harness::{
-    ALL, catalog, context, fire, manifest as report_manifest, open_as, server as report_server,
+    ALL, catalog, context, fire, manifest as report_manifest, open_as, with_home,
 };
 use crate::models::report_page::tests::record;
 
@@ -323,7 +323,7 @@ fn hidden_where_it_cannot_be_read() {
 #[test]
 fn a_report_page_adds_itself_with_its_values() {
     let add = |entries: &[Value]| {
-        let mut all = report_server(ALL);
+        let mut all = with_home(ALL, true);
         all.extend(server(entries, &[]));
         let mut page = open_as(
             all,

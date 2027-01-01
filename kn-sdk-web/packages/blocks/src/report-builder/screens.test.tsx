@@ -141,6 +141,32 @@ describe('the header', () => {
     expect(screen.getByTestId('kn-report-builder-status')).toHaveTextContent('Unsaved changes');
     expect(screen.getByTestId('kn-report-builder-save')).toHaveTextContent('1 problem to fix');
   });
+
+  it("says when it was saved in the person's own time zone", async () => {
+    const at = async (timeZone: string): Promise<string | null> => {
+      const { store, unmount } = await renderPart(
+        <Header
+          mayAsk={false}
+          onAsk={() => undefined}
+          onVersions={() => undefined}
+          data={null}
+          layout={null}
+          pdf={null}
+          notice={null}
+        />,
+        START,
+        { load: async () => loadedOf(START) },
+        { editing: { timeZone } as never },
+      );
+      act(() => store.rename('Other'));
+      await act(() => store.save());
+      const text = screen.getByTestId('kn-report-builder-status').textContent;
+      unmount();
+      return text;
+    };
+    expect(await at('UTC')).toBe('Saved 12:00 AM');
+    expect(await at('Asia/Tokyo')).toBe('Saved 09:00 AM');
+  });
 });
 
 describe('the earlier versions (R9)', () => {

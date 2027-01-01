@@ -37,6 +37,19 @@ export function addressed(parameter: PageParameter, text: string): unknown {
   return items.includes(undefined) ? undefined : items;
 }
 
+/** The values of a report's address as they came, for the way back to it. */
+export function carried(
+  parameters: readonly PageParameter[],
+  query: (name: string) => string | null,
+): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const { key } of parameters) {
+    const text = query(`p.${key}`);
+    if (text !== null) values[`p.${key}`] = text;
+  }
+  return values;
+}
+
 /** The values a page's address chose; the report's defaults hold for the rest. */
 export function chosen(
   parameters: readonly PageParameter[],

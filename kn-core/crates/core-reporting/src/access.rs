@@ -14,7 +14,8 @@ use std::sync::Arc;
 
 use core_catalogs::StorageType;
 use core_metadata::related;
-use core_model::{Collection, Field, MoneyCurrency, Origin};
+use core_model::spec::{AUDIT_FIELDS, FieldSpec};
+use core_model::{Collection, Field, MoneyCurrency, Origin, tree};
 use core_query::Operator;
 use core_query::grammar::{MoneyPart, QueryField, base_name, denies_key, option_order, query_field};
 use core_query::metrics::Metric;
@@ -218,6 +219,9 @@ pub(crate) struct Found {
     pub kind: Kind,
     /// Its label: the field's own, after the labels of the references.
     pub label: String,
+    /// The same with the names of the fields every record has as they are stored: a question's card
+    /// has those, as its recorded answers do (kn-dev spec p11/03 R45).
+    pub stored: String,
 }
 
 impl Found {
@@ -293,12 +297,32 @@ fn readable(at: &Scoped, name: &str) -> bool {
     !at.scope.hides(&at.collection, base_name(&at.collection, name)) && !denies_key(&at.scope, &at.collection, name)
 }
 
+/// What a field is called. The fields every record has carry no name of their own but the one in
+/// their path: `createdAt` is said as "Created at".
+fn said(spec: &FieldSpec) -> String {
+    let own = spec.display_name.is_none()
+        && (AUDIT_FIELDS.contains(&spec.name.as_str()) || tree::RESERVED_NAMES.contains(&spec.name.as_str()));
+    if !own {
+        return spec.label().to_owned();
+    }
+    let mut out = String::new();
+    for (at, letter) in spec.name.char_indices() {
+        match (at, letter.is_ascii_uppercase()) {
+            (0, _) => out.push(letter.to_ascii_uppercase()),
+            (_, true) => out.extend([' ', letter.to_ascii_lowercase()]),
+            (_, false) => out.push(letter),
+        }
+    }
+    out
+}
+
 /// The field `path` names from `root`.
 pub(crate) fn resolve(asking: &Asking<'_>, root: &Scoped, path: &str) -> Result<Found, Fault> {
     let mut at = root;
     let mut rest = path;
     let mut steps: Vec<(QueryField, String)> = Vec::new();
     let mut labels: Vec<String> = Vec::new();
+    let mut stored: Vec<String> = Vec::new();
     loop {
         // The end: a field, an amount's member or a declared key.
         if let Some(field) = query_field(&at.collection, rest) {
@@ -310,7 +334,8 @@ pub(crate) fn resolve(asking: &Asking<'_>, root: &Scoped, path: &str) -> Result<
                 .filter(|_| field.money.is_none() && field.defined.is_none())
                 .and_then(related::link)
                 .map(str::to_owned);
-            labels.push(definition.map_or_else(|| "ID".to_owned(), |f| f.spec.label().to_owned()));
+            labels.push(definition.map_or_else(|| "ID".to_owned(), |f| said(&f.spec)));
+            stored.push(definition.map_or_else(|| "ID".to_owned(), |f| f.spec.label().to_owned()));
             return Ok(Found {
                 steps,
                 kind: kind_of(&at.collection, &field, target.as_deref()),
@@ -318,6 +343,7 @@ pub(crate) fn resolve(asking: &Asking<'_>, root: &Scoped, path: &str) -> Result<
                 field,
                 target,
                 label: labels.join(": "),
+                stored: stored.join(": "),
             });
         }
         let (head, tail) = match rest.split_once('.') {
@@ -350,7 +376,8 @@ pub(crate) fn resolve(asking: &Asking<'_>, root: &Scoped, path: &str) -> Result<
         }
         let reference = query_field(&at.collection, head).ok_or(Fault::Unavailable)?;
         steps.push((reference, target.to_owned()));
-        labels.push(field.spec.label().to_owned());
+        labels.push(said(&field.spec));
+        stored.push(field.spec.label().to_owned());
         at = asking.collection(target).ok_or(Fault::Unavailable)?;
         rest = tail;
     }

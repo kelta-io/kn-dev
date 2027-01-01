@@ -84,7 +84,8 @@ fn what_a_start_is() {
         dataset["rows"],
         json!([{"key": "month", "field": "closedOn", "bucket": "month"}])
     );
-    assert_eq!(dataset["filter"]["all"][0]["value"], json!({"preset": "this-year"}));
+    // Nothing is left out before the person says so.
+    assert!(dataset.get("filter").is_none(), "{dataset}");
     assert_eq!(dataset["values"][0]["fn"], "count");
     assert_eq!(
         metrics[0].as_ref().unwrap()["datasets"][0]["values"][0]["metric"],

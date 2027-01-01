@@ -1,7 +1,7 @@
 /** The builder's head: what is edited, how it stands, and Save (kn-dev spec p11/04 R3–R5). */
 import { Button, Icon, Input, TabList, TabsPanel, useLocale } from '@kn/ui';
 import type { ReactNode } from 'react';
-import { RouteLink } from '../context.tsx';
+import { RouteLink, useBlocks } from '../context.tsx';
 import { useBuilder, useBuilderT } from './context.tsx';
 import { errorsOf } from './problems.ts';
 import type { Screen } from './store.ts';
@@ -116,12 +116,13 @@ export function Header({ mayAsk, onAsk, onVersions, data, layout, pdf, notice }:
   );
 }
 
-/** "Not saved yet", "Unsaved changes" or "Saved 14:02". */
+/** "Not saved yet", "Unsaved changes" or "Saved 14:02", in the person's own time zone. */
 function Status(): ReactNode {
   const t = useBuilderT();
   const locale = useLocale();
   const store = useBuilder();
   const { id, savedAt } = store.state;
+  const timeZone = useBlocks().editing?.timeZone;
   const text =
     id === null
       ? t('blocks.reportBuilder.status.new')
@@ -130,7 +131,7 @@ function Status(): ReactNode {
         : savedAt === null
           ? t('blocks.reportBuilder.status.saved')
           : t('blocks.reportBuilder.status.savedAt', {
-              time: new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(savedAt),
+              time: new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', timeZone }).format(savedAt),
             });
   return (
     <span data-testid="kn-report-builder-status" className="text-muted-fg text-sm">

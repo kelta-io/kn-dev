@@ -5,7 +5,7 @@ import { Calculated } from './Calculated.tsx';
 import { useBuilder, useBuilderT } from './context.tsx';
 import { DatasetMenu } from './DatasetMenu.tsx';
 import { inHand } from './dragging.ts';
-import { conditionsIn, filterOf, partsOf } from './filters.ts';
+import { filterOf, partsOf } from './filters.ts';
 import { Inspector } from './Inspector.tsx';
 import { changeDataset } from './model.ts';
 import type { BuilderPort } from './port.ts';
@@ -101,10 +101,7 @@ function FilterShelf(): ReactNode {
         ) : (
           <span>
             {parts
-              .map(
-                (part) =>
-                  partOf(part) ?? t('blocks.reportBuilder.filter.some', { count: conditionsIn({ all: [part] }) }),
-              )
+              .map(partOf)
               .join(
                 t(
                   filter !== undefined && 'any' in filter

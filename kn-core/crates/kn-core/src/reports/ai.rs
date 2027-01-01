@@ -27,7 +27,7 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use super::rules::RUNS;
-use super::{CREATE_REPORTS, Records, answered, internal, member, schedules};
+use super::{CREATE_REPORTS, Records, answered, home, internal, member, schedules};
 use crate::llm::client::{ENABLED, OUTPUT_CAP, PLATFORM_ENABLED};
 use crate::metric_definitions::{Opened, begin};
 
@@ -420,9 +420,11 @@ async fn offered(state: &Records, ctx: &Context, head: &RequestHead) -> Result<R
     // Kn-dev spec p11/06: what they may set up to be sent.
     let gate = state.gate();
     let delivery = schedules::offered(gate, &mut session.tx, &session.caller, &view, in_person).await?;
+    let home = home::draws(&mut session.tx, &session.caller, &view, holds).await?;
     let works = |kind: Kind| in_person && output.is_some() && ai.on(kind);
     let mut attributes = Map::from_iter([
         ("delivery".to_owned(), delivery),
+        ("home".to_owned(), json!(home)),
         ("ask".to_owned(), json!(works(Kind::Draft) && holds(CREATE_REPORTS)?)),
         (
             "summaries".to_owned(),

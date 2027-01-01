@@ -292,8 +292,8 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   result of `maxAgeSeconds` (a block asks for 900, Refresh for none). Two embedded runs go at a time over every session of the core
   (`core.rs` `embeds_sent`); `REPORT_BUSY` waits 2 to 16 seconds, a minute in all. `models/report_block.rs` is `kn.report` (one read
   for every name on the page), `models/record_reports.rs` the Reports tab (asked only once the record is drawn, kept five minutes),
-  `models/home_reports.rs` Home's cards over the own setting `ui.home.reports`, and "Add to Home". These blocks give a `target`; the
-  renderer opens it as a session of its own. `report_from_list.rs` writes a definition of a list and what it leaves out, for the
+  `models/home_reports.rs` Home's cards over the own setting `ui.home.reports`, and "Add to Home", which a report offers where `report-options` says `home`. These blocks give a `target`; the
+  renderer opens it as a session of its own. `report_from_list.rs` writes a definition of a list (it adds up decimals and amounts of one currency, no whole numbers) and what it leaves out, for the
   effect `report.build`.
 - **Adapters** (`invoke`). `module` is one `POST /api/module-action-calls` (spec p6/06 C15);
   `outcome: output` has the page's sources read again (`Controller::reread`). `flow.launch`

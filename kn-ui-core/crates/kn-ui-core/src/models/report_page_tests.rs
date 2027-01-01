@@ -4,7 +4,7 @@ use super::KEY;
 use crate::models::entry_harness::{Page, http};
 use crate::models::report_harness::{
     ALL, dataset, fire, manifest, open, open_as, open_paper, parameters, ran, resource, result,
-    server, server as server_of,
+    server, server as server_of, two_values, with_home,
 };
 
 fn page() -> Page {
@@ -305,7 +305,7 @@ fn a_kept_result_is_offered_when_the_reader_comes_back() {
 #[test]
 fn the_actions_are_the_ones_the_caller_may_do() {
     let keys = |actions: &[&str]| {
-        open(server(actions), json!({}), "regular").model(KEY)["actions"]
+        open(with_home(actions, true), json!({}), "regular").model(KEY)["actions"]
             .as_array()
             .expect("actions")
             .iter()
@@ -325,6 +325,21 @@ fn the_actions_are_the_ones_the_caller_may_do() {
             "publish",
             "delete"
         ]
+    );
+}
+
+/// Kn-dev spec p11/07 R10: a Home that draws no reports gets none, and a press says nothing.
+#[test]
+fn add_to_home_only_where_home_shows_it() {
+    let mut page = open(with_home(ALL, false), json!({}), "regular");
+    let actions = page.model(KEY)["actions"].to_string();
+    assert!(
+        actions.contains("rename") && !actions.contains("addToHome"),
+        "{actions}"
+    );
+    assert!(
+        page.event(KEY, "action", json!({"key": "addToHome"}))
+            .is_empty()
     );
 }
 
@@ -643,6 +658,13 @@ fn a_narrow_page_has_chips_and_an_outline() {
     page.event("kn.pivot", "toggle", json!({"row": rows[0]["key"]}));
     let more = page.model("kn.pivot")["outline"].clone();
     assert!(more.as_array().map(Vec::len) > rows.as_array().map(Vec::len));
+    // A row of the last level opens its columns, and closes them.
+    let last = more[1]["key"].clone();
+    page.event("kn.pivot", "toggle", json!({"row": last}));
+    let split = page.model("kn.pivot")["outline"].clone();
+    assert_eq!(split[2]["label"], "Open", "{split}");
+    page.event("kn.pivot", "toggle", json!({"row": last}));
+    assert_eq!(page.model("kn.pivot")["outline"], more);
     page.send(json!({"kind": "resize", "session": "s1", "sizeClass": "regular"}));
     assert_eq!(page.model("kn.pivot")["mode"], "grid");
 }
@@ -918,14 +940,18 @@ fn report_fixtures() {
         &shared,
     );
 
-    let mut narrow = open(server_of(ALL), json!({}), "compact");
+    let mut several = server_of(ALL);
+    several.insert("POST /api/report-runs".to_owned(), ran(vec![two_values()]));
+    let mut narrow = open(several, json!({}), "compact");
     narrow.event(KEY, "sheet", json!({"open": true}));
     narrow.event(KEY, "sheet", json!({"open": false}));
-    let row = narrow.model("kn.pivot")["outline"][0]["key"].clone();
-    narrow.event("kn.pivot", "toggle", json!({"row": row}));
+    for at in [0, 1] {
+        let row = narrow.model("kn.pivot")["outline"][at]["key"].clone();
+        narrow.event("kn.pivot", "toggle", json!({"row": row}));
+    }
     record(
         "kn.report-page.compact",
-        "A report's page in a compact size (kn-dev spec p11/02 R38): the parameter chips and their sheet, and the pivot as a list whose rows open.",
+        "A report's page in a compact size (kn-dev spec p11/02 R38): the parameter chips and their sheet, and the pivot as a list with every value, whose rows open the next level and then their columns.",
         &narrow,
     );
 
