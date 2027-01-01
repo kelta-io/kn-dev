@@ -756,6 +756,7 @@ pub(crate) fn listed(
     }
     let sort = controller.local(node, "sort").cloned();
     Some(Listed {
+        month: false,
         conditions,
         columns,
         group: None,

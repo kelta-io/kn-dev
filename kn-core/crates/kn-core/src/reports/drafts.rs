@@ -492,7 +492,8 @@ async fn ask(state: &Records, ctx: &Context, head: &RequestHead, bytes: &[u8]) -
             }
             let drafted = made.and_then(|made| made.definition.clone());
             // An answer to what the model asked back is still about the same.
-            if drafted.is_none() {
+            let asked_back = made.is_some_and(|made| !made.questions.is_empty());
+            if drafted.is_none() || asked_back {
                 content.about.clone_from(&before.about);
             }
             content.base = match drafted.or_else(|| before.base.clone()) {

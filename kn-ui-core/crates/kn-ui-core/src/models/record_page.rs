@@ -28,7 +28,9 @@ use crate::models::record_detail::{
 };
 use crate::models::record_list::{error_of, link, pagination_model};
 use crate::models::record_values::{self, Shown, Values};
-use crate::models::{record_form, record_reports, record_when, record_write, related_record};
+use crate::models::{
+    record_form, record_reports, record_when, record_write, related_record, report_block,
+};
 
 pub(crate) const SECTION_KEY: &str = "kn.record-section";
 pub(crate) const FIELD_KEY: &str = "kn.record-field";
@@ -96,8 +98,17 @@ fn child_of(controller: &Controller, env: &Env<'_>, node: &Value) -> Option<Chil
         {
             None
         }
+        // R3: one the reader may not see takes its section with it.
+        Some(report_block::KEY) if report_hidden(controller, env, node) => None,
         _ => Some(Child::Block),
     }
+}
+
+fn report_hidden(controller: &Controller, env: &Env<'_>, node: &Value) -> bool {
+    let id = str_of(node, "id").unwrap_or_default();
+    controller
+        .block_props(id)
+        .is_some_and(|props| report_block::model(controller, id, props, env)["status"] == "hidden")
 }
 
 fn children_of(controller: &Controller, env: &Env<'_>, nodes: &[Value]) -> Vec<Child> {

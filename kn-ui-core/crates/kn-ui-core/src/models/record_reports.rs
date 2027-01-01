@@ -23,7 +23,7 @@ pub(crate) const KEY: &str = "kn.record-reports";
 /// How long the core keeps a collection's list.
 const KEPT_SECONDS: i64 = 300;
 /// The most reports listed.
-const MOST: &str = "50";
+const MOST: &str = "200";
 
 fn list_key(collection: &str) -> String {
     format!("{REPORT_LISTS}for:{collection}")

@@ -101,6 +101,28 @@ fn asked(effects: &[Value]) -> Vec<Value> {
         .collect()
 }
 
+/// R3: a tab of a record page that holds only a report the reader may not open is not there.
+#[test]
+fn a_section_of_a_hidden_report_goes_too() {
+    let tab = |id: &str, report: &str| {
+        json!({"id": id, "kind": "component", "type": "kn.record-section", "componentVersion": "1.0.0",
+            "props": {"title": id}, "events": {}, "slots": {"children": [
+                {"id": format!("{id}-report"), "kind": "component", "type": "kn.report",
+                    "componentVersion": "1.0.0", "props": {"report": report}, "slots": {}, "events": {}}]}})
+    };
+    let (_, body) = list(vec![row("s", "Sales", json!({"name": "sales"}))]);
+    let page = open(
+        with((200, body)),
+        json!({"kind": "open", "sizeClass": "regular", "target": {
+            "definition": {"schemaVersion": 1, "sources": {}, "state": {}, "actions": {}, "nodes": [
+                {"id": "detail", "kind": "component", "type": "kn.record-detail", "componentVersion": "1.0.0",
+                    "props": {"collection": "items", "id": "r1"}, "events": {},
+                    "slots": {"tabs": [tab("open", "sales"), tab("closed", "secret")]}}]},
+            "name": "x.record", "area": "app", "params": {"collection": "items", "id": "r1"}}}),
+    );
+    assert_eq!(tabs(&page), ["details", "open", "history"]);
+}
+
 #[test]
 fn arrives_last() {
     let mut page = open(server(), input());

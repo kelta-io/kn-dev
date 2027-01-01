@@ -17,6 +17,7 @@ struct EmbeddedReport<Menu: View>: View {
     @ViewBuilder let menu: (_ gone: Bool) -> Menu
     @State private var view: NestedView?
     @State private var failed = false
+    @State private var near = false
     /// Kept past the session: a block that is gone closes it, and must not open it again.
     @State private var gone = false
     @Environment(\.columnSizeClass) private var size
@@ -62,9 +63,12 @@ struct EmbeddedReport<Menu: View>: View {
         .accessibilityLabel(title)
         .accessibilityIdentifier(testId)
         // Only once it comes near the screen (R4).
-        .onGeometryChange(for: Bool.self, of: Self.isNear) { near in
-            if near { open() }
+        .onGeometryChange(for: Bool.self, of: Self.isNear) { now in
+            near = now
+            if now { open() }
         }
+        // A lazy grid keeps the card's state: back on the screen, it may be as near as it last was.
+        .onAppear { if near { open() } }
         .onDisappear(perform: close)
         .onChange(of: size) { _, now in view?.resize(now.core) }
     }

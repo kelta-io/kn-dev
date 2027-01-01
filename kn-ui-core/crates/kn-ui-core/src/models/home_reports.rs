@@ -140,18 +140,27 @@ fn write(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str) {
 fn settled(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str, outcome: &Outcome) {
     match outcome {
         Outcome::Running => {}
-        Outcome::Stored(_) => {
+        Outcome::Stored(stored) => {
             let sent = controller
                 .local(node, "sent")
                 .and_then(Value::as_u64)
                 .and_then(|sent| usize::try_from(sent).ok())
                 .unwrap_or(0);
-            let rest = changes(controller, node).split_off(sent);
+            let mut done = changes(controller, node);
+            let rest = done.split_off(sent);
             let more = !rest.is_empty();
+            // Another window filled Home in the meantime: what was drawn here is not stored.
+            let lost = !more && lost_one(&done, stored);
             controller.set_local(io, node, "changes", Value::Array(rest));
             controller.set_local(io, node, "writing", Value::Bool(more));
             if more {
                 write(controller, io, env, node);
+            } else if lost {
+                announce(controller, io, node, String::new());
+                let max = [("max", Value::from(max_of(env)))];
+                let text = Value::from(say(env, "full", &max));
+                controller.set_local(io, node, "problem", text);
+                read(controller, io, node);
             }
         }
         Outcome::Failed => {
@@ -163,6 +172,12 @@ fn settled(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str, 
             read(controller, io, node);
         }
     }
+}
+
+/// Whether the last of `changes` adds a report that `stored` does not hold.
+fn lost_one(changes: &[Value], stored: &Value) -> bool {
+    let added = changes.last().and_then(|change| change.get("add"));
+    added.is_some_and(|entry| !entries_of(stored).contains(entry))
 }
 
 fn announce(controller: &mut Controller, io: &mut Io, node: &str, text: String) {
@@ -642,6 +657,10 @@ pub(crate) fn adds(controller: &Controller, env: &Env<'_>) -> bool {
 
 /// Adds the report with the values now chosen.
 pub(crate) fn add_page(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str) {
+    // The one before is still being written: a second would cancel it, or write over it.
+    if controller.block_busy_prefix(node, PREFIX) {
+        return;
+    }
     let values = report_page::wanted(controller, env).unwrap_or_else(|_| {
         controller
             .report

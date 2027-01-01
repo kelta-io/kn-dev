@@ -323,3 +323,30 @@ async fn usage_has_no_reader(pool: PgPoolOptions, connect: PgConnectOptions) {
         assert_eq!(status, StatusCode::BAD_REQUEST, "{query}: {body}");
     }
 }
+
+/// R7: what others keep for themselves takes no place among the reports a reader is offered.
+#[sqlx::test(migrations = false)]
+async fn others_reports_take_no_place(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = World::new(pool, connect).await;
+    let mut about = count_of_jobs();
+    about["parameters"] = json!([{"key": "job", "type": "reference", "collection": JOBS, "label": "Job"}]);
+    let mine = w.shared("zz-jobs", about).await;
+    w.h.execute(
+        "INSERT INTO report (id, tenant_id, name, display_name, definition, owner_id) \
+         SELECT gen_random_uuid(), r.tenant_id, 'a' || i, 'A' || i, r.definition, r.owner_id FROM report r, generate_series(1, 1001) i \
+         WHERE r.tenant_id = $1 AND r.owner_id = $2",
+        w.h.b.uuid(),
+        w.owner,
+    )
+    .await;
+    let path = format!("{REPORTS}?filter[forCollection]={JOBS}");
+    let (status, body) = w.call(w.reader, None, Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let found: Vec<&str> = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|row| row["id"].as_str())
+        .collect();
+    assert_eq!(found, [mine.as_str()], "{body}");
+}

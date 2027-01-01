@@ -3710,16 +3710,11 @@ impl<G: Gate> record_extension::Reader for CallerReader<'_, G> {
         ids: &'a [Uuid],
     ) -> BoxFuture<'a, Result<std::collections::BTreeSet<Uuid>, ApiError>> {
         Box::pin(async move {
-            let mut readable = std::collections::BTreeSet::new();
             let Some((collection, scope)) = self.scope(tx, collection).await? else {
-                return Ok(readable);
+                return Ok(std::collections::BTreeSet::new());
             };
-            for id in ids {
-                if self.engine.readable(tx, &collection, &scope, *id).await? {
-                    readable.insert(*id);
-                }
-            }
-            Ok(readable)
+            let found = self.engine.labels(tx, &collection, &scope, ids, None).await?;
+            Ok(found.into_iter().map(|(id, _)| id).collect())
         })
     }
 

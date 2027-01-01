@@ -643,6 +643,22 @@ async fn a_question_about_a_record(pool: PgPoolOptions, connect: PgConnectOption
     let ended = w.ended(&format!("{DRAFTS}/{}", resource_id(&body))).await;
     assert_eq!(ended["status"], "completed", "{ended}");
     assert_eq!(ended["definition"]["parameters"][0]["collection"], JOBS, "{ended}");
+
+    // A report that came with a question: the answer to it is about the same record still.
+    w.answers(said(
+        &json!({"title": "This job", "definition": own, "assumptions": [], "questions": [{"question": "Open ones only?", "answers": ["Yes", "All of them"]}], "suggestions": []}),
+    ));
+    let (status, body) = ask(json!({"collection": JOBS}), json!({})).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let first = resource_id(&body);
+    let ended = w.ended(&format!("{DRAFTS}/{first}")).await;
+    assert_eq!(ended["status"], "needsAnswer", "{ended}");
+    w.answers(drafted());
+    let next = create_body(DRAFTS, json!({"question": "Yes", "previous": first}));
+    let (status, body) = w.call(Method::POST, DRAFTS, Some(next)).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let ended = w.ended(&format!("{DRAFTS}/{}", resource_id(&body))).await;
+    assert_ne!(ended["status"], "completed", "everyone's figures: {ended}");
 }
 
 /// R19, R30: only the person themself asks, stops and reads: not an assistant, nor staff as them.

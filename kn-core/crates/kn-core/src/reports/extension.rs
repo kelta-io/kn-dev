@@ -192,9 +192,14 @@ async fn listed(tx: &mut TenantTx<'_>, ids: &[Uuid], user: Option<Uuid>) -> Resu
         .collect())
 }
 
-/// The reports a parameter of which takes a record of collection `$2`, by title.
-const TAKING: &str = "SELECT id, definition FROM report WHERE tenant_id = $1 \
-     AND parameter_collections @> jsonb_build_array($2::text) ORDER BY display_name, id LIMIT 1000";
+/// The reports a parameter of which takes a record of collection `$2`, by title. What nobody but
+/// its owner can open is left out for everyone else, so it takes no place from what `$3` may open;
+/// the reader's own access decides after.
+const TAKING: &str = "SELECT r.id, r.definition FROM report r WHERE r.tenant_id = $1 \
+     AND r.parameter_collections @> jsonb_build_array($2::text) \
+     AND (r.owner_id IS NULL OR r.owner_id = $3 \
+          OR EXISTS (SELECT 1 FROM report_share s WHERE s.tenant_id = $1 AND s.report_id = r.id)) \
+     ORDER BY r.display_name, r.id LIMIT 1000";
 /// How many of those the reader may open are looked at for one answer.
 const MOST_TAKING: usize = 200;
 
@@ -235,6 +240,7 @@ impl Reports {
         let found: Vec<(Uuid, Value)> = sqlx::query_as(TAKING)
             .bind(tx.tenant().as_uuid())
             .bind(collection)
+            .bind(user)
             .fetch_all(tx.conn())
             .await
             .map_err(|error| internal(&error))?;

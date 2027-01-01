@@ -28,22 +28,26 @@ export function forgetUnsaved(): void {
 
 export type Update = (next: (current: Unsaved) => Partial<Unsaved>) => void;
 
-/** `workspace` is its slug; another person signs in with a reload. */
-export function useUnsaved(workspace: string): readonly [Unsaved, Update] {
-  const read = useCallback(() => kept.get(workspace) ?? NOTHING, [workspace]);
+/**
+ * `workspace` is its slug. What one person left is never another's: acting as someone, and the end of it,
+ * changes who the tab is without a reload.
+ */
+export function useUnsaved(workspace: string, user: string): readonly [Unsaved, Update] {
+  const key = JSON.stringify([workspace, user]);
+  const read = useCallback(() => kept.get(key) ?? NOTHING, [key]);
   const state = useSyncExternalStore(subscribe, read);
   const update = useCallback<Update>(
     (next) => {
       const current = read();
-      kept.set(workspace, { ...current, ...next(current) });
+      kept.set(key, { ...current, ...next(current) });
       for (const listener of listeners) listener();
     },
-    [workspace, read],
+    [key, read],
   );
   // A page opened with nothing unsaved says nothing of the last save.
   useEffect(() => {
     const { busy, drafts } = read();
-    if (!busy && Object.keys(drafts).length === 0) kept.delete(workspace);
-  }, [workspace, read]);
+    if (!busy && Object.keys(drafts).length === 0) kept.delete(key);
+  }, [key, read]);
   return [state, update];
 }

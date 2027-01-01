@@ -39,6 +39,8 @@ pub(crate) struct Listed {
     pub(crate) search: String,
     /// Whether rows are chosen by hand.
     pub(crate) picked: bool,
+    /// Whether it shows one month of a calendar.
+    pub(crate) month: bool,
 }
 
 /// The report's definition, and what of the list it leaves out.
@@ -58,6 +60,9 @@ pub(crate) fn report_from_list(
     }
     if list.picked {
         left_out.push(say("selection", ""));
+    }
+    if list.month {
+        left_out.push(say("month", ""));
     }
     let mut conditions = Vec::new();
     for listed in &list.conditions {

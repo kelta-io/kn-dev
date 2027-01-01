@@ -1,4 +1,5 @@
 // The Reporting page (kn-dev spec p11/07 R24, R25) on a fake API that keeps the rows it is sent.
+import { BlocksProvider, useBlocks } from '@kn/blocks';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
@@ -223,6 +224,27 @@ describe('kn.reporting-setup', () => {
     expect(view.writes().slice(4)).toEqual(['POST /api/profile-system-permissions']);
     expect([...fake.grants.values()].map(({ permission }) => permission)).toContain('SHARE_REPORTS');
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(saveButton()).toBeDisabled();
+  });
+
+  // Acting as someone, and the end of it, changes who the tab is without a reload (R25).
+  it('shows nobody what another person left', async () => {
+    let become = (_next: string): void => undefined;
+    const Page = (props: ViewComponentProps) => {
+      const blocks = useBlocks();
+      const [id, setId] = useState('u1');
+      become = setId;
+      return (
+        <BlocksProvider {...blocks} userId={id}>
+          <Reporting key={id} {...props} />
+        </BlocksProvider>
+      );
+    };
+    const view = renderBlock(Page, PROPS, { rows: ROWS, system: ADMIN, api: server().routes });
+    await view.user.click(await box('Sales: Export'));
+    expect(saveButton()).toBeEnabled();
+    act(() => become('u2'));
+    expect(await box('Sales: Export')).not.toBeChecked();
     expect(saveButton()).toBeDisabled();
   });
 

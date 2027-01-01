@@ -352,7 +352,16 @@ fn a_question_about_a_record() {
     let everyone = json!({"field": "stage", "op": "eq", "value": "won"});
     let mut optional = choice.clone();
     optional["required"] = json!(false);
-    for (parameter, condition) in [(choice.clone(), everyone), (optional, uses.clone())] {
+    let nested = json!({"all": [everyone.clone(), uses.clone()]});
+    assert_eq!(off_topic(&own(choice.clone(), nested), "accounts"), None);
+    let either = json!({"any": [uses.clone(), everyone.clone()]});
+    let others = json!({"field": "account", "op": "ne", "value": {"param": "account"}});
+    for (parameter, condition) in [
+        (choice.clone(), everyone),
+        (choice.clone(), either),
+        (choice.clone(), others),
+        (optional, uses.clone()),
+    ] {
         assert!(off_topic(&own(parameter, condition), "accounts").is_some());
     }
     assert!(off_topic(&own(choice, uses), "contacts").is_some());

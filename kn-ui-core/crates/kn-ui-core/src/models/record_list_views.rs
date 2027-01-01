@@ -962,6 +962,7 @@ pub(crate) fn listed(
         add_condition(&mut conditions, field, op, condition["value"].clone());
     }
     Some(Listed {
+        month: eff.mode == "calendar",
         conditions,
         columns: eff
             .shown

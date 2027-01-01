@@ -45,6 +45,7 @@ fn types() -> FieldTypes {
 fn listed(columns: &[&str]) -> Listed {
     let schema = schema(false);
     Listed {
+        month: false,
         conditions: Vec::new(),
         columns: columns
             .iter()
@@ -192,6 +193,7 @@ fn what_is_lost() {
     let mut list = listed(&["title", "margin", "lastRunAt"]);
     list.search = " acme ".to_owned();
     list.picked = true;
+    list.month = true;
     list.conditions = vec![
         json!({"field": "owner", "op": "descendantOf", "value": "n1"}),
         json!({"field": "margin", "op": "gt", "value": 1}),
@@ -204,6 +206,7 @@ fn what_is_lost() {
         [
             "The search for “acme”",
             "The rows you selected: the report counts the whole list",
+            "The month shown: the report counts every month",
             "The filter on Owner",
             "The filter on Margin",
             "The filter on Open",

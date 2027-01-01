@@ -200,6 +200,34 @@ fn changes_wait_for_the_write_before() {
 }
 
 #[test]
+fn a_full_home_says_so_when_another_window_filled_it() {
+    let many: Vec<Value> = (0..6)
+        .map(|at| entry(&format!("r{at}"), json!({})))
+        .collect();
+    let rows: Vec<(String, String)> = (0..6)
+        .map(|at| (format!("r{at}"), format!("R{at}")))
+        .collect();
+    let mut rows: Vec<(&str, &str)> = rows
+        .iter()
+        .map(|(id, title)| (id.as_str(), title.as_str()))
+        .collect();
+    rows.push(("c", "Calls"));
+    let mut page = open(server(&many[..5], &rows));
+    page.event(super::KEY, "add", json!({}));
+    // The sixth came from elsewhere.
+    page.server.insert(VALUES.to_owned(), stored(&many));
+    let effects = page.event(super::KEY, "choose", json!({"key": "c"}));
+    assert_eq!(written(&effects), Value::Array(many));
+    assert_eq!(titles(&page), ["R0", "R1", "R2", "R3", "R4", "R5"]);
+    let model = page.model(super::KEY);
+    assert!(
+        model["problem"].as_str().expect("words").contains('6'),
+        "{model}"
+    );
+    assert_eq!(model["said"], "");
+}
+
+#[test]
 fn a_failed_write_shows_what_is_stored() {
     let mut all = server(&[entry("a", json!({}))], &[("a", "Aging")]);
     all.insert(PATCH.to_owned(), (500, json!({})));

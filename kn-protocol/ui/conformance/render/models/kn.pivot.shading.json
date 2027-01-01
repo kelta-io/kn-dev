@@ -282,7 +282,7 @@
         }
       ],
       "surface": "runtime",
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "a11y": {
@@ -953,7 +953,7 @@
                         },
                         "status": "ready",
                         "testId": "view-node-report-page",
-                        "version": "1.1.0"
+                        "version": "1.2.0"
                       }
                     ]
                   },

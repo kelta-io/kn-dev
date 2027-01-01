@@ -435,22 +435,23 @@ impl Question<'_> {
     }
 }
 
+/// Whether every record `filter` lets through is the one chosen for the parameter `key`: one of
+/// several ways in, or "is not", is not enough.
+fn keeps_to(filter: &Value, key: &str) -> bool {
+    (filter["op"] == "eq" && filter["value"]["param"] == key)
+        || filter["all"]
+            .as_array()
+            .is_some_and(|parts| parts.iter().any(|part| keeps_to(part, key)))
+}
+
 /// What a repair is asked with, when `definition` does not begin with a choice of one record of
 /// `about`, or a dataset does not use it: on that record's page it would show everyone's figures.
 pub fn off_topic(definition: &Value, about: &str) -> Option<String> {
     let first = &definition["parameters"][0];
     let fits = first["type"] == "reference" && first["collection"] == about && first["required"] == true;
     let chosen = first["key"].as_str().filter(|_| fits);
-    let uses = |dataset: &Value, key: &str| {
-        let mut used = false;
-        let mut look = |_: &str, value: &mut Value| used |= value["param"] == key;
-        let mut dataset = dataset.clone();
-        if let Some(filter) = dataset.get_mut("filter") {
-            conditions(filter, &mut look);
-        }
-        // A blend has no records of its own: the datasets it is made of are asked.
-        used || dataset["kind"] == "blend"
-    };
+    // A blend has no records of its own: the datasets it is made of are asked.
+    let uses = |dataset: &Value, key: &str| dataset["kind"] == "blend" || keeps_to(&dataset["filter"], key);
     let datasets = definition["datasets"].as_array().map(Vec::as_slice).unwrap_or_default();
     if chosen.is_some_and(|key| datasets.iter().all(|dataset| uses(dataset, key))) {
         return None;

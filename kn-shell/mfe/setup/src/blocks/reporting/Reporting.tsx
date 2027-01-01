@@ -4,7 +4,7 @@
 // row's own permission. Save writes the changed controls one after another (`POST /api/operations`
 // refuses permission rows); what was saved stays saved, a refusal shows at its control, and the next
 // Save sends only what is left.
-import { RouteLink } from '@kn/blocks';
+import { RouteLink, useBlocks } from '@kn/blocks';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { filterParam, isApiError, type JsonApiResource, sortParam } from '@kn/sdk';
 import { recordKeys, useApi } from '@kn/sdk/react';
@@ -98,6 +98,7 @@ export function Reporting({ props }: ViewComponentProps): ReactNode {
   const api = useApi();
   const queries = useQueryClient();
   const navigation = useNavigation();
+  const { userId } = useBlocks();
   const { systemPermissions, objectPermissions } = usePermissions();
   const { setChanged, dialog: leaving } = useDiscard(t('core.reporting.unsaved'), forgetUnsaved);
   const profiles = useAll(PROFILES, [sortParam('name')]);
@@ -112,7 +113,7 @@ export function Reporting({ props }: ViewComponentProps): ReactNode {
     queryKey: ['admin-settings', 'reporting'],
     queryFn: ({ signal }) => readReportSettings(api, signal),
   });
-  const [{ drafts, errors, busy, saved }, update] = useUnsaved(api.slug);
+  const [{ drafts, errors, busy, saved }, update] = useUnsaved(api.slug, userId ?? '');
   const [asking, setAsking] = useState(false);
 
   const access = profiles.isSuccess && grants.isSuccess ? { profiles: profiles.data, grants: grants.data } : null;
