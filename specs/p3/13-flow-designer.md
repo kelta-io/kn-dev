@@ -261,6 +261,11 @@ Implementer's design calls (2026-11-09), each recorded here as the slice built i
   operator (`filter[test][eq]=true`), so `GET /api/flow-runs` treats `filter[test]` and
   `filter[test][<op>]` alike when it decides whether to add its live-only default (spec p3/03 D11),
   and the steps route replaces both forms of `filter[run]`.
+- **D30. A catcher's form is the flow language's.** It reads and writes `errorEquals` (spec p3/02
+  C16) as comma-separated names, and offers the tool's `errors` and the names kn-core can raise on
+  that type of state (spec p3/03 C6). It never offers a name no catcher there can take: the
+  run-level ones, a choice's `States.NoChoiceMatched`, a wait's `States.WaitInvalid`. The list is
+  `mfe/setup/src/blocks/flows/catchers.ts`; a new engine name is added there too.
 
 ## 6. Test map
 
@@ -275,6 +280,7 @@ Browser cases sign in as the tenant admin (`UI_USERNAME`, `UI_PASSWORD`) through
 | C1, C3, R1 | `flow-designer.spec.ts › a new flow from the hub starts inactive with one succeed state` |
 | C4, C5, C6, C20 | `flow-designer.spec.ts › a state added from the palette is saved with its transition and position` |
 | C8, C9 | `flow-designer.spec.ts › a task's form comes from its tool and a field can read the run` |
+| C6, C11, D30 | `flow-designer.spec.ts › a catcher added in the designer is saved and named on the canvas` |
 | C6 | `flow-designer.spec.ts › renaming a state rewrites every transition to it` |
 | C6 | `flow-designer.spec.ts › deleting a state removes the transitions to it` |
 | C6, C20 | `flow-designer.spec.ts › undo restores a deleted state` |
@@ -303,6 +309,7 @@ Browser cases sign in as the tenant admin (`UI_USERNAME`, `UI_PASSWORD`) through
 | C10 | `JsonSchemaForm.test.tsx › field-names offers the context collection's fields`, `› field-map keys are the context collection's fields` | kn-sdk-web |
 | C10, D6 | `core_metadata::flows::tests::input_schema_allowed_is_read_from_the_trigger_type`; `kn_core::authz_it::flows::input_schema_follows_the_trigger_type`; the catalog drift test for `trigger-types` | kn-core |
 | C11 | `problems.test.ts › a pointer marks its state and field`, `› an error without a pointer is a banner`; `draft.test.ts › a refused draft survives a reload in the tab` | kn-shell |
+| C6, D30 | `Inspector.test.tsx › an added catcher takes every error and goes where it is sent`, `› a stored catcher shows its errors, and an edit writes errorEquals alone`, `› a change from elsewhere replaces the typed errors`, `› removing the last catcher removes the member`, `› the canvas names the errors a catcher takes`; `catchers.test.ts` | kn-shell |
 | C16, D27 | `FlowRun.test.tsx › the steps are read once more when the run turns final` | kn-shell |
 | C17, D29 | `kn_core::flow_runs::tests::the_run_list_hides_test_runs_unless_asked`, `…::the_steps_link_filters_on_its_run_alone` | kn-core |
 | C16, D4 | `FlowRun.test.tsx › polling stops when the run is final`, `› a deleted flow's run shows its steps without a canvas`, `› cancel and retry follow the status`, `› a failed run offers retry and no cancel` | kn-shell |

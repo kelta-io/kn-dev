@@ -1134,7 +1134,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/api-operations.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 174,
+    "line": 176,
     "suite": "acceptance/automation",
     "rows": [
       "external-data.call-api"
@@ -1144,7 +1144,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/approvals-ui.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 170,
+    "line": 171,
     "suite": "acceptance/automation",
     "rows": [
       "core.approvals.inbox"
@@ -1154,7 +1154,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/approvals.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 169,
+    "line": 170,
     "suite": "acceptance/automation",
     "rows": [
       "core.approvals.processes",
@@ -1165,7 +1165,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/bulk-jobs.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 177,
+    "line": 179,
     "suite": "acceptance/automation",
     "rows": [
       "core.metadata.range-keys",
@@ -1178,7 +1178,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/calculation-runs.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 161,
+    "line": 162,
     "suite": "acceptance/automation",
     "rows": [
       "core.calculations.kinds",
@@ -1189,7 +1189,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/calendars.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 160,
+    "line": 161,
     "suite": "acceptance/automation",
     "rows": [
       "core.calendars.data",
@@ -1201,7 +1201,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/connectors-inbound.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 176,
+    "line": 178,
     "suite": "acceptance/automation",
     "rows": [
       "connectors.inbound"
@@ -1211,7 +1211,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/connectors.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 175,
+    "line": 177,
     "suite": "acceptance/automation",
     "rows": [
       "connectors.framework",
@@ -1223,7 +1223,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/credentials.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 157,
+    "line": 158,
     "suite": "acceptance/automation",
     "rows": [
       "core.tenancy.credentials-vault"
@@ -1233,7 +1233,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/document-template-new.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 180,
+    "line": 182,
     "suite": "acceptance/automation",
     "rows": [
       "documents.template-editor"
@@ -1243,7 +1243,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/documents.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 179,
+    "line": 181,
     "suite": "acceptance/automation",
     "rows": [
       "documents.generation",
@@ -1257,7 +1257,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/email-step.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 165,
+    "line": 166,
     "suite": "acceptance/automation",
     "rows": [
       "notify.email-alert-action"
@@ -1267,7 +1267,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/event-triggers.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 164,
+    "line": 165,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.nats-triggers"
@@ -1277,7 +1277,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/flow-definitions.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 153,
+    "line": 154,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.definitions",
@@ -1288,7 +1288,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/flow-designer.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 171,
+    "line": 172,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.designer"
@@ -1298,7 +1298,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/flow-runs.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 154,
+    "line": 155,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.engine",
@@ -1310,7 +1310,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/form-documents.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 181,
+    "line": 183,
     "suite": "acceptance/automation",
     "rows": [
       "documents.e-signature",
@@ -1321,7 +1321,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/form-template-setup.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 182,
+    "line": 184,
     "suite": "acceptance/automation",
     "rows": [
       "documents.forms"
@@ -1331,7 +1331,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/git-connector.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 173,
+    "line": 175,
     "suite": "acceptance/automation",
     "rows": [],
     "tags": []
@@ -1339,7 +1339,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/member-flow-launch.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 178,
+    "line": 180,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.member-launchable",
@@ -1350,7 +1350,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/notify-attachments.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 166,
+    "line": 167,
     "suite": "acceptance/automation",
     "rows": [
       "core.reports.files",
@@ -1361,7 +1361,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/record-tools.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 158,
+    "line": 159,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.record-actions",
@@ -1372,7 +1372,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/record-transaction.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 159,
+    "line": 160,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.record-transaction"
@@ -1382,7 +1382,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/record-transition-tool.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 156,
+    "line": 157,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.record-transition"
@@ -1392,7 +1392,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/record-triggers.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 162,
+    "line": 163,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.record-triggers"
@@ -1402,7 +1402,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/report-delivery.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 167,
+    "line": 168,
     "suite": "acceptance/automation",
     "rows": [
       "core.reports.alerts",
@@ -1414,7 +1414,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/report-tools.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 168,
+    "line": 169,
     "suite": "acceptance/automation",
     "rows": [
       "core.reports.flow-tools"
@@ -1424,7 +1424,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/retention.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 155,
+    "line": 156,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.log-retention",
@@ -1435,7 +1435,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/scheduled-jobs.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 152,
+    "line": 153,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.scheduled-jobs"
@@ -1443,9 +1443,19 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/automation/tests/script-step.spec.ts",
+    "file": "acceptance/automation/README.md",
+    "line": 173,
+    "suite": "acceptance/automation",
+    "rows": [
+      "core.scripts.invoke-script-action"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/automation/tests/wait-resume.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 163,
+    "line": 164,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.wait-resume"
@@ -1455,7 +1465,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/webhooks.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 172,
+    "line": 174,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.webhook-triggers"

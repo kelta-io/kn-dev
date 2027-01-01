@@ -26,6 +26,7 @@ import {
   useViewport,
 } from '@xyflow/react';
 import { type KeyboardEvent, memo, type ReactNode, useEffect, useMemo, useRef } from 'react';
+import { errorsOf, showErrors } from './catchers.ts';
 import {
   type Handle as Exit,
   handlesOf,
@@ -181,8 +182,7 @@ export function exitLabel(t: ReturnType<typeof useT>, state: Readonly<Record<str
     return t('core.flows.exitRule', { n: Number(index) + 1 });
   }
   const catcher = (state.catch as readonly Readonly<Record<string, unknown>>[] | undefined)?.[Number(index)];
-  const errors = Array.isArray(catcher?.errors) ? (catcher.errors as readonly string[]).join(', ') : '';
-  return t('core.flows.exitCatch', { errors });
+  return t('core.flows.exitCatch', { errors: showErrors(errorsOf(catcher)) });
 }
 
 function Canvas({
