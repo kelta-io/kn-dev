@@ -7,7 +7,7 @@ import { renderBlock } from '../testing/render.tsx';
 import { fakePort, START } from '../testing/reportBuilder.ts';
 import { ReportCore } from '../testing/reportCore.tsx';
 import { loadTestReportCore } from '../testing/testCore.ts';
-import { draftKey, keepDraft } from './draft.ts';
+import { reportKey } from './draft.ts';
 import { HANDED_QUERY, handReport, takeHanded } from './handover.ts';
 import type { BuilderPort } from './port.ts';
 import { ReportBuilder } from './ReportBuilder.tsx';
@@ -128,7 +128,7 @@ describe('a report begun from a list (kn-dev spec p11/07 R12)', () => {
     };
   }
   const begun = { ...START, datasets: START.datasets.map((one) => ({ ...one, rows: [] })) };
-  const unsaved = { written: { title: 'Mine', description: null, definition: START }, base: null, etag: null };
+  const unsaved = { changes: { title: 'Mine', description: null, definition: START }, etag: null };
 
   function build(drafts: ReturnType<typeof tab>, query: Readonly<Record<string, string>> = HANDED_QUERY) {
     renderBlock(
@@ -148,17 +148,17 @@ describe('a report begun from a list (kn-dev spec p11/07 R12)', () => {
     expect(await screen.findByTestId('kn-report-builder')).toBeTruthy();
     expect(chips('rows')).toHaveLength(0);
     expect(takeHanded(drafts, 'u1')).toBeNull();
-    expect(screen.queryByTestId('kn-report-builder-resume')).toBeNull();
+    expect(screen.queryByTestId('kn-edit-draft')).toBeNull();
   });
 
   it('keeps an unsaved report until the person says to replace it', async () => {
     const drafts = tab();
-    keepDraft(drafts, draftKey(null, 'u1'), unsaved);
+    drafts.setItem(reportKey(null, 'u1'), JSON.stringify(unsaved));
     handReport(drafts, 'u1', begun);
     build(drafts);
-    const resume = await screen.findByTestId('kn-report-builder-resume');
-    expect(drafts.getItem(draftKey(null, 'u1'))).not.toBeNull();
-    fireEvent.click(within(resume).getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('kn-edit-draft');
+    expect(drafts.getItem(reportKey(null, 'u1'))).not.toBeNull();
+    fireEvent.click(screen.getByTestId('kn-edit-draft-restore'));
     await waitFor(() => expect(screen.getByTestId('kn-report-builder-title')).toHaveValue('Mine'));
     expect(chips('rows')).toHaveLength(1);
   });

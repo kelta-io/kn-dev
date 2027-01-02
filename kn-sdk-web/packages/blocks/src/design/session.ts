@@ -73,7 +73,7 @@ export interface SessionDeps<T extends object> {
 }
 
 /** What the tab keeps of an unsaved change: the changed members only, since an item may be large. */
-interface Draft<T> {
+export interface KeptDraft<T> {
   readonly changes: Partial<T>;
   readonly etag: string | null;
 }
@@ -90,7 +90,7 @@ export interface SessionState<T> {
   /** Somebody saved another version meanwhile: what the server has now. */
   readonly conflict: { readonly theirs: Loaded<T>; readonly extra?: unknown } | null;
   /** A draft this tab kept from before, offered once; `older` when the item has changed since. */
-  readonly offered: (Draft<T> & { readonly older: boolean }) | null;
+  readonly offered: (KeptDraft<T> & { readonly older: boolean }) | null;
   /** The tab's storage refused the draft: it is in memory only. */
   readonly unkept: boolean;
 }
@@ -110,6 +110,18 @@ export const draftKey = (editor: string, item: string, user: string): string => 
 
 const isPlain = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** What a tab kept under a key; anything that is no draft is none. */
+export function readDraft<T>(storage: DraftStorage | null, key: string): KeptDraft<T> | null {
+  try {
+    const draft: unknown = JSON.parse(storage?.getItem(key) ?? 'null');
+    return isPlain(draft) && isPlain(draft.changes)
+      ? { changes: draft.changes as Partial<T>, etag: typeof draft.etag === 'string' ? draft.etag : null }
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Whether a kept member could stand in the value: the shape the value has there, or nothing. */
 const alike = (kept: unknown, now: unknown): boolean =>
@@ -233,26 +245,17 @@ export class EditSession<T extends object> {
     const draft = this.kept();
     if (draft === null) return;
     const { base, etag } = this.value;
-    if (this.changed(this.merge(this.present, draft.changes), this.present) === null) this.drop();
-    else this.value = { ...this.value, offered: { ...draft, older: base !== null && draft.etag !== etag } };
+    if (this.changed(this.merge(this.present, draft.changes), this.present) === null) {
+      // It says what the item says. Of an item never saved it is the only copy.
+      if (base !== null) this.drop();
+    } else this.value = { ...this.value, offered: { ...draft, older: base !== null && draft.etag !== etag } };
   }
 
   /** The draft the tab kept under the key; anything else there is none. */
-  private kept(): Draft<T> | null {
-    const { storage } = this.deps;
-    if (storage === null || this.key === null) return null;
-    try {
-      const draft: unknown = JSON.parse(storage.getItem(this.key) ?? 'null');
-      if (!isPlain(draft) || !isPlain(draft.changes)) return null;
-      const now = this.present as Record<string, unknown>;
-      if (!Object.entries(draft.changes).every(([name, one]) => alike(one, now[name]))) return null;
-      return {
-        changes: draft.changes as Partial<T>,
-        etag: typeof draft.etag === 'string' ? draft.etag : null,
-      };
-    } catch {
-      return null;
-    }
+  private kept(): KeptDraft<T> | null {
+    const draft = this.key === null ? null : readDraft<T>(this.deps.storage, this.key);
+    const now = this.present as Record<string, unknown>;
+    return draft !== null && Object.entries(draft.changes).every(([name, one]) => alike(one, now[name])) ? draft : null;
   }
 
   private drop(): void {
@@ -272,7 +275,7 @@ export class EditSession<T extends object> {
     if (changes === null) this.drop();
     else {
       try {
-        storage.setItem(this.key, JSON.stringify({ changes, etag: this.value.etag } satisfies Draft<T>));
+        storage.setItem(this.key, JSON.stringify({ changes, etag: this.value.etag } satisfies KeptDraft<T>));
       } catch {
         // Full or off. What it kept before is older than what is written: it must not be offered.
         this.drop();

@@ -202,6 +202,4 @@ export function builderPort(api: ApiClient, timeZone?: string): BuilderPort {
   };
 }
 
-export const isStale = (error: unknown): boolean =>
-  error instanceof ApiError && (error.code === 'STALE_WRITE' || error.status === 412);
 export const isGone = (error: unknown): boolean => error instanceof ApiError && error.status === 404;
