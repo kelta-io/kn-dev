@@ -118,6 +118,12 @@ async fn serve(state: &Records, ctx: &Context, head: &RequestHead, bytes: &[u8])
         limits(&view),
     )
     .map_err(|error| not_rendered(&error))?;
+    // What the blocks were turned into, for an author who goes on in HTML (R39).
+    let designed = asked
+        .template
+        .get(message_templates::BODY)
+        .is_some_and(|body| !body.is_null());
+    let source = designed.then(|| json!({"html": parts.html, "text": parts.text}));
     let body = json!({"data": {
         "type": TYPE,
         "id": core_model::prefixes::register_wire(TYPE, Uuid::now_v7()),
@@ -126,6 +132,7 @@ async fn serve(state: &Records, ctx: &Context, head: &RequestHead, bytes: &[u8])
             "html": mail.html.expose(),
             "text": mail.text.as_ref().map(Secret::expose),
             "values": values,
+            "source": source,
         },
     }});
     Ok(ctx.document(StatusCode::CREATED, &body))

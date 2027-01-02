@@ -1208,6 +1208,63 @@
   },
   {
     "a11y": {
+      "pattern": "region"
+    },
+    "events": [],
+    "key": "kn.message-template-editor",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "listRoute": {
+          "type": "string"
+        },
+        "template": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "template"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "form"
+    },
+    "events": [],
+    "key": "kn.message-template-new",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "editRoute": {
+          "type": "string"
+        },
+        "listRoute": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "editRoute"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
       "pattern": "none"
     },
     "events": [],

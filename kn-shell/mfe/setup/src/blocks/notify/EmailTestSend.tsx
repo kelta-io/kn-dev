@@ -56,12 +56,17 @@ interface Document {
 }
 
 export function EmailTestSend({ props }: ViewComponentProps): ReactNode {
+  const templateKey = text(props.templateKey) ?? DEFAULT_TEMPLATE;
+  return <TestSend message={() => ({ templateKey })} />;
+}
+
+/** One test send of what `message` answers when Send is pressed: the template, and its variables. */
+export function TestSend({ message }: { readonly message: () => Attributes | Promise<Attributes> }): ReactNode {
   const t = useT();
   const api = useApi();
   const permissions = usePermissions();
   const mayRead = permissions.systemPermissions.VIEW_EMAIL_LOG === true;
   const maySend = permissions.systemPermissions.SEND_EMAIL === true;
-  const templateKey = text(props.templateKey) ?? DEFAULT_TEMPLATE;
   const me = useQuery({
     queryKey: ['email-test-send', 'me', api.slug],
     queryFn: async ({ signal }) => {
@@ -118,7 +123,7 @@ export function EmailTestSend({ props }: ViewComponentProps): ReactNode {
     setOutcome({ kind: 'sending' });
     try {
       const answer = await api.post<Document>(EMAIL_MESSAGES_PATH, {
-        data: { type: EMAIL_MESSAGES, attributes: { to, templateKey } },
+        data: { type: EMAIL_MESSAGES, attributes: { ...(await message()), to } },
       });
       started.current = Date.now();
       setOutcome(mayRead ? { kind: 'watching', id: answer.data.data.id, message: null } : { kind: 'queued' });

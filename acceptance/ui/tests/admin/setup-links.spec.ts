@@ -144,10 +144,9 @@ test.describe("P8.43 Setup's links", forSlice('p8/43'), () => {
     await expect(page.getByRole('tab', { name: 'Connectors' })).toHaveAttribute('aria-selected', 'true');
   });
 
-  test("the four new entries open their type's editor", async ({ page }) => {
+  test("the three new entries open their type's editor", async ({ page }) => {
     const hub = new SetupHubPage(page);
     for (const [category, title, path, type] of [
-      ['userInterface', 'Message templates', '/message-templates', 'message-templates'],
       ['userInterface', 'Record buttons', '/record-buttons', 'ui-record-actions'],
       ['dataModel', 'Shared picklists', '/shared-picklists', 'global-picklists'],
       ['automation', 'Decision tables', '/decision-tables', 'decision-tables'],

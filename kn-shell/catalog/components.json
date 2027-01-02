@@ -12014,6 +12014,449 @@
     },
     {
       "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the header, the palette, the blocks, the block form and the preview.",
+            "keys": "Tab"
+          },
+          {
+            "action": "On a palette block: adds it. On a block: selects it.",
+            "keys": "Enter"
+          }
+        ],
+        "notes": "Nothing needs dragging: a block moves with its buttons. The preview is a titled frame, and its plain part is text; problems are announced at their blocks.",
+        "pattern": "region"
+      },
+      "authorPermission": "CUSTOMIZE_APPLICATION",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Edits one message template in place: the subject, the mail as blocks (text, a button, a picture, a condition) or as HTML, the variables whoever sends it gives, the other channels, and the versions. The mail is shown beside them as it would be sent, as HTML and as plain text, at the width of a phone and of a desktop, with sample values that are never saved. Sends a test of the saved version. Keeps an unsaved draft in the tab, with undo and redo; saves the changed members with If-Match and shows each refusal at its block.",
+      "displayName": "Message template editor",
+      "events": [],
+      "icon": "mail",
+      "key": "kn.message-template-editor",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "listRoute": {
+            "description": "Opened by Back.",
+            "title": "Template list route",
+            "type": "string",
+            "x-kn-order": 1,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "template": {
+            "description": "The template's id.",
+            "title": "Template",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          }
+        },
+        "required": [
+          "template"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "authoring",
+      "testIds": {
+        "parts": [
+          {
+            "description": "Saves the changed members with If-Match; disabled without changes.",
+            "id": "mail-editor-save"
+          },
+          {
+            "description": "Shown while the draft differs from the saved version.",
+            "id": "mail-editor-dirty"
+          },
+          {
+            "description": "Takes back the last edit.",
+            "id": "kn-edit-undo"
+          },
+          {
+            "description": "Brings back the edit undone last.",
+            "id": "kn-edit-redo"
+          },
+          {
+            "description": "Says that this tab keeps no draft.",
+            "id": "kn-edit-unkept"
+          },
+          {
+            "description": "Offers the changes this tab kept.",
+            "id": "kn-edit-draft"
+          },
+          {
+            "description": "Puts the kept changes back.",
+            "id": "kn-edit-draft-restore"
+          },
+          {
+            "description": "Drops the kept changes.",
+            "id": "kn-edit-draft-discard"
+          },
+          {
+            "description": "Says that somebody saved another version meanwhile.",
+            "id": "kn-edit-conflict"
+          },
+          {
+            "description": "Takes their version; undo brings mine back.",
+            "id": "kn-edit-conflict-theirs"
+          },
+          {
+            "description": "Saves my changes over their version.",
+            "id": "kn-edit-conflict-mine"
+          },
+          {
+            "description": "Goes back to editing, with nothing saved.",
+            "id": "kn-edit-conflict-keep"
+          },
+          {
+            "description": "The number of the save's and the preview's problems.",
+            "id": "mail-editor-problem-count"
+          },
+          {
+            "description": "The subject's template.",
+            "id": "mail-editor-subject"
+          },
+          {
+            "description": "Adds a variable to the subject.",
+            "id": "mail-editor-insert"
+          },
+          {
+            "description": "Goes on in HTML, from the HTML the blocks make.",
+            "id": "mail-editor-write-html"
+          },
+          {
+            "description": "Why the blocks make no HTML yet.",
+            "id": "mail-editor-not-html"
+          },
+          {
+            "description": "Goes back to blocks, after a warning.",
+            "id": "mail-editor-use-blocks"
+          },
+          {
+            "description": "Says that the HTML is not read back.",
+            "id": "mail-editor-blocks-dialog"
+          },
+          {
+            "description": "Starts the mail again, empty.",
+            "id": "mail-editor-blocks-confirm"
+          },
+          {
+            "description": "The HTML source of a mail written as HTML.",
+            "id": "mail-editor-html"
+          },
+          {
+            "description": "Its plain part.",
+            "id": "mail-editor-text"
+          },
+          {
+            "description": "The blocks; each adds to the chosen list.",
+            "id": "document-editor-palette"
+          },
+          {
+            "description": "The mail's blocks.",
+            "id": "document-editor-canvas"
+          },
+          {
+            "description": "A block list, with data-list; its heading chooses it.",
+            "id": "document-editor-list"
+          },
+          {
+            "description": "A block, with data-pointer and data-problem.",
+            "id": "document-editor-block"
+          },
+          {
+            "description": "The selected block's form, with data-block.",
+            "id": "document-editor-inspector"
+          },
+          {
+            "description": "The runs of a text.",
+            "id": "document-editor-inlines"
+          },
+          {
+            "description": "A refusal's words, at its member.",
+            "id": "document-editor-problem"
+          },
+          {
+            "description": "A button's label.",
+            "id": "mail-editor-button-label"
+          },
+          {
+            "description": "A button's or a link's typed address.",
+            "id": "mail-editor-address"
+          },
+          {
+            "description": "Whether the address is typed or a variable.",
+            "id": "mail-editor-address-kind"
+          },
+          {
+            "description": "The variable that holds the address.",
+            "id": "mail-editor-address-variable"
+          },
+          {
+            "description": "A link's typed words.",
+            "id": "mail-editor-link-text"
+          },
+          {
+            "description": "Whether the words are typed or a variable.",
+            "id": "mail-editor-link-text-kind"
+          },
+          {
+            "description": "The variable that holds the words.",
+            "id": "mail-editor-link-text-variable"
+          },
+          {
+            "description": "A picture's address.",
+            "id": "mail-editor-image-src"
+          },
+          {
+            "description": "A picture's words, for a reader who does not see it.",
+            "id": "mail-editor-image-alt"
+          },
+          {
+            "description": "The variable a run prints.",
+            "id": "mail-editor-variable-name"
+          },
+          {
+            "description": "What is printed when the variable has no value.",
+            "id": "mail-editor-fallback"
+          },
+          {
+            "description": "The variable a condition reads.",
+            "id": "mail-editor-if-variable"
+          },
+          {
+            "description": "Whether it is there, or equals a value.",
+            "id": "mail-editor-if-test"
+          },
+          {
+            "description": "The value it is compared with.",
+            "id": "mail-editor-if-value"
+          },
+          {
+            "description": "The mail as it would be sent.",
+            "id": "mail-editor-preview"
+          },
+          {
+            "description": "Why there is no newer preview.",
+            "id": "mail-editor-preview-failed"
+          },
+          {
+            "description": "The subject as it would be sent.",
+            "id": "mail-editor-preview-subject"
+          },
+          {
+            "description": "Shows the HTML part.",
+            "id": "mail-editor-part-html"
+          },
+          {
+            "description": "Shows the plain part.",
+            "id": "mail-editor-part-text"
+          },
+          {
+            "description": "Shows the mail at a phone's width.",
+            "id": "mail-editor-width-phone"
+          },
+          {
+            "description": "Shows the mail at a desktop's width.",
+            "id": "mail-editor-width-desktop"
+          },
+          {
+            "description": "The shown width, with data-width.",
+            "id": "mail-editor-preview-page"
+          },
+          {
+            "description": "The HTML part.",
+            "id": "mail-editor-preview-html"
+          },
+          {
+            "description": "Its frame, which runs nothing and loads nothing.",
+            "id": "mail-editor-preview-html-frame"
+          },
+          {
+            "description": "Says how many pictures of the network were not loaded.",
+            "id": "mail-editor-preview-html-remote-images"
+          },
+          {
+            "description": "Loads them.",
+            "id": "mail-editor-preview-html-load-images"
+          },
+          {
+            "description": "The plain part.",
+            "id": "mail-editor-preview-text"
+          },
+          {
+            "description": "The sample values, to change; never saved.",
+            "id": "mail-editor-samples"
+          },
+          {
+            "description": "The Variables tab.",
+            "id": "mail-editor-variables"
+          },
+          {
+            "description": "A variable, with data-name.",
+            "id": "mail-editor-variable"
+          },
+          {
+            "description": "Its name; a rename follows into the blocks.",
+            "id": "mail-editor-variable-rename"
+          },
+          {
+            "description": "Its type.",
+            "id": "mail-editor-variable-type"
+          },
+          {
+            "description": "Adds a variable.",
+            "id": "mail-editor-add-variable"
+          },
+          {
+            "description": "All of the variables as JSON Schema.",
+            "id": "mail-editor-variables-json"
+          },
+          {
+            "description": "The Settings tab.",
+            "id": "mail-editor-settings"
+          },
+          {
+            "description": "The template's name.",
+            "id": "mail-editor-name"
+          },
+          {
+            "description": "Whether the mail is one its reader cannot decline.",
+            "id": "mail-editor-transactional"
+          },
+          {
+            "description": "The notification category.",
+            "id": "mail-editor-category"
+          },
+          {
+            "description": "The Send a test tab.",
+            "id": "mail-editor-test"
+          },
+          {
+            "description": "Says that unsaved changes are not in the test.",
+            "id": "mail-editor-test-unsaved"
+          },
+          {
+            "description": "Sends the test and shows what became of it.",
+            "id": "email-test-send"
+          },
+          {
+            "description": "The recipient; the caller's own address at first.",
+            "id": "email-test-send-recipient"
+          },
+          {
+            "description": "Sends the test.",
+            "id": "email-test-send-button"
+          },
+          {
+            "description": "The message's status.",
+            "id": "email-test-send-status"
+          }
+        ],
+        "root": "mail-editor"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the fields and the buttons.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "Each refusal is tied to its field.",
+        "pattern": "form"
+      },
+      "authorPermission": "CUSTOMIZE_APPLICATION",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Asks for a name, a key that follows the name until it is typed and a language, creates a message template whose mail is one paragraph, and opens its editor.",
+      "displayName": "New message template",
+      "events": [],
+      "icon": "mail",
+      "key": "kn.message-template-new",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "editRoute": {
+            "description": "The editor's route (`{id}`), opened after the create.",
+            "title": "Edit route",
+            "type": "string",
+            "x-kn-order": 0,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "listRoute": {
+            "description": "Opened by Cancel.",
+            "title": "Template list route",
+            "type": "string",
+            "x-kn-order": 1,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          }
+        },
+        "required": [
+          "editRoute"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "authoring",
+      "testIds": {
+        "parts": [
+          {
+            "description": "The template's name.",
+            "id": "mail-new-name"
+          },
+          {
+            "description": "Its key, which follows the name until it is typed.",
+            "id": "mail-new-key"
+          },
+          {
+            "description": "Its language; the workspace's at first.",
+            "id": "mail-new-locale"
+          },
+          {
+            "description": "Creates the template and opens its editor.",
+            "id": "mail-new-create"
+          }
+        ],
+        "root": "mail-new"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
         "keyboard": [],
         "notes": "A titled region holding a list; loading, empty and error states are distinct.",
         "pattern": "none"

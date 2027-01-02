@@ -1616,10 +1616,7 @@
       "chrome": "setup",
       "target": {
         "kind": "view",
-        "ref": "core.config-editor",
-        "params": {
-          "collection": "message-templates"
-        }
+        "ref": "core.message-templates"
       },
       "title": "Message templates",
       "description": "The emails and other messages the platform sends",
@@ -1630,6 +1627,38 @@
         "VIEW_SETUP"
       ],
       "enabled": true
+    },
+    {
+      "name": "core.message-templates.new",
+      "path": "/message-templates/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.message-templates.new"
+      },
+      "title": "New message template",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.message-templates.edit",
+      "path": "/message-templates/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.message-templates.edit"
+      },
+      "title": "Message template",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 0
     },
     {
       "name": "core.record-buttons",

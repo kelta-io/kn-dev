@@ -254,7 +254,7 @@ fn checked(
 }
 
 /// The member a designed mail is in.
-const BODY: &str = "body";
+pub const BODY: &str = "body";
 
 /// The sources of a designed mail. A template has a `body` or `html`, and a plain part of its own
 /// only beside `html` (kn-dev spec p8/45 R27).

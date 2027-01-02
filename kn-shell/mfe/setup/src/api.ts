@@ -51,6 +51,11 @@ export const DOCUMENT_PREVIEWS = 'document-previews';
 export const FORM_TEMPLATES = 'form-templates';
 export const FORM_INSPECTIONS = 'form-template-inspections';
 export const FORM_PREVIEWS = 'form-template-previews';
+// Kn-dev spec p8/45: mail templates, the preview of an unsaved one, and what its settings choose from.
+export const MESSAGE_TEMPLATES = 'message-templates';
+export const MESSAGE_TEMPLATE_PREVIEWS = 'message-template-previews';
+export const NOTIFICATION_CATEGORIES = 'notification-categories';
+export const NOTIFICATION_CHANNELS = 'notification-channels';
 // The modules pages' resources (kn-dev spec p4/09; specs p4/01, p4/03, p4/04, p4/05): the two
 // version stores, a tenant's installs, the plan and apply routes, the health check, the dead-letter
 // replay, and the config item list a package's rows are read through.

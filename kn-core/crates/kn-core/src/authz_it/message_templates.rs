@@ -467,6 +467,27 @@ async fn preview(pool: PgPoolOptions, connect: PgConnectOptions) {
         "{html}"
     );
 
+    // An author may go on in HTML (R39): the source the blocks make, which makes the same mail.
+    let source = &shown["source"];
+    assert!(source["html"].as_str().unwrap().contains("{{ item }}"), "{source}");
+    let mut written = reminder();
+    written["body"] = Value::Null;
+    written["html"] = source["html"].clone();
+    written["text"] = source["text"].clone();
+    let (status, same) = h
+        .call(
+            Method::POST,
+            &path(&h.a),
+            &h.a,
+            Some(h.a.admin),
+            ask(json!({"template": written})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{same}");
+    let same = &same["data"]["attributes"];
+    assert_eq!((&same["html"], &same["text"]), (&shown["html"], &shown["text"]));
+    assert_eq!(same["source"], Value::Null);
+
     // Another workspace's preview wears its own brand, never this one's.
     let (status, theirs) = h
         .call(Method::POST, &path(&h.b), &h.b, Some(h.b.admin), asked.clone())

@@ -41,6 +41,7 @@ import { fieldsDisplayDescriptor } from './fields-display.ts';
 import { flowDesignerDescriptor, flowRunDescriptor, jobRunsDescriptor } from './flows.ts';
 import { formTemplateEditorDescriptor } from './form-templates.ts';
 import { globalPicklistsValuesDescriptor } from './global-picklists-values.ts';
+import { messageTemplateEditorDescriptor, messageTemplateNewDescriptor } from './mail.ts';
 import {
   deadLetterDiscardDescriptor,
   deadLetterReplayDescriptor,
@@ -172,6 +173,9 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   documentTemplateNewDescriptor,
   // Spec p6/17: the form template editor.
   formTemplateEditorDescriptor,
+  // Spec p8/45: the mail template editor.
+  messageTemplateEditorDescriptor,
+  messageTemplateNewDescriptor,
   // Spec p4/09: the modules pages.
   moduleVersionsDescriptor,
   modulePlanDescriptor,

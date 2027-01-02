@@ -114,6 +114,8 @@
       "kn.map",
       "kn.media-review",
       "kn.menu-tree",
+      "kn.message-template-editor",
+      "kn.message-template-new",
       "kn.module-contents",
       "kn.module-header",
       "kn.module-plan",

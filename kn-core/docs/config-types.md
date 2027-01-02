@@ -416,6 +416,12 @@ export carries the one it has, and changing one to the other in a patch sets the
 save check is `core_metadata::message_templates::errors`, the same for an import, a plan's apply and a
 module's packaged rows. [`metadata-package.md`](metadata-package.md) → Notification templates.
 
+In setup, `/message-templates` (`core.message-templates`, `VIEW_SETUP`) lists them, and its `/new` and
+`/:id` (`CUSTOMIZE_APPLICATION`) are kn-shell's `kn.message-template-new` and
+`kn.message-template-editor`. The generic config page still edits an item as its fields. The editor's
+preview is `POST /message-template-previews`; its `source` is the HTML and text templates a `body`
+makes, from which an author may go on in HTML.
+
 ## Metrics (kn-dev spec p8/09)
 
 `metrics` is a config type of the core package (`readPermission` `VIEW_SETUP`, `writePermission`

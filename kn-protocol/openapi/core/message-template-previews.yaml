@@ -17,7 +17,7 @@ paths:
   /api/message-template-previews:
     post:
       operationId: previewMessageTemplate
-      x-kn-agent: {expose: tool, tier: read, detail: "Renders a mail with sample values; sends and stores nothing.", gate: {system: CUSTOMIZE_APPLICATION}, toolset: checks, about: "Render an unsaved email template with the workspace's brand and sample values, and send and store nothing. Give template with a subject, its variables and either body, blocks, or html. values replaces samples by variable name. The template is checked as a save checks it: each problem names its pointer under /attributes/template. Answers the subject, the HTML, the plain text and the values used. 422 TEMPLATE_RENDER_FAILED names the part that did not render."}
+      x-kn-agent: {expose: tool, tier: read, detail: "Renders a mail with sample values; sends and stores nothing.", gate: {system: CUSTOMIZE_APPLICATION}, toolset: checks, about: "Render an unsaved email template with the workspace's brand and sample values, and send and store nothing. Give template with a subject, its variables and either body, blocks, or html. values replaces samples by variable name. The template is checked as a save checks it: each problem names its pointer under /attributes/template. Answers the subject, the HTML, the plain text and the values used, and for blocks the source they make. 422 TEMPLATE_RENDER_FAILED names the part that did not render."}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       x-kn-no-location: A preview is not stored, so there is nothing to locate.
@@ -110,7 +110,7 @@ components:
         attributes:
           type: object
           additionalProperties: false
-          required: [subject, html, text, values]
+          required: [subject, html, text, values, source]
           properties:
             subject: { type: string }
             html:
@@ -122,3 +122,11 @@ components:
             values:
               type: object
               description: The values it was rendered with, samples included.
+            source:
+              type: [object, 'null']
+              description: The templates a `body` was turned into, where an author who goes on in HTML begins; null for a template written as HTML.
+              additionalProperties: false
+              required: [html, text]
+              properties:
+                html: { type: string }
+                text: { type: string }

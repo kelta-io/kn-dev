@@ -386,7 +386,7 @@ describe('JsonSchemaForm', () => {
     await user.selectOptions(select, 'case.opened');
     expect(onValue).toHaveBeenLastCalledWith({ templateKey: 'case.opened' });
     const link = screen.getByRole('link', { name: 'New template' });
-    expect(link).toHaveAttribute('href', '/core.config.new/message-templates');
+    expect(link).toHaveAttribute('href', '/core.message-templates.new/');
     expect(link).toHaveAttribute('target', '_blank');
     rows = [...TEMPLATES, { key: 'case.reopened', locale: 'en', name: 'Case reopened', variables: { type: 'object' } }];
     act(() => {

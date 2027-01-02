@@ -161,7 +161,7 @@ For Craig. Each with a recommendation.
 | R18, R19, R21 | `setup-links.spec.ts › every route a packaged list names exists and is not the list`; kn-core `core_views::tests::packaged_lists_lead_somewhere` (the module packages too) | ui; kn-core unit |
 | R20 | `setup-links.spec.ts › every link on Setup's home page leads somewhere`; `hub.test.tsx › a route that needs a parameter is not listed` | ui; setup unit |
 | R22 | `setup-links.spec.ts › a Setup tab is in the address`; `SetupTabs.test.tsx › an unknown tab opens the first` | ui; setup unit |
-| R23 | `setup-links.spec.ts › the four new entries open their type's editor` | ui |
+| R23 | `setup-links.spec.ts › the three new entries open their type's editor` | ui |
 | R24 | `setup-forms.spec.ts › a field's API name follows its display name until it is typed` | ui |
 | R25, R26 | `setup-forms.spec.ts › a refused field takes focus, and an optional formula is not marked required` | ui |
 
