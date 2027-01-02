@@ -10,8 +10,9 @@ It starts a real stack, so it is no gate suite and needs no fixtures, and every 
 `KN_QUICKSTART=1`. The stack is its own: its own compose project and free ports. The suite deletes it,
 data included, at the end, and touches no other stack.
 
-**Status (2027-01-01): written with the spec.** The commands are not built, so nothing runs
-these cases yet. They passed once against a throwaway prototype (spec §1.4).
+It runs every night as `Quick start` in `nightly.yml`, on `main`'s images. The website's case needs a
+version pinned in `distribution.yaml` that has a `dev`, so the job leaves it out until the first pin
+after the slice.
 
 ```bash
 npm ci

@@ -185,8 +185,8 @@ origin gets the CORS headers, `Access-Control-Allow-Methods: POST` and
 
 ## Forced change at sign-in (`password::forced`)
 
-`kn bootstrap`'s password is stored with `force_change = true`; nothing else sets the flag in
-Phase 1, and only a password change clears it.
+`kn bootstrap`'s password is stored with `force_change = true`, except a local stack's (below);
+nothing else sets the flag in Phase 1, and only a password change clears it.
 
 - **Sign-in** (`POST I/login`): the correct password of a flagged credential is
   `Checked::MustChange`. No session, no code, no login recorded. The pending request is taken
@@ -219,3 +219,21 @@ Phase 1, and only a password change clears it.
 
 No password expires: a password stays valid until the user changes it or it is reset (ASVS 5.0
 V6.2.10). The forced change above applies only to the bootstrap password, a first-use secret.
+
+## The password of a local stack (kn-dev spec ops/dev-quickstart C1, C2)
+
+The dev stack's password is public. `kn bootstrap` with `KN_BOOTSTRAP_LOCAL_PASSWORD=true` stores it
+with `password_credential.loopback_only` (migration `0090`) and no forced change, and exits `78`
+unless the host of `KELTA_AUTH_ISSUER_URI` is a loopback host.
+
+- **Where it counts.** `signin::check_credential`, the one place that verifies a stored password
+  (the sign-in form, direct login, both password changes, the federation link confirmation), accepts
+  a marked credential only when `web::at_loopback_issuer` holds: the issuer's host is a loopback host
+  and the edge's `X-Forwarded-Host` is exactly the issuer's host and port. `Attempt::admit` reads it
+  once, so a check without an admitted request cannot pass.
+- **Anywhere else it is a wrong password**: the dummy hashes run in place of its hash, and the
+  answer, the floor, the count and the audit event are a wrong password's. One `security` line,
+  `credential.loopback-only-refused`, tells the operator why.
+- **The mark goes** with any password its user sets (`sql::change_password`) and with the
+  credential (`--reset-admin-credential`, the way back in on an address that became public). A
+  rehash and a sign-in keep it.

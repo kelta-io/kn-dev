@@ -251,6 +251,13 @@ fn forwarded_host(headers: &HeaderMap) -> Option<&str> {
     }
 }
 
+/// Whether the request came to this computer's own address (kn-dev spec ops/dev-quickstart C2): the
+/// issuer's host is a loopback host, and the edge's `X-Forwarded-Host` is that same host and port. So
+/// a page that points its own name at `127.0.0.1` (DNS rebinding) is not there.
+pub fn at_loopback_issuer(issuer: &IssuerBase, headers: &HeaderMap) -> bool {
+    issuer.is_loopback() && forwarded_host(headers).is_some_and(|host| issuer.is_own_host(host))
+}
+
 /// The origins `tenant`'s CORS answers allow (kn-dev spec p9/10 R28): `identity.cors.allowed-origins`
 /// and `https://<host>` of each `ACTIVE` custom host the tenant holds, never another tenant's.
 pub fn tenant_origins(state: &Identity, tenant: uuid::Uuid) -> Vec<String> {

@@ -320,7 +320,7 @@ async fn run(
             .await
             .map_err(|_| Unavailable)?
         } else {
-            let inserted = sql::insert_credential(&mut tx, link.user_id, &hashed, false)
+            let inserted = sql::insert_credential(&mut tx, link.user_id, &hashed, sql::Standing::Chosen)
                 .await
                 .map_err(|_| Unavailable)?;
             if inserted {

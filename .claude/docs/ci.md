@@ -207,10 +207,15 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   `ci.yml`'s shards, plus `pnpm -r test` and `test:browser`,
   and `UI core benches` (`cargo bench -p kn-ui-core --bench core`, spec p2/46 R57/R58, thresholds
   enforced, the timings in the step summary; it has no pass marker, since the runner's timing is
-  what it measures), and the `UI runtime` jobs (below). It also calls `apple-release.yml` unsigned (`Apple release (unsigned)`) and runs the migration
+  what it measures), and the `UI runtime` and `Quick start` jobs (below). It also calls `apple-release.yml` unsigned (`Apple release (unsigned)`) and runs the migration
   rehearsals (`Migration target test` builds kn-core's test binary, then `Migration acceptance` calls
   `migration-acceptance.yml`), with no pass marker. It skips a unit whose `ci-pass-nightly-<key>` marker exists. Its `nightly / Quality Gate` is not
   required. A slow or Docker-heavy suite is `#[ignore]`d so pull requests skip it.
+- **`Quick start`** (`nightly.yml`; spec ops/dev-quickstart): `acceptance/quickstart`, which clones
+  the checkout, runs `./dev` and signs in with what it printed, on the images `UI runtime images`
+  waited for. It runs on a GitHub-hosted runner, because the project's own have a remote Docker
+  daemon. The website's case joins by itself once the version pinned in `distribution.yaml` has a
+  `dev`. A pull request cannot run it: it has no images.
 - **`UI runtime (<part>)`** (`nightly.yml`): every case of `acceptance/ui-runtime` in a browser, on
   the images of the commit the nightly runs. `UI runtime images` waits for them first (up to 70
   minutes: that commit's main run may still be pushing); a dispatch on a branch, which has none,

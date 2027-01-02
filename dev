@@ -1,0 +1,231 @@
+#!/usr/bin/env bash
+# Starts Kelta Next on this computer and opens it in the browser (spec ops/dev-quickstart).
+#   ./dev [--build] [--no-open]    start, wait until sign-in works, print the sign-in, open it
+#   ./dev stop | status | logs [service]
+#   ./dev reset [--yes]            delete this stack's data
+# Needs bash 3.2+, git, curl and Docker with Compose v2. Nothing else.
+#
+# It runs compose.yaml on published images, or with --build on images built from this checkout.
+# `./dev env` prints the compose project and the ports of this checkout's stack as exports: the one
+# rule for both, which scripts/dev-native.sh asks for. Security path: it prints the known password.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$root"
+registry="ghcr.io/kelta-io"
+# What a `kn` image depends on beside itself, and the files of it a stack without a checkout needs.
+stack_inputs=(compose.yaml compose/infra.yaml compose/postgres compose/kn)
+stack_files=(compose.yaml compose/infra.yaml compose/postgres/10-kelta-next.sh compose/kn/edge-assertion-signing-key.test-only.pem)
+ports=(KN_DEV_HTTP_PORT KN_DEV_POSTGRES_PORT KN_DEV_NATS_PORT KN_DEV_SHELL_PORT KN_DEV_CLI_PORT)
+
+say() { printf '%s\n' "$*"; }
+step() { printf '  %s\n' "$*" >&2; }
+die() { printf '\n%s\n' "$1" >&2; [[ -z "${2:-}" ]] || printf '%s\n' "$2" >&2; exit 1; }
+usage() { sed -n '3,6s/^#  *//p' "${BASH_SOURCE[0]}" >&2; exit 2; }
+
+command=up build="" open=1 yes="" service=""
+if [[ $# -gt 0 && "$1" != --* ]]; then command="$1"; shift; fi
+while [[ $# -gt 0 ]]; do
+  case "$command:$1" in
+    up:--build) build=1 ;;
+    up:--no-open) open="" ;;
+    reset:--yes) yes=1 ;;
+    logs:[a-z]*) service="$1" ;;
+    *) usage ;;
+  esac
+  shift
+done
+case "$command" in up|stop|status|logs|reset|env) ;; *) usage ;; esac
+
+# Without the source code, scripts/start.sh put this file and `version` in a folder of their own.
+pinned="" me=./dev common_dir="" project=kelta-next
+clone="Get it with: git clone --filter=blob:none https://github.com/kelta-io/kn-dev.git"
+if [[ -f version ]]; then
+  value() { sed -n "s/^$1=//p" version; }
+  pinned="$(value commit)" me="$root/dev" git_dir="$root" project=kelta-next-local
+  [[ "$root" != "$HOME/.kelta-next" ]] || me="~/.kelta-next/dev"
+  [[ -z "$build" ]] || die "--build needs the source code." "$clone"
+else
+  git_dir="$(git rev-parse --absolute-git-dir 2>/dev/null)" || die "This folder is not a git checkout." "$clone"
+  common_dir="$(cd "$(git rev-parse --git-common-dir)" && pwd -P)"
+  # A linked worktree has a stack of its own (R14).
+  [[ "$(cd "$git_dir" && pwd -P)" == "$common_dir" ]] \
+    || project="kelta-next-$(basename "$git_dir" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9-')"
+fi
+export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-$project}"
+compose=(docker compose -f compose.yaml)
+
+# --- Ports: what the person set, else what this stack had, else the first free one. ---
+state="$git_dir/kn-dev.env"
+remembered() { sed -n "s/^$1=\([0-9][0-9]*\)$/\1/p" "$state" 2>/dev/null || true; }
+remember() {
+  local name port lines=""
+  for name in "${ports[@]}"; do
+    port="${!name:-$(remembered "$name")}"
+    [[ -z "$port" ]] || lines="$lines$name=$port"$'\n'
+  done
+  printf '%s' "$lines" >"$state"
+}
+listening() { (exec 3<>"/dev/tcp/$1/$2") 2>/dev/null; }
+# Both loopback addresses: Docker binds 127.0.0.1 without an error beside a program on *:port or
+# [::1]:port, and the browser may reach that program at localhost.
+busy() { listening 127.0.0.1 "$1" || listening ::1 "$1"; }
+# Whether another worktree's stack keeps this port, running or not.
+kept() {
+  local other
+  [[ -n "$common_dir" ]] || return 1
+  for other in "$common_dir/kn-dev.env" "$common_dir"/worktrees/*/kn-dev.env; do
+    if [[ -f "$other" && ! "$other" -ef "$state" ]] && grep -q "=$1\$" "$other"; then return 0; fi
+  done
+  return 1
+}
+running() { [[ -n "$("${compose[@]}" ps -q --status running "$1" 2>/dev/null)" ]]; }
+choose() { # <variable> <default> <the service that publishes it, if any>
+  local had first port
+  had="$(remembered "$1")"
+  first="${had:-$2}" port="${!1:-}"
+  # The port this stack holds right now.
+  if [[ "${port:-$first}" == "$first" && -n "${3:-}" ]] && running "$3"; then export "$1=$first"; return 0; fi
+  if [[ -n "$port" ]]; then
+    if busy "$port"; then die "Port $port ($1) is in use by another program." "Set $1 to a free port."; fi
+    export "$1=$port"
+    return 0
+  fi
+  port="$first"
+  while busy "$port" || { [[ "$port" != "$had" ]] && kept "$port"; }; do
+    port=$((port + 1))
+    [[ "$port" -lt $((first + 100)) ]] || die "No free port from $first to $port." "Set $1 to a free port."
+  done
+  [[ "$port" == "$first" ]] || step "Port $first is in use, so this stack takes $port"
+  export "$1=$port"
+}
+
+if [[ "$command" == env ]]; then
+  defaults=(8080 5432 4222 5173 8091)
+  for i in "${!ports[@]}"; do
+    name="${ports[$i]}"
+    # No check of a port it has: the program on it is this checkout's own, or says so itself.
+    [[ -n "${!name:-}" ]] || export "$name=$(remembered "$name")"
+    [[ -n "${!name}" ]] || choose "$name" "${defaults[$i]}"
+  done
+  remember
+  for name in COMPOSE_PROJECT_NAME "${ports[@]}"; do printf 'export %s=%q\n' "$name" "${!name}"; done
+  exit 0
+fi
+
+# --- Docker. ---
+command -v docker >/dev/null 2>&1 || die "Docker is not installed." "Install Docker Desktop (or Docker Engine with Compose v2), start it and run the command again."
+docker compose version >/dev/null 2>&1 || die "Docker has no Compose v2." "Update Docker, then run the command again."
+memory="$(docker info --format '{{.MemTotal}}' 2>/dev/null)" && [[ "$memory" =~ ^[1-9][0-9]*$ ]] \
+  || die "Docker is not running." "Start Docker, wait until it says it is running, and run the command again."
+
+# The stack's files of the same commit, so that an image never runs with another version's (R6).
+if [[ -n "$pinned" && "$(cat .files 2>/dev/null)" != "$pinned" ]]; then
+  for f in "${stack_files[@]}"; do
+    mkdir -p "$(dirname ".fetch/$f")"
+    curl -fsS --proto '=https' --max-redirs 0 --max-time 60 -o ".fetch/$f" "https://raw.githubusercontent.com/kelta-io/kn-dev/$pinned/$f" \
+      || die "The files of version $pinned could not be fetched from GitHub." "Check the internet connection and run the command again."
+  done
+  chmod 0755 .fetch/compose/postgres/*.sh # a download has no executable bit
+  rm -rf .files compose compose.yaml
+  mv .fetch/compose .fetch/compose.yaml .
+  rmdir .fetch
+  printf '%s\n' "$pinned" >.files
+fi
+
+case "$command" in
+  stop) exec "${compose[@]}" stop ;;
+  status) exec "${compose[@]}" ps ;;
+  logs) exec "${compose[@]}" logs -f --tail 200 ${service:+"$service"} ;;
+  reset)
+    if [[ -z "$yes" ]]; then
+      [[ -t 0 ]] || die "reset deletes every record of this stack ($COMPOSE_PROJECT_NAME)." "Run $me reset --yes to do it without a question."
+      read -r -p "Delete every record of this stack ($COMPOSE_PROJECT_NAME)? Type yes: " answer
+      [[ "$answer" == yes ]] || die "Nothing was deleted."
+    fi
+    "${compose[@]}" down -v
+    rm -f "$state"
+    exit 0 ;;
+esac
+
+# --- Start. ---
+[[ "$memory" -ge 2000000000 ]] || die "Docker has $((memory / 1000000)) MB of memory; Kelta Next needs 2 GB." "Raise it in Docker's settings, then run the command again."
+choose KN_DEV_HTTP_PORT 8080 kn
+choose KN_DEV_POSTGRES_PORT 5432 postgres
+choose KN_DEV_NATS_PORT 4222 nats
+
+here() { docker image inspect "$@" >/dev/null 2>&1; }
+published() { # <image> <commit>: asks the registry with no account
+  local token
+  token="$(curl -fsS --max-time 10 "https://ghcr.io/token?scope=repository:kelta-io/$1:pull" 2>/dev/null | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')" || return 1
+  curl -fsS --max-time 10 -o /dev/null -H "Authorization: Bearer $token" \
+    -H 'Accept: application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json' \
+    "https://ghcr.io/v2/kelta-io/$1/manifests/$2" 2>/dev/null
+}
+log="$git_dir/kn-dev.log"
+up=(up -d --wait --wait-timeout 300)
+if [[ -n "$build" ]]; then
+  unset KN_IMAGE KN_SHELL_IMAGE
+  up+=(--build)
+  source_line="built from this checkout"
+  step "Building takes about 20 minutes the first time. Its output is in $log"
+elif [[ -n "$pinned" ]]; then
+  export KN_IMAGE="$registry/kn@$(value kn)" KN_SHELL_IMAGE="$registry/kn-shell@$(value shell)"
+  up+=(--no-build)
+  source_line="version ${pinned:0:9}"
+else
+  step "Looking for the newest published version of this checkout"
+  commit=""
+  for candidate in $(git rev-list --first-parent -n 30 HEAD); do
+    if ! git diff --quiet "$candidate" -- "${stack_inputs[@]}"; then break; fi
+    if here "$registry/kn:$candidate" "$registry/kn-shell:$candidate" \
+      || { published kn "$candidate" && published kn-shell "$candidate"; }; then commit="$candidate"; break; fi
+  done
+  [[ -n "$commit" ]] || die "No published version fits this checkout." \
+    "Check the internet connection. A commit's images appear about 40 minutes after it reaches main. To build this checkout instead (about 20 minutes), run ./dev --build."
+  export KN_IMAGE="$registry/kn:$commit" KN_SHELL_IMAGE="$registry/kn-shell:$commit"
+  up+=(--no-build)
+  source_line="published version $(git rev-parse --short=9 "$commit")"
+  git diff --quiet "$commit" -- 'kn*' Cargo.lock pnpm-lock.yaml \
+    || step "Your changes to the code are not in it: use ./dev --build, or scripts/dev-native.sh to work on kn"
+fi
+[[ -n "$build" ]] || here "$KN_IMAGE" "$KN_SHELL_IMAGE" || step "Downloading it, about 330 MB the first time"
+
+step "Starting ($source_line)"
+if ! "${compose[@]}" "${up[@]}" >"$log" 2>&1; then
+  tail -n 15 "$log" >&2
+  for s in $("${compose[@]}" ps -a --format '{{.Service}} {{.State}} {{.ExitCode}} {{.Health}}' \
+    | awk '($2 != "running" && $3 != 0) || $4 == "unhealthy" {print $1}'); do
+    printf '\n%s:\n' "$s" >&2
+    "${compose[@]}" logs --no-log-prefix --tail 15 "$s" >&2
+  done
+  if grep -qiE 'denied|unauthorized' "$log"; then step "An expired login blocks a public download: run docker logout ghcr.io"; fi
+  die "Kelta Next did not start." "The full log is $log. If this stack held data of another version, $me reset starts empty."
+fi
+remember
+
+slug="${KN_DEV_TENANT_SLUG:-dev}"
+origin="http://localhost:$KN_DEV_HTTP_PORT"
+# The real first step of a sign-in: kn-identity accepts the shell's client on this origin.
+authorize="$origin/auth/$slug/oauth2/authorize?response_type=code&client_id=kelta-platform&scope=openid&state=dev&nonce=dev&code_challenge_method=S256&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&redirect_uri=$origin/$slug/auth/callback"
+answers() { [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$2")" == "$1" ]]; }
+deadline=$((SECONDS + 30))
+until answers 302 "$authorize" && answers 200 "$origin/$slug/"; do
+  [[ "$SECONDS" -lt "$deadline" ]] || die "Kelta Next is running, but sign-in at $origin/$slug/ does not work." "Run $me logs kn to see why."
+  sleep 1
+done
+
+say ""
+say "Kelta Next is ready."
+say ""
+say "  Address    $origin/$slug/"
+say "  Username   ${KN_DEV_ADMIN_EMAIL:-admin@example.test}"
+say "  Password   ${KN_DEV_ADMIN_PASSWORD:-kn-dev-correct-horse-battery}"
+say ""
+say "  If you changed the password in the app, use yours."
+say "  For this computer only: $source_line. Stop: $me stop. Start again empty: $me reset."
+if [[ -n "$open" ]]; then
+  for opener in open wslview xdg-open explorer.exe; do
+    if command -v "$opener" >/dev/null 2>&1; then "$opener" "$origin/$slug/" </dev/null >/dev/null 2>&1 || true; break; fi
+  done
+fi

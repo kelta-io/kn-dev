@@ -45,9 +45,10 @@ def problems(name, text):
 
 class PortableShell(unittest.TestCase):
     def test_every_script(self):
-        names = subprocess.run(['git', 'ls-files', '*.sh'], cwd=ROOT, check=True, capture_output=True,
+        names = subprocess.run(['git', 'ls-files', '*.sh', 'dev'], cwd=ROOT, check=True, capture_output=True,
                                text=True).stdout.split()
         self.assertGreater(len(names), 50)
+        self.assertIn('dev', names)
         found = [p for name in names if (ROOT / name).is_file() and not (ROOT / name).is_symlink()
                  for p in problems(name, (ROOT / name).read_text())]
         self.assertEqual(found, [], '\n' + '\n'.join(found))

@@ -322,6 +322,237 @@ async fn bootstrap_password_sets_force_change(pool: PgPoolOptions, connect: PgCo
     assert!(!hash.contains(PASSWORD));
 }
 
+const LOOPBACK_ISSUER: &str = "http://localhost:8080/auth";
+
+/// `config` of a local stack: a loopback issuer, [`PASSWORD`] and `KN_BOOTSTRAP_LOCAL_PASSWORD`.
+fn local_config(tdb: &TestDatabase) -> Config {
+    let mut config = config(tdb, SLUG, EMAIL, Some(PASSWORD));
+    config.issuer = IssuerBase::parse(LOOPBACK_ISSUER).unwrap();
+    config.local_password = true;
+    config
+}
+
+/// Whether the admin's credential is loopback-only.
+async fn loopback_only(db: &Db, report: &Report) -> bool {
+    let mut tx = db
+        .begin_tenant(&store::scope(report.tenant), kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
+    let found = sql::credential(&mut tx, report.admin).await.unwrap().unwrap();
+    tx.commit().await.unwrap();
+    found.loopback_only
+}
+
+/// Kn-dev spec ops/dev-quickstart C1: the variable is refused (exit `78`, before the database is
+/// opened) unless the issuer is a loopback address; without a password it does nothing.
+#[test]
+fn a_local_password_needs_a_loopback_issuer() {
+    let read = |issuer: &str, local: &str, password: Option<&str>| {
+        let mut vars = vec![
+            ("DATABASE_URL", "postgres://placeholder@localhost/placeholder"),
+            ("KELTA_AUTH_ISSUER_URI", issuer),
+            ("KN_BOOTSTRAP_TENANT_SLUG", SLUG),
+            ("KN_BOOTSTRAP_TENANT_NAME", "Acme"),
+            ("KN_BOOTSTRAP_ADMIN_EMAIL", EMAIL),
+            ("KN_BOOTSTRAP_LOCAL_PASSWORD", local),
+        ];
+        vars.extend(password.map(|p| ("KELTA_BOOTSTRAP_ADMIN_PASSWORD", p)));
+        Config::from_vars(vars)
+    };
+    for issuer in [
+        LOOPBACK_ISSUER,
+        "http://127.0.0.1:8080/auth",
+        "http://[::1]:8080/auth",
+        "https://localhost/auth",
+    ] {
+        assert!(read(issuer, "true", Some(PASSWORD)).unwrap().local_password, "{issuer}");
+        assert!(
+            !read(issuer, "false", Some(PASSWORD)).unwrap().local_password,
+            "{issuer}"
+        );
+    }
+    for issuer in [
+        ISSUER,
+        "https://localhost.example.test",
+        "https://192.168.1.10:8443",
+        "https://10.0.0.1",
+        "https://0.0.0.0",
+    ] {
+        let errors = read(issuer, "true", Some(PASSWORD)).unwrap_err();
+        let text = errors.to_string();
+        assert!(text.contains("KN_BOOTSTRAP_LOCAL_PASSWORD"), "{issuer}: {text}");
+        assert!(!text.contains(PASSWORD), "{text}");
+        assert!(
+            !read(issuer, "false", Some(PASSWORD)).unwrap().local_password,
+            "{issuer}"
+        );
+        for none in [None, Some("")] {
+            assert!(!read(issuer, "true", none).unwrap().local_password, "{issuer}");
+        }
+    }
+    let errors = read(LOOPBACK_ISSUER, "yes", Some(PASSWORD)).unwrap_err();
+    assert!(
+        errors
+            .to_string()
+            .contains("KN_BOOTSTRAP_LOCAL_PASSWORD: must be true or false"),
+        "{errors}"
+    );
+}
+
+/// Kn-dev spec ops/dev-quickstart C1: the password is stored marked and with no forced change; a
+/// rerun, with or without the variable, leaves an existing credential as it is.
+#[sqlx::test(migrations = false)]
+async fn a_local_password_is_marked_and_not_forced(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated(pool, connect).await;
+    let db = tdb.db();
+    let local = local_config(&tdb);
+    let report = bootstrap(&local, &BootstrapArgs::default()).await.unwrap();
+    assert_eq!(report.access, Access::LocalPasswordSet);
+    let first = credential(&db, report.tenant, report.admin).await.unwrap();
+    assert!(!first.1, "no forced change");
+    assert!(loopback_only(&db, &report).await);
+
+    let mut plain = local.clone();
+    plain.local_password = false;
+    for again in [&local, &plain] {
+        let report = bootstrap(again, &BootstrapArgs::default()).await.unwrap();
+        assert_eq!(report.access, Access::Kept);
+        assert_eq!(credential(&db, report.tenant, report.admin).await.unwrap(), first);
+        assert!(loopback_only(&db, &report).await);
+    }
+
+    // The way back in from a public address: the reset deletes the credential and its mark.
+    let dir = scratch_dir();
+    let mut public = local.clone();
+    public.issuer = IssuerBase::parse(ISSUER).unwrap();
+    public.local_password = false;
+    let args = BootstrapArgs {
+        reset_admin_credential: true,
+        ..link_to(&dir.join("link"))
+    };
+    let report = bootstrap(&public, &args).await.unwrap();
+    assert_eq!(report.access, Access::CredentialReset);
+    assert!(credential(&db, report.tenant, report.admin).await.is_none());
+}
+
+/// A credential bootstrap stores without the variable is never marked.
+#[sqlx::test(migrations = false)]
+async fn a_password_without_the_variable_is_not_marked(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated(pool, connect).await;
+    let mut config = local_config(&tdb);
+    config.local_password = false;
+    let report = bootstrap(&config, &BootstrapArgs::default()).await.unwrap();
+    assert_eq!(report.access, Access::PasswordSet);
+    assert!(credential(&tdb.db(), report.tenant, report.admin).await.unwrap().1);
+    assert!(!loopback_only(&tdb.db(), &report).await);
+}
+
+/// `platform.public-base-url` as the database holds it.
+async fn public_base_url(tdb: &TestDatabase) -> Option<serde_json::Value> {
+    let mut admin = tdb.admin().await;
+    sqlx::query_scalar::<_, String>(
+        "SELECT value::text FROM setting_platform_value WHERE key = 'platform.public-base-url'",
+    )
+    .fetch_optional(&mut admin)
+    .await
+    .unwrap()
+    .map(|text| serde_json::from_str(&text).unwrap())
+}
+
+async fn bootstrap_with_url(tdb: &TestDatabase, url: Option<&str>) -> AppUrl {
+    let mut config = config(tdb, SLUG, EMAIL, None);
+    config.app_url = url.map(|url| IssuerBase::parse(url).unwrap());
+    bootstrap(&config, &BootstrapArgs::default()).await.unwrap().app_url
+}
+
+/// Kn-dev spec ops/dev-quickstart C4: a blank setting takes the address, a local stack may move
+/// its port, the same address again writes nothing, and each write is broadcast by the outbox.
+#[sqlx::test(migrations = false)]
+async fn the_app_url_is_written_when_blank_or_loopback(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated(pool, connect).await;
+    let queued = async || -> i64 {
+        let mut admin = tdb.admin().await;
+        sqlx::query_scalar("SELECT count(*) FROM outbox WHERE kind LIKE 'kn.config.%setting%'")
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    };
+    assert_eq!(bootstrap_with_url(&tdb, None).await, AppUrl::NotGiven);
+    assert_eq!(public_base_url(&tdb).await, None);
+    let before = queued().await;
+    for (url, done, events) in [
+        ("http://localhost:8080", AppUrl::Written, 1),
+        ("http://localhost:8080", AppUrl::Unchanged, 1),
+        ("http://localhost:8090", AppUrl::Written, 2),
+        ("http://127.0.0.1:8090", AppUrl::Written, 3),
+    ] {
+        assert_eq!(bootstrap_with_url(&tdb, Some(url)).await, done, "{url}");
+        assert_eq!(public_base_url(&tdb).await, Some(serde_json::json!(url)));
+        assert_eq!(queued().await - before, events, "{url}");
+    }
+    assert_eq!(bootstrap_with_url(&tdb, None).await, AppUrl::NotGiven);
+    assert_eq!(
+        public_base_url(&tdb).await,
+        Some(serde_json::json!("http://127.0.0.1:8090"))
+    );
+}
+
+/// Kn-dev spec ops/dev-quickstart C4: a stored public address stays, and a local one is never
+/// replaced by a public one; a value that is no address is refused by name.
+#[sqlx::test(migrations = false)]
+async fn a_public_address_is_never_replaced(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated(pool, connect).await;
+    // A first public address is written like any other.
+    assert_eq!(
+        bootstrap_with_url(&tdb, Some("https://app.example.test")).await,
+        AppUrl::Written
+    );
+    for other in ["http://localhost:8080", "https://other.example.test"] {
+        assert_eq!(bootstrap_with_url(&tdb, Some(other)).await, AppUrl::Kept, "{other}");
+        assert_eq!(
+            public_base_url(&tdb).await,
+            Some(serde_json::json!("https://app.example.test"))
+        );
+    }
+    let mut admin = tdb.admin().await;
+    sqlx::query(
+        "UPDATE setting_platform_value SET value = '\"http://localhost:8080\"' WHERE key = 'platform.public-base-url'",
+    )
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(
+        bootstrap_with_url(&tdb, Some("https://app.example.test")).await,
+        AppUrl::Kept
+    );
+    assert_eq!(
+        public_base_url(&tdb).await,
+        Some(serde_json::json!("http://localhost:8080"))
+    );
+
+    for refused in [
+        "http://app.example.test",
+        "localhost:8080",
+        "https://user@app.example.test",
+        "https://app.example.test/",
+        "https://app.example.test?x=1",
+    ] {
+        let errors = Config::from_vars([
+            ("DATABASE_URL", "postgres://u@h/d"),
+            ("KELTA_AUTH_ISSUER_URI", ISSUER),
+            ("KN_BOOTSTRAP_TENANT_SLUG", SLUG),
+            ("KN_BOOTSTRAP_TENANT_NAME", "Acme"),
+            ("KN_BOOTSTRAP_ADMIN_EMAIL", EMAIL),
+            ("KN_BOOTSTRAP_APP_URL", refused),
+        ])
+        .unwrap_err();
+        assert!(
+            errors.to_string().contains("KN_BOOTSTRAP_APP_URL"),
+            "{refused}: {errors}"
+        );
+    }
+}
+
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<String>>>);
 

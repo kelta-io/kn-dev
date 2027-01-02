@@ -163,12 +163,16 @@ pub fn verify_hint(keys: &crate::keys::SigningKeys, issuer: &str, hint: &str) ->
 }
 
 /// Whether `client` may return to `uri` after a sign-out: a client of the issuer whose
-/// post-logout rule allows it, or (kn-dev spec p9/10 R27) a first-party `origin-tenant-callback`
-/// client returning to a custom host of the issuer's tenant. No client refuses every URI.
+/// post-logout rule allows it, or a first-party `origin-tenant-callback` client returning to the
+/// platform's own address (kn-dev spec ops/dev-quickstart C3) or to a custom host of the issuer's
+/// tenant (kn-dev spec p9/10 R27). No client refuses every URI.
 fn post_logout_allowed(state: &Identity, ctx: &TenantCtx, client: Option<&str>, uri: &str) -> bool {
-    client
-        .and_then(|id| state.settings.platform().client(id))
-        .is_some_and(|c| clients::post_logout_allowed(&c, uri) || host_node_of(state, ctx, &c, uri).is_some())
+    let values = state.settings.platform();
+    client.and_then(|id| values.client(id)).is_some_and(|c| {
+        clients::post_logout_allowed(&c, uri)
+            || super::redirect::platform_post_logout(&c, uri, values.platform_origin().as_deref())
+            || host_node_of(state, ctx, &c, uri).is_some()
+    })
 }
 
 /// The node of the custom host a checked post-logout `uri` names (kn-dev spec p9/10 R29): it

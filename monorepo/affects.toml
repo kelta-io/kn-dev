@@ -224,7 +224,7 @@ glob = ["kn-protocol/ui/**", "kn-protocol/schemas/ui/**"]
 jobs = ["protocol", "apple"]
 
 [[path]]
-glob = ["scripts/**", "schemas/**", "distribution.yaml", "monorepo/**"]
+glob = ["dev", "scripts/**", "schemas/**", "distribution.yaml", "monorepo/**"]
 jobs = ["tooling"]
 
 # The generated agent tiers and tools (kn-dev spec p8/05, p8/06 R1): the services that gate a

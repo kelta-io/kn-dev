@@ -875,9 +875,12 @@
       "id": "V6.3.2",
       "tests": [
         "kn-identity-admin::bootstrap::tests::a_run_without_a_flag_provisions_and_mints_nothing",
-        "kn-identity-admin::bootstrap::tests::bootstrap_password_sets_force_change"
+        "kn-identity-admin::bootstrap::tests::bootstrap_password_sets_force_change",
+        "kn-identity-admin::bootstrap::tests::a_local_password_needs_a_loopback_issuer",
+        "kn-identity::it::password::a_loopback_only_credential_is_a_wrong_password_under_a_public_issuer",
+        "kn-identity::it::password::a_loopback_only_credential_is_a_wrong_password_from_another_host"
       ],
-      "note": "No migration seeds an account; kn bootstrap creates the first admin from the operator's email and password, or a claim link (C18)."
+      "note": "No migration seeds an account; kn bootstrap creates the first admin from the operator's email and password, or a claim link (C18). The dev stack's well-known password is stored loopback-only: bootstrap refuses it under any other issuer (78), and it is a wrong password at any address but the stack's own (kn-dev spec ops/dev-quickstart C1, C2)."
     },
     {
       "id": "V6.3.3",
@@ -916,12 +919,14 @@
         "kn-identity::it::claim_link_mint_redeem_once",
         "kn-identity-admin::bootstrap::tests::the_bootstrap_link_expires_within_the_bootstrap_ttl",
         "kn-identity-admin::bootstrap::tests::bootstrap_password_sets_force_change",
+        "kn-identity-admin::bootstrap::tests::a_local_password_is_marked_and_not_forced",
+        "kn-identity::it::password::setting_a_password_clears_the_mark",
         "kn-identity::it::password::ticket_is_single_use",
         "kn-identity::it::password::ticket_is_bound_to_the_browser",
         "kn-identity::it::password::expired_ticket_restarts_the_request",
         "kn-identity::it::password::direct_login_flagged_is_credentials_expired"
       ],
-      "note": "kn-identity generates no initial password: a claim link (256 bits, expiring, single use) lets the user set one under the policy. kn bootstrap's password is flagged (force_change): the first sign-in must replace it before any session or code, and direct login answers credentials_expired (09b R14, C16, C17)."
+      "note": "kn-identity generates no initial password: a claim link (256 bits, expiring, single use) lets the user set one under the policy. kn bootstrap's password is flagged (force_change): the first sign-in must replace it before any session or code, and direct login answers credentials_expired (09b R14, C16, C17). The one exception is a local stack's password (KN_BOOTSTRAP_LOCAL_PASSWORD, only under a loopback issuer), which has no forced change and counts only at that address (kn-dev spec ops/dev-quickstart C1, C2)."
     },
     {
       "id": "V6.4.2",

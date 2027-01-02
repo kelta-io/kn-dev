@@ -241,7 +241,11 @@ with `kn-identity-admin`'s clap types and calls its runners, which own the confi
 work and the exit codes (`0`, `1`, `2`, `78`). Bootstrap provisions the first tenant, grants its
 admin the platform-admin role when no one holds an effective grant, and gives the admin a first
 credential: `KELTA_BOOTSTRAP_ADMIN_PASSWORD` (stored with `force_change`) or a claim link written
-only to the new `0600` file `--claim-link-out`. Neither command prints a password, a link or a
+only to the new `0600` file `--claim-link-out`. Two optional variables (spec ops/dev-quickstart):
+`KN_BOOTSTRAP_APP_URL` is the platform's own address, written as `platform.public-base-url` when that
+is blank or when both are loopback addresses, so the shell signs in there with no other setting (C3,
+C4); `KN_BOOTSTRAP_LOCAL_PASSWORD=true`, for a local stack only, stores the password loopback-only
+and with no forced change, and exits `78` unless the issuer is a loopback address (C1, C2). Neither command prints a password, a link or a
 secret. A split install runs `kn bootstrap` from the `kn` image as a Job. Both read the
 environment with kn-identity's declared names only (kn-identity v0.4.3), so they refuse the
 edge's `KN_EDGE_*` and `KN_SHELL_URL` (`78`): run them without the edge's values (the dev stack's

@@ -29,6 +29,11 @@ services:
   kn-bootstrap:
     image: ${KN_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
     build: !reset null
+    environment:
+      # A gate may run an older pinned `kn`, which refuses a name it does not know with exit 78
+      # (spec ops/dev-quickstart C6). A name without a value is left out of the container.
+      KN_BOOTSTRAP_LOCAL_PASSWORD:
+      KN_BOOTSTRAP_APP_URL:
   kn:
     image: ${KN_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
     build: !reset null

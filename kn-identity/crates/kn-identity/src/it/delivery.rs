@@ -104,7 +104,7 @@ async fn credential_writers_advance_but_failed_compare_does_not(pool: PgPoolOpti
             .await
             .unwrap();
     assert!(
-        sql::insert_credential(&mut tx, user.user_id, &first, false)
+        sql::insert_credential(&mut tx, user.user_id, &first, sql::Standing::Chosen)
             .await
             .unwrap()
     );
@@ -146,7 +146,7 @@ async fn credential_writers_advance_but_failed_compare_does_not(pool: PgPoolOpti
     // Delete/re-establish in this same physical transaction is one externally visible
     // credential mutation. Rolled-back substeps cannot reserve an epoch outside SQL.
     assert!(
-        sql::insert_credential(&mut tx, user.user_id, &next, false)
+        sql::insert_credential(&mut tx, user.user_id, &next, sql::Standing::Chosen)
             .await
             .unwrap()
     );

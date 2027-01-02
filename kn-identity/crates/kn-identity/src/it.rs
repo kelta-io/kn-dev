@@ -104,6 +104,8 @@ pub(crate) struct Stack {
     pub(crate) tenant: Uuid,
     pub(crate) served: Served,
     pub(crate) http: reqwest::Client,
+    /// The `X-Forwarded-Host` the edge sends with every request ([`Stack::send`]); none by default.
+    pub(crate) host: Option<String>,
 }
 
 pub(crate) async fn stack(pool: PgPoolOptions, connect: PgConnectOptions) -> Stack {
@@ -152,6 +154,28 @@ pub(crate) async fn stack_with_notify(
     pool_max: Option<u32>,
     notify: Option<crate::delivery::notify::Client>,
 ) -> Stack {
+    stack_at(
+        ISSUER_BASE,
+        pool,
+        connect,
+        values,
+        direct_login_allowed,
+        pool_max,
+        notify,
+    )
+    .await
+}
+
+/// [`stack_with_notify`] with the issuer base `issuer`.
+pub(crate) async fn stack_at(
+    issuer: &str,
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+    values: Vec<(&str, Value)>,
+    direct_login_allowed: bool,
+    pool_max: Option<u32>,
+    notify: Option<crate::delivery::notify::Client>,
+) -> Stack {
     let tdb = migrated(pool, connect).await;
     let db = if let Some(pool_max) = pool_max {
         let mut database = tdb.database();
@@ -160,7 +184,7 @@ pub(crate) async fn stack_with_notify(
     } else {
         tdb.db()
     };
-    let h = crate::testing::harness_with_notify(db, values, direct_login_allowed, notify).await;
+    let h = crate::testing::harness_at(issuer, db, values, direct_login_allowed, notify).await;
     let tenant = Uuid::now_v7();
     let mut admin = tdb.admin().await;
     sqlx::query(
@@ -190,6 +214,7 @@ pub(crate) async fn stack_with_notify(
         tenant,
         served,
         http,
+        host: None,
     }
 }
 
@@ -265,7 +290,11 @@ impl Stack {
             .begin_tenant(&crate::store::scope(self.tenant_id()), kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
-        assert!(sql::insert_credential(&mut tx, user, hash, false).await.unwrap());
+        assert!(
+            sql::insert_credential(&mut tx, user, hash, sql::Standing::Chosen)
+                .await
+                .unwrap()
+        );
         tx.commit().await.unwrap();
     }
 
@@ -296,6 +325,9 @@ impl Stack {
             .http
             .request(method.parse().unwrap(), &url)
             .header("kn-assertion", self.h.assertion(self.tenant, sub, method, path));
+        if let Some(host) = &self.host {
+            request = request.header("x-forwarded-host", host);
+        }
         for (name, value) in headers {
             request = request.header(*name, value);
         }
@@ -317,7 +349,7 @@ impl Stack {
             "POST",
             path,
             None,
-            &[("cookie", jar.header()), ("origin", ISSUER_BASE.to_owned())],
+            &[("cookie", jar.header()), ("origin", self.h.state.issuer.origin())],
             Some(("application/x-www-form-urlencoded", body)),
         )
         .await
@@ -376,7 +408,11 @@ impl Stack {
     ) -> Answer {
         let answer = self.authorize_with(jar, extra).await;
         assert_eq!(answer.status, 302, "{}", answer.body);
-        let login = answer.location().strip_prefix(ISSUER_BASE).unwrap().to_owned();
+        let login = answer
+            .location()
+            .strip_prefix(self.h.state.issuer.as_str())
+            .unwrap()
+            .to_owned();
         let auth_request = answer.location_query()["auth_request"].clone();
         let page = self.send("GET", &login, None, &[("cookie", jar.header())], None).await;
         assert_eq!(page.status, 200, "{}", page.body);

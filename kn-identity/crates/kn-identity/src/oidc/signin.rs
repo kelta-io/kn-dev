@@ -149,6 +149,10 @@ pub enum CredentialCheck {
 /// floor (spec p2/11 → One answer for every failure). A match writes nothing: the caller decides
 /// (sign-in resets the count and rehashes; a password change writes the new hash).
 ///
+/// A loopback-only credential (kn-dev spec ops/dev-quickstart C2) away from a loopback issuer's own
+/// address is a wrong password whatever was typed: only the dummy hashes run, and the failure is
+/// counted and recorded as any wrong password.
+///
 /// `offered` [`Verdict::NotOffered`] (kn-dev spec p5/02 C12, review finding 4): the user's type
 /// is not one the password method signs in. The credential row is read all the same, but only the
 /// dummy hashes run, never the user's own, so no branch is taken whatever the password: the
@@ -210,7 +214,20 @@ pub async fn check_credential(
         Some(c) if c.is_locked(now) => (None, Some(Reason::Locked)),
         Some(c) => (Some(c), None),
     };
-    let stored = usable.as_ref().map(|c| Secret::new(c.password_hash.expose().clone()));
+    let refused = usable.as_ref().filter(|c| c.loopback_only && !attempt.at_loopback());
+    if let Some(credential) = refused {
+        tracing::warn!(
+            target: "security",
+            action = "credential.loopback-only-refused",
+            tenant_id = %scope.id(),
+            user_id = %credential.user_id,
+            "the password of a local stack was used away from this computer's own address"
+        );
+    }
+    let stored = match refused {
+        Some(_) => None,
+        None => usable.as_ref().map(|c| Secret::new(c.password_hash.expose().clone())),
+    };
     let checked = match state
         .hasher
         .check(password, stored, values.argon2(), values.hash_queue())
