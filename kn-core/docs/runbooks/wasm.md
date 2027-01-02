@@ -83,7 +83,9 @@ engine with its own places, threads and fuel.
 - **Steps wait, or a trial answers `503 SCRIPT_BUSY`:** every place is taken, or the tenant is at its
   share (`wasm.script.max-concurrent-per-tenant`, never more than half the places) or out of fuel
   (`wasm.script.fuel-per-second-per-tenant`). A waiting step holds no worker, spends no attempt and
-  tries again after 1 to 3 s. Raise `KN_SCRIPT_SLOTS` (a restart) or the setting.
+  tries again after 1 to 3 s. Raise `KN_SCRIPT_SLOTS` (a restart) or the setting. Right after a start
+  it is the JavaScript engine still compiling, about a second: a save or a trial that waited
+  `wasm.compile-wait-ms` for it answers the same `503`, with `Retry-After: 1`.
 - **`Script.LimitExceeded`:** the cause names the limit: `fuel`, `memory`, `stack`, `input` or
   `output`. The settings are `wasm.script.fuel` and `wasm.script.memory-mib`; input and output are
   bounded by `flows.run.max-state-bytes`. An endless loop ends on `fuel`.

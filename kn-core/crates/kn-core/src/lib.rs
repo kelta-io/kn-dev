@@ -392,6 +392,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         settings.clone(),
         module_bindings.metrics().clone(),
         module_bindings.log_rate().clone(),
+        warm_renderer,
     );
     // Spec p2/06: the quota catalog feeds the write pipeline's quota stage (8b).
     let quotas = Quotas::new(db.clone(), settings.clone()).with_owned(OwnedCounts::default().with(

@@ -360,6 +360,9 @@ What the build decided where this spec left room.
   its switch would be wrong both ways.
 - **Writers outside `serve`.** `migrate` and the operator commands write flows too (a seed, a reset), so
   they check scripts on a small sandbox of their own, started at the first script and never before.
+- **Just after a start** the engine is still compiling, about a second. Serving does not wait for it: a
+  save with a script that waits longer than `wasm.compile-wait-ms` answers `503 SCRIPT_BUSY`, and a step
+  is deferred. A process with no warm-up waits for the engine instead.
 - **The plan's check is a trait** (`core_metadata::plan_checks::RowCheck`): core-authz runs the plan and
   cannot depend on kn-core, which holds the sandbox's wiring.
 - **A problem at the field** is shown for the text it was found in, and goes when the text changes (R29).

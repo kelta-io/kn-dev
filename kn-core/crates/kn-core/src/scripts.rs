@@ -35,8 +35,8 @@ pub struct FlowScripts {
     /// The process's sandbox; without one, a small sandbox of its own, started by the first
     /// script: an operator command that writes flows checks their scripts too.
     scripts: OnceLock<Result<Arc<Scripts>, String>>,
-    /// Whether the sandbox is its own: no startup task compiled the engine, so the first check
-    /// waits for it.
+    /// Whether no startup task compiles the engine: the first script then waits for it, however
+    /// long it takes, and not for `wasm.compile-wait-ms` only.
     cold: bool,
     metrics: Metrics,
     log_rate: SharedLogRate,
@@ -84,17 +84,18 @@ pub(crate) fn refusal_text(refusal: &ScriptRefusal) -> Option<String> {
 
 impl FlowScripts {
     /// The scripts on the process's `sandbox`, counted in `metrics`, their `console` lines under
-    /// the tenants' one `log_rate`.
+    /// the tenants' one `log_rate`. `warmed` says that a startup task calls [`Self::warm`].
     pub(crate) fn new(
         sandbox: Arc<Sandbox>,
         settings: Settings,
         metrics: Metrics,
         log_rate: SharedLogRate,
+        warmed: bool,
     ) -> Arc<Self> {
         Arc::new(Self {
             settings,
             scripts: OnceLock::from(Ok(Scripts::new(sandbox))),
-            cold: false,
+            cold: !warmed,
             metrics,
             log_rate,
             #[cfg(test)]
@@ -190,6 +191,10 @@ impl FlowScripts {
     /// The sandbox did not start.
     pub(crate) async fn run(&self, call: ScriptCall<'_>) -> Result<ScriptReport, WriteError> {
         let scripts = self.scripts()?;
+        if self.cold {
+            // An engine that does not compile is the run's own refusal, below.
+            let _ = scripts.warm().await;
+        }
         let report = scripts.run(call).await;
         self.metrics.call(KIND, outcome(&report));
         if report.fuel_used > 0 {
@@ -353,7 +358,13 @@ pub(crate) mod testing {
     /// Warmed scripts on a sandbox of two places, and that sandbox.
     pub(crate) async fn scripts(settings: Settings) -> (Arc<FlowScripts>, Arc<Sandbox>) {
         let sandbox = Sandbox::start(&crate::testing::test_wasm_bootstrap()).unwrap();
-        let scripts = FlowScripts::new(Arc::clone(&sandbox), settings, Metrics::new(), SharedLogRate::default());
+        let scripts = FlowScripts::new(
+            Arc::clone(&sandbox),
+            settings,
+            Metrics::new(),
+            SharedLogRate::default(),
+            true,
+        );
         scripts.warm().await.unwrap();
         (scripts, sandbox)
     }
