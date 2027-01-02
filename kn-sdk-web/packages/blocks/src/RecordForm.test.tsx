@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { BlocksProvider } from './context.tsx';
 import { NO_FILES } from './files.ts';
-import { RecordForm } from './RecordForm.tsx';
+import { RecordForm, type RecordFormConflictProps } from './RecordForm.tsx';
 import { component, renderCoreView } from './testing/coreView.tsx';
 import { errorResponse, jsonResponse } from './testing/fakeServer.ts';
 import {
@@ -30,6 +30,14 @@ import './RichTextEditor.tsx';
 function requests(server: ReturnType<typeof sampleServer>, method: string) {
   return server.requests.filter((request) => request.method === method);
 }
+
+/** A host's own prompt (kn-dev spec p8/45 R4). */
+const ConflictPrompt = ({ open, onSaveMine }: RecordFormConflictProps) =>
+  open ? (
+    <button type="button" onClick={onSaveMine}>
+      {'mine'}
+    </button>
+  ) : null;
 
 describe('RecordForm', () => {
   it('renders one labelled control per editable field', async () => {
@@ -282,6 +290,24 @@ describe('RecordForm', () => {
     );
     await waitFor(() => expect(screen.getByTestId('field-title')).toHaveValue('Theirs'));
     expect(screen.queryByTestId('record-conflict-dialog')).not.toBeInTheDocument();
+  });
+
+  it('saves mine over a newer version: what else changed there stays', async () => {
+    const user = userEvent.setup();
+    const { server } = renderBlock(
+      <RecordForm collection="tasks" id={id(1)} routes={ROUTES} ConflictPrompt={ConflictPrompt} />,
+    );
+    const title = await screen.findByTestId('field-title');
+    server.touch('tasks', id(1), { description: 'Theirs' });
+    await user.clear(title);
+    await user.type(title, 'Mine');
+    await user.click(screen.getByTestId('save-button'));
+    await user.click(await screen.findByRole('button', { name: 'mine' }));
+    await waitFor(() => expect(server.requests.filter(({ method }) => method === 'PATCH')).toHaveLength(2));
+    const [stale, over] = server.requests.filter(({ method }) => method === 'PATCH');
+    expect(over?.body).toEqual(stale?.body);
+    expect(over?.headers.get('If-Match')).not.toBe(stale?.headers.get('If-Match'));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'mine' })).toBeNull());
   });
 
   it('searches a reference target by its display field, narrowed by fieldControls', async () => {

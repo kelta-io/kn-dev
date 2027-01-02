@@ -12,7 +12,7 @@ import {
   settle,
 } from '../testing/reportBuilder.ts';
 import { reportKey } from './draft.ts';
-import { addPart, conditionOn } from './filters.ts';
+import { addCondition } from './filters.ts';
 import { addDataset, addField, changeDataset, datasetAt, type Edit, layoutOf } from './model.ts';
 import { type BuilderPort, NotEditable } from './port.ts';
 import { CHECK_AFTER_MS } from './run.ts';
@@ -82,7 +82,7 @@ describe('editing', () => {
   it('asks about a finished filter only, and about nothing when the title changes', async () => {
     const check = vi.fn<BuilderPort['check']>(async (definition) => checkedOf(definition));
     const { store, timers } = await open({ check });
-    store.edit((report) => addPart(report, 'orders', [], conditionOn(field('region'))));
+    store.edit((report) => addCondition(report, 'orders', field('region')));
     store.rename('Another');
     await timers.pass(CHECK_AFTER_MS);
     expect(check).toHaveBeenCalledTimes(1);

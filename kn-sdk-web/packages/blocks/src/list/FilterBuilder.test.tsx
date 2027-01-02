@@ -2,9 +2,10 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactNode, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { relativeText } from '../filter/words.ts';
 import { dealsServer } from '../testing/harness.tsx';
 import { renderBlock } from '../testing/render.tsx';
-import { FilterBuilder, FilterBuilderPanel, relativeText } from './FilterBuilder.tsx';
+import { FilterBuilder, FilterBuilderPanel } from './FilterBuilder.tsx';
 import type { Condition } from './state.ts';
 // The component loads this as a lazy chunk: loaded here, a query's wait never spends its time on it.
 import '../field-binder/FieldPicker.tsx';
@@ -55,7 +56,7 @@ describe('FilterBuilder', () => {
     await user.click(screen.getByTestId('filter-add'));
     const first = screen.getByTestId('filter-row-0');
     await chooseField(user, first, 'stage');
-    await user.type(within(first).getByLabelText('Value'), 'open');
+    await user.selectOptions(within(first).getByLabelText('Value'), 'open');
     await user.click(screen.getByTestId('filter-add'));
     expect(screen.getByTestId('filter-row-1')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'rerender' }));
@@ -98,8 +99,7 @@ describe('FilterBuilder', () => {
     expect(screen.getByRole('button', { name: 'Field, removed_field' })).toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
     const value = within(screen.getByTestId('filter-row-1')).getByLabelText('Value');
-    await user.clear(value);
-    await user.type(value, 'won');
+    await user.selectOptions(value, 'won');
     expect(onChange).toHaveBeenLastCalledWith([removed, { field: 'stage', op: 'eq', value: 'won' }]);
   });
 
@@ -195,7 +195,7 @@ describe('FilterBuilder, relative values', () => {
     expect(screen.queryByLabelText('Value')).toBeNull();
     await user.selectOptions(screen.getByTestId('filter-relative-mode'), '');
     expect(onRelative).toHaveBeenLastCalledWith(7, null);
-    expect(screen.getByLabelText('Value')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Value' })).toBeInTheDocument();
   });
 
   it('puts a relative value in words', () => {

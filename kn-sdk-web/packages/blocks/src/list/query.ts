@@ -92,17 +92,6 @@ export function conditionCriteria(
   return merged as Criteria;
 }
 
-/** A condition is complete when it names a field, an operator and a value. */
-export function isComplete(condition: Condition): boolean {
-  const { value } = condition;
-  return (
-    condition.field !== '' &&
-    condition.op !== '' &&
-    !(typeof value === 'string' && value.trim() === '') &&
-    !(Array.isArray(value) && value.length === 0)
-  );
-}
-
 /** The query pairs of an `_aggregate` read: the filters, `groupBy`, then `sumOf` when it names any. */
 export function aggregatePairs(filter: Criteria, groupBy: string, sumOf: readonly string[]): QueryPair[] {
   return [

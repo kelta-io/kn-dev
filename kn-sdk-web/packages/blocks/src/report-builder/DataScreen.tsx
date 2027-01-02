@@ -96,7 +96,7 @@ function FilterShelf(): ReactNode {
         {parts.length === 0 ? (
           <>
             <Icon name="plus" />
-            {t('blocks.reportBuilder.filter.add')}
+            {t('blocks.filterBuilder.addCondition')}
           </>
         ) : (
           <span>

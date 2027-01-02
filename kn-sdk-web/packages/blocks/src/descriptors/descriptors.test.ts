@@ -73,6 +73,8 @@ describeDescriptors({
       startValues: "The values the page's URL names for a create (kn-dev spec p8/23 R12), read by the host.",
       newTitle: "A create form's heading in the host's words (kn-dev spec p8/43 R8).",
       returnTo: "The record the page's URL says a create goes back to (kn-dev spec p8/23 R12), read by the host.",
+      ConflictPrompt:
+        "A component: kn-shell's config editor answers a conflict as every editor does (kn-dev spec p8/45 R4).",
       onDirtyChange: "A function: kn-shell's config editor guards unsaved input with it (kn-dev spec p2/19 R14).",
     },
     'kn.record-page-provider': {

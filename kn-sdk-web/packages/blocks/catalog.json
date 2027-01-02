@@ -3390,7 +3390,7 @@
           "keys": "Tab"
         }
       ],
-      "notes": "The builder is a fieldset; each row is a group of three labelled controls. A boolean field or the \"is empty\" operator takes Yes or No.",
+      "notes": "The builder is a fieldset; each row is a group of three labelled controls. A boolean field or the \"is empty\" operator takes Yes or No, a picklist its values, a reference a record found by name.",
       "pattern": "form"
     },
     "category": "data",
@@ -3398,7 +3398,7 @@
       "module": "@kn/blocks",
       "name": "FilterBuilder"
     },
-    "description": "A list's filter conditions, all ANDed: rows of field, operator and value, with the operators the field's type accepts. Controlled: it calls no record API.",
+    "description": "A list's filter conditions, all ANDed: rows of field, operator and value, with the operators the field is served with and a control for each. A condition it cannot write is shown as it is stored, and kept until its row is changed. Controlled: it calls no record API.",
     "displayName": "Filter builder",
     "events": [
       {
@@ -3451,7 +3451,7 @@
         },
         "names": {
           "default": false,
-          "description": "Shows the fields' stored names too, for setup.",
+          "description": "Shows the fields' stored names too, and takes stored bindings for values, for setup.",
           "title": "Show stored names",
           "type": "boolean",
           "x-kn-order": 2
@@ -3504,17 +3504,25 @@
           "id": "filter-field-{index}"
         },
         {
+          "description": "How many days from today, when the value is a relative date.",
+          "id": "filter-relative-days"
+        },
+        {
+          "description": "How the value is given: written out, relative to today, or whoever reads.",
+          "id": "filter-relative-mode"
+        },
+        {
           "description": "A row's remove button.",
           "id": "filter-remove-{index}"
         },
         {
-          "description": "A condition: the button labelled Field, the select labelled Operator and the input labelled Value.",
+          "description": "A condition: the button labelled Field, the select labelled Operator and the control labelled Value: an input, a select, boxes to tick or a record search, by field and operator.",
           "id": "filter-row-{index}"
         }
       ],
       "root": "filter-builder"
     },
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "a11y": {
@@ -10428,7 +10436,7 @@
       ],
       "root": "kn-report-builder"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {

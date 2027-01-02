@@ -99,6 +99,17 @@ export interface RecordFormControls {
   readonly onDraft?: ((values: Readonly<Record<string, unknown>>) => void) | undefined;
 }
 
+/** What a host's own conflict prompt is told and may ask for (kn-dev spec p8/45 R4). */
+export interface RecordFormConflictProps {
+  readonly open: boolean;
+  readonly busy: boolean;
+  /** The edits go, and the form shows what was saved meanwhile. */
+  readonly onUseTheirs: () => void;
+  /** This person's changes are saved over the other version; what else changed there stays. */
+  readonly onSaveMine: () => void;
+  readonly onKeepEditing: () => void;
+}
+
 export interface RecordFormProps {
   readonly collection: string;
   /** The record to edit; without it the form creates one. */
@@ -144,6 +155,11 @@ export interface RecordFormProps {
    * navigation away from unsaved input. Code only.
    */
   readonly onDirtyChange?: ((dirty: boolean) => void) | undefined;
+  /**
+   * Kn-dev spec p8/45 R4: the prompt of an edit that met a newer version, in place of
+   * `RecordConflictDialog`. Code only.
+   */
+  readonly ConflictPrompt?: ComponentType<RecordFormConflictProps> | undefined;
 }
 
 /**
@@ -173,6 +189,7 @@ export function RecordForm({
   sections,
   onSaved,
   onDirtyChange,
+  ConflictPrompt,
 }: RecordFormProps): ReactNode {
   const t = useT();
   const page = useRecordPage();
@@ -217,6 +234,7 @@ export function RecordForm({
       sections={sections}
       onSaved={onSaved}
       onDirtyChange={onDirtyChange}
+      ConflictPrompt={ConflictPrompt}
       schema={schema.data}
       conditions={conditions}
       include={include}
@@ -275,6 +293,7 @@ interface BodyProps {
   readonly sections: ReactNode;
   readonly onSaved: RecordFormProps['onSaved'];
   readonly onDirtyChange: RecordFormProps['onDirtyChange'];
+  readonly ConflictPrompt: RecordFormProps['ConflictPrompt'];
   readonly schema: CollectionSchema;
   /** The engine that evaluates the fields' conditions; null when every field applies. */
   readonly conditions: FormulaEngine | null;
@@ -304,6 +323,7 @@ function RecordFormBody({
   sections,
   onSaved,
   onDirtyChange,
+  ConflictPrompt,
   schema,
   conditions,
   loaded,
@@ -621,7 +641,11 @@ function RecordFormBody({
   useEffect(() => () => dirtyReport.current?.(false), []);
 
   const saved = useRef(false);
+  /** The version the next save goes over, when it is newer than the one the form was opened on. */
+  const newer = useRef<RecordWithEtag | null>(null);
   const onSubmit = form.handleSubmit(async (values) => {
+    const over = newer.current ?? loaded;
+    newer.current = null;
     setSummary([]);
     setFailure(null);
     const shown = await refusedByRules(values);
@@ -639,7 +663,11 @@ function RecordFormBody({
       }
       const write = writeOf(values);
       if (Object.keys(write.attributes).length > 0 || Object.keys(write.relationships ?? {}).length > 0) {
-        const updated = await update.mutateAsync({ id: loaded.record.id, ...write, ifMatch: loaded.etag });
+        const updated = await update.mutateAsync({
+          id: loaded.record.id,
+          ...write,
+          ifMatch: over?.etag ?? loaded.etag,
+        });
         showWarnings(updated.warnings ?? [], shown);
       }
       saved.current = true;
@@ -674,6 +702,22 @@ function RecordFormBody({
     } finally {
       setReloading(false);
     }
+  }
+
+  /** The same changes over the version that was saved meanwhile. */
+  async function saveMine(): Promise<void> {
+    setReloading(true);
+    try {
+      const latest = await reload();
+      if (latest !== null) {
+        form.reset(valuesOf(latest), { keepDirtyValues: true });
+        newer.current = latest;
+      }
+      setConflict(false);
+    } finally {
+      setReloading(false);
+    }
+    await submit.current();
   }
 
   const errors = form.formState.errors;
@@ -867,12 +911,22 @@ function RecordFormBody({
           )}
         </div>
       </form>
-      <RecordConflictDialog
-        open={conflict}
-        busy={reloading}
-        onKeepEditing={() => setConflict(false)}
-        onReload={() => void reloadLatest()}
-      />
+      {ConflictPrompt === undefined ? (
+        <RecordConflictDialog
+          open={conflict}
+          busy={reloading}
+          onKeepEditing={() => setConflict(false)}
+          onReload={() => void reloadLatest()}
+        />
+      ) : (
+        <ConflictPrompt
+          open={conflict}
+          busy={reloading}
+          onUseTheirs={() => void reloadLatest()}
+          onSaveMine={() => void saveMine()}
+          onKeepEditing={() => setConflict(false)}
+        />
+      )}
     </Page>
   );
 }

@@ -7,7 +7,6 @@
  * Each case signs in on its own (from an empty browser) so signing out never touches the saved
  * session the other suites use. It needs spec 09b's end-session endpoint (spec X5).
  */
-import type { Page } from '@playwright/test';
 import {
   ADMIN,
   api,
@@ -22,24 +21,13 @@ import {
   requireSlices,
   runsWhen,
   signInThroughForm,
+  signOut,
   slicesBuilt,
   tenantPath,
   test,
 } from '../../support/ui';
 
 test.use({ storageState: SIGNED_OUT });
-
-async function signOut(page: Page): Promise<void> {
-  const appOrigin = new URL(page.url()).origin;
-  await page.getByTestId('user-menu-button').click();
-  await page.getByTestId('user-menu-sign-out').click();
-  // Through the end-session endpoint (or straight to the post-logout URI, without one) back
-  // to the workspace's login page with logged_out=true (spec R12).
-  await page.waitForURL(
-    (url) => url.origin === appOrigin && url.pathname === `/${SLUG}/login` && url.searchParams.get('logged_out') === 'true',
-    { timeout: 30_000 },
-  );
-}
 
 test.describe('Logout', () => {
   requireSlices('09b');
