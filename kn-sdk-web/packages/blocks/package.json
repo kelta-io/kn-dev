@@ -11,6 +11,7 @@
     ".": "./src/index.ts",
     "./sources.css": "./src/sources.css",
     "./design": "./src/design/index.ts",
+    "./filter": "./src/filter/index.ts",
     "./view-runtime": "./src/view-runtime/index.ts",
     "./descriptors": "./src/descriptors/index.ts",
     "./catalog.json": "./catalog.json",

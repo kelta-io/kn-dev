@@ -6,10 +6,10 @@ export const filterBuilderDescriptor: ComponentDescriptor = {
   key: 'kn.filter-builder',
   displayName: 'Filter builder',
   description:
-    "A list's filter conditions, all ANDed: rows of field, operator and value, with the operators the field's type accepts. Controlled: it calls no record API.",
+    "A list's filter conditions, all ANDed: rows of field, operator and value, with the operators the field is served with and a control for each. A condition it cannot write is shown as it is stored, and kept until its row is changed. Controlled: it calls no record API.",
   category: 'data',
   icon: 'search',
-  version: '1.1.0',
+  version: '1.2.0',
   placements: [],
   codeExport: {
     module: '@kn/blocks',
@@ -42,7 +42,7 @@ export const filterBuilderDescriptor: ComponentDescriptor = {
       names: {
         type: 'boolean',
         title: 'Show stored names',
-        description: "Shows the fields' stored names too, for setup.",
+        description: "Shows the fields' stored names too, and takes stored bindings for values, for setup.",
         default: false,
         'x-kn-order': 2,
       },
@@ -76,7 +76,7 @@ export const filterBuilderDescriptor: ComponentDescriptor = {
       {
         id: 'filter-row-{index}',
         description:
-          'A condition: the button labelled Field, the select labelled Operator and the input labelled Value.',
+          'A condition: the button labelled Field, the select labelled Operator and the control labelled Value: an input, a select, boxes to tick or a record search, by field and operator.',
       },
     ],
   },
@@ -89,6 +89,6 @@ export const filterBuilderDescriptor: ComponentDescriptor = {
       },
     ],
     notes:
-      'The builder is a fieldset; each row is a group of three labelled controls. A boolean field or the "is empty" operator takes Yes or No.',
+      'The builder is a fieldset; each row is a group of three labelled controls. A boolean field or the "is empty" operator takes Yes or No, a picklist its values, a reference a record found by name.',
   },
 };

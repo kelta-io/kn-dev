@@ -7,7 +7,7 @@ interface WholeNumberProps {
   readonly value: number | undefined;
   readonly least: number;
   readonly most: number;
-  readonly testId?: string;
+  readonly testId?: string | undefined;
   readonly onChange: (value: number) => void;
 }
 
@@ -23,7 +23,7 @@ export function WholeNumber({ id, label, value, least, most, testId, onChange }:
           step={1}
           min={least}
           max={most}
-          {...(testId === undefined ? {} : { testId })}
+          testId={testId}
           value={typed ?? value ?? ''}
           onChange={(event) => {
             setTyped(event.target.value);
