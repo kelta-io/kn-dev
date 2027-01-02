@@ -376,6 +376,18 @@ pub enum Inline {
     },
     /// Dots that fill the rest of the line (kn-dev spec p6/18 R8).
     Leader {},
+    /// The empty square of a form's checkbox or of one option, in a layout only (kn-dev spec p6/18
+    /// R14).
+    AnswerMark {
+        /// The form field; kn-core's.
+        field: String,
+        /// The option of a choice; kn-core's.
+        #[serde(default)]
+        option: Option<String>,
+        /// Points, 4 to 40; default 8.
+        #[serde(default)]
+        size: Option<f64>,
+    },
 }
 
 /// A list item.
@@ -739,4 +751,34 @@ pub enum Block {
     Divider {},
     /// A new page.
     PageBreak {},
+    /// The box of a form field, in a form's layout only (kn-dev spec p6/18 R14). The form's drawing
+    /// puts the value and the border in it; here it is empty room.
+    Answer {
+        /// The form field; kn-core's.
+        field: String,
+        /// Millimetres.
+        height: f64,
+        /// Millimetres; default as wide as its cell.
+        #[serde(default)]
+        width: Option<f64>,
+        /// Drawn with the value.
+        #[serde(default)]
+        border: Option<crate::forms::Border>,
+    },
+    /// Where a form's signature goes.
+    Signature {
+        /// Millimetres.
+        height: f64,
+        /// Millimetres; default as wide as its cell.
+        #[serde(default)]
+        width: Option<f64>,
+    },
+    /// Where a form's date of signing goes.
+    SignedOn {
+        /// Millimetres.
+        height: f64,
+        /// Millimetres; default as wide as its cell.
+        #[serde(default)]
+        width: Option<f64>,
+    },
 }

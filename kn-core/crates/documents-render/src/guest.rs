@@ -1,12 +1,14 @@
 //! The component's exports: the WIT's types to the crate's and back.
 
 use crate::bindings::{
-    self, ErrorKind as WitErrorKind, Font, FormOutput as WitFormOutput, FormRequest as WitFormRequest, Guest,
-    Inspection as WitInspection, Output as WitOutput, OutputKind as WitOutputKind, Page, PageSize as WitPageSize,
-    PdfField as WitPdfField, PdfFieldKind as WitPdfFieldKind, PlacedValue, RenderError as WitRenderError,
-    ReportOutput as WitReportOutput, ReportRequest as WitReportRequest, Request as WitRequest, Warning, WarningCode,
-    Widget as WitWidget, WidgetBorder as WitWidgetBorder,
+    self, AnswerBox as WitAnswerBox, ErrorKind as WitErrorKind, Font, FormOutput as WitFormOutput,
+    FormRequest as WitFormRequest, Guest, Inspection as WitInspection, NodeOverflow, Output as WitOutput,
+    OutputKind as WitOutputKind, OverflowReason, Page, PageSize as WitPageSize, PdfField as WitPdfField,
+    PdfFieldKind as WitPdfFieldKind, PlacedValue, RenderError as WitRenderError, ReportOutput as WitReportOutput,
+    ReportRequest as WitReportRequest, Request as WitRequest, Warning, WarningCode, Widget as WitWidget,
+    WidgetBorder as WitWidgetBorder,
 };
+use crate::extent::Reason;
 use crate::forms::{Border, FieldKind, FormRequest, PdfField, Widget, inspect, render_form};
 use crate::report::{ReportRequest, render_report};
 use crate::{Asset, ErrorKind, FontFile, OutputKind, PageImage, RenderError, Request, render};
@@ -40,6 +42,7 @@ impl Guest for Renderer {
             output: output_kind(request.output),
         };
         let output = render(request).map_err(wit_error)?;
+        let cell_overflow = u32::try_from(output.overflows.len()).unwrap_or(u32::MAX);
         Ok(WitOutput {
             pdf: output.pdf,
             page_count: output.page_count,
@@ -49,9 +52,31 @@ impl Guest for Renderer {
                 .into_iter()
                 .map(|(pointer, text)| PlacedValue { pointer, text })
                 .collect(),
-            warnings: warnings(output.missing_glyphs, output.cell_overflow),
-            boxes: Vec::new(),
-            overflows: Vec::new(),
+            warnings: warnings(output.missing_glyphs, cell_overflow),
+            boxes: output
+                .boxes
+                .into_iter()
+                .map(|b| WitAnswerBox {
+                    pointer: b.pointer,
+                    page: b.page,
+                    x: b.x,
+                    y: b.y,
+                    width: b.width,
+                    height: b.height,
+                })
+                .collect(),
+            overflows: output
+                .overflows
+                .into_iter()
+                .map(|(pointer, reason)| NodeOverflow {
+                    pointer,
+                    reason: match reason {
+                        Reason::Cell => OverflowReason::Cell,
+                        Reason::Margin => OverflowReason::Margin,
+                        Reason::Page => OverflowReason::Page,
+                    },
+                })
+                .collect(),
         })
     }
 

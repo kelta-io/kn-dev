@@ -18,6 +18,8 @@ fn ok(pdf: Vec<u8>, page_count: u32) -> Output {
         pages: Vec::new(),
         values: Vec::new(),
         warnings: Vec::new(),
+        boxes: Vec::new(),
+        overflows: Vec::new(),
     }
 }
 
@@ -72,6 +74,17 @@ impl Guest for Probe {
                     Warning { code: WarningCode::MissingGlyphs, count: 2 },
                     Warning { code: WarningCode::CellOverflow, count: 3 },
                 ],
+                boxes: vec![AnswerBox {
+                    pointer: "/body/1".to_owned(),
+                    page: 2,
+                    x: 1.0,
+                    y: 2.0,
+                    width: 3.0,
+                    height: 4.5,
+                }],
+                overflows: [OverflowReason::Cell, OverflowReason::Margin, OverflowReason::Page]
+                    .map(|reason| NodeOverflow { pointer: "/body/2".to_owned(), reason })
+                    .to_vec(),
             }),
             _ => panic!("no such behavior"),
         }

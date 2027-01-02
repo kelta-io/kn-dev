@@ -25,6 +25,7 @@ is that build.
 | Crates | every version and checksum | [`Cargo.lock`](Cargo.lock), built `--locked` |
 | Typst | `typst`, `typst-layout`, `typst-pdf`, `typst-render` 0.15.1, default features | `Cargo.toml`, exact |
 | The PDF reader | `hayro-syntax` 0.7.2, the version Typst draws a PDF page with (spec p6/17) | `Cargo.toml`, exact |
+| The formatter | [`crates/kn-value-format`](../kn-value-format), feature `icu`, at the same commit: the one server formatter (kn-dev spec p8/45 R19) | `Cargo.toml`, by path |
 | ICU4X | `icu` 2.4.0 and `icu_experimental` 0.7.0 (currency and percent), `compiled_data` only; `fixed_decimal` 0.7.3 | `Cargo.toml`, exact |
 | wit-bindgen | 0.57.1, `macros` and `realloc` only | `Cargo.toml`, exact |
 | The WIT | kn-protocol's `wit/kn-render/` at the same commit | read through the link `wit` |
@@ -56,7 +57,7 @@ same lock file as the renderer.
 
 ## What the component imports
 
-Nothing. The world `kn:render/renderer@1.3.0` exports `render`, `render-form`, `render-report` and `inspect`, and imports no
+Nothing. The world `kn:render/renderer@1.4.0` exports `render`, `render-form`, `render-report` and `inspect`, and imports no
 interface: no WASI, no host function (C18). kn-core instantiates it through an empty linker, so an
 import would fail the instantiation, and asserts at startup that the component's type lists none.
 

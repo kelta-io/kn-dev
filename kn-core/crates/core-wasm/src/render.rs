@@ -269,7 +269,7 @@ pub struct Warning {
 }
 
 /// `output`.
-#[derive(Clone, Debug, PartialEq, Eq, ComponentType, Lift)]
+#[derive(Clone, Debug, PartialEq, ComponentType, Lift)]
 #[component(record)]
 pub struct Output {
     /// The PDF, for a `pdf` request.
@@ -283,6 +283,65 @@ pub struct Output {
     pub values: Vec<PlacedValue>,
     /// The warnings.
     pub warnings: Vec<Warning>,
+    /// The answer boxes of a form's layout, in its order (kn-dev spec p6/18 R14).
+    pub boxes: Vec<AnswerBox>,
+    /// Each node that leaves its cell, its margin or its page (R3, R16).
+    pub overflows: Vec<NodeOverflow>,
+}
+
+/// `answer-box`: where one stands, in points from its page's top left.
+#[derive(Clone, Debug, PartialEq, ComponentType, Lift)]
+#[component(record)]
+pub struct AnswerBox {
+    /// The node's JSON pointer.
+    pub pointer: String,
+    /// 1-based.
+    pub page: u32,
+    /// From the left edge.
+    pub x: f64,
+    /// From the top edge.
+    pub y: f64,
+    /// Its width.
+    pub width: f64,
+    /// Its height.
+    pub height: f64,
+}
+
+/// `overflow-reason`: what a node leaves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ComponentType, Lift)]
+#[component(enum)]
+#[repr(u8)]
+pub enum OverflowReason {
+    /// Its cell, or the sides of its column.
+    #[component(name = "cell")]
+    Cell,
+    /// Its part of the page: a header its margin, the body the margins.
+    #[component(name = "margin")]
+    Margin,
+    /// The page.
+    #[component(name = "page")]
+    Page,
+}
+
+impl OverflowReason {
+    /// Its name, as an answer's `meta.reason`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Cell => "cell",
+            Self::Margin => "margin",
+            Self::Page => "page",
+        }
+    }
+}
+
+/// `node-overflow`.
+#[derive(Clone, Debug, PartialEq, Eq, ComponentType, Lift)]
+#[component(record)]
+pub struct NodeOverflow {
+    /// The node's JSON pointer.
+    pub pointer: String,
+    /// What it leaves.
+    pub reason: OverflowReason,
 }
 
 impl Output {
