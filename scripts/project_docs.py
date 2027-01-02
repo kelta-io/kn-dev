@@ -20,13 +20,21 @@ def git(*args):
     return subprocess.check_output(['git', '-C', str(ROOT), *args]).decode('utf-8')
 
 
-def phase_closure(number, gates, decision=None):
+def phase_closure(number, gates, decision=None, groups=None, parity_exists=False):
     """Return the recorded phase exit, with gate and maintainer decision distinguished."""
     primary = f'reports/p{number}-gate.json'
     if any(gate['path'] == primary and gate['passed'] for gate in gates):
         return {'kind': 'gate', 'evidence': primary, 'summary': 'Committed passing phase gate.'}
     if decision is not None:
-        if decision.get('kind') != 'decision' or not all(decision.get(key) for key in ('date', 'evidence', 'summary')):
+        if not all(decision.get(key) for key in ('date', 'evidence', 'summary')):
+            raise ValueError(f'Invalid phase {number} closeout decision')
+        if decision.get('kind') == 'gate':
+            expected = {f'reports/p{number}-{group}-gate.json' for group in groups or []}
+            passed = {gate['path'] for gate in gates if gate['passed']}
+            if (not expected or not expected <= passed or not parity_exists
+                    or decision['evidence'] != f'reports/p{number}-parity.md'):
+                raise ValueError(f'Phase {number} grouped closeout requires every passing group report and its parity report')
+        elif decision.get('kind') != 'decision':
             raise ValueError(f'Invalid phase {number} closeout decision')
         return decision
     return None
@@ -82,8 +90,13 @@ def build(ref):
                 gates.append({'path': path, 'passed': data.get('passed') is True})
         closeout_path = prefix + 'closeout.json'
         decision = json.loads(read(closeout_path)) if closeout_path in tracked else None
+        list_path = f'acceptance/gate/p{number}.yaml'
+        groups = {}
+        if decision and decision.get('kind') == 'gate' and list_path in tracked:
+            groups = (yaml.safe_load(read(list_path)) or {}).get('groups') or {}
         phases.append({'number': number, 'title': heading(index) if index in tracked else 'Phase 7 — Tenant migration',
-                       'slices': slices, 'gates': gates, 'closure': phase_closure(number, gates, decision)})
+                       'slices': slices, 'gates': gates,
+                       'closure': phase_closure(number, gates, decision, groups, f'reports/p{number}-parity.md' in tracked)})
 
     catalog_root = 'kn-core/metadata/system/'
     catalogs = []

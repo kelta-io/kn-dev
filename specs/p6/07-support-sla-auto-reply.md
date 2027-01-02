@@ -1,6 +1,6 @@
 # P6.07 — kn-support: SLAs, escalation and auto-reply
 
-> **Status:** 🟡 Built, 2026-11-23. kn-support v0.3.0 (kelta-io/kn-support#5: C1–C15, C17), kn-notify's
+> **Status:** ✅ Built and formally gate-tested (2027-01-02; [support gate evidence](../../reports/p6-support-gate.json), support v0.4.1). Implementation, 2026-11-23. kn-support v0.3.0 (kelta-io/kn-support#5: C1–C15, C17), kn-notify's
 > `tenant.appUrl` (kelta-io/kn-dev#774: C16), and `acceptance/tenant-modules/kn-support/sla-auto-reply.spec.ts`
 > green on one local Phase 6 stack (21 cases). The implementer's calls are §3's "As built". Craig
 > approved the Phase 6 slice list on 2026-11-19 and decided its Q1 the same day: support (04–07)

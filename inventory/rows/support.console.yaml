@@ -1,0 +1,74 @@
+id: support.console
+name: 'Support console: threads, replies, assignment'
+area: support
+decision: port
+decisionSource: reviewed
+why: 2 tenants, 134 requests in 30 days
+target:
+  repo: kn-support
+  phase: 6
+status: complete
+owns:
+- system-collection:mailbox-threads
+- system-collection:mailbox-messages
+- system-collection:mailbox-attachments
+- table:mailbox_thread
+- table:mailbox_message
+- table:mailbox_attachment
+- table:mailbox_thread_read
+- endpoint:worker:GET /api/support/threads
+- endpoint:worker:GET /api/support/threads/summary
+- endpoint:worker:GET /api/support/threads/{threadId}
+- endpoint:worker:POST /api/support/threads/{threadId}/assign
+- endpoint:worker:POST /api/support/threads/{threadId}/claim
+- endpoint:worker:POST /api/support/threads/{threadId}/reply
+- endpoint:worker:POST /api/support/threads/{threadId}/status
+- endpoint:worker:GET /api/support/my-mailboxes
+- endpoint:worker:GET /api/support/messages/{messageId}/attachments/{attachmentId}
+- ui-route:/:tenantSlug/app/mailbox
+docs: []
+tests:
+- harness:SupportMailboxScenarioTest#mailboxRoundTrip
+- 'kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support (agent
+  inbox) › GET /api/support/messages/{messageId}/attachments/{attachmentId}'
+- 'kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support (agent
+  inbox) › GET /api/support/my-mailboxes'
+- 'kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support (agent
+  inbox) › GET /api/support/threads'
+- 'kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support (agent
+  inbox) › GET /api/support/threads/summary'
+- 'kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support (agent
+  inbox) › GET /api/support/threads/{threadId}'
+- 'kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support (agent
+  inbox) › POST /api/support/threads/{threadId}/assign'
+- 'kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support (agent
+  inbox) › POST /api/support/threads/{threadId}/claim'
+- 'kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support (agent
+  inbox) › POST /api/support/threads/{threadId}/reply'
+- 'kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support (agent
+  inbox) › POST /api/support/threads/{threadId}/status'
+- kn-acc:api/tests/harness/support-mailbox.spec.ts
+- kn-dev:acceptance/tenant-modules/kn-support/console.spec.ts
+notes: 'Human replies carry a VERP token; HTML rendered sandboxed.
+
+  Craig 2026-11-19: Phase 6 Q1 — the tenants due to move use support mailboxes: `port`,
+  Phase 6.
+
+  spec: specs/p6/06-support-console.md (built 2026-11-23: kn-dev #762–#768, #770 and
+  #772, kn-support#2–#4): threads and messages are records read through list views
+
+  and seeded pages; claim, assign, set-status and reply are kn-support direct actions
+  on the thread (core checks the permission and
+
+  the read); a reply goes through kn-notify.send v2 (Reply-To, From name, In-Reply-To,
+  References, Auto-Submitted) with the signed
+
+  reply token; the view runtime gains the `module` adapter; kn-support.mail-body renders
+  sanitized HTML in an empty-sandbox frame.
+
+  Per-user read markers become the thread''s awaitingReply. Code PRs touch security
+  paths (kn-notify; kn-support''s reply path).
+
+  2027-01-02: formal paired gate passing on the certified Phase 6 platform; reports/p6-support-gate.json.
+
+  '

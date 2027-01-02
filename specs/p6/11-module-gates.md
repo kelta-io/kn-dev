@@ -1,10 +1,6 @@
 # P6.11 — Module gates: `acceptance/gate/p6.yaml`, gate groups, the Phase 6 gate stacks, conformance, parity v6
 
-> **Status:** 🟡 Built, 2026-11-23, in one security PR (§10 → As built). Craig approved the spec
-> with D1–D5 and decided Q1 and Q2 as recommended (2026-11-23). Not yet gated: the orchestrator
-> pins phase 6 and starts the first diagnostic after this build merges (C7). C9's two groups,
-> `campaigns` (p6/08) and `bulk-jobs` (p6/09), were added on 2026-12-08 in one security PR (§10 →
-> C9's groups).
+> **Status:** ✅ Built and formally gated (2027-01-02): all eleven groups passed two consecutive fresh runs on both topologies on the same pinned platform; all 47 Phase 6 inventory rows are green. [Parity and group evidence](../../reports/p6-parity.md) records the [original group run](https://github.com/kelta-io/kn-dev/actions/runs/53233927777), the [corrected Public Media/Files group run](https://github.com/kelta-io/kn-dev/actions/runs/53264256100) and the [matching Phase 5 report](../../reports/p5-gate-9c8f796f2d9b.json). The build was a security PR (2026-11-23, §10 → As built); Craig approved D1–D5 and Q1/Q2. C9’s Campaigns and Bulk Jobs groups joined on 2026-12-08.
 > **Security:** the build (§10) is a security PR: it changes `.github/workflows/gate.yml` (CODEOWNERS always covers `/.github/`) and
 > adds one entry to [`.github/security-paths.yaml`](../../.github/security-paths.yaml) (C11). It
 > reads kn-alerting's and kn-support's `kn-conformance.json` and `kn-files/crates/kn-files/kn-conformance.json`
@@ -370,7 +366,10 @@ so their hashes and any report of theirs stay valid (C3).
   by default); the pin stays the orchestrator's step (C7). The group was added against `v0.1.0`
   (run 45322748800, the same outcomes), which cannot be installed (below); `v0.1.1` (2026-12-08)
   drops the colliding `inverseName`, and the target file, `KN_DEV_CAMPAIGNS_REF`'s default and
-  `conformance.test.mjs` moved to it in a follow-up PR.
+  `conformance.test.mjs` moved to it in a follow-up PR. The v0.1.2 release (2027-01-01) corrects the
+  typed identifier compatibility and installation contract. Its release-commit conformance report (run
+  53166349229, kit 0.48.1) records 41 passes and 26 declared skips; the canonical request fixture is
+  unchanged. The pin, catalog, local compose reference and target test now use v0.1.2.
 - **`bulk-jobs`** (p6/09): `kn-bulk-jobs` (`acceptance/automation`, `--grep @p6-09`, fixture
   `kn-automation`, 36 cases). C9 named `acceptance/api`; the cases are in `acceptance/automation`
   (spec p6/09 §6), so the entry is there. Nothing else changes: core serves bulk jobs on both

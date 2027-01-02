@@ -1,0 +1,47 @@
+id: support.inbound-ingest
+name: Inbound mail ingest (SES / HMAC webhook, sanitizer)
+area: support
+decision: port
+decisionSource: reviewed
+why: 2 tenants, 46 inbound events; contract only if Craig counts inbound mail as an
+  SES webhook
+target:
+  repo: kn-support
+  phase: 6
+status: complete
+owns:
+- endpoint:worker:POST /api/webhooks/mail/{mailboxKey}
+- system-collection:mailbox-inbound-events
+- table:mailbox_inbound_event
+docs: []
+tests:
+- harness:SupportMailboxScenarioTest#inboundWebhookRefusesUnknownAndUnsigned
+- 'kn-acc:api/tests/endpoints/config-webhooks.spec.ts › Endpoint index: inbound webhooks
+  › POST /api/webhooks/mail/{mailboxKey}'
+- kn-acc:api/tests/harness/support-mailbox.spec.ts
+- kn-dev:acceptance/tenant-modules/kn-support/inbound.spec.ts
+notes: 'finding: no AV scanning of inbound attachments.
+
+  Craig 2026-11-19: Phase 6 Q1 — the tenants due to move use support mailboxes: `port`,
+  Phase 6.
+
+  built: slice p6/05 (kn-support v0.1.0, kelta-io/kn-support#1; compose/modules.yaml''s
+  kn-support; acceptance/tenant-modules/kn-support); green at slice p6/11''s gate.
+
+  spec: specs/p6/05-support-inbound.md (draft, 2026-11-19; reviewer bot on its PR,
+  then Craig): kn-support, a new out-of-tree tenant module
+
+  repo on kn-module; one public module route per install, the mailbox key in the path;
+  SES through SNS checked by kn-sns (the verifier
+
+  moved out of kn-notify) with a per-mailbox topic pin and the mail read from S3;
+  a generic HMAC sender; a ledger claimed before parse,
+
+  Message-ID dedupe, mail-parser, an html5ever allow-list sanitizer, thread resolution
+  by reply token, headers, then subject; raw copy
+
+  and attachments to kn-files; a redrive job. Security — not auto-merged.
+
+  2027-01-02: formal paired gate passing on the certified Phase 6 platform; reports/p6-support-gate.json.
+
+  '
