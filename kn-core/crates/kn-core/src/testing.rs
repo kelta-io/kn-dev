@@ -1000,8 +1000,14 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
         ),
         (
             "a form document's own rows (kn-dev spec p6/17 R31): reached only through their form, \
-             which sits at its record's node; a revision is a template's version, as its config row",
-            &["form_evidence", "form_review", "form_template_revision"],
+             which sits at its record's node; a revision is a template's version, as its config row, and a \
+             drawing what that row's layout drew (kn-dev spec p6/18 R17)",
+            &[
+                "form_evidence",
+                "form_review",
+                "form_template_drawing",
+                "form_template_revision",
+            ],
         ),
     ];
     for (reason, tables) in groups {
