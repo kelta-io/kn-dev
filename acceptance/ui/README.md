@@ -50,6 +50,7 @@ lists the excluded cases with their reasons. The dated notes below record the ru
 | `tests/shell/setup-mfe.spec.ts` | Kelta Next suite (spec p2/09a; every case skips until p2/09a is built) | p2/09a C1–C5, C7, D4, D5, D7, D9, R1, R4, R6, R8, R9 |
 | `tests/admin/component-catalog.spec.ts` | Kelta Next suite (spec p2/09: the component catalog page, `setup` bundle code, so it also needs p2/09a; "lists what uses a component" needs p2/08). Tagged `@p2-09` (`forSlice('p2/09')`): skips until p2/09 is built, and the Phase 1 gate leaves it out by rule | p2/09 R3, R6–R8, C5–C7, D5, Q1 |
 | `tests/admin/setup-forms.spec.ts`, `setup-words.spec.ts`, `setup-links.spec.ts` | Kelta Next suite (spec p8/43; tagged `@p8-43`, `forSlice('p8/43')`): the generated editor's controls, every label and help text a config type serves, and where Setup's lists, entries and tabs lead. All 18 pass on a local all-in-one stack, 2027-01-01 | p8/43 R1–R26 |
+| `tests/admin/editor-session.spec.ts` | Kelta Next suite (spec p8/45; tagged `@p8-45`, `forSlice('p8/45')`): undo, the kept draft, the leave question and the answer to a conflict in the PDF template and form template editors. Not yet run on a stack | p8/45 R2, R3, R5, R7 |
 | `tests/shell/errors.spec.ts` | Kelta Next suite | R29, C18 |
 | `tests/shell/a11y.spec.ts` | Kelta Next suite | R32 |
 
@@ -126,6 +127,7 @@ form, so it is an entry too.
 | `tests/admin/setup-forms.spec.ts` | `shell.setup-hub`, `core.audit.setup-audit-trail`, `core.metadata.fields` | @p8-43 |
 | `tests/admin/setup-words.spec.ts` | `core.audit.setup-audit-trail` | @p8-43 |
 | `tests/admin/setup-links.spec.ts` | `shell.setup-hub`, `core.calendars.data` | @p8-43 |
+| `tests/admin/editor-session.spec.ts` | `documents.template-editor`, `documents.forms` | @p8-45 |
 | `tests/admin/generated-admin-workflows.spec.ts` | `core.audit.setup-audit-trail` | @p2-19 |
 | `tests/end-user/search.spec.ts` | `core.search.full-text` |
 | `tests/admin/search-settings.spec.ts` | `core.search.search-settings` |
