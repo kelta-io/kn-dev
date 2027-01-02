@@ -8,7 +8,7 @@ export const reportBuilderDescriptor: ComponentDescriptor = {
     'Makes a report or changes one: its data, by dragging fields or from menus, and its page, edited in place. Every change is checked and shown with the figures its author may see. Needs a window of 1024 pixels or more.',
   category: 'data',
   icon: 'chart-column',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web'],

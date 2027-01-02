@@ -70,6 +70,14 @@ export const filterBuilderDescriptor: ComponentDescriptor = {
         description: "A row's field: opens the search box and tree of fields.",
       },
       {
+        id: 'filter-relative-days',
+        description: 'How many days from today, when the value is a relative date.',
+      },
+      {
+        id: 'filter-relative-mode',
+        description: 'How the value is given: written out, relative to today, or whoever reads.',
+      },
+      {
         id: 'filter-remove-{index}',
         description: "A row's remove button.",
       },

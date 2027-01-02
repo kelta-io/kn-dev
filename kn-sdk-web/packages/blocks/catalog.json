@@ -3504,6 +3504,14 @@
           "id": "filter-field-{index}"
         },
         {
+          "description": "How many days from today, when the value is a relative date.",
+          "id": "filter-relative-days"
+        },
+        {
+          "description": "How the value is given: written out, relative to today, or whoever reads.",
+          "id": "filter-relative-mode"
+        },
+        {
           "description": "A row's remove button.",
           "id": "filter-remove-{index}"
         },
@@ -10428,7 +10436,7 @@
       ],
       "root": "kn-report-builder"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
