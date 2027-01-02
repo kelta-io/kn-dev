@@ -1,0 +1,105 @@
+{
+  "description": "The packaged mails as they were written in HTML before kn-dev spec p8/45 R40 (kn-notify 3.6.1): what each says and links to, for the test that the designed ones still do.",
+  "records": [
+    {
+      "key": "user.invite",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><h2>Welcome to {{ tenant.name }}</h2><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Accept invite</a></p><p>Expires: {{ expiresAt }}</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nWelcome to {{ tenant.name }}\n\n{{ actionUrl }}\n\nExpires: {{ expiresAt }}"
+    },
+    {
+      "key": "user.password_reset",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Reset password</a></p><p>Expires: {{ expiresAt }}</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nReset your {{ tenant.name }} password\n\n{{ actionUrl }}\n\nExpires: {{ expiresAt }}"
+    },
+    {
+      "key": "user.password_changed",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Your {{ tenant.name }} password changed at {{ changedAt }}.</p><p>If this was not you, contact your administrator.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nYour {{ tenant.name }} password changed at {{ changedAt }}.\n\nIf this was not you, contact your administrator."
+    },
+    {
+      "key": "user.account_locked",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Your {{ tenant.name }} account is locked until {{ unlockAt }}.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nYour {{ tenant.name }} account is locked until {{ unlockAt }}."
+    },
+    {
+      "key": "user.account_unlocked",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>An administrator lifted the sign-in lock on your {{ tenant.name }} account at {{ unlockedAt }}.</p><p>If you did not expect this, contact your administrator.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nAn administrator lifted the sign-in lock on your {{ tenant.name }} account at {{ unlockedAt }}.\n\nIf you did not expect this, contact your administrator."
+    },
+    {
+      "key": "user.password_recovery",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Someone asked to reset the password of your {{ tenant.name }} account.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Reset password</a></p><p>Expires: {{ expiresAt }}</p><p>If you did not ask for this, ignore this mail. Your password has not changed.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nSomeone asked to reset the password of your {{ tenant.name }} account. Reset it here:\n\n{{ actionUrl }}\n\nExpires: {{ expiresAt }}\n\nIf you did not ask for this, ignore this mail. Your password has not changed."
+    },
+    {
+      "key": "user.email_verification",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Confirm that {{ email }} is the email address of your {{ tenant.name }} account.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Verify my email</a></p><p>Expires: {{ expiresAt }}</p><p>If you did not ask for this, ignore this mail.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nConfirm that {{ email }} is the email address of your {{ tenant.name }} account:\n\n{{ actionUrl }}\n\nExpires: {{ expiresAt }}\n\nIf you did not ask for this, ignore this mail."
+    },
+    {
+      "key": "user.magic_link",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Use this link to sign in to {{ tenant.name }}. It works once.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Sign in</a></p><p>This link expires at {{ expiresAt }}. If you did not ask to sign in, ignore this mail; someone may have typed your address.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nUse this link to sign in to {{ tenant.name }}. It works once.\n\n{{ actionUrl }}\n\nThis link expires at {{ expiresAt }}. If you did not ask to sign in, ignore this mail; someone may have typed your address."
+    },
+    {
+      "key": "user.portal_invite",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>You have been invited to {{ tenant.name }}. Use this link to sign in for the first time.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Accept invite</a></p><p>This link expires at {{ expiresAt }}.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nYou have been invited to {{ tenant.name }}. Use this link to sign in for the first time.\n\n{{ actionUrl }}\n\nThis link expires at {{ expiresAt }}."
+    },
+    {
+      "key": "user.portal_signup",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Confirm your email to finish signing up for {{ tenant.name }}. The link works once.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Confirm and sign in</a></p><p>This link expires at {{ expiresAt }}.</p><p>If you did not sign up, ignore this mail; someone may have typed your address. No account is created until you confirm.</p></body></html>",
+      "text": "Confirm your email to finish signing up for {{ tenant.name }}. The link works once.\n\nConfirm and sign in: {{ actionUrl }}\n\nThis link expires at {{ expiresAt }}.\n\nIf you did not sign up, ignore this mail; someone may have typed your address. No account is created until you confirm."
+    },
+    {
+      "key": "user.mfa_enrolled",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Two-factor authentication was set up on your {{ tenant.name }} account at {{ changedAt }}.</p><p>If this was not you, change your password and contact your administrator.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nTwo-factor authentication was set up on your {{ tenant.name }} account at {{ changedAt }}.\n\nIf this was not you, change your password and contact your administrator."
+    },
+    {
+      "key": "user.mfa_reset",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>An administrator reset two-factor authentication on your {{ tenant.name }} account at {{ changedAt }}. Your authenticator and recovery codes no longer work, and you were signed out everywhere.</p><p>If this was not you, change your password and contact your administrator.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nAn administrator reset two-factor authentication on your {{ tenant.name }} account at {{ changedAt }}. Your authenticator and recovery codes no longer work, and you were signed out everywhere.\n\nIf this was not you, change your password and contact your administrator."
+    },
+    {
+      "key": "user.mfa_locked",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Your {{ tenant.name }} sign-in was locked at {{ changedAt }} after too many wrong codes, until {{ lockedUntil }}.</p><p>Someone entered your password but not your second factor. You will be asked to choose a new password at your next sign-in.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nYour {{ tenant.name }} sign-in was locked at {{ changedAt }} after too many wrong codes, until {{ lockedUntil }}.\n\nSomeone entered your password but not your second factor. You will be asked to choose a new password at your next sign-in."
+    },
+    {
+      "key": "user.access_granted",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>You now have access to {{ nodeName }} in {{ tenant.name }}.</p><p>Sign in as you usually do to use it: <a href=\"{{ signInUrl }}\">{{ signInUrl }}</a></p><p>If you did not expect this, tell your administrator.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nYou now have access to {{ nodeName }} in {{ tenant.name }}.\n\nSign in as you usually do to use it: {{ signInUrl }}\n\nIf you did not expect this, tell your administrator."
+    },
+    {
+      "key": "user.impersonation_notice",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>A member of this organization's staff opened a support session as you on {{ openedAt }}. They could {% if mode == 'read-write' %}view and change{% else %}view only{% endif %} your data until {{ until }}.</p><p>If you did not expect this, tell your administrator.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nA member of this organization's staff opened a support session as you on {{ openedAt }}. They could {% if mode == 'read-write' %}view and change{% else %}view only{% endif %} your data until {{ until }}.\n\nIf you did not expect this, tell your administrator."
+    },
+    {
+      "key": "notify.relay_test",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<h2>Your mail settings work</h2><p>This test message from {{ tenant.name }} was delivered with the workspace's current mail settings. No action is needed.</p></body></html>",
+      "text": "Your mail settings work\n\nThis test message from {{ tenant.name }} was delivered with the workspace's current mail settings. No action is needed."
+    },
+    {
+      "key": "notify.destination_code",
+      "html": "<p>Your {{ tenant.brand.name }} verification code is {{ code }}.</p>",
+      "text": "Your {{ tenant.brand.name }} verification code is {{ code }}."
+    },
+    {
+      "key": "record.task_assigned",
+      "html": "<p>A task was assigned to you in {{ tenant.brand.name }}: {{ title }}</p>",
+      "text": "A task was assigned to you in {{ tenant.brand.name }}: {{ title }}"
+    },
+    {
+      "key": "report.file_ready",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p><strong>{{ report }}</strong></p><p>{% if attached %}The file you asked for is attached.{% else %}The file you asked for is too large to attach.{% endif %}</p>{% if address %}<p><a href=\"{{ address }}\">{% if attached %}Open the report{% else %}Sign in to download it{% endif %}</a></p>{% endif %}<p>It shows what you could see in {{ tenant.name }} when it was made.</p></body></html>",
+      "text": "{{ report }}\n\n{% if attached %}The file you asked for is attached.{% else %}The file you asked for is too large to attach.{% endif %}{% if address %}\n\n{% if attached %}Open the report:{% else %}Sign in to download it:{% endif %} {{ address }}{% endif %}\n\nIt shows what you could see in {{ tenant.name }} when it was made."
+    },
+    {
+      "key": "report.schedule_problem",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p><strong>{{ report }}</strong></p><p>{% if problem == 'failing' %}It has failed several times in a row, so it is paused. Open the report to see why, then start the schedule again.{% elif problem == 'ownerLeft' %}The person who made this schedule has left, so it has stopped. Make your own schedule if you still need it.{% elif problem == 'noAccess' %}You can no longer open this report, so the schedule is paused. Ask its owner to share it with you again.{% elif problem == 'noPermission' %}You no longer have the permission this schedule needs, so it is paused. Ask an administrator for it.{% elif problem == 'copyChanged' %}What this copy shows or whom it goes to has changed, so nothing was sent. Look at the schedule and confirm it again.{% elif problem == 'stoppedByAdmin' %}An administrator stopped this schedule. Ask them if you need it again.{% elif problem == 'reportChanged' %}The report has changed and no longer works as this schedule needs it, so nothing was sent. Open the report to see what is wrong.{% elif problem == 'parametersInvalid' %}The values chosen for this schedule no longer fit the report, so nothing was sent. Choose them again.{% elif problem == 'conditionInvalid' %}The condition of this schedule no longer fits the report, so nothing was sent. Set the condition again.{% elif problem == 'tooManyRecipients' %}This schedule now names more people than it may send to, so nothing was sent. Name fewer people.{% elif problem == 'failed' %}The last run did not work, and nothing more was sent. Open the report to see why.{% endif %}</p>{% if address|default(false) %}<p><a href=\"{{ address }}\">Open the schedule</a></p>{% endif %}</body></html>",
+      "text": "{{ report }}\n\n{% if problem == 'failing' %}It has failed several times in a row, so it is paused. Open the report to see why, then start the schedule again.{% elif problem == 'ownerLeft' %}The person who made this schedule has left, so it has stopped. Make your own schedule if you still need it.{% elif problem == 'noAccess' %}You can no longer open this report, so the schedule is paused. Ask its owner to share it with you again.{% elif problem == 'noPermission' %}You no longer have the permission this schedule needs, so it is paused. Ask an administrator for it.{% elif problem == 'copyChanged' %}What this copy shows or whom it goes to has changed, so nothing was sent. Look at the schedule and confirm it again.{% elif problem == 'stoppedByAdmin' %}An administrator stopped this schedule. Ask them if you need it again.{% elif problem == 'reportChanged' %}The report has changed and no longer works as this schedule needs it, so nothing was sent. Open the report to see what is wrong.{% elif problem == 'parametersInvalid' %}The values chosen for this schedule no longer fit the report, so nothing was sent. Choose them again.{% elif problem == 'conditionInvalid' %}The condition of this schedule no longer fits the report, so nothing was sent. Set the condition again.{% elif problem == 'tooManyRecipients' %}This schedule now names more people than it may send to, so nothing was sent. Name fewer people.{% elif problem == 'failed' %}The last run did not work, and nothing more was sent. Open the report to see why.{% endif %}{% if address|default(false) %}\n\nOpen the schedule: {{ address }}{% endif %}\n"
+    }
+  ]
+}

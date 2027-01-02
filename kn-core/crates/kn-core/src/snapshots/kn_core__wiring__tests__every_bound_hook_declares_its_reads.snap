@@ -1560,6 +1560,7 @@ message-templates on write key: message-templates.key
 message-templates on write key: message-templates.locale
 message-templates on write locale: message-templates.key
 message-templates on write locale: message-templates.locale
+message-templates on AnyUpdate: message-templates.body
 message-templates on AnyUpdate: message-templates.category
 message-templates on AnyUpdate: message-templates.channels
 message-templates on AnyUpdate: message-templates.html

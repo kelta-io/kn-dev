@@ -42,6 +42,11 @@ async fn internal_call_naming_a_tenant_is_stamped_after_its_check(pool: PgPoolOp
     crate::authz_it::telemetry::internal_call_naming_a_tenant_is_stamped_after_its_check(pool, connect).await;
 }
 
+#[sqlx::test(migrations = false)]
+async fn a_mail_preview_leaves_nothing_in_a_span(pool: PgPoolOptions, connect: PgConnectOptions) {
+    crate::authz_it::telemetry::a_mail_preview_leaves_nothing_in_a_span(pool, connect).await;
+}
+
 /// A publisher that acknowledges every message.
 #[derive(Default)]
 struct Acks(Mutex<usize>);

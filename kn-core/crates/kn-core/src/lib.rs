@@ -54,6 +54,7 @@ pub mod internal;
 mod lifecycle;
 pub mod llm;
 pub mod lookup_tools;
+pub mod message_template_previews;
 pub mod metric_definitions;
 pub mod migrate;
 pub mod module_deliveries;

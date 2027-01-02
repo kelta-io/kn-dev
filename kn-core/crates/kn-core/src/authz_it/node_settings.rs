@@ -628,7 +628,7 @@ async fn the_preview_lists_the_node_chain(pool: PgPoolOptions, connect: PgConnec
 /// (`profile-look`) and at North (`north-look`, "North Acme", the message set `north`), with a
 /// base and a `north` row of [`LABEL`] in `en`; North-East below North holds no values. Images
 /// are allowed from `https://cdn.example.com`: (north, north-east).
-async fn branded(h: &Harness) -> (Uuid, Uuid) {
+pub(super) async fn branded(h: &Harness) -> (Uuid, Uuid) {
     let t = &h.a;
     for name in ["tenant", "north", "profile"] {
         let logo = json!({"light": format!("https://cdn.example.com/{name}.svg")});
@@ -657,7 +657,7 @@ async fn branded(h: &Harness) -> (Uuid, Uuid) {
     (north, north_east)
 }
 
-const IMAGES: &[(&str, &str)] = &[("edge.image-origins", "[\"https://cdn.example.com\"]")];
+pub(super) const IMAGES: &[(&str, &str)] = &[("edge.image-origins", "[\"https://cdn.example.com\"]")];
 
 fn sign_in_path(tenant: Uuid, query: &str) -> String {
     format!("/internal/identity/sign-in/{tenant}?locales=en{query}")

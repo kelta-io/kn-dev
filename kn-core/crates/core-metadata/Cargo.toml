@@ -63,8 +63,10 @@ uuid.workspace = true
 uuid.features = ["v5", "v7"]
 
 [dev-dependencies]
+html5ever.workspace = true
 insta.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }
 kn-settings = { workspace = true, features = ["testing"] }
+proptest.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "macros", "rt", "time"] }

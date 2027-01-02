@@ -228,6 +228,7 @@ POST /{slug}/api/flow-runs
 GET /{slug}/api/flow-runs/{id}/steps
 GET /{slug}/api/flow-runs/{id}/signals
 POST /{slug}/api/flow-script-evaluations
+POST /{slug}/api/message-template-previews
 GET /{slug}/api/metric-definitions
 GET /{slug}/api/metric-definitions/{name}
 GET /{slug}/api/metric-definitions/{name}/results

@@ -929,6 +929,7 @@ mod tests {
                 "core.documents",
                 "core.document-template-options",
                 "core.document-previews",
+                "core.message-template-previews",
                 "core.form-templates",
                 "core.form-templates.item",
                 "core.form-documents",

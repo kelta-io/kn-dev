@@ -471,21 +471,6 @@ impl Api {
             },
         )
         .map_err(|error| {
-            let part = match error {
-                template::Error::Part {
-                    part: kn_template::Part::Subject,
-                    ..
-                } => "subject",
-                template::Error::Part {
-                    part: kn_template::Part::Html,
-                    ..
-                } => "html",
-                template::Error::Part {
-                    part: kn_template::Part::Text,
-                    ..
-                } => "text",
-                _ => "subject",
-            };
             ApiError::new(
                 StatusCode::BAD_REQUEST,
                 "TEMPLATE_RENDER_FAILED",
@@ -494,7 +479,7 @@ impl Api {
             .with_source(Source::Pointer("/data/attributes/templateKey".to_owned()))
             .with_meta(serde_json::Map::from_iter([(
                 "part".to_owned(),
-                part.into(),
+                error.part().into(),
             )]))
         })?;
         let tenant_brand =

@@ -52,3 +52,40 @@ pub(crate) async fn internal_call_naming_a_tenant_is_stamped_after_its_check(
     let a = h.a.uuid().to_string();
     assert_eq!(tenants_on(&traced, route), vec![None, None, Some(a)]);
 }
+
+/// Kn-dev spec p8/45 R36: a preview's span carries its tenant, and no value, sample or source of the
+/// template is on any span, whether it renders or not.
+pub(crate) async fn a_mail_preview_leaves_nothing_in_a_span(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let traced = Traced::new();
+    let _default = tracing::dispatcher::set_default(traced.dispatch());
+    let h = Harness::new(pool, connect).await;
+    let path = format!("/{}/api/message-template-previews", h.a.slug);
+    for (value, expected) in [
+        ("kept private", StatusCode::CREATED),
+        ("kept private\n", StatusCode::UNPROCESSABLE_ENTITY),
+    ] {
+        let body = json!({"data": {"type": "message-template-previews", "attributes": {
+            "template": {
+                "subject": "Secretly {{ item }}",
+                "variables": {"type": "object", "properties": {"item": {"type": "string"},
+                    "sampled": {"type": "string", "examples": ["example kept"]}}},
+                "body": {"blocks": [{"type": "paragraph", "content": [
+                    {"type": "text", "text": "Written by hand "}, {"type": "variable", "name": "sampled"}]}]},
+            },
+            "values": {"item": value},
+        }}});
+        let (status, answer) = h.call(Method::POST, &path, &h.a, Some(h.a.admin), Some(body)).await;
+        assert_eq!(status, expected, "{answer}");
+    }
+    let a = h.a.uuid().to_string();
+    assert_eq!(
+        tenants_on(&traced, "/{slug}/api/message-template-previews"),
+        vec![Some(a.clone()), Some(a)]
+    );
+    for span in traced.spans() {
+        let written = format!("{:?} {:?}", span.attributes, span.events);
+        for private in ["kept private", "example kept", "Secretly", "Written by hand"] {
+            assert!(!written.contains(private), "{}: {written}", span.name);
+        }
+    }
+}
