@@ -195,8 +195,7 @@ test.describe('P11.04 the report builder: data', forSlice('p11/04'), () => {
     expect(changed.status, JSON.stringify(changed.body)).toBe(200);
     await builder.field('stage').click();
     await builder.part('save').click();
-    const dialog = page.getByRole('dialog', { name: 'Someone else saved this report' });
-    await dialog.getByRole('button', { name: 'Take theirs' }).click();
+    await page.getByTestId('kn-edit-conflict-theirs').click();
     await expect(builder.part('title')).toHaveValue(other);
     await expect(builder.chips('rows')).toHaveCount(1);
     await builder.part('undo').click();
@@ -230,15 +229,15 @@ test.describe('P11.04 the report builder: data', forSlice('p11/04'), () => {
     await builder.settled();
     page.on('dialog', (dialog) => void dialog.accept());
     await page.reload();
-    await builder.part('resume').getByRole('button', { name: 'Continue' }).click();
+    await page.getByTestId('kn-edit-draft-restore').click();
     await expect(builder.chips('rows')).toHaveCount(2);
     await builder.status('Unsaved changes');
     await page.reload();
-    await builder.part('resume').getByRole('button', { name: 'Discard them' }).click();
+    await page.getByTestId('kn-edit-draft-discard').click();
     await expect(builder.chips('rows')).toHaveCount(1);
     await page.reload();
     await builder.opened();
-    await expect(builder.part('resume')).toHaveCount(0);
+    await expect(page.getByTestId('kn-edit-draft')).toHaveCount(0);
     // Leaving with changes asks first.
     await builder.field('stage').click();
     await expect(builder.chips('rows')).toHaveCount(2);
