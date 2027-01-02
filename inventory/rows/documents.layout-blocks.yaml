@@ -20,6 +20,7 @@ notes: 'built: slice p6/18, its first PR (part A, 2026-12-30)
   Not in today''s Kelta.
 
   2027-01-02: the built p6/18 part A layout blocks passed the formal Documents gate
-  (reports/p6-documents-gate.json); part B remains deferred.
+  (reports/p6-documents-gate.json); part B was subsequently built under p8/45 and
+  belongs to Phase 8 evidence.
 
   '

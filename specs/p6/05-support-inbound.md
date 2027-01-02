@@ -1,11 +1,11 @@
 # P6.05 — kn-support: the repo, mailboxes and inbound mail (security)
 
-> **Status:** 🟡 Built, 2026-11-22: the kn-dev part (`kn-sns`, kn-notify on it, kn-files'
+> **Status:** ✅ Built and formally gate-tested (2027-01-02; [support gate evidence](../../reports/p6-support-gate.json), support v0.4.1). Implementation, 2026-11-22: the kn-dev part (`kn-sns`, kn-notify on it, kn-files'
 > `message/rfc822` tests, the security path) in kelta-io/kn-dev#742, released as kn-sdk-rust
 > `v0.43.0`; kn-support 0.1.0 in kelta-io/kn-support#1; its stack service (C27) and the black-box
-> cases in the kn-dev PR that follows. Each waits for Craig's review (security). The changes the
+> cases in the kn-dev PR that follows. The security review requirement applies to those PRs. The changes the
 > build made to this spec are marked "As built" or folded into R24, C2, C3, C6, C10, C14, C19–C21, C25, C26
-> and §6. The cases first run at slice 11's gate. Drafted 2026-11-19. Craig approved the Phase 6 slice list on 2026-11-19 and decided
+> and §6. The cases entered slice 11's gate. Drafted 2026-11-19. Craig approved the Phase 6 slice list on 2026-11-19 and decided
 > its Q1 the same day: two of the tenants due to move use support mailboxes, so support (04–07) is
 > built (`README.md` → Decisions). **Security slice**: the reviewer bot reviews this spec on its PR
 > before Craig does, and §9 answers each finding. §5's one product question, Q1, is decided as

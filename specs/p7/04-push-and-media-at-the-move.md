@@ -1,6 +1,6 @@
 # P7.04 — Push alerts and public media when a tenant moves (security)
 
-> **Status:** 🟡 Draft of the migration-specific work (2026-12-28). Craig approved Q2 and Q3 on 2026-12-30: imported photos begin private and new photos default to moderated publication, with explicit automatic mode available. Q1 and Q4 await their migration/provider decisions. The native public-media implementation is part of Phase 6; converter integration and tenant testing remain migration work.
+> **Status:** 🟡 Draft of the migration-specific work (2026-12-28). Craig approved Q2 and Q3 on 2026-12-30: imported photos begin private and new photos default to moderated publication, with explicit automatic mode available. Q1 and Q4 await their migration/provider decisions. The native public-media implementation and browser Web Push platform are part of Phase 6; converter integration and tenant testing remain migration work. Craig decided on 2027-01-02 that the Alerting push-sender integration and its acceptance suite (P6.14 R8–R9, R17–R19) are required Phase 7 work before the SpotOpened pilot, outside the approved Phase 6 gate scope.
 > **Repos:** kn-dev (`kn-notify`, `kn-core`, `kn-files`, `kn-edge`, `kn-protocol`, `kn-sdk-web`, the converter), `kelta-io/kn-alerting`. · **Implementer session:** a different one per pull request in §4.
 > **Reference:** `kelta-io/kelta` at `migration-source/v227-8c7ea76`, as in [P7.03](03-data-only-import.md).
 
@@ -11,7 +11,7 @@ Inventory rows: `notify.push`, `alerting.availability-matcher` and the public ha
 A tenant can move only when two jobs its people use today work on Kelta Next: an alert that
 reaches a browser, and a photo that visitors send in and everyone can see. The designs were
 approved on 2026-12-25 and 2026-12-26;
-push is partly built, and public media is not built yet. This file holds what the move adds: the choices for Craig,
+browser push enrollment and delivery and the generic public-media capability are built. Alerting v0.4.0 still sends email only; the alert consumer and migration acceptance checks remain. This file holds what the move adds: the choices for Craig,
 the order of the work, and links to the rules. The rules live where the design lives:
 
 | Part | Where |

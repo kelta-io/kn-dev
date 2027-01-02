@@ -1,6 +1,6 @@
 # P6.13 — Alerting wins, public ticker and catalog-backed target resolution (security)
 
-> **Status:** Recommended design approved by Craig on 2026-12-25; implementation and gate evidence pending.
+> **Status:** ✅ Built and formally gate-tested (2027-01-02; [alerting gate evidence](../../reports/p6-alerting-gate.json), Alerting v0.4.0). Design approved by Craig on 2026-12-25. Tenant-specific history import remains part of Phase 7.
 > **Amended 2026-12-27 (§7, security):** the three member routes act as the install's principal, not for the caller, so that a member signed in through a connected app can use them. §7 replaces what R2 and §3 (1) and (3) say about delegated caller access.
 > **Repos:** kn-alerting, kn-dev (acceptance, inventory); protocol changes to module package only.
 > **Extractor session:** migration-readiness extractor. Implementer: a separate session.
