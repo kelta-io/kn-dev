@@ -21,7 +21,12 @@ edits them, or adds its own keys and languages, with `CUSTOMIZE_APPLICATION`.
 `POST /{slug}/api/message-template-previews` with `{"template": {subject, body or html, text,
 variables}, "values": {…}}` answers the subject, both parts and the values used. It makes the save's
 checks and the send's rendering, with the workspace's brand and a send's limits; a variable without a
-value shows a sample. It stores and sends nothing.
+value shows a sample. For a `body` it also answers `source`, the `html` and `text` sources the blocks make. It
+stores and sends nothing.
+
+Setup's mail template editor shows this preview beside the blocks, at a phone's and a desktop's width.
+Remote images load only when asked. **Write HTML instead** starts from `source`; going back to blocks
+starts empty. **Send a test** sends the saved version with the sample values on the screen.
 
 ## When a mail does not arrive
 

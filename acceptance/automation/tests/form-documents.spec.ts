@@ -76,7 +76,8 @@ type Item = Record<string, unknown>;
 
 test.describe.configure({ mode: 'serial' });
 
-test.describe('P6.17 form documents', forSlice('p6/17'), () => {
+// The layouts are p8/45's (spec p6/18 part B) and not a case of the Phase 6 gate, so each group names its slice.
+test.describe('P6.17 form documents', () => {
   test.beforeEach(() => {
     test.setTimeout(180_000);
   });
@@ -298,7 +299,7 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
     }
   });
 
-  test.describe('templates', () => {
+  test.describe('templates', forSlice('p6/17'), () => {
     test('is a config item with versions', async ({ request }) => {
       signer();
       const made = await template(request);
@@ -563,7 +564,7 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
     });
   });
 
-  test.describe('start', () => {
+  test.describe('start', forSlice('p6/17'), () => {
     test('one open form per person and record', async ({ request }) => {
       const [form, record] = await started(request);
       const again = await start(request, keyOf(base), record.id);
@@ -673,7 +674,7 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
     });
   });
 
-  test.describe('fill', () => {
+  test.describe('fill', forSlice('p6/17'), () => {
     test('an edited template leaves a started form as it was', async ({ request }) => {
       signer();
       const edited = await template(request);
@@ -752,7 +753,7 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
     });
   });
 
-  test.describe('review', () => {
+  test.describe('review', forSlice('p6/17'), () => {
     test('every problem is answered together', async ({ request }) => {
       const [form] = await started(request);
       const saved = await answer(request, form, { fullName: '', exempt: true, extra: '3' });
@@ -813,7 +814,7 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
     });
   });
 
-  test.describe('sign', () => {
+  test.describe('sign', forSlice('p6/17'), () => {
     test('an answer after review ends the review', async ({ request }) => {
       const [form] = await started(request);
       const live = await reviewed(request, form);
@@ -895,7 +896,7 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
     });
   });
 
-  test.describe('writes', () => {
+  test.describe('writes', forSlice('p6/17'), () => {
     test('the record and the PDF are stored together', async ({ request }) => {
       const { form, record } = await signed(request);
       const [row, ...rest] = await written(request, record.id);
@@ -957,7 +958,7 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
     });
   });
 
-  test.describe('read', () => {
+  test.describe('read', forSlice('p6/17'), () => {
     test('the blank form has every page', async ({ request }) => {
       signer();
       const long = await template(request, { source: formPdf({ pages: 3 }) });
@@ -1029,7 +1030,7 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
     });
   });
 
-  test.describe('audit', () => {
+  test.describe('audit', forSlice('p6/17'), () => {
     const events = async (request: APIRequestContext, form: string, expected: number): Promise<Resource[]> => {
       const uuid = storedId('fdo', form);
       const list = async (): Promise<Resource[]> => {
@@ -1061,7 +1062,7 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
     });
   });
 
-  test.describe('keep', () => {
+  test.describe('keep', forSlice('p6/17'), () => {
     /** Asks for, confirms and awaits an erasure of `record`, which `ends` in this status: `PARTIAL` when a record is held. */
     async function erased(request: APIRequestContext, record: Resource, mode: 'anonymize' | 'delete', ends: string): Promise<Resource> {
       const asked = await create(request, admin, '/api/erasure-requests', 'erasure-requests', {
@@ -1137,7 +1138,7 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
     });
   });
 
-  test.describe('delete', () => {
+  test.describe('delete', forSlice('p6/17'), () => {
     test('an unsigned form can be deleted by staff, not by the signer; a signed one cannot', async ({ request }) => {
       // The member signs it and does not hold the template's permission.
       const [form] = await started(request, await template(request, { permission: 'DELETE_DOCUMENTS' }));

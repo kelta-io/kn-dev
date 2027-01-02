@@ -419,6 +419,8 @@
 /kn-sdk-web/packages/blocks/src/module-route-button/ @cklinker
 # spec p4/16: kn.upload-button sends a file straight to a presigned link: which headers, no cookie, no redirect, no referrer (kn-dev spec p4/16 G7).
 /kn-sdk-web/packages/blocks/src/upload-button/ @cklinker
+# spec p8/45: the one file that takes a mail preview's HTML, which passed no sanitizer: it goes into the frame that can do nothing (R38)
+/kn-shell/mfe/setup/src/blocks/mail/MailPreview.tsx @cklinker
 # spec p4/16: kn.html-document's frame shows untrusted HTML: the empty sandbox, the srcdoc CSP, parked remote images (kn-dev spec p4/16 G8).
 /kn-sdk-web/packages/blocks/src/html-document/ @cklinker
 # spec p1/11: kn-sdk-web's dependency manifests
@@ -1029,6 +1031,10 @@
 /kn-core/crates/kn-core/migrations/0453_report_schedules.sql @cklinker
 # spec p11/07: the tenant policies of who sends for a flow, and what a kept result is asked by (R5, R17, R26)
 /kn-core/crates/kn-core/migrations/0454_report_places.sql @cklinker
+# spec p8/45: the tenant policy of a designed form's kept drawing, and that a mail has a body or html, never both (p6/18 R17, p8/45 R27)
+/kn-core/crates/kn-core/migrations/0456_authoring.sql @cklinker
+# spec p8/45: rewrites every tenant's stored formats in a PlatformTx, the one path around the form templates' save hook; it touches no answer, no signed file and no digest (R20)
+/kn-core/crates/kn-core/src/migrate/value_formats.rs @cklinker
 # spec p11/06: when a schedule sends: what cannot be judged on a reader's own figures never does (R7, R13)
 /kn-core/crates/core-reporting/src/condition.rs @cklinker
 # spec p11/06: the one clock of jobs and report schedules: a slot runs once, for a schedule whose owner may still have it (R5, R16)

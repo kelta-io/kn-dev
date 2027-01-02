@@ -630,6 +630,9 @@ paths:
   - path: /kn-sdk-web/packages/blocks/src/upload-button/
     spec: p4/16
     reason: "kn.upload-button sends a file straight to a presigned link: which headers, no cookie, no redirect, no referrer (kn-dev spec p4/16 G7)."
+  - path: /kn-shell/mfe/setup/src/blocks/mail/MailPreview.tsx
+    spec: p8/45
+    reason: "the one file that takes a mail preview's HTML, which passed no sanitizer: it goes into the frame that can do nothing (R38)"
   - path: /kn-sdk-web/packages/blocks/src/html-document/
     spec: p4/16
     reason: "kn.html-document's frame shows untrusted HTML: the empty sandbox, the srcdoc CSP, parked remote images (kn-dev spec p4/16 G8)."
@@ -1545,6 +1548,12 @@ paths:
   - path: /kn-core/crates/kn-core/migrations/0454_report_places.sql
     spec: p11/07
     reason: "the tenant policies of who sends for a flow, and what a kept result is asked by (R5, R17, R26)"
+  - path: /kn-core/crates/kn-core/migrations/0456_authoring.sql
+    spec: p8/45
+    reason: "the tenant policy of a designed form's kept drawing, and that a mail has a body or html, never both (p6/18 R17, p8/45 R27)"
+  - path: /kn-core/crates/kn-core/src/migrate/value_formats.rs
+    spec: p8/45
+    reason: "rewrites every tenant's stored formats in a PlatformTx, the one path around the form templates' save hook; it touches no answer, no signed file and no digest (R20)"
   - path: /kn-core/crates/core-reporting/src/condition.rs
     spec: p11/06
     reason: "when a schedule sends: what cannot be judged on a reader's own figures never does (R7, R13)"
