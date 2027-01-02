@@ -63,6 +63,11 @@ diagnostics, then the pair; a group that fails in the pair gets one re-pair of i
 At phase 6 the gate stacks add `compose/overlays/p6.gate.yaml` / `compose/overlays/split.p6.gate.yaml` (kn-alerting,
 kn-alerting-previous, kn-support and kn-campaigns by digest, `stacks.md`), `fixtures.sh` also waits for their
 `/livez`, and the runner gets `kn-tenant-modules`' variables (`env.sh`, `acceptance/gate/README.md`).
+Phase 6’s formal gate passed on 2027-01-02: all eleven groups have two passing sealed runs on each topology.
+[Parity](../../reports/p6-parity.md) binds all 47 rows to the matching Phase 5 platform evidence
+(`reports/p5-gate-9c8f796f2d9b.json`). The original formal run certified ten groups; the corrected
+Public Media and Files run certified the remaining group and its dependency.
+
 Phase 8's is `acceptance/gate/p8.yaml`, grouped as p6.yaml is, by kn-mcp's jobs: `mcp-views` (p8/08,
 p8/10, p8/11, p8/17, p8/37), `mcp-transport` (p8/12), `mcp-operations` (p8/05 and p8/09's kn-mcp
 cases), `mcp-admin` (p8/06) and `mcp-oauth` (p8/07), all `acceptance/platform-modules` cases except

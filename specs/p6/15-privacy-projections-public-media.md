@@ -1,6 +1,6 @@
 # P6.15 — Published data projections and public media attachments (security)
 
-> **Status:** Recommended design approved by Craig on 2026-12-25 and public representation approved on 2026-12-26. Craig approved implementing generic public image intake and publication, the moderation page and limits, and private-by-default imported media on 2026-12-30. The native Files capability, moderator view and checked acceptance suite are implemented; the paired Phase 6 gate and converter import evidence remain pending. Section [6](#6-implementation-order) records the approved delivery order.
+> **Status:** ✅ Built and formally gate-tested (2027-01-02; [Public Media gate evidence](../../reports/p6-public-media-gate.json) and [Files evidence](../../reports/p6-files-gate.json)). Craig approved the recommended design on 2026-12-25, the public representation on 2026-12-26, and the generic native intake, publication, moderation defaults and limits, and private-by-default imported media on 2026-12-30. Tenant-specific public projections and converter import/rehearsal remain Phase 7 work. Section [6](#6-implementation-order) records the approved delivery order.
 > **Repos:** kn-dev, kn-files, kn-protocol, kn-core (only if a narrow parent authorization capability is needed); tenant modules own the exact domain projection. **Reference:** p2/03 C16, p2/25 C9/C15/C25, p3/07, p4/06, p6/04, p4/16 C9. Legacy Kelta aggregate bypass and guest upload routes are evidence of user jobs, not acceptable security primitives.
 
 ## 1. Scope

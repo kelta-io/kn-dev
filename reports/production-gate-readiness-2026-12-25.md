@@ -1,5 +1,7 @@
 # Production gate readiness and remaining work
 
+**2027-01-02 update.** Phase 6 is formally green on the approved gate scope. [Eleven group reports and parity](p6-parity.md) bind 47 green inventory rows on both topologies to [the matching Phase 5 platform report](p5-gate-9c8f796f2d9b.json). Campaigns v0.1.2 is pinned, and both the native Public Media capability and existing Documents/forms passed. Craig approved tracking the separate Alerting browser-push sender and its acceptance suite as required [Phase 7 migration work](../specs/p7/04-push-and-media-at-the-move.md). Phase 7 converter, real-tenant rehearsal and independent ASVS L2 review, and the later phase release gates remain to be completed.
+
 **2026-12-30 update.** The [formal Phase 5 pair](https://github.com/kelta-io/kn-dev/actions/runs/52630593919) passed all four fresh runs on the pinned release. [Gate evidence](p5-gate.json) and [parity](p5-parity.md) also supply the first passing proof of Phases 3 and 4. The certified Phase 5 platform hash is `1fbf89f94b4c1f2dc880047a96a59e222db8ff26d1e574b1b61c307f0eee192d`. Phase 6 and later formal gates and migration must match their release to accepted evidence. The dated diagnostic and pilot history below describes the earlier state.
 
 > Evidence snapshot, 2026-12-26 UTC. Gate exit and inventory completion are distinct. Refresh this report when a new formal pair, release pin or migration receipt is recorded.
