@@ -10,6 +10,9 @@ Inventory rows: `<feature-id>`, `<feature-id>`, …
 
 One paragraph: what this slice makes work, and the gate suites it moves.
 
+**Reuses.** One line per resource, screen or job this slice adds: the generic path it uses (system collection, config type,
+personal rows, job resource, shared UI core list or form), or why none fits.
+
 ## 2. Behavior to keep
 
 Numbered rules. Each is one testable statement about observable behavior, with the reference

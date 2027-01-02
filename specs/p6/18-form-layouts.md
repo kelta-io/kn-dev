@@ -1,7 +1,7 @@
 # P6.18 — Form layouts: design a form from scratch, then fill and sign it (security)
 
 > **Status:** 🟡 Part A (R1–R11, R23's grid tools in the document editor) is built, 2026-12-30: spike S1 is a **go** (§4), and §10 lists what the
-> build changed in this spec. Part B (R12–R22, R24–R27) is planned for a later phase by Craig’s 2026-12-30 decision; the existing forms and layouts enter the Phase 6 gate. §5 is decided (Craig, 2026-12-30). The security reviewer bot
+> build changed in this spec. Part B (R12–R22, R24–R27) is built in slice [p8/45](../p8/45-one-authoring-system.md) (Craig, 2027-01-01, in place of the 2026-12-30 decision to wait for a later phase); §11 lists what that changes here. The existing forms and layouts enter the Phase 6 gate. §5 is decided (Craig, 2026-12-30). The security reviewer bot
 > reviewed it on kelta-io/kn-dev#1276 (1 blocker, 9 should-fix, 7 nits) and reviewed the fixes (6 should-fix, 4 nits); §9 answers each finding. §4 names what a scratch prototype proved and what it did not.
 > **Security slice:** it adds a second source for the PDF a person signs, and changes the renderer every tenant's documents run
 > on. Craig reviews the spec and its PRs (CLAUDE.md rule 10); the reviewer bot reviews the spec.
@@ -68,7 +68,7 @@ issuer's rules for substitutes. That is for the tenant's counsel. Nothing about 
 
 | # | Rule |
 |---|---|
-| R12 | **One source.** A `form-templates` item has exactly one of `source` (p6/17 R2) and `layout`: both or neither is `400 formSourceRequired`. `layout` has `page`, `style`, `theme`, `header`, `footer`, `firstPage` and `body`; its blocks and inlines are its own closed definitions (Contract). `theme` is a reference to `ui-themes`, as a document template's is. Unlike `source` it is shown in history, diffs and exports as what it is, structured JSON. A template may change from one to the other: a new version, which touches no form already started (p6/17 R7). |
+| R12 | **One source.** A `form-templates` item has exactly one of `source` (p6/17 R2) and `layout`: both or neither is `400 formSourceRequired`. `layout` has `page`, `style`, `theme`, `header`, `footer`, `firstPage` and `body`; its blocks and inlines are the closed `form` profile of a document's (Contract). `theme` is a reference to `ui-themes`, as a document template's is. Unlike `source` it is shown in history, diffs and exports as what it is, structured JSON. A template may change from one to the other: a new version, which touches no form already started (p6/17 R7). |
 | R13 | **A layout is the same for everyone.** It may hold `heading`, `paragraph`, `list`, `image`, `grid`, `columns`, `spacer`, `divider`, `pageBreak`, `text`, `lineBreak`, `pageNumber`, `pageCount`, `leader` and the answer boxes of R14. Nothing that depends on a record, the reader or the time is in its schema: no `field`, `fields`, `table`, `richText`, `if`, `checkbox` or `generatedAt`. Nor is `link`, which a signed form cannot carry (p6/17 R20). Each is `400 schema` at its pointer. A record's value reaches the page as a form field with a `prefill`, `locked` when the signer may not change it, so it is frozen, checked and signed with the rest. |
 | R14 | **Answer boxes.** `answer` (block): `{field, height, width?, border?}`, in mm, as wide as its cell by default. `border` is p6/17's `none`, `box` or `comb` (one cell per character). The field's own `align` places the text in it. `answerMark` (inline): `{field, option?, size?}`, a drawn square of 4–40 pt (default 8), for a `checkbox` or one option of a `choice`. `signature` and `signedOn` (blocks): `{height, width?}`. `statement` (inline): the template's `signature.statement`, so the page and the evidence hold the same words. Lines and boxes are otherwise the grid's. An answer box is never split across pages. |
 | R15 | **Each thing has its one place.** Every field has exactly one `answer`, or one `answerMark` for a checkbox, or one `answerMark` per option of a choice; `signature` appears once, `signedOn` at most once, `statement` once. None may be in the header or footer, which repeat. Otherwise `400 formLayoutInvalid` with `meta.reason`: `unknownField`, `unknownOption`, `notPlaced`, `placedTwice`, `wrongKind`, `repeated`. With a `layout`, a field, an option and `signature` may not carry `place`, `datePlace` or `pdfField`: the same code, `meta.reason: placeNotAllowed`. A `comb` on a field that is not text with a `maxLength` is `combNeedsLength`, at the `answer`. With a `source`, a missing `place` that p6/17 requires is `400 formPlaceInvalid` with `meta.reason: missing`: the schema can no longer require it, and an answer without a place would silently never be drawn. |
@@ -93,12 +93,13 @@ issuer's rules for substitutes. That is for the tenant's counsel. Nothing about 
 ## 3. Contract
 
 Written before any code (rule 9): `document-template.v1.schema.json` gains `grid`, `checkbox`, `leader`, `size` and `arimo`;
-`form-template.v1.schema.json` gains `layout` and makes `source` one of two; the WIT goes to `kn:render/renderer@1.2.0` with part A (the warning) and to 1.3.0 with part B (the two lists below).
+`form-template.v1.schema.json` gains `layout` and makes `source` one of two; the WIT goes to `kn:render/renderer@1.2.0` with part A (the warning) and to 1.4.0 with part B (the two lists below; 1.3.0 is p11/05's).
 
-**The layout's schema is its own.** `document-template.v1` is closed, so a cell using its `block` could hold no answer box, and adding
-one there would admit it in every invoice. `form-template.v1` therefore defines `layoutBlock` and `layoutInline`, closed lists of
-R13's and R14's nodes, whose cells and columns hold `layoutBlock`s. Its `text` is its own, without `link`; `page`, `style`, `color`, `marks` and borders are
-shared by `$ref`. `place` leaves the `required` lists of `field`, `option` and `signature`, and core asks for it (R15). The invalid
+**The layout's schema is closed and generated.** `document-template.v1` is closed, so a cell using its `block` could hold no answer box, and adding
+one there would admit it in every invoice. `form-template.v1` therefore holds `layoutBlock` and `layoutInline`, closed lists of
+R13's and R14's nodes, whose cells and columns hold `layoutBlock`s. A script writes them from `document-template.v1`'s definitions and the `form`
+profile (p8/45 R25), which takes R13's nodes, drops `link` from `text`, and adds R14's. Nobody edits them by hand, and the protocol check fails on a difference.
+`page`, `style`, `color`, `marks` and borders are shared by `$ref`. `place` leaves the `required` lists of `field`, `option` and `signature`, and core asks for it (R15). The invalid
 example `text-without-place` moves from the schema's vectors to kn-core's tests.
 
 ```json
@@ -202,7 +203,7 @@ reported. The answer boxes are not in part A's PR.
 Each was decided as recommended.
 
 - **Q1. One slice or two?** Part A alone improves every invoice and letter. **Decided:** one spec, two PRs: A with the document
-  editor's grid tools, then B. B needs all of A's renderer work.
+  editor's grid tools, then B. B needs all of A's renderer work. **B is now one part of p8/45's PR** (Craig, 2027-01-01).
 - **Q2. May a form's running text hold a record's value ("I, Jordan Sample, agree…")?** Contracts need it. **Decided: not in this
   slice.** A value has its own box (R13). It becomes possible by laying out one source per form document in place of one per
   version, which is a spec of its own, with contract signing (p6/17 §4).
@@ -321,7 +322,22 @@ The fixes to the second review had no review of their own, so the build checked 
 | R3 | A `pageBreak` cannot stand in a cell | A layout error at its pointer |
 | R6 | `spacing` 0 between two paragraphs would set their lines closer than one paragraph's own | The gap between lines stays, `spacing` is added |
 | R7 | `isNull` is a condition too | A null ticks through `isNull` or `not` |
-| Contract | `boxes` and `overflows` have no reader in part A | They come with part B, as WIT 1.3.0 |
+| Contract | `boxes` and `overflows` have no reader in part A | They come with part B, as WIT 1.4.0 |
 
 One fault that was there before: a template with a divider in its header did not render, because the generated source used `rule` before
 defining it. The definition now stands first.
+
+## 11. What p8/45 changes in part B (2027-01-01)
+
+Checked against `main` at `452464532`.
+
+| Rule | Found | Now |
+|---|---|---|
+| R12, Contract | The layout's definitions were to be written by hand: 14 of their 19 nodes are a document's | Generated from a document's, by the `form` profile |
+| Contract | `kn:render@1.3.0` is p11/05's `render-report` | Part B is 1.4.0 |
+| R24 | The form editor had its own save, and no undo or draft | It uses p8/45's edit session and the block canvas with the `form` profile |
+| A field's `format` | It was the document's own format | `value-format.v1` (p8/45 R16); a kept revision's formats are rewritten once (p8/45 R20), never its source, places or digests |
+| §1 | The two inventory rows were never added | p8/45 adds them |
+| Storage | "No path writes `form_template` around" the hook | One named exception: the migrate step that rewrites formats (p8/45 R20), which changes nothing that is drawn in a layout |
+| R18 | Signing draws again from the revision, with no check that it is what was reviewed | A review made with another definition or renderer cannot be signed (p8/45 R20a), for both sources |
+| §9 | The fixes to the second review had no review of their own; part A's build checked those of part A | p8/45's review (its §8) read part B's and found the hook, the pinning rule and the storage sound against the code. It did not check the overflow geometry of R14 to R16 |
