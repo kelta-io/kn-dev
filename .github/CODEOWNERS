@@ -299,6 +299,8 @@
 /kn-core/crates/kn-rich-text/ @cklinker
 # spec p6/12: the document renderer kn-core vendors and runs on every tenant's templates and records: Typst in the sandbox, importing nothing; its digest is committed and CI holds the build to it (kn-dev spec p6/12 C17-C19)
 /kn-core/crates/documents-render/ @cklinker
+# spec p8/45: the one server formatter: it is built into the document renderer, and what it prints is on signed forms (kn-dev spec p8/45 R19)
+/kn-core/crates/kn-value-format/ @cklinker
 # spec p6/12: the renderer's reproducible build: what it does is what the committed digest proves (kn-dev spec p6/12 C17)
 /kn-core/scripts/build-renderer.sh @cklinker
 # spec rule 10: kn-core security path (rule 10)

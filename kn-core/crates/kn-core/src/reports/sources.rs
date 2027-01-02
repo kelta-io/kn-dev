@@ -9,9 +9,9 @@ use core_api::error::{ApiError, Context};
 use core_api::records::context;
 use core_metadata::collection_schema::{COLLECTION_NOT_FOUND, active_collections};
 use core_metadata::store::Tx;
-use core_reporting::Facts;
 use core_reporting::sources::{Card, Wanted, card};
 use core_reporting::start::{listed, starts};
+use core_reporting::{Facts, operators};
 use core_settings::api::RequestHead;
 use jiff::tz::TimeZone;
 use kn_jsonapi::Policy;
@@ -72,6 +72,7 @@ async fn source(state: &Records, ctx: &Context, head: &RequestHead, collection: 
     })?;
     let mut attributes = card.attributes;
     begin(&mut asks, &mut known, &mut attributes).await?;
+    offer(&mut asks, &mut known, &mut attributes).await?;
     let mut data = json!({"type": SOURCES, "id": collection, "attributes": attributes});
     if card.cut {
         data["meta"] = json!({"more": true});
@@ -100,6 +101,26 @@ async fn begin<R: Decides>(
         if let Some(start) = start {
             attributes["metrics"][place]["start"] = start;
         }
+    }
+    Ok(())
+}
+
+/// Puts the comparisons a condition takes on each field of a card (kn-dev spec p8/45 R12). Here and
+/// nowhere else, as [`begin`].
+async fn offer<R: Decides>(
+    asks: &mut Asks<'_, '_, R>,
+    known: &mut Facts,
+    attributes: &mut Value,
+) -> Result<(), ApiError> {
+    let served = loop {
+        let (served, needs) = operators(attributes, known);
+        if needs.is_empty() {
+            break served;
+        }
+        facts::read(asks, &needs, known).await?;
+    };
+    for (place, operators) in served.into_iter().enumerate() {
+        attributes["fields"][place]["operators"] = json!(operators);
     }
     Ok(())
 }

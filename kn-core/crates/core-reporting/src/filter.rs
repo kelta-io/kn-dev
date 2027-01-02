@@ -16,7 +16,7 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Span, Timestamp, ToSpan as _};
 use serde_json::Value;
 
-use crate::access::{Clock, Found, Kind};
+use crate::access::{self, Asking, Clock, Facts, Found, Kind, Needs};
 use crate::model::{Compare, DateRange, Operand, Parameter, ParameterType};
 use crate::params::Values;
 
@@ -69,10 +69,13 @@ pub(crate) struct Bind<'a> {
     pub compare: Option<Compare>,
 }
 
+/// The operator of a period, which the list grammar has no name for.
+const WITHIN: &str = "within";
+
 /// Whether `op` is an operator of `field` (R9).
 pub(crate) fn admits(found: &Found, op: &str) -> bool {
     let field = &found.field;
-    if op == "within" {
+    if op == WITHIN {
         return matches!(found.kind, Kind::Date | Kind::Datetime) && !field.config.many;
     }
     let Some(op) = Operator::parse(op) else {
@@ -95,6 +98,41 @@ pub(crate) fn admits(found: &Found, op: &str) -> bool {
             };
     }
     op.applies_to_field(field.storage, field.config.many, field.codec)
+}
+
+/// The operators an editor offers on each of a card's `fields`, in order (kn-dev spec p8/45 R12):
+/// what [`admits`] takes, and for an amount what it takes on the field's own `.amount` too. They
+/// count once nothing is needed. Like a start, the route adds them: a question's card never has them.
+pub fn operators(attributes: &Value, facts: &Facts) -> (Vec<Vec<&'static str>>, Needs) {
+    let asking = Asking::new(facts);
+    let root = attributes["collection"]
+        .as_str()
+        .and_then(|name| asking.collection(name));
+    let of = |path: &str| -> Vec<Found> {
+        let Some(root) = root else { return Vec::new() };
+        let Ok(found) = access::resolve(&asking, root, path) else {
+            return Vec::new();
+        };
+        let amount = (found.kind == Kind::Money && found.field.money.is_none())
+            .then(|| access::resolve(&asking, root, &format!("{path}.amount")).ok())
+            .flatten();
+        std::iter::once(found).chain(amount).collect()
+    };
+    let fields = attributes["fields"].as_array().into_iter().flatten();
+    let served = fields
+        .map(|field| {
+            let found = of(field["path"].as_str().unwrap_or_default());
+            // The tree operators stand on a field of the collection itself, never behind a reference.
+            let walks = found.iter().all(|found| found.steps.is_empty());
+            let fits = |name: &str| found.iter().any(|found| admits(found, name));
+            let all = Operator::ALL.iter().filter(|op| walks || !op.is_hierarchy());
+            all.map(|op| op.as_str())
+                .chain([WITHIN])
+                .filter(|name| fits(name))
+                .collect()
+        })
+        .collect();
+    (served, asking.needs())
 }
 
 /// Whether the values of `parameter` can stand in this condition (R10).
@@ -519,3 +557,6 @@ pub(crate) fn point(text: &str, date: bool) -> Option<Point> {
         text.parse().ok().map(Point::Instant)
     }
 }
+
+#[cfg(test)]
+mod tests;

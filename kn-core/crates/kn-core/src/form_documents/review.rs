@@ -9,6 +9,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bytes::Bytes;
 use core_api::Gate as _;
 use core_api::error::ApiError;
+use core_documents::engine::RENDERER_VERSION as RENDERER;
 use core_documents::forms::content::{Content, Frozen, Signed, frozen_items};
 use core_documents::forms::values::{Source, holds, judge, reasons};
 use core_documents::forms::{self, Form};
@@ -33,9 +34,33 @@ use crate::documents::store::{FieldUsed, Via};
 /// What a review seals: the content, and what the signed document's read decision needs.
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Held {
+    /// What the review was drawn by and from (kn-dev spec p8/45 R20a); a review stored before it
+    /// was kept has none, and cannot be signed.
+    #[serde(default)]
+    pub(crate) drawn: Option<Drawn>,
     pub(crate) frozen: Frozen,
     pub(crate) fields: Vec<FieldUsed>,
     pub(crate) records: Vec<(String, Uuid)>,
+}
+
+/// The renderer and the definition a review was drawn with. The digest the signer approves covers
+/// neither, and signing draws again: a change of either would put other text under it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Drawn {
+    renderer: String,
+    definition_sha256: String,
+}
+
+impl Drawn {
+    /// Drawing `definition` with this process's renderer.
+    pub(crate) fn now(definition: &Map<String, Value>) -> Result<Self, ApiError> {
+        let definition = serde_json::to_value(definition).map_err(|e| ApiError::internal(&e))?;
+        Ok(Self {
+            renderer: RENDERER.to_owned(),
+            definition_sha256: core_model::canonical::content_hash(&definition),
+        })
+    }
 }
 
 /// 32 random bytes.
@@ -272,6 +297,7 @@ async fn run(request: &Request<'_>, slug: &str, bytes: &[u8]) -> Result<Value, A
     }
 
     let held = Held {
+        drawn: Some(Drawn::now(&revision.definition)?),
         frozen: frozen(state, &row, &revision.source_sha256, &resolved)?,
         fields: resolved.fields.clone(),
         records: resolved.records.clone(),

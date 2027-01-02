@@ -68,11 +68,12 @@ public final class AppleLocale: HostLocale {
         case "datetime":
             guard let date = Self.instant(value) else { return "—" }
             let zone = spec["timeZone"]?.string.flatMap(TimeZone.init(identifier:)) ?? Self.utc
-            return formatter(style: style, withTime: true, zone: zone).string(from: date)
+            let timed = spec["time"]?.bool == true
+            return formatter(style: style, withTime: true, timed: timed, zone: zone).string(from: date)
         case "date":
             // A calendar date: drawn at its UTC midnight in UTC, so no zone moves it.
             guard let date = Self.instant("\(value)T00:00:00Z") else { return "—" }
-            return formatter(style: style, withTime: false, zone: Self.utc).string(from: date)
+            return formatter(style: style, withTime: false, timed: false, zone: Self.utc).string(from: date)
         default:
             return value
         }
@@ -305,9 +306,10 @@ public final class AppleLocale: HostLocale {
     }
 
     /// One formatter per style and zone. A template is an ICU skeleton, the same one `Intl`
-    /// picks for the web's options, so both hosts draw a style alike.
-    private func formatter(style: String?, withTime: Bool, zone: TimeZone) -> DateFormatter {
-        let key = "\(style ?? "")|\(withTime)|\(zone.identifier)"
+    /// picks for the web's options, so both hosts draw a style alike. `timed` adds hours and
+    /// minutes to a style that has none (kn-dev spec p8/45 R17).
+    private func formatter(style: String?, withTime: Bool, timed: Bool, zone: TimeZone) -> DateFormatter {
+        let key = "\(style ?? "")|\(withTime)|\(timed)|\(zone.identifier)"
         return formatters.withLock { cache in
             if let formatter = cache[key] { return formatter }
             let formatter = DateFormatter()
@@ -320,11 +322,15 @@ public final class AppleLocale: HostLocale {
                 // widens to two in some locales ("09:05" for "9:05" in German).
                 formatter.setLocalizedDateFormatFromTemplate("jmm")
                 formatter.dateFormat = Self.numericHour(formatter.dateFormat)
-            case "monthDay": formatter.setLocalizedDateFormatFromTemplate("MMMd")
+            case "monthDay":
+                formatter.setLocalizedDateFormatFromTemplate(timed ? "MMMdjmm" : "MMMd")
+                if timed { formatter.dateFormat = Self.numericHour(Self.plainGlue(formatter.dateFormat)) }
             case "monthYear": formatter.setLocalizedDateFormatFromTemplate("MMMMy")
             case "year": formatter.setLocalizedDateFormatFromTemplate("y")
             case "weekday": formatter.setLocalizedDateFormatFromTemplate("EEE")
-            case "full": formatter.dateStyle = .full
+            case "short", "long", "full":
+                formatter.dateStyle = switch style { case "short": .short; case "long": .long; default: .full }
+                formatter.timeStyle = timed ? .short : .none
             default:
                 formatter.dateStyle = .medium
                 formatter.timeStyle = withTime ? .short : .none

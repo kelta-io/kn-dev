@@ -66,6 +66,13 @@ async fn sources_and_starts(pool: PgPoolOptions, connect: PgConnectOptions) {
             .await;
         assert_eq!(status, StatusCode::OK, "{card}");
         assert_eq!(card.to_string().contains("cost"), sees_cost, "{card}");
+        // Kn-dev spec p8/45 R12: each field says the comparisons it takes.
+        let fields = card["data"]["attributes"]["fields"].as_array().unwrap();
+        for field in fields {
+            let operators = field["operators"].as_array().unwrap_or_else(|| panic!("{field}"));
+            let period = matches!(field["type"].as_str(), Some("date" | "datetime"));
+            assert_eq!(operators.contains(&json!("within")), period, "{field}");
+        }
         let start = &card["data"]["attributes"]["start"];
         assert_eq!(start["datasets"][0]["collection"], JOBS, "{card}");
         let checked = w.check(user, json!({"definition": start})).await;

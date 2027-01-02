@@ -23,7 +23,7 @@ use zeroize::Zeroizing;
 
 use super::read::{self, Evidence};
 use super::resolve::{Acting, Reached, identity_of, walk};
-use super::review::{Held, counted, ended, hash, still_open};
+use super::review::{Drawn, Held, counted, ended, hash, still_open};
 use super::seal::{self, Sealer};
 use super::store::{self, EvidenceRow, FormRow, NewEvidence, ReviewRow, Status};
 use super::{FORM_DOCUMENTS, FORM_REVIEWS, FORM_SIGNATURES, Forms, Request, Who, codes, db, events, not_found, render};
@@ -222,6 +222,10 @@ async fn run(request: &Request<'_>, review: Uuid, bytes: &[u8]) -> Result<Done, 
     let sealer = Sealer::new(&state.documents, request.scope.id())?;
     let plain = sealer.open(seal::REVIEW_CONTENT, review.id, &sealed).await?;
     let held: Held = serde_json::from_slice(plain.expose()).map_err(|e| ApiError::internal(&e))?;
+    // R20a (kn-dev spec p8/45): drawn again below, so by the same renderer from the same definition.
+    if held.drawn != Some(Drawn::now(&definition)?) {
+        return Err(ended());
+    }
     let people = still_open(request, &row, &definition).await?;
 
     // R20: drawn from the frozen content, with the signature and its date and nothing else.

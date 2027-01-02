@@ -246,8 +246,8 @@ pub(crate) enum Start {
 /// What a path is used for.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Use {
-    /// A `field` inline, with its `format`.
-    Field(Option<Value>),
+    /// A `field` inline, with how it is shown.
+    Field(Shown),
     /// A `richText` block.
     RichText,
     /// A condition leaf, with its operator and operand.
@@ -258,6 +258,23 @@ pub(crate) enum Use {
     Sort,
     /// A `locale` or `timeZone` field source.
     Setting,
+}
+
+/// How a value is shown: its `value-format.v1` and, for a boolean, its two words (spec p8/45 R16, R18).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Shown {
+    pub(crate) format: Option<Value>,
+    pub(crate) labels: Option<Value>,
+}
+
+impl Shown {
+    /// The `format` and `labels` of `node`, an inline or a form's field.
+    pub(crate) fn of(node: &Value) -> Self {
+        Self {
+            format: node.get("format").cloned(),
+            labels: node.get("labels").cloned(),
+        }
+    }
 }
 
 /// One path the template names.
@@ -335,12 +352,7 @@ impl Walked {
             match inline.get("type").and_then(Value::as_str) {
                 Some("field") => {
                     if let Some(path) = inline.get("path").and_then(Value::as_str) {
-                        self.path(
-                            &format!("{at}/path"),
-                            path,
-                            start,
-                            Use::Field(inline.get("format").cloned()),
-                        );
+                        self.path(&format!("{at}/path"), path, start, Use::Field(Shown::of(inline)));
                     }
                 }
                 Some("generatedAt") => {
@@ -794,23 +806,59 @@ pub(crate) fn kind_of(field: &Field) -> ValueKind {
     }
 }
 
-/// The `format` problem of a value of `kind`, if any (C12).
-pub(crate) fn format_problem(kind: ValueKind, format: Option<&Value>) -> Option<&'static str> {
-    let style = format.and_then(|f| f.get("style")).and_then(Value::as_str);
-    match (kind, style) {
-        (ValueKind::Boolean, Some("boolean")) => None,
-        (ValueKind::Boolean, _) => Some("A BOOLEAN field needs a boolean format with both labels"),
-        (_, None) => None,
-        (ValueKind::Number | ValueKind::Currency, Some("decimal" | "percent")) => None,
-        (ValueKind::Currency, Some("currency")) => None,
-        (ValueKind::Number, Some("currency")) => format
-            .and_then(|f| f.get("currency"))
-            .is_none()
-            .then_some("A number shown as a currency names its currency"),
-        (ValueKind::Date | ValueKind::Datetime, Some("date")) => None,
-        (ValueKind::Datetime, Some("datetime" | "time")) => None,
-        _ => Some("The format does not fit the field's type"),
+/// What of `shown` a value of `kind` does not take (C12; spec p8/45 R16, R18): each problem with its
+/// member relative to the node, `""` for what is missing.
+pub(crate) fn shown_problems(kind: ValueKind, shown: &Shown) -> Vec<(String, &'static str)> {
+    let mut problems = Vec::new();
+    match (kind, &shown.labels) {
+        (ValueKind::Boolean, None) => {
+            let at = if shown.format.is_some() { "format" } else { "" };
+            problems.push((
+                at.to_owned(),
+                "A BOOLEAN field needs labels: a word for true and one for false",
+            ));
+        }
+        (ValueKind::Boolean, Some(_)) | (_, None) => {}
+        (_, Some(_)) => problems.push(("labels".to_owned(), "Only a BOOLEAN field takes labels")),
     }
+    let Some(format) = &shown.format else { return problems };
+    let format_kind = format.get("kind").and_then(Value::as_str).unwrap_or_default();
+    let fits = match kind {
+        ValueKind::Number => matches!(
+            format_kind,
+            "number" | "integer" | "percent" | "currency" | "unit" | "bytes" | "duration"
+        ),
+        ValueKind::Currency => matches!(format_kind, "number" | "integer" | "percent" | "currency"),
+        ValueKind::Date => format_kind == "date",
+        ValueKind::Datetime => matches!(format_kind, "date" | "datetime"),
+        // A missing word is the one problem of a boolean.
+        ValueKind::Boolean if shown.labels.is_none() => return problems,
+        ValueKind::Boolean | ValueKind::Text => false,
+    };
+    if !fits {
+        problems.push(("format".to_owned(), "The format does not fit the field's type"));
+        return problems;
+    }
+    if kind == ValueKind::Number && format_kind == "currency" && format.get("currency").is_none() {
+        problems.push((
+            "format/currency".to_owned(),
+            "A number shown as a currency names its currency",
+        ));
+    }
+    problems.extend(member_problems(format));
+    problems
+}
+
+/// The members of `format` that do not fit its kind, and `age`: paper has no "now".
+fn member_problems(format: &Value) -> Vec<(String, &'static str)> {
+    let mut problems: Vec<_> = core_metadata::value_format::problems(format)
+        .into_iter()
+        .map(|problem| (format!("format{}", problem.pointer), problem.detail))
+        .collect();
+    if format.get("age").is_some() {
+        problems.push(("format/age".to_owned(), "A document has no age: it is read at any time"));
+    }
+    problems
 }
 
 /// The record API operator of a template operator (spec p2/03).
@@ -876,22 +924,7 @@ fn problems(
         return errors;
     };
     let walked = Walked::of(item);
-    if walked.nodes > limits.max_blocks {
-        errors.push(too_complex("body", "blocks", limits.max_blocks));
-    }
-    if walked.depth > MAX_DEPTH {
-        errors.push(too_complex("body", "depth", MAX_DEPTH as u64));
-    }
-    for (pointer, reason) in &walked.grids {
-        let message = match *reason {
-            "gap" => "The row's cells leave a column uncovered; an empty cell is {\"blocks\": []}",
-            "overlap" => "The cell runs into a cell that spans from a row above",
-            _ => "The cell passes the grid's last column or row",
-        };
-        let mut meta = Map::new();
-        meta.insert("reason".into(), json!(reason));
-        errors.push(error(pointer, GRID_INVALID, message).with_meta(meta));
-    }
+    errors.extend(size_problems(&walked, limits));
     // Each table's row collection, by its source's pointer.
     let mut rows: BTreeMap<String, Option<&Collection>> = BTreeMap::new();
     let mut includes: BTreeSet<Vec<String>> = BTreeSet::new();
@@ -990,18 +1023,20 @@ fn problems(
                     ));
                 }
             }
-            (Use::Field(format), End::Field(collection, field)) => {
+            (Use::Field(shown), End::Field(collection, field)) => {
                 if NOT_MERGEABLE.contains(&field.spec.type_key.as_str()) {
                     errors.push(not_mergeable(&used.pointer, field, false));
                 } else if protected(model, collection, field) {
                     errors.push(not_mergeable(&used.pointer, field, true));
-                } else if let Some(problem) = format_problem(kind_of(field), format.as_ref()) {
-                    let at = if format.is_some() {
-                        used.pointer.trim_end_matches("/path").to_owned() + "/format"
-                    } else {
-                        used.pointer.clone()
-                    };
-                    errors.push(error(&at, FORMAT_INVALID, problem));
+                } else {
+                    for (member, problem) in shown_problems(kind_of(field), shown) {
+                        let at = if member.is_empty() {
+                            used.pointer.clone()
+                        } else {
+                            used.pointer.trim_end_matches("path").to_owned() + &member
+                        };
+                        errors.push(error(&at, FORMAT_INVALID, problem));
+                    }
                 }
             }
         }
@@ -1018,17 +1053,53 @@ fn problems(
         ));
     }
     for (pointer, format) in &walked.generated {
-        if !matches!(
-            format.get("style").and_then(Value::as_str),
-            Some("date" | "datetime" | "time")
-        ) {
+        if !matches!(format.get("kind").and_then(Value::as_str), Some("date" | "datetime")) {
             errors.push(error(
                 pointer,
                 FORMAT_INVALID,
-                "generatedAt takes a date, datetime or time format",
+                "generatedAt takes a date or datetime format",
             ));
+            continue;
+        }
+        for (member, problem) in member_problems(format) {
+            let at = pointer.trim_end_matches("format").to_owned() + &member;
+            errors.push(error(&at, FORMAT_INVALID, problem));
         }
     }
+    errors.extend(asset_problems(item, &walked, limits, asset_sizes));
+    errors
+}
+
+/// The nodes, the depth and the grids of a walked item.
+fn size_problems(walked: &Walked, limits: &Limits) -> Vec<FieldError> {
+    let mut errors = Vec::new();
+    if walked.nodes > limits.max_blocks {
+        errors.push(too_complex("body", "blocks", limits.max_blocks));
+    }
+    if walked.depth > MAX_DEPTH {
+        errors.push(too_complex("body", "depth", MAX_DEPTH as u64));
+    }
+    for (pointer, reason) in &walked.grids {
+        let message = match *reason {
+            "gap" => "The row's cells leave a column uncovered; an empty cell is {\"blocks\": []}",
+            "overlap" => "The cell runs into a cell that spans from a row above",
+            _ => "The cell passes the grid's last column or row",
+        };
+        let mut meta = Map::new();
+        meta.insert("reason".into(), json!(reason));
+        errors.push(error(pointer, GRID_INVALID, message).with_meta(meta));
+    }
+    errors
+}
+
+/// The images a walked item shows, and the size of its render's request.
+fn asset_problems(
+    item: &Map<String, Value>,
+    walked: &Walked,
+    limits: &Limits,
+    asset_sizes: &BTreeMap<String, Option<u64>>,
+) -> Vec<FieldError> {
+    let mut errors = Vec::new();
     // The assets (C9): each named, few enough and small enough together.
     let mut distinct = BTreeSet::new();
     let mut total: u64 = 0;
@@ -1063,6 +1134,19 @@ fn problems(
     if input > limits.max_input_bytes {
         errors.push(too_complex("body", "inputBytes", limits.max_input_bytes));
     }
+    errors
+}
+
+/// Every problem of an item that names no field of a record: a form's layout (kn-dev spec p6/18
+/// R12).
+pub(crate) fn static_problems(
+    item: &Map<String, Value>,
+    limits: &Limits,
+    asset_sizes: &BTreeMap<String, Option<u64>>,
+) -> Vec<FieldError> {
+    let walked = Walked::of(item);
+    let mut errors = size_problems(&walked, limits);
+    errors.extend(asset_problems(item, &walked, limits, asset_sizes));
     errors
 }
 

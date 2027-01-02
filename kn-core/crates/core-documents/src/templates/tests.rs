@@ -109,7 +109,7 @@ fn one(errors: &[FieldError]) -> (String, String) {
 fn a_valid_template_has_no_problems() {
     let item = template(json!([
         {"type": "heading", "level": 1, "content": [{"type": "text", "text": "Invoice "}, field("number")]},
-        paragraph(json!({"type": "field", "path": "issuedOn", "format": {"style": "date", "length": "long"}})),
+        paragraph(json!({"type": "field", "path": "issuedOn", "format": {"kind": "date", "dateForm": "long"}})),
         paragraph(field("customer.name")),
         paragraph(field("customer.parent.name")),
         paragraph(field("label")),
@@ -119,7 +119,7 @@ fn a_valid_template_has_no_problems() {
         ], "sort": [{"path": "qty", "direction": "desc"}], "where": {"path": "qty", "op": "gt", "value": 0},
            "footer": [{"cells": [{"content": [field("total")]}]}]},
         {"type": "if", "when": {"all": [{"path": "paid", "op": "eq", "value": true}, {"path": "customer", "op": "isNotNull"}]},
-         "then": [paragraph(json!({"type": "field", "path": "paid", "format": {"style": "boolean", "true": "Paid", "false": "Open"}}))]},
+         "then": [paragraph(json!({"type": "field", "path": "paid", "labels": {"true": "Paid", "false": "Open"}}))]},
         {"type": "richText", "path": "notes"}
     ]));
     assert_eq!(codes(&run(&item)), Vec::<(String, String)>::new());
@@ -216,43 +216,119 @@ fn structured_fields_are_not_mergeable() {
     assert!(errors[0].meta.get("reason").is_none());
 }
 
-/// C6, C12: a format fits its field's type; a `BOOLEAN` needs its two labels.
+/// C6, C12, spec p8/45 R16–R18: a format fits its field's type, each of its members fits its kind, and a
+/// `BOOLEAN` needs its two words, which nothing else takes.
 #[test]
 fn formats_fit_their_field_types() {
-    for (path, format, ok) in [
-        ("count", json!({"style": "decimal"}), true),
-        ("count", json!({"style": "percent"}), true),
-        ("total", json!({"style": "currency", "display": "code"}), true),
-        ("count", json!({"style": "currency"}), false),
-        ("count", json!({"style": "currency", "currency": "EUR"}), true),
-        ("issuedOn", json!({"style": "date"}), true),
-        ("issuedOn", json!({"style": "time"}), false),
-        ("dueAt", json!({"style": "time"}), true),
-        ("number", json!({"style": "decimal"}), false),
-        ("paid", json!({"style": "date"}), false),
+    let labels = || json!({"true": "Paid", "false": "Open"});
+    for (path, shown, wrong) in [
+        (
+            "count",
+            json!({"format": {"kind": "number", "minDigits": 2, "digits": 10}}),
+            None,
+        ),
+        ("count", json!({"format": {"kind": "percent", "scale": "points"}}), None),
+        ("count", json!({"format": {"kind": "unit", "unit": "kilogram"}}), None),
+        ("count", json!({"format": {"kind": "duration", "unit": "s"}}), None),
+        (
+            "total",
+            json!({"format": {"kind": "currency", "currencyDisplay": "code"}}),
+            None,
+        ),
+        ("total", json!({"format": {"kind": "bytes"}}), Some("format")),
+        (
+            "count",
+            json!({"format": {"kind": "currency"}}),
+            Some("format/currency"),
+        ),
+        (
+            "count",
+            json!({"format": {"kind": "currency", "currency": "EUR"}}),
+            None,
+        ),
+        (
+            "count",
+            json!({"format": {"kind": "number", "dateForm": "long"}}),
+            Some("format/dateForm"),
+        ),
+        (
+            "count",
+            json!({"format": {"kind": "number", "minDigits": 3, "digits": 2}}),
+            Some("format/minDigits"),
+        ),
+        (
+            "issuedOn",
+            json!({"format": {"kind": "date", "dateForm": "short"}}),
+            None,
+        ),
+        ("issuedOn", json!({"format": {"kind": "datetime"}}), Some("format")),
+        (
+            "issuedOn",
+            json!({"format": {"kind": "date", "time": true}}),
+            Some("format/time"),
+        ),
+        (
+            "issuedOn",
+            json!({"format": {"kind": "date", "age": true}}),
+            Some("format/age"),
+        ),
+        (
+            "dueAt",
+            json!({"format": {"kind": "datetime", "dateForm": "time"}}),
+            None,
+        ),
+        (
+            "dueAt",
+            json!({"format": {"kind": "datetime", "dateForm": "full", "time": true}}),
+            None,
+        ),
+        (
+            "dueAt",
+            json!({"format": {"kind": "datetime", "dateForm": "time", "time": true}}),
+            Some("format/time"),
+        ),
+        ("number", json!({"format": {"kind": "number"}}), Some("format")),
+        ("number", json!({"labels": labels()}), Some("labels")),
+        ("paid", json!({"labels": labels()}), None),
+        ("paid", json!({"format": {"kind": "date"}}), Some("format")),
+        (
+            "paid",
+            json!({"format": {"kind": "date"}, "labels": labels()}),
+            Some("format"),
+        ),
+        ("paid", json!({}), Some("path")),
     ] {
-        let item = template(json!([paragraph(
-            json!({"type": "field", "path": path, "format": format})
-        )]));
-        let errors = run(&item);
-        if ok {
-            assert!(errors.is_empty(), "{path} {format}: {:?}", codes(&errors));
-        } else {
-            assert_eq!(
+        let mut inline = json!({"type": "field", "path": path});
+        inline
+            .as_object_mut()
+            .expect("an inline")
+            .extend(shown.as_object().expect("members").clone());
+        let errors = run(&template(json!([paragraph(inline)])));
+        match wrong {
+            None => assert!(errors.is_empty(), "{path} {shown}: {:?}", codes(&errors)),
+            Some(member) => assert_eq!(
                 one(&errors),
-                ("/data/attributes/body/0/content/0/format".into(), FORMAT_INVALID.into()),
-                "{path} {format}"
-            );
+                (
+                    format!("/data/attributes/body/0/content/0/{member}"),
+                    FORMAT_INVALID.into()
+                ),
+                "{path} {shown}"
+            ),
         }
     }
-    assert_eq!(
-        one(&run(&template(json!([paragraph(field("paid"))])))),
-        ("/data/attributes/body/0/content/0/path".into(), FORMAT_INVALID.into())
-    );
-    let generated = template(json!([paragraph(
-        json!({"type": "generatedAt", "format": {"style": "decimal"}})
-    )]));
-    assert_eq!(one(&run(&generated)).1, FORMAT_INVALID);
+    for (format, member) in [
+        (json!({"kind": "number"}), "format"),
+        (json!({"kind": "datetime", "age": true}), "format/age"),
+    ] {
+        let generated = template(json!([paragraph(json!({"type": "generatedAt", "format": format}))]));
+        assert_eq!(
+            one(&run(&generated)),
+            (
+                format!("/data/attributes/body/0/content/0/{member}"),
+                FORMAT_INVALID.into()
+            )
+        );
+    }
 }
 
 /// C6: a condition's operator applies to its field's type, with the operand it takes.

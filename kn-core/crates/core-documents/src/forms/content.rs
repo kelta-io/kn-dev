@@ -120,13 +120,15 @@ pub fn items(form: &Form, value: impl Fn(&FormField) -> (Value, Value), signed: 
             } else {
                 let text = draw.get("type").and_then(Value::as_str) == Some("text");
                 let format = field.format.as_ref().filter(|_| !text);
-                json!({"type": "value", "value": draw, "format": format})
+                json!({"type": "value", "value": draw, "format": format, "labels": field.labels})
             };
             items.push(item(Some(field), place, content));
         }
         for option in &field.options {
             let chosen = value.as_str() == Some(option.value.as_str());
-            items.push(item(Some(field), &option.place, mark(chosen)));
+            if let Some(place) = &option.place {
+                items.push(item(Some(field), place, mark(chosen)));
+            }
         }
     }
     let (signature, date) = match signed {
@@ -137,7 +139,9 @@ pub fn items(form: &Form, value: impl Fn(&FormField) -> (Value, Value), signed: 
         ),
         Signed::Drawn(date) => (json!({"type": "signature"}), Some(date)),
     };
-    items.push(item(None, &form.signature.place, signature));
+    if let Some(place) = &form.signature.place {
+        items.push(item(None, place, signature));
+    }
     if let Some(place) = &form.signature.date_place {
         let content = date.map_or(
             Value::Null,

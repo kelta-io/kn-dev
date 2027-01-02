@@ -114,9 +114,9 @@ function invoiceBody(): Node[] {
       type: 'fields',
       rows: [
         { label: [text('Customer')], value: [field('customerName')] },
-        { label: [text('Amount')], value: [field('amount', { format: { style: 'currency' } })] },
-        { label: [text('Issued')], value: [field('issued', { format: { style: 'date', length: 'long' } })] },
-        { label: [text('Due')], value: [field('dueAt', { format: { style: 'date', length: 'long' } })] },
+        { label: [text('Amount')], value: [field('amount', { format: { kind: 'currency' } })] },
+        { label: [text('Issued')], value: [field('issued', { format: { kind: 'date', dateForm: 'long' } })] },
+        { label: [text('Due')], value: [field('dueAt', { format: { kind: 'date', dateForm: 'long' } })] },
         { label: [text('Account')], value: [field('customer.name')] },
       ],
     },
