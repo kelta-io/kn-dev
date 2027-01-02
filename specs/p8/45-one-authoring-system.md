@@ -308,6 +308,10 @@ them:
 - **R37.** The list of mail templates is read with `VIEW_SETUP`, as before; New and the editor need `CUSTOMIZE_APPLICATION`.
 - **The mail template runbook** did not exist. It is `kn-notify/docs/runbooks/message-templates.md`.
 
+**What the first run on a stack found.** Every layout's save was refused: core sent the renderer `values` without the `root` it requires,
+and the database tests draw with a stand-in that never parses them. `form_documents::render::tests::the_vendored_renderer_draws_a_designed_form`
+now takes a layout through the vendored renderer: laid out, read back, and the blank form drawn over it.
+
 **What people will notice in filters (R10, R11).** In a list's filter a picklist value is a choice and a reference value a record search.
 A new number condition in a report starts empty, not at 0. A stored condition on a date and time is shown with its time; replacing it
 takes a day.
