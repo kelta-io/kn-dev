@@ -56,11 +56,15 @@ final class TableHttp: HttpPort {
         return try JSONValue.parse(data: data)
     }
 
-    /// Waits on the main actor, up to `seconds`, for `done`.
+    /// Waits on the main actor for `done`: up to `seconds`, and for at least 300 looks. The drawing
+    /// tests can hold the main actor for a minute, in which the clock runs and nothing awaited can
+    /// happen, so the time alone would give up after one look.
     static func until(_ seconds: Double = 60, _ done: () -> Bool) async -> Bool {
         let end = ContinuousClock.now + .seconds(seconds)
-        while ContinuousClock.now < end {
+        var looks = 0
+        while looks < 300 || ContinuousClock.now < end {
             if done() { return true }
+            looks += 1
             try? await Task.sleep(for: .milliseconds(10))
         }
         return done()

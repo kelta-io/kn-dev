@@ -292,7 +292,8 @@ final class Sent {
             #expect(snapshot.find(store.node(item["node"]?.string ?? "")?.testId ?? "-") == nil)
         }
         #expect(Pressing.press("kn-report-chip", in: view, size: CGSize(width: 390, height: 2000)))
-        #expect(sent.events == [event("report-page", "sheet", ["open": true])])
+        // The page's own events, as above: the pointer can select a bar of its chart.
+        #expect(sent.events.filter { $0["node"] == "report-page" } == [event("report-page", "sheet", ["open": true])])
     }
 
     @Test func neighbouringStatsShareARow() {
