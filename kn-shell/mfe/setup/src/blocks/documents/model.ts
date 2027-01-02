@@ -45,7 +45,6 @@ export const MARKS = ['bold', 'italic', 'underline', 'strike'] as const;
 export const PAGE_SIZES = ['A4', 'A3', 'A5', 'LETTER', 'LEGAL'] as const;
 export const FONTS = ['noto-sans', 'noto-serif', 'noto-sans-mono', 'arimo'] as const;
 export const OPERATORS = ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'in', 'isNull', 'isNotNull', 'contains'] as const;
-export const FORMAT_STYLES = ['decimal', 'percent', 'currency', 'date', 'datetime', 'time', 'boolean'] as const;
 
 /** The page size in millimetres, portrait (ISO 216 and ANSI). */
 export const PAGE_MM: Readonly<Record<(typeof PAGE_SIZES)[number], readonly [number, number]>> = {

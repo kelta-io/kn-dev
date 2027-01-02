@@ -17,9 +17,9 @@ const BODY = [
   {
     type: 'paragraph',
     content: [
-      { type: 'field', path: 'total', format: { style: 'currency', currency: 'EUR' }, marks: ['bold'] },
+      { type: 'field', path: 'total', format: { kind: 'currency', currency: 'EUR' }, marks: ['bold'] },
       { type: 'lineBreak' },
-      { type: 'generatedAt', format: { style: 'date', length: 'long' } },
+      { type: 'generatedAt', format: { kind: 'date', dateForm: 'long' } },
     ],
   },
   { type: 'list', ordered: true, items: [{ content: [text('One')] }] },

@@ -6,7 +6,7 @@ import { MESSAGES } from '../../../src/i18n/messages.ts';
 import { GRANT_HEADERS } from './blocks/config/AnalyticsGrants.tsx';
 import { PUSH_CODES, pushCodeSegment } from './blocks/config/configGit.ts';
 import { BORDER_PRESETS, SIDES } from './blocks/documents/grid.ts';
-import { FONTS, FORMAT_STYLES, MARKS, OPERATORS } from './blocks/documents/model.ts';
+import { FONTS, MARKS, OPERATORS } from './blocks/documents/model.ts';
 import { NEW_KINDS } from './blocks/documents/NewTemplate.tsx';
 import { DOCUMENT_PROFILE, EMAIL_PROFILE, FORM_PROFILE } from './blocks/documents/profiles.ts';
 import { STATE_TYPES } from './blocks/flows/document.ts';
@@ -69,12 +69,10 @@ const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
   'setup.documents.condition.': ['compare', 'all', 'any', 'not'],
   'setup.documents.firstPage.': ['header', 'footer'],
   'setup.documents.fontName.': FONTS,
-  'setup.documents.format.': FORMAT_STYLES,
   'setup.documents.grid.border.': BORDER_PRESETS,
   'setup.documents.grid.padding.': SIDES,
   'setup.documents.grid.vertical.': ['top', 'middle', 'bottom'],
   'setup.documents.inline.': PROFILES.flatMap((profile) => profile.inlines),
-  'setup.documents.length.': ['short', 'medium', 'long', 'full'],
   'setup.documents.margin.': ['top', 'right', 'bottom', 'left'],
   'setup.documents.mark.': MARKS,
   'setup.documents.newKind.': NEW_KINDS,

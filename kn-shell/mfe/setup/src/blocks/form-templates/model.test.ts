@@ -185,7 +185,7 @@ describe('editing', () => {
       type: 'money',
       place: place(1, 1),
       required: true,
-      format: { style: 'decimal', minFractionDigits: 2 },
+      format: { kind: 'number', digits: 6, minDigits: 2 },
       align: 'end',
     });
     const choice = withType(text, 'choice', PAGE);

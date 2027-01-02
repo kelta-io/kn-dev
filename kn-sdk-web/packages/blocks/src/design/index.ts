@@ -1,5 +1,7 @@
 // `@kn/blocks/design` (kn-dev spec p11/04 R24): the stage a builder edits a page on. It is its own entry on
 // the shared list, and no end-user page imports it.
+export { usePathField } from '../field-binder/useFields.ts';
+export { FormatControls, type FormatControlsProps } from '../field-display/FormatControls.tsx';
 export { drawnBox } from '../web/stageBox.ts';
 export {
   ConflictDialog,

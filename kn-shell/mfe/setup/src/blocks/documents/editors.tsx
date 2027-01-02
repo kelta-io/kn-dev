@@ -1,13 +1,13 @@
-// The inline editor, the format editor and the condition builder of the document template editor
+// The inline editor and the condition builder of the document template editor
 // (kn-dev spec p6/12 C4, C32). Each edits the stored tree in place: an inline list is the
 // template's `inlines` (text runs with marks, fields, page number, page count, generation time,
 // line breaks, checkboxes, leaders), a condition is the template's `condition` (`all`, `any`, `not` and comparisons).
 import { Button, Icon, Input, NativeSelect, useT } from '@kn/ui';
 import { type ComponentType, createContext, type ReactNode, useContext } from 'react';
+import { FormatEditor, PAPER_KINDS, PathFormat } from './Format.tsx';
 import { FieldPath, type PathOption, PathSelect } from './fields.tsx';
 import { Labeled } from './labels.tsx';
 import {
-  FORMAT_STYLES,
   isObject,
   type Json,
   type JsonObject,
@@ -126,98 +126,6 @@ function Marks({ inline, path }: { readonly inline: JsonObject; readonly path: P
   );
 }
 
-/** A field's or the generation time's `format`. */
-export function FormatEditor({ path, format }: { readonly path: Path; readonly format: Json | undefined }): ReactNode {
-  const t = useT();
-  const { update } = useEditor();
-  const value = isObject(format) ? format : undefined;
-  const style = typeof value?.style === 'string' ? value.style : '';
-  const set = (member: string, next: Json | undefined) => update([...path, member], next);
-  return (
-    <div className="flex flex-wrap gap-2">
-      <Labeled label={t('setup.documents.format')}>
-        <NativeSelect
-          value={style}
-          onChange={(event) => {
-            const next = event.target.value;
-            update(
-              path,
-              next === ''
-                ? undefined
-                : next === 'boolean'
-                  ? { style: next, true: t('setup.documents.yes'), false: t('setup.documents.no') }
-                  : { style: next },
-            );
-          }}
-        >
-          <option value="">{t('setup.documents.formatDefault')}</option>
-          {FORMAT_STYLES.map((option) => (
-            <option key={option} value={option}>
-              {t(`setup.documents.format.${option}`)}
-            </option>
-          ))}
-        </NativeSelect>
-      </Labeled>
-      {style === 'date' || style === 'datetime' || style === 'time' ? (
-        <Labeled label={t('setup.documents.length')}>
-          <NativeSelect
-            value={typeof value?.length === 'string' ? value.length : ''}
-            onChange={(event) => set('length', event.target.value === '' ? undefined : event.target.value)}
-          >
-            <option value="">{t('setup.documents.formatDefault')}</option>
-            {['short', 'medium', 'long', 'full'].map((length) => (
-              <option key={length} value={length}>
-                {t(`setup.documents.length.${length}`)}
-              </option>
-            ))}
-          </NativeSelect>
-        </Labeled>
-      ) : null}
-      {style === 'currency' ? (
-        <Labeled label={t('setup.documents.currency')}>
-          <Input
-            value={typeof value?.currency === 'string' ? value.currency : ''}
-            maxLength={3}
-            onChange={(event) =>
-              set('currency', event.target.value === '' ? undefined : event.target.value.toUpperCase())
-            }
-          />
-        </Labeled>
-      ) : null}
-      {style === 'decimal' || style === 'percent' ? (
-        <>
-          <NumberInput
-            label={t('setup.documents.minFraction')}
-            value={value?.minFractionDigits}
-            min={0}
-            max={10}
-            step={1}
-            onChange={(next) => set('minFractionDigits', next)}
-          />
-          <NumberInput
-            label={t('setup.documents.maxFraction')}
-            value={value?.maxFractionDigits}
-            min={0}
-            max={10}
-            step={1}
-            onChange={(next) => set('maxFractionDigits', next)}
-          />
-        </>
-      ) : null}
-      {style === 'boolean' ? (
-        <>
-          <Labeled label={t('setup.documents.trueText')}>
-            <Input value={String(value?.true ?? '')} onChange={(event) => set('true', event.target.value)} />
-          </Labeled>
-          <Labeled label={t('setup.documents.falseText')}>
-            <Input value={String(value?.false ?? '')} onChange={(event) => set('false', event.target.value)} />
-          </Labeled>
-        </>
-      ) : null}
-    </div>
-  );
-}
-
 /** One inline list: each inline with its controls, and a button per inline type to add one. */
 export function InlinesEditor({
   label,
@@ -307,7 +215,7 @@ export function InlinesEditor({
                   collection={collection}
                   onChange={(next) => update([...at, 'path'], next)}
                 />
-                <FormatEditor path={[...at, 'format']} format={inline.format} />
+                <PathFormat node={inline} path={at} collection={collection} source={String(inline.path ?? '')} />
                 <Marks inline={inline} path={at} />
                 <NumberInput
                   label={t('setup.documents.textSize')}
@@ -330,7 +238,9 @@ export function InlinesEditor({
                 />
               </>
             ) : null}
-            {type === 'generatedAt' ? <FormatEditor path={[...at, 'format']} format={inline.format} /> : null}
+            {type === 'generatedAt' ? (
+              <FormatEditor path={[...at, 'format']} format={inline.format} kinds={PAPER_KINDS.datetime} />
+            ) : null}
             <ProblemsAt path={at} />
           </div>
         );

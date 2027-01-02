@@ -407,6 +407,7 @@ export function LayoutDesign({
               count={fields.length}
               selected={['fields', chosen]}
               names={namesOf(item)}
+              collection={textOf(item.collection)}
               paths={paths}
               isEncrypted={isEncrypted}
               guarded={textOf(item.readPermission) !== ''}

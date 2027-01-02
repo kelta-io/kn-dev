@@ -439,10 +439,10 @@ const OWN_MEMBERS: Readonly<Record<FieldType, readonly string[]>> = {
   checkbox: [],
   choice: [],
 };
-const TYPED = [...new Set(Object.values(OWN_MEMBERS).flat()), 'format'];
+const TYPED = [...new Set(Object.values(OWN_MEMBERS).flat()), 'format', 'labels'];
 
 /** What a field starts with when it becomes `money`: two decimals, at the end of its box (R37). */
-const MONEY = { format: { style: 'decimal', minFractionDigits: 2 }, align: 'end' } as const;
+const MONEY = { format: { kind: 'number', digits: 6, minDigits: 2 }, align: 'end' } as const;
 
 /** `field` as `type`: members the type cannot have go, and its boxes become options or the reverse. */
 export function withType(

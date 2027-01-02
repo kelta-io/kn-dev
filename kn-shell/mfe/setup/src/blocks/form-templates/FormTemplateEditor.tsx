@@ -443,6 +443,7 @@ function Editor({
                       count={listOf(draft.fields).length}
                       selected={selected}
                       names={namesOf(draft)}
+                      collection={collection}
                       paths={paths.values}
                       isEncrypted={isEncrypted}
                       guarded={textOf(draft.readPermission) !== ''}

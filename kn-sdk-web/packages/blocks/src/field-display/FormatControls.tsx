@@ -61,6 +61,8 @@ export interface FormatControlsProps {
   readonly problem: string | null;
   /** What no format of its own is called; default the type's built-in one. */
   readonly blank?: string | undefined;
+  /** Members not offered: paper has no `age` (kn-dev spec p8/45 R16). */
+  readonly omit?: readonly FormatMember[] | undefined;
   readonly onChange: (format: ValueFormat | undefined) => void;
 }
 
@@ -75,6 +77,7 @@ export function FormatControls({
   disabled,
   problem,
   blank,
+  omit,
   onChange,
 }: FormatControlsProps): ReactNode {
   const t = useT();
@@ -85,7 +88,7 @@ export function FormatControls({
   );
   // A MONEY value shows in its own currency: a `currency` member would be a formatMismatch (spec p10/03 R34).
   const members = (format === undefined ? [] : membersFor(format)).filter(
-    (member) => !(money && member === 'currency'),
+    (member) => !(money && member === 'currency') && omit?.includes(member) !== true,
   );
   const set = (member: FormatMember, value: unknown): void => {
     if (format !== undefined) onChange(withMember(format, member, value));

@@ -514,12 +514,12 @@ describe('kn.form-template-editor', () => {
     await ready();
     await user.click(boxAt('/fields/0/place'));
     await user.selectOptions(screen.getByTestId('form-editor-type'), 'money');
-    expect(screen.getByLabelText('Fewest decimals')).toHaveValue(2);
+    expect(screen.getByTestId('document-editor-format-minDigits')).toHaveValue('2');
     expect(screen.getByLabelText('Alignment')).toHaveValue('end');
     await user.selectOptions(screen.getByLabelText('Alignment'), 'center');
     expect(((await save(view)).fields as object[])[0]).toMatchObject({
       type: 'money',
-      format: { style: 'decimal', minFractionDigits: 2 },
+      format: { kind: 'number', digits: 6, minDigits: 2 },
       align: 'center',
     });
   });
