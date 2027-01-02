@@ -7,7 +7,7 @@
     "active": {
       "default": true,
       "description": "An inactive quota is not enforced.",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 8
@@ -17,21 +17,21 @@
         "PORTAL"
       ],
       "description": "Whose rows are limited: PORTAL, INTERNAL or both.",
-      "title": "appliesTo",
+      "title": "Applies to",
       "x-kn-field-type": "JSON",
       "x-kn-order": 5
     },
     "collection": {
       "description": "The tenant data collection counted.",
       "maxLength": 100,
-      "title": "collection",
+      "title": "Collection",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
     },
     "default": {
       "description": "The limit for an owner whose entitlements have no value for the key: an integer from 0 to 1000000000, or null for no limit.",
-      "title": "default",
+      "title": "Default",
       "x-kn-field-type": "JSON",
       "x-kn-order": 6
     },
@@ -39,7 +39,7 @@
       "description": "The entitlement key whose value is the limit.",
       "maxLength": 255,
       "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62}){0,3}$",
-      "title": "entitlement",
+      "title": "Entitlement",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 3
@@ -47,7 +47,7 @@
     "label": {
       "description": "What the quota counts, for the refusal's detail.",
       "maxLength": 200,
-      "title": "label",
+      "title": "Label",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -55,7 +55,7 @@
     "message": {
       "description": "The refusal's detail; empty uses the standard text.",
       "maxLength": 500,
-      "title": "message",
+      "title": "Message",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 7
@@ -64,7 +64,7 @@
       "description": "The quota's key.",
       "maxLength": 63,
       "pattern": "^[a-z][a-z0-9-]{0,62}$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -73,7 +73,7 @@
     },
     "where": {
       "description": "Which rows count: field name to a non-empty array of values.",
-      "title": "where",
+      "title": "Where",
       "x-kn-field-type": "JSON",
       "x-kn-order": 4
     }

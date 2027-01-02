@@ -1610,6 +1610,94 @@
       "enabled": true
     },
     {
+      "name": "core.message-templates",
+      "path": "/message-templates",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.config-editor",
+        "params": {
+          "collection": "message-templates"
+        }
+      },
+      "title": "Message templates",
+      "description": "The emails and other messages the platform sends",
+      "icon": "mail",
+      "setupCategory": "userInterface",
+      "sortOrder": 70,
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.record-buttons",
+      "path": "/record-buttons",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.config-editor",
+        "params": {
+          "collection": "ui-record-actions"
+        }
+      },
+      "title": "Record buttons",
+      "description": "The buttons a record page and a list offer, and what each does",
+      "icon": "zap",
+      "setupCategory": "userInterface",
+      "sortOrder": 71,
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.shared-picklists",
+      "path": "/shared-picklists",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.config-editor",
+        "params": {
+          "collection": "global-picklists"
+        }
+      },
+      "title": "Shared picklists",
+      "description": "Value lists that picklist fields of several collections share",
+      "icon": "list",
+      "setupCategory": "dataModel",
+      "sortOrder": 57,
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.decision-tables",
+      "path": "/decision-tables",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.config-editor",
+        "params": {
+          "collection": "decision-tables"
+        }
+      },
+      "title": "Decision tables",
+      "description": "Rows of conditions and results that flows and formulas look up",
+      "icon": "table",
+      "setupCategory": "automation",
+      "sortOrder": 38,
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true
+    },
+    {
       "name": "core.config.record",
       "path": "/config/:collection/:id",
       "target": {
@@ -2687,6 +2775,38 @@
       "sortOrder": 0
     },
     {
+      "name": "core.connector-requests.detail",
+      "path": "/connectors/requests/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.connector-requests.detail"
+      },
+      "title": "Connector request",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.connector-events.detail",
+      "path": "/connectors/events/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.connector-events.detail"
+      },
+      "title": "Connector event",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
       "name": "core.erasure",
       "path": "/erasure",
       "area": "setup",
@@ -2935,6 +3055,22 @@
       "sortOrder": 0
     },
     {
+      "name": "core.llm-calls.detail",
+      "path": "/llm/calls/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.llm-calls.detail"
+      },
+      "title": "LLM call",
+      "permissions": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
       "name": "core.calendars",
       "path": "/calendars",
       "area": "setup",
@@ -2970,6 +3106,166 @@
       "sortOrder": 37,
       "description": "The cutoffs that stop records changing at a calendar time",
       "icon": "calendar"
+    },
+    {
+      "name": "core.calendars.new",
+      "path": "/calendars/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.calendars.form"
+      },
+      "title": "New calendar",
+      "permissions": [
+        "MANAGE_CALENDARS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.calendars.edit",
+      "path": "/calendars/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.calendars.form"
+      },
+      "title": "Calendar",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.calendar-rules.new",
+      "path": "/calendars/rules/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.calendar-rules.form"
+      },
+      "title": "New work week",
+      "permissions": [
+        "MANAGE_CALENDARS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.calendar-rules.edit",
+      "path": "/calendars/rules/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.calendar-rules.form"
+      },
+      "title": "Work week",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.calendar-days.new",
+      "path": "/calendars/days/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.calendar-days.form"
+      },
+      "title": "New calendar day",
+      "permissions": [
+        "MANAGE_CALENDARS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.calendar-days.edit",
+      "path": "/calendars/days/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.calendar-days.form"
+      },
+      "title": "Calendar day",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.period-schedules.new",
+      "path": "/calendars/schedules/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.period-schedules.form"
+      },
+      "title": "New period schedule",
+      "permissions": [
+        "MANAGE_CALENDARS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.period-schedules.edit",
+      "path": "/calendars/schedules/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.period-schedules.form"
+      },
+      "title": "Period schedule",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.calendar-cutoffs.new",
+      "path": "/calendars/cutoffs/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.calendar-cutoffs.form"
+      },
+      "title": "New cutoff",
+      "permissions": [
+        "MANAGE_CALENDARS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.calendar-cutoffs.edit",
+      "path": "/calendars/cutoffs/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.calendar-cutoffs.form"
+      },
+      "title": "Cutoff",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
     },
     {
       "name": "core.seal-rules",

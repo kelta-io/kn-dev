@@ -52,6 +52,7 @@
     },
     {
       "name": "collectionRef",
+      "displayName": "Collection reference",
       "type": "LOOKUP",
       "column": "collection_ref_id",
       "reference": {

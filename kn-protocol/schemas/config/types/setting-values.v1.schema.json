@@ -7,7 +7,7 @@
     "key": {
       "description": "The setting key: a defined key whose allowedScopes holds scope.",
       "maxLength": 128,
-      "title": "key",
+      "title": "Key",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -21,7 +21,7 @@
     },
     "orgNodeId": {
       "description": "The org node of an `org-node` value, never the root; empty otherwise.",
-      "title": "orgNodeId",
+      "title": "Org node",
       "type": "string",
       "x-kn-field-type": "LOOKUP",
       "x-kn-immutable": true,
@@ -35,7 +35,7 @@
     },
     "profileId": {
       "description": "The profile of a `profile` value; empty otherwise.",
-      "title": "profileId",
+      "title": "Profile",
       "type": "string",
       "x-kn-field-type": "LOOKUP",
       "x-kn-immutable": true,
@@ -55,7 +55,7 @@
         "profile",
         "user"
       ],
-      "title": "scope",
+      "title": "Scope",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -63,7 +63,7 @@
     },
     "userId": {
       "description": "The user of a `user` value; empty otherwise. The server sets it.",
-      "title": "userId",
+      "title": "User",
       "type": "string",
       "x-kn-field-type": "LOOKUP",
       "x-kn-immutable": true,
@@ -77,7 +77,7 @@
     },
     "value": {
       "description": "The value; it passes the definition's schema and is at most settings.value-max-bytes as compact JSON.",
-      "title": "value",
+      "title": "Value",
       "x-kn-field-type": "JSON",
       "x-kn-order": 5,
       "x-kn-schema-from": {

@@ -15,7 +15,7 @@
         {
           "description": "What the menu is for.",
           "maxLength": 500,
-          "title": "description",
+          "title": "Description",
           "type": "string",
           "x-kn-field-type": "STRING",
           "x-kn-order": 2
@@ -29,7 +29,7 @@
       "description": "The app switcher's label.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -39,7 +39,7 @@
         {
           "default": true,
           "description": "False hides the menu.",
-          "title": "enabled",
+          "title": "Enabled",
           "type": "boolean",
           "x-kn-field-type": "BOOLEAN",
           "x-kn-order": 6
@@ -52,9 +52,9 @@
     "icon": {
       "anyOf": [
         {
-          "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write.",
+          "description": "A name of the icon set, checked on write.",
           "maxLength": 50,
-          "title": "icon",
+          "title": "Icon",
           "type": "string",
           "x-kn-field-type": "STRING",
           "x-kn-icon": true,
@@ -71,7 +71,7 @@
           "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-menu-items.v1.schema.json",
           "default": [],
           "description": "The whole tree (kn-protocol ui-menu-items.v1). A hook checks it, so each error names its item.",
-          "title": "items",
+          "title": "Items",
           "x-kn-field-type": "JSON",
           "x-kn-order": 5
         },
@@ -84,7 +84,7 @@
       "description": "The natural key among shared rows, and what ui.nav.menu names. Immutable.",
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9-]*$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -94,7 +94,7 @@
       "anyOf": [
         {
           "description": "The user of a personal menu; null on a shared menu. The server sets it.",
-          "title": "ownerId",
+          "title": "Owner",
           "type": "string",
           "x-kn-field-type": "LOOKUP",
           "x-kn-order": 8,
@@ -121,7 +121,7 @@
             "user",
             "bar"
           ],
-          "title": "region",
+          "title": "Region",
           "type": "string",
           "x-kn-field-type": "STRING",
           "x-kn-order": 4
@@ -138,7 +138,7 @@
           "description": "The app switcher's order, then name.",
           "maximum": 2147483647,
           "minimum": -2147483648,
-          "title": "sortOrder",
+          "title": "Sort order",
           "type": "integer",
           "x-kn-field-type": "INTEGER",
           "x-kn-order": 7

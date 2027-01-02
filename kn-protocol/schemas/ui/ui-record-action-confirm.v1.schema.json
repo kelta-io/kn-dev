@@ -10,11 +10,15 @@
   "additionalProperties": false,
   "properties": {
     "title": {
+      "title": "Title",
+      "x-kn-order": 0,
       "type": "string",
       "minLength": 1,
       "maxLength": 100
     },
     "message": {
+      "title": "Message",
+      "x-kn-order": 1,
       "type": "string",
       "minLength": 1,
       "maxLength": 500

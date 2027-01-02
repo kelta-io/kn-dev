@@ -43,6 +43,7 @@
     },
     {
       "name": "params",
+      "displayName": "Parameters",
       "type": "JSON",
       "description": "The declared parameters: [{name, type (string|integer|boolean|date|uuid), required, default}]. A selector's value may be {\"param\": name}.",
       "default": []

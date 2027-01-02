@@ -50,6 +50,7 @@ export const blocksMessages: Messages = {
   'blocks.schemaForm.descending': 'Descending',
   'blocks.schemaForm.sortDirection': 'Direction of {label}',
   'blocks.schemaForm.none': 'None',
+  'blocks.schemaForm.choicesUnavailable': 'The choices could not be read: enter the key.',
   'blocks.schemaForm.moveUp': 'Move {label} up',
   'blocks.schemaForm.moveDown': 'Move {label} down',
   'blocks.schemaForm.add': 'Add {label}',

@@ -13,12 +13,16 @@
       "additionalProperties": false,
       "properties": {
         "route": {
+          "title": "Route",
+          "x-kn-order": 0,
           "type": "string",
           "minLength": 1,
           "maxLength": 100,
           "description": "The route's name."
         },
         "params": {
+          "title": "Params",
+          "x-kn-order": 1,
           "type": "object",
           "description": "The route's parameters: literals or `$record` tokens.",
           "additionalProperties": true
@@ -34,6 +38,8 @@
       "additionalProperties": false,
       "properties": {
         "set": {
+          "title": "Set fields",
+          "x-kn-order": 0,
           "type": "object",
           "minProperties": 1,
           "maxProperties": 20,
@@ -53,6 +59,8 @@
       "additionalProperties": false,
       "properties": {
         "flow": {
+          "title": "Flow",
+          "x-kn-order": 0,
           "type": "string",
           "minLength": 1,
           "maxLength": 100,
@@ -75,12 +83,16 @@
       "additionalProperties": false,
       "properties": {
         "action": {
+          "title": "Action",
+          "x-kn-order": 0,
           "type": "string",
           "minLength": 1,
           "maxLength": 200,
           "description": "The module action's key."
         },
         "parameters": {
+          "title": "Parameters",
+          "x-kn-order": 1,
           "type": "object",
           "description": "The action's parameters: literals or `$record` tokens.",
           "additionalProperties": true
@@ -97,6 +109,8 @@
       "additionalProperties": false,
       "properties": {
         "collection": {
+          "title": "Collection",
+          "x-kn-order": 0,
           "type": "string",
           "minLength": 1,
           "maxLength": 100,
@@ -109,6 +123,8 @@
           }
         },
         "field": {
+          "title": "Field",
+          "x-kn-order": 1,
           "type": "string",
           "minLength": 1,
           "maxLength": 100,
@@ -124,6 +140,8 @@
           }
         },
         "values": {
+          "title": "Values",
+          "x-kn-order": 2,
           "type": "object",
           "description": "Child field name to a literal or a `$record` token, prefilled in the form.",
           "additionalProperties": true,
@@ -142,6 +160,8 @@
       "additionalProperties": false,
       "properties": {
         "entryType": {
+          "title": "Entry type",
+          "x-kn-order": 0,
           "enum": [
             "note",
             "task"
@@ -149,22 +169,30 @@
           "description": "The entry written. The collection's `composer` must list it."
         },
         "title": {
+          "title": "Title",
+          "x-kn-order": 1,
           "type": "string",
           "maxLength": 200,
           "description": "The entry's title. With no title and no body the press opens the composer."
         },
         "body": {
+          "title": "Body",
+          "x-kn-order": 2,
           "type": "string",
           "maxLength": 10000,
           "description": "The entry's body (text or HTML, imported)."
         },
         "dueInDays": {
+          "title": "Due in days",
+          "x-kn-order": 3,
           "type": "integer",
           "minimum": 0,
           "maximum": 36500,
           "description": "A task's due date, days after today."
         },
         "assignee": {
+          "title": "Assignee",
+          "x-kn-order": 4,
           "description": "A task's assignee: `$caller`, or a user reference of this record.",
           "oneOf": [
             {
@@ -178,6 +206,8 @@
               "additionalProperties": false,
               "properties": {
                 "$record": {
+                  "title": "Record field",
+                  "x-kn-order": 0,
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 100

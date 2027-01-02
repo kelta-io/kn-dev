@@ -48,6 +48,7 @@
     },
     {
       "name": "signInMethod",
+      "displayName": "Sign-in method",
       "type": "STRING",
       "column": "sign_in_method",
       "validation": {

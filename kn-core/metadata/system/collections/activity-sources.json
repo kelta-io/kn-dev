@@ -68,6 +68,7 @@
     },
     {
       "name": "params",
+      "displayName": "Parameters",
       "type": "JSON",
       "description": "Query parameters by name. A value may use the same two placeholders."
     },

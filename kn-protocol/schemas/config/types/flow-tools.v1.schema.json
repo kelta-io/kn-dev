@@ -898,26 +898,36 @@
             "backoffRate": {
               "default": 2,
               "minimum": 1,
-              "type": "number"
+              "title": "Backoff rate",
+              "type": "number",
+              "x-kn-order": 3
             },
             "errorEquals": {
-              "$ref": "#/$defs/errorNames"
+              "$ref": "#/$defs/errorNames",
+              "title": "Errors",
+              "x-kn-order": 0
             },
             "intervalSeconds": {
               "default": 1,
               "exclusiveMinimum": 0,
-              "type": "number"
+              "title": "Interval seconds",
+              "type": "number",
+              "x-kn-order": 2
             },
             "maxIntervalSeconds": {
               "description": "Caps each wait.",
               "exclusiveMinimum": 0,
-              "type": "number"
+              "title": "Max interval seconds",
+              "type": "number",
+              "x-kn-order": 4
             },
             "maxRetries": {
               "default": 3,
               "description": "Retries after the first attempt; at most the setting `flows.definition.max-retry`.",
               "minimum": 0,
-              "type": "integer"
+              "title": "Max retries",
+              "type": "integer",
+              "x-kn-order": 1
             }
           },
           "required": [
@@ -2018,7 +2028,7 @@
       "description": "Kind api-operation only: the apis item the row is derived from. Deleting the item deletes its rows; refused on any other kind.",
       "maxLength": 40,
       "pattern": "^[a-z][a-z0-9-]{0,39}$",
-      "title": "api",
+      "title": "API",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 16,
@@ -2033,7 +2043,7 @@
       "description": "The group the designer shows it under.",
       "maxLength": 50,
       "pattern": "^[a-z][a-z0-9-]*$",
-      "title": "category",
+      "title": "Category",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 3
@@ -2042,7 +2052,7 @@
       "description": "The components key of the designer's parameter form; empty: the generic JSON Schema form.",
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
-      "title": "configEditor",
+      "title": "Config editor",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 14,
@@ -2057,7 +2067,7 @@
       "description": "Kind connector-operation only: the connectors item the row is derived from. Deleting the item deletes its rows; refused on any other kind.",
       "maxLength": 40,
       "pattern": "^[a-z][a-z0-9-]{0,39}$",
-      "title": "connector",
+      "title": "Connector",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 17,
@@ -2071,7 +2081,7 @@
     "description": {
       "description": "What the tool does.",
       "maxLength": 1000,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -2080,7 +2090,7 @@
       "description": "The label the designer shows.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -2088,7 +2098,7 @@
     "errors": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json#/properties/errors",
       "description": "The error names the tool raises, which a task's catch and retry may name.",
-      "title": "errors",
+      "title": "Errors",
       "x-kn-field-type": "JSON",
       "x-kn-order": 8
     },
@@ -2096,7 +2106,7 @@
       "description": "Kind flow only: the flow it runs, which must have an inputSchema. The flow cannot be deleted while a tool names it.",
       "maxLength": 63,
       "pattern": "^[a-z][a-z0-9-]{0,62}$",
-      "title": "flow",
+      "title": "Flow",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 15,
@@ -2110,7 +2120,7 @@
     "idempotent": {
       "default": false,
       "description": "Whether a repeated call with the step's idempotency key has no further effect.",
-      "title": "idempotent",
+      "title": "Idempotent",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 13
@@ -2118,7 +2128,7 @@
     "inputSchema": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json#/properties/inputSchema",
       "description": "The JSON Schema (a subset of its keywords) of a task's parameters. Not on a flow row: the flow's is the tool's.",
-      "title": "inputSchema",
+      "title": "Input schema",
       "x-kn-field-type": "JSON",
       "x-kn-order": 6
     },
@@ -2126,7 +2136,7 @@
       "description": "The natural key a task's tool names. A tenant's key starts tenant. (toolKeyReserved). Immutable.",
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
-      "title": "key",
+      "title": "Key",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -2143,7 +2153,7 @@
         "connector-operation",
         "script"
       ],
-      "title": "kind",
+      "title": "Kind",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -2153,7 +2163,7 @@
       "description": "The largest timeoutSeconds a task may set.",
       "maximum": 2147483647,
       "minimum": 1,
-      "title": "maxTimeoutSeconds",
+      "title": "Max timeout seconds",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 11
@@ -2162,7 +2172,7 @@
       "description": "Kinds api-operation and connector-operation only: the key of the operation in the apis item's operations that the row is derived from; refused on any other kind.",
       "maxLength": 50,
       "pattern": "^[a-z][a-z0-9-]{0,49}$",
-      "title": "operation",
+      "title": "Operation",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 18
@@ -2170,7 +2180,7 @@
     "outputSchema": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json#/properties/outputSchema",
       "description": "The JSON Schema of the tool's result. Not on a flow row.",
-      "title": "outputSchema",
+      "title": "Output schema",
       "x-kn-field-type": "JSON",
       "x-kn-order": 7
     },
@@ -2178,7 +2188,7 @@
       "description": "Who runs it: core for a core tool and an api-operation row; module:<id> for a module action, which the engine calls through the module protocol. A flow row has none.",
       "maxLength": 100,
       "pattern": "^(core|module:[a-z][a-z0-9-]*)$",
-      "title": "owner",
+      "title": "Owner",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 5
@@ -2186,7 +2196,7 @@
     "retry": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json#/properties/retry",
       "description": "The retry policy a task gets when it has none.",
-      "title": "retry",
+      "title": "Retry",
       "x-kn-field-type": "JSON",
       "x-kn-order": 12
     },
@@ -2194,7 +2204,7 @@
       "description": "The slice that added it (package entries).",
       "maxLength": 20,
       "pattern": "^p[0-9]+/[0-9a-z]+$",
-      "title": "since",
+      "title": "Since",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 19
@@ -2203,7 +2213,7 @@
       "description": "A task's timeout when it sets none.",
       "maximum": 2147483647,
       "minimum": 1,
-      "title": "timeoutSeconds",
+      "title": "Timeout seconds",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 10
@@ -2211,7 +2221,7 @@
     "triggerTypes": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json#/properties/triggerTypes",
       "description": "The trigger types of the flows that may use it; empty: every flow.",
-      "title": "triggerTypes",
+      "title": "Trigger types",
       "x-kn-field-type": "JSON",
       "x-kn-order": 9
     }

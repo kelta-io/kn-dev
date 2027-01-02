@@ -1866,6 +1866,7 @@
   "blocks.schemaForm.add": "Add {label}",
   "blocks.schemaForm.addField": "Add a field to {label}",
   "blocks.schemaForm.ascending": "Ascending",
+  "blocks.schemaForm.choicesUnavailable": "The choices could not be read: enter the key.",
   "blocks.schemaForm.chooseTemplate": "Choose a template…",
   "blocks.schemaForm.descending": "Descending",
   "blocks.schemaForm.fieldsUnavailable": "The fields of {collection} could not be read: enter the value as JSON.",

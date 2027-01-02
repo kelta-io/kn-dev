@@ -8,7 +8,7 @@
       "description": "The image as standard base64, at most documents.assets.max-bytes decoded. Never in a list.",
       "maxLength": 2796204,
       "minLength": 4,
-      "title": "content",
+      "title": "Content",
       "type": "string",
       "x-kn-field-type": "TEXT",
       "x-kn-order": 3
@@ -17,7 +17,7 @@
       "description": "The natural key an image block names; a module's keys carry its <moduleId>. prefix. Immutable.",
       "maxLength": 127,
       "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$",
-      "title": "key",
+      "title": "Key",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -27,7 +27,7 @@
     "label": {
       "maxLength": 100,
       "minLength": 1,
-      "title": "label",
+      "title": "Label",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -38,7 +38,7 @@
         "image/png",
         "image/jpeg"
       ],
-      "title": "mediaType",
+      "title": "Media type",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2

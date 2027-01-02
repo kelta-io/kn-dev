@@ -86,10 +86,11 @@
       "name": "anchor",
       "type": "STRING",
       "required": true,
-      "validation": {
-        "maxLength": 14,
-        "pattern": "^(period-start|period-end|reference-date)$"
-      },
+      "enum": [
+        "period-start",
+        "period-end",
+        "reference-date"
+      ],
       "description": "period-start or period-end with a schedule; reference-date without one (`400 anchorInvalid` otherwise)."
     },
     {
@@ -109,10 +110,11 @@
       "type": "STRING",
       "required": true,
       "default": "following",
-      "validation": {
-        "maxLength": 18,
-        "pattern": "^(following|preceding|modified-following)$"
-      },
+      "enum": [
+        "following",
+        "preceding",
+        "modified-following"
+      ],
       "description": "How a non-working anchor moves to a working day."
     },
     {

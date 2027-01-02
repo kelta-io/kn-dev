@@ -7,7 +7,7 @@
     "canCreate": {
       "default": false,
       "description": "Create records.",
-      "title": "canCreate",
+      "title": "Can create",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 2
@@ -15,7 +15,7 @@
     "canDelete": {
       "default": false,
       "description": "Delete records.",
-      "title": "canDelete",
+      "title": "Can delete",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 5
@@ -23,7 +23,7 @@
     "canEdit": {
       "default": false,
       "description": "Edit records.",
-      "title": "canEdit",
+      "title": "Can edit",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 4
@@ -31,14 +31,14 @@
     "canRead": {
       "default": false,
       "description": "Read records.",
-      "title": "canRead",
+      "title": "Can read",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 3
     },
     "collectionId": {
       "description": "The collection.",
-      "title": "collectionId",
+      "title": "Collection",
       "type": "string",
       "x-kn-field-type": "MASTER_DETAIL",
       "x-kn-immutable": true,
@@ -52,14 +52,14 @@
     },
     "ownerCustodian": {
       "description": "For an ALL owner-scoped data collection, applies the profile’s granted CRUD actions without the owner predicate; organization scope and record guards still apply.",
-      "title": "ownerCustodian",
+      "title": "Owner custodian",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 6
     },
     "profileId": {
       "description": "The profile.",
-      "title": "profileId",
+      "title": "Profile",
       "type": "string",
       "x-kn-field-type": "MASTER_DETAIL",
       "x-kn-immutable": true,

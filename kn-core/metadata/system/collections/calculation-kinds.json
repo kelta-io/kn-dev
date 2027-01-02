@@ -76,6 +76,7 @@
     },
     {
       "name": "params",
+      "displayName": "Parameters",
       "type": "JSON",
       "description": "JSON Schema of a run's params.",
       "required": true

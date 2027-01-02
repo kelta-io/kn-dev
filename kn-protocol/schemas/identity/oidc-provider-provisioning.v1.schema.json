@@ -12,10 +12,14 @@
   ],
   "properties": {
     "create": {
+      "title": "Create users",
+      "x-kn-order": 0,
       "type": "boolean",
       "description": "Whether a verified first sign-in that matches no user creates one."
     },
     "status": {
+      "title": "Status of a new user",
+      "x-kn-order": 1,
       "enum": [
         "ACTIVE",
         "PENDING_ACTIVATION"
@@ -24,6 +28,8 @@
       "description": "The status of a created user. A user created without a profile is PENDING_ACTIVATION whatever this says."
     },
     "emailDomains": {
+      "title": "Email domains",
+      "x-kn-order": 2,
       "type": "array",
       "minItems": 1,
       "maxItems": 50,
@@ -36,6 +42,8 @@
       }
     },
     "require": {
+      "title": "Conditions",
+      "x-kn-order": 3,
       "type": "array",
       "maxItems": 10,
       "description": "Conditions every create and reapply must meet.",
@@ -44,6 +52,8 @@
       }
     },
     "profile": {
+      "title": "Profile",
+      "x-kn-order": 4,
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -51,6 +61,8 @@
       ],
       "properties": {
         "rules": {
+          "title": "Rules",
+          "x-kn-order": 0,
           "type": "array",
           "maxItems": 50,
           "description": "In order: the first rule whose condition holds names the profile.",
@@ -64,18 +76,26 @@
             ],
             "properties": {
               "claim": {
+                "title": "Claim",
+                "x-kn-order": 0,
                 "$ref": "#/$defs/pointer"
               },
               "oneOf": {
+                "title": "One of",
+                "x-kn-order": 1,
                 "$ref": "#/$defs/values"
               },
               "profile": {
+                "title": "Profile",
+                "x-kn-order": 2,
                 "$ref": "#/$defs/profile"
               }
             }
           }
         },
         "default": {
+          "title": "Default profile",
+          "x-kn-order": 1,
           "description": "The profile when no rule holds, or null: then a created user is PENDING_ACTIVATION without a profile, and a reapply is refused.",
           "oneOf": [
             {
@@ -89,6 +109,8 @@
       }
     },
     "attributes": {
+      "title": "Attributes",
+      "x-kn-order": 5,
       "type": "object",
       "additionalProperties": false,
       "default": {
@@ -98,28 +120,42 @@
       "description": "The users fields an ID token claim maps to, each a claim pointer. An absent or invalid claim leaves the field as it is.",
       "properties": {
         "firstName": {
+          "title": "First name",
+          "x-kn-order": 0,
           "$ref": "#/$defs/pointer"
         },
         "lastName": {
+          "title": "Last name",
+          "x-kn-order": 1,
           "$ref": "#/$defs/pointer"
         },
         "locale": {
+          "title": "Locale",
+          "x-kn-order": 2,
           "$ref": "#/$defs/pointer"
         },
         "timezone": {
+          "title": "Timezone",
+          "x-kn-order": 3,
           "$ref": "#/$defs/pointer"
         }
       }
     },
     "reapply": {
+      "title": "Apply again at each sign-in",
+      "x-kn-order": 6,
       "type": "boolean",
       "description": "Whether the profile and attribute rules run again at each sign-in of a user linked through this provider."
     },
     "ceiling": {
+      "title": "Highest profile",
+      "x-kn-order": 7,
       "$ref": "#/$defs/profile",
       "description": "(v1.1) Only on a provider bound to an org node, and required there: the profile whose `assignableProfiles` and permissions bound every profile the rules give, judged as a node admin's grant is. Also required on a tenant-wide provider whose placement is emailDomain or claim."
     },
     "placement": {
+      "title": "Placement",
+      "x-kn-order": 8,
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -127,6 +163,8 @@
       ],
       "properties": {
         "by": {
+          "title": "By",
+          "x-kn-order": 0,
           "enum": [
             "root",
             "emailDomain",
@@ -135,6 +173,8 @@
           "default": "root"
         },
         "claim": {
+          "title": "Claim",
+          "x-kn-order": 1,
           "$ref": "#/$defs/pointer"
         }
       },
@@ -192,9 +232,13 @@
       ],
       "properties": {
         "claim": {
+          "title": "Claim",
+          "x-kn-order": 0,
           "$ref": "#/$defs/pointer"
         },
         "oneOf": {
+          "title": "One of",
+          "x-kn-order": 1,
           "$ref": "#/$defs/values"
         }
       }

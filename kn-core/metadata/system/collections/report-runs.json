@@ -85,6 +85,7 @@
     },
     {
       "name": "durationMs",
+      "displayName": "Duration (ms)",
       "type": "INTEGER",
       "column": "duration_ms",
       "systemMaintained": true,
@@ -92,6 +93,7 @@
     },
     {
       "name": "databaseMs",
+      "displayName": "Database time (ms)",
       "type": "INTEGER",
       "column": "database_ms",
       "systemMaintained": true,

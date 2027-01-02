@@ -6,7 +6,7 @@
   "properties": {
     "allowedCallers": {
       "description": "{flows (default true), modules: [module ids], system: [module ids]}. A system module must also be in the platform setting connectors.system-callers.",
-      "title": "allowedCallers",
+      "title": "Allowed callers",
       "x-kn-field-type": "JSON",
       "x-kn-order": 11
     },
@@ -14,7 +14,7 @@
       "description": "Kind api: the apis item by name. An apis item a connector names cannot be deleted, and its api.* tools are refused at run time (Api.Managed).",
       "maxLength": 40,
       "pattern": "^[a-z][a-z0-9-]{0,39}$",
-      "title": "api",
+      "title": "API",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 4,
@@ -29,7 +29,7 @@
       "description": "How long a PENDING request waits for its result before EXPIRED; default 86400, at most connectors.callback.max-timeout-seconds.",
       "maximum": 2147483647,
       "minimum": 1,
-      "title": "callbackTimeoutSeconds",
+      "title": "Callback timeout seconds",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 16
@@ -37,7 +37,7 @@
     "description": {
       "description": "What the connector is for.",
       "maxLength": 1000,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -46,21 +46,21 @@
       "description": "The label the setup pages show.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
     },
     "enabled": {
       "description": "Whether calls and the inbound route run. Default false; a bundle or git apply cannot turn it on. Enabling needs the connector complete: connectorIncomplete names what is missing.",
-      "title": "enabled",
+      "title": "Enabled",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 9
     },
     "inbound": {
       "description": "{enabled, scheme, signatureHeader, timestampHeader, eventIdPath, referencePath, statusPath, statusMap, secret, toleranceSeconds}. secret names a connector-webhook-secret credential.",
-      "title": "inbound",
+      "title": "Inbound",
       "x-kn-field-type": "JSON",
       "x-kn-order": 15
     },
@@ -70,7 +70,7 @@
         "api",
         "module"
       ],
-      "title": "kind",
+      "title": "Kind",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -78,7 +78,7 @@
     },
     "limits": {
       "description": "{perMinute, perDay, concurrent, inboundPerMinute}, each optional.",
-      "title": "limits",
+      "title": "Limits",
       "x-kn-field-type": "JSON",
       "x-kn-order": 13
     },
@@ -88,7 +88,7 @@
         "live",
         "double"
       ],
-      "title": "mode",
+      "title": "Mode",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 10
@@ -96,7 +96,7 @@
     "module": {
       "description": "Kind module: the provider module's id.",
       "maxLength": 100,
-      "title": "module",
+      "title": "Module",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 5
@@ -106,7 +106,7 @@
       "maxLength": 40,
       "minLength": 1,
       "pattern": "^[a-z][a-z0-9-]{0,39}$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -115,33 +115,33 @@
     },
     "operationSettings": {
       "description": "Kind api: per apis-operation key, what the operation itself does not say: {reference, record, awaitsCallback, poll, errorCodePath, safeToTest, testInput, double}. Keys must name the apis item's operations.",
-      "title": "operationSettings",
+      "title": "Operation settings",
       "x-kn-field-type": "JSON",
       "x-kn-order": 8
     },
     "operations": {
       "description": "Kind module: the operations as data, {key, description, inputSchema, outputSchema, idempotent, idempotencyHeader, timeoutSeconds, reference, record, awaitsCallback, poll, errorCodePath, safeToTest, testInput, double}, so core validates, limits and records whatever the module does.",
-      "title": "operations",
+      "title": "Operations",
       "x-kn-field-type": "JSON",
       "x-kn-order": 7
     },
     "port": {
       "description": "Kind module: the port, <module-id>.connector, version 1.",
       "maxLength": 150,
-      "title": "port",
+      "title": "Port",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 6
     },
     "record": {
       "description": "{allowPii}: whether pii-classified members may be recorded. Each operation's own record lists the pointers.",
-      "title": "record",
+      "title": "Record",
       "x-kn-field-type": "JSON",
       "x-kn-order": 14
     },
     "retry": {
       "description": "{maxAttempts 1-10, initialSeconds, factor, maxSeconds, jitter, on: [unreachable, timeout, rate-limited, server-error]}. maxAttempts above 1 makes calls asynchronous.",
-      "title": "retry",
+      "title": "Retry",
       "x-kn-field-type": "JSON",
       "x-kn-order": 12
     },
@@ -149,7 +149,7 @@
       "description": "The call timeout when the operation sets none; at most connectors.call.max-timeout-seconds.",
       "maximum": 2147483647,
       "minimum": 1,
-      "title": "timeoutSeconds",
+      "title": "Timeout seconds",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 17

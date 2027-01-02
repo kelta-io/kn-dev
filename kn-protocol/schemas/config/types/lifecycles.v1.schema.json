@@ -26,18 +26,24 @@
           "properties": {
             "description": {
               "maxLength": 1000,
-              "type": "string"
+              "title": "Description",
+              "type": "string",
+              "x-kn-order": 2
             },
             "final": {
               "default": false,
               "description": "True: no transition leaves the state.",
-              "type": "boolean"
+              "title": "Final",
+              "type": "boolean",
+              "x-kn-order": 1
             },
             "name": {
               "description": "An option of the field's picklist.",
               "maxLength": 255,
               "minLength": 1,
-              "type": "string"
+              "title": "Name",
+              "type": "string",
+              "x-kn-order": 0
             }
           },
           "required": [
@@ -51,15 +57,21 @@
             "approvalOnly": {
               "default": false,
               "description": "True: only an approval outcome fires it.",
-              "type": "boolean"
+              "title": "Only from an approval",
+              "type": "boolean",
+              "x-kn-order": 11
             },
             "displayName": {
               "maxLength": 100,
               "minLength": 1,
-              "type": "string"
+              "title": "Display name",
+              "type": "string",
+              "x-kn-order": 1
             },
             "effectiveDate": {
-              "$ref": "#/$defs/need"
+              "$ref": "#/$defs/need",
+              "title": "Effective date",
+              "x-kn-order": 8
             },
             "from": {
               "description": "The states it leaves; never a final one.",
@@ -69,20 +81,26 @@
                 "type": "string"
               },
               "minItems": 1,
+              "title": "From",
               "type": "array",
-              "uniqueItems": true
+              "uniqueItems": true,
+              "x-kn-order": 2
             },
             "guard": {
               "description": "A BOOLEAN formula over the record as it would be after the transition's own changes (`inputs` and `set` applied); `PRIORVALUE` and `ISCHANGED` are valid; a null result is false.",
               "maxLength": 4000,
+              "title": "Guard",
               "type": "string",
+              "x-kn-order": 4,
               "x-kn-widget": "formula.boolean"
             },
             "guardMessage": {
               "description": "Served as written when the guard is false.",
               "maxLength": 1000,
               "minLength": 1,
-              "type": "string"
+              "title": "Guard message",
+              "type": "string",
+              "x-kn-order": 5
             },
             "inputs": {
               "description": "Fields of the collection the request may set in the same write.",
@@ -90,19 +108,25 @@
                 "maxLength": 63,
                 "type": "string"
               },
+              "title": "Inputs",
               "type": "array",
-              "uniqueItems": true
+              "uniqueItems": true,
+              "x-kn-order": 9
             },
             "name": {
               "description": "Unique in the lifecycle: what a firing names.",
               "maxLength": 100,
               "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-              "type": "string"
+              "title": "Name",
+              "type": "string",
+              "x-kn-order": 0
             },
             "permission": {
               "description": "A system permission the caller must hold to fire it, by name; absent, `edit` on the record is enough.",
               "maxLength": 100,
+              "title": "Permission",
               "type": "string",
+              "x-kn-order": 6,
               "x-kn-ref": {
                 "by": "key",
                 "onDelete": "restrict",
@@ -111,7 +135,9 @@
               }
             },
             "reason": {
-              "$ref": "#/$defs/need"
+              "$ref": "#/$defs/need",
+              "title": "Reason",
+              "x-kn-order": 7
             },
             "set": {
               "description": "Fixed field changes applied on every firing, in order.",
@@ -120,9 +146,14 @@
                 "properties": {
                   "field": {
                     "maxLength": 63,
-                    "type": "string"
+                    "title": "Field",
+                    "type": "string",
+                    "x-kn-order": 0
                   },
-                  "value": {}
+                  "value": {
+                    "title": "Value",
+                    "x-kn-order": 1
+                  }
                 },
                 "required": [
                   "field",
@@ -130,13 +161,17 @@
                 ],
                 "type": "object"
               },
-              "type": "array"
+              "title": "Set fields",
+              "type": "array",
+              "x-kn-order": 10
             },
             "to": {
               "description": "The state it enters; not one of `from`.",
               "maxLength": 255,
               "minLength": 1,
-              "type": "string"
+              "title": "To",
+              "type": "string",
+              "x-kn-order": 3
             }
           },
           "required": [
@@ -246,7 +281,7 @@
     "active": {
       "default": true,
       "description": "An inactive lifecycle binds nothing: its field is an ordinary picklist again.",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
@@ -255,7 +290,7 @@
     "collection": {
       "description": "The user collection it governs, by name. Immutable after create; the collection cannot be deleted while a lifecycle names it.",
       "maxLength": 63,
-      "title": "collection",
+      "title": "Collection",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -270,14 +305,14 @@
     "createStates": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/lifecycles/lifecycle.v1.schema.json#/$defs/createStates",
       "description": "The states a record may be created in; default the initial state.",
-      "title": "createStates",
+      "title": "Create states",
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
       "x-kn-order": 7
     },
     "description": {
       "maxLength": 1000,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -285,7 +320,7 @@
     "displayName": {
       "maxLength": 100,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -293,7 +328,7 @@
     "field": {
       "description": "The bound picklist field. Immutable; it cannot be deleted while bound.",
       "maxLength": 63,
-      "title": "field",
+      "title": "Field",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -313,7 +348,7 @@
       "description": "The state a create that sends none takes.",
       "maxLength": 255,
       "minLength": 1,
-      "title": "initialState",
+      "title": "Initial state",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -323,7 +358,7 @@
       "description": "The natural key, unique per tenant. Immutable.",
       "maxLength": 100,
       "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -333,7 +368,7 @@
     "states": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/lifecycles/lifecycle.v1.schema.json#/properties/states",
       "description": "The states: every active option of the picklist, each once.",
-      "title": "states",
+      "title": "States",
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
       "x-kn-order": 8
@@ -342,7 +377,7 @@
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/lifecycles/lifecycle.v1.schema.json#/properties/transitions",
       "default": [],
       "description": "The named transitions.",
-      "title": "transitions",
+      "title": "Transitions",
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
       "x-kn-order": 9

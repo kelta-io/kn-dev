@@ -94,10 +94,10 @@
       "type": "STRING",
       "required": true,
       "default": "skip",
-      "validation": {
-        "maxLength": 10,
-        "pattern": "^(skip|allow)$"
-      },
+      "enum": [
+        "skip",
+        "allow"
+      ],
       "description": "skip: a slot due while a run is in progress is SKIPPED (OVERLAP); allow: it is queued."
     },
     {
@@ -105,10 +105,10 @@
       "type": "STRING",
       "required": true,
       "default": "once",
-      "validation": {
-        "maxLength": 10,
-        "pattern": "^(once|skip)$"
-      },
+      "enum": [
+        "once",
+        "skip"
+      ],
       "description": "once: missed slots collapse into one run; skip: one SKIPPED (MISSED) run records them."
     },
     {
@@ -132,6 +132,7 @@
     },
     {
       "name": "fanOut",
+      "displayName": "Fan-out",
       "type": "JSON",
       "column": "fan_out",
       "description": "null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment. The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot)."
@@ -147,14 +148,17 @@
     },
     {
       "name": "onNonWorkingDay",
+      "displayName": "On a non-working day",
       "type": "STRING",
       "column": "on_non_working_day",
       "required": true,
       "default": "run",
-      "validation": {
-        "maxLength": 8,
-        "pattern": "^(run|skip|next|previous)$"
-      },
+      "enum": [
+        "run",
+        "skip",
+        "next",
+        "previous"
+      ],
       "description": "What a slot on a non-working day of `calendar` does: run, skip (SKIPPED NON_WORKING_DAY), next or previous (the same local time on the next or previous working day). Not `run` needs `calendar` (`calendarRequired`)."
     },
     {

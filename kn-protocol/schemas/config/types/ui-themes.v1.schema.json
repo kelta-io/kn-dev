@@ -495,7 +495,7 @@
         "dark",
         "system"
       ],
-      "title": "defaultMode",
+      "title": "Default mode",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 6
@@ -508,7 +508,7 @@
         "normal",
         "comfortable"
       ],
-      "title": "density",
+      "title": "Density",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 5
@@ -516,7 +516,7 @@
     "description": {
       "description": "What the theme is for.",
       "maxLength": 500,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -525,7 +525,7 @@
       "description": "The editor's label.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -533,7 +533,7 @@
     "logo": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-theme-logo.v1.schema.json",
       "description": "Optional https:// logo URLs per mode (kn-protocol ui-theme-logo.v1); dark defaults to light. Its origin must be in edge.image-origins, or the shell shows the product mark.",
-      "title": "logo",
+      "title": "Logo",
       "x-kn-field-type": "JSON",
       "x-kn-order": 4
     },
@@ -541,7 +541,7 @@
       "description": "The natural key, and what ui.theme.active names. Immutable.",
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9-]*$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -551,7 +551,7 @@
     "tokens": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-theme-tokens.v1.schema.json",
       "description": "Complete light and dark color maps (kn-protocol ui-theme-tokens.v1). Every contrast pair must reach its minimum in each mode; a hook checks it, one error per pair.",
-      "title": "tokens",
+      "title": "Tokens",
       "x-kn-field-type": "JSON",
       "x-kn-order": 3
     }

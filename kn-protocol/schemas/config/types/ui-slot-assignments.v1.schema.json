@@ -151,7 +151,7 @@
     "active": {
       "default": true,
       "description": "False keeps the row without applying it.",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 8
@@ -163,7 +163,7 @@
         "app",
         "setup"
       ],
-      "title": "area",
+      "title": "Area",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -171,7 +171,7 @@
     "collection": {
       "description": "The collection of a record slot. A shell slot has none.",
       "maxLength": 100,
-      "title": "collection",
+      "title": "Collection",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 3,
@@ -186,7 +186,7 @@
       "description": "The natural key. A tenant's own rows start `tenant.`. Immutable.",
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -196,7 +196,7 @@
     "profile": {
       "description": "The one profile the row applies to; absent means every profile.",
       "maxLength": 100,
-      "title": "profile",
+      "title": "Profile",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 4,
@@ -220,7 +220,7 @@
         "shell.header",
         "shell.overlay"
       ],
-      "title": "slot",
+      "title": "Slot",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -230,7 +230,7 @@
       "description": "The order within a slot, then name.",
       "maximum": 2147483647,
       "minimum": -2147483648,
-      "title": "sortOrder",
+      "title": "Sort order",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 7
@@ -238,14 +238,14 @@
     "target": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-slot-target.v1.schema.json",
       "description": "The view or component (kn-protocol ui/ui-slot-target.v1).",
-      "title": "target",
+      "title": "Target",
       "x-kn-field-type": "JSON",
       "x-kn-order": 5
     },
     "title": {
       "description": "The tab's label; `detail.tab` needs one.",
       "maxLength": 100,
-      "title": "title",
+      "title": "Title",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 6

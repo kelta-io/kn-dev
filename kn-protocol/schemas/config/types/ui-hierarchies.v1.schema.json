@@ -246,7 +246,7 @@
     "description": {
       "description": "What the tree shows.",
       "maxLength": 500,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -255,7 +255,7 @@
       "description": "The tree's title.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -263,7 +263,7 @@
     "levels": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-hierarchy-levels.v1.schema.json",
       "description": "The levels, root level first (kn-protocol ui-hierarchy-levels.v1). Keys are unique, the first level has no parent, and every other names an earlier level's key.",
-      "title": "levels",
+      "title": "Levels",
       "x-kn-field-type": "JSON",
       "x-kn-order": 3
     },
@@ -271,7 +271,7 @@
       "description": "The natural key a `kn.tree` block's `hierarchy` names: lowercase words, dot-separated as a package's (`core.org-tree`). Immutable.",
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,

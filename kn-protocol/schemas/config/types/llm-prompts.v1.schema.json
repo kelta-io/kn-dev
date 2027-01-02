@@ -7,7 +7,7 @@
     "changeNote": {
       "description": "Why this version exists.",
       "maxLength": 1000,
-      "title": "changeNote",
+      "title": "Change note",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 11
@@ -15,7 +15,7 @@
     "description": {
       "description": "What the prompt does.",
       "maxLength": 1000,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -23,7 +23,7 @@
     "model": {
       "description": "The default model (an llm-models name).",
       "maxLength": 40,
-      "title": "model",
+      "title": "Model",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 8,
@@ -38,7 +38,7 @@
       "description": "The prompt's name. Immutable.",
       "maxLength": 60,
       "pattern": "^[a-z][a-z0-9-]{0,59}$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -46,20 +46,20 @@
     },
     "outputSchema": {
       "description": "JSON Schema of the answer, object at the root; required to publish.",
-      "title": "outputSchema",
+      "title": "Output schema",
       "x-kn-field-type": "JSON",
       "x-kn-order": 7
     },
     "parameters": {
       "description": "{temperature, maxOutputTokens} overrides.",
-      "title": "parameters",
+      "title": "Parameters",
       "x-kn-field-type": "JSON",
       "x-kn-order": 9
     },
     "reviewRequired": {
       "default": false,
       "description": "A step that names this prompt must set a review.",
-      "title": "reviewRequired",
+      "title": "Review required",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 10
@@ -68,7 +68,7 @@
       "default": "DRAFT",
       "description": "DRAFT, PUBLISHED or RETIRED.",
       "maxLength": 12,
-      "title": "status",
+      "title": "Status",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 3
@@ -76,7 +76,7 @@
     "system": {
       "description": "The static system text: no variable (systemNotTemplated).",
       "maxLength": 20000,
-      "title": "system",
+      "title": "System prompt",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 4
@@ -84,14 +84,14 @@
     "user": {
       "description": "The user template: {{name}} substitution only.",
       "maxLength": 100000,
-      "title": "user",
+      "title": "User",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 5
     },
     "variables": {
       "description": "JSON Schema object of the variables the template may use.",
-      "title": "variables",
+      "title": "Variables",
       "x-kn-field-type": "JSON",
       "x-kn-order": 6
     },
@@ -99,7 +99,7 @@
       "description": "The version, 1 or more; a POST without it takes max + 1 of the name. Immutable.",
       "maximum": 2147483647,
       "minimum": 1,
-      "title": "version",
+      "title": "Version",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-immutable": true,

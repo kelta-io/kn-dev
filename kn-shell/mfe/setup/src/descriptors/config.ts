@@ -58,7 +58,7 @@ const LIST_FILTER: NonNullable<ComponentDescriptor['propsSchema']['properties']>
  */
 export const configEditorDescriptor: ComponentDescriptor = {
   ...COMMON,
-  version: '1.3.0',
+  version: '1.4.0',
   key: 'kn.config-editor',
   icon: 'settings',
   displayName: 'Config editor',
@@ -147,6 +147,12 @@ export const configEditorDescriptor: ComponentDescriptor = {
         description: "A new item's starting text per field, such as a name's prefix; the admin may change each.",
         additionalProperties: { type: 'string' },
         'x-kn-order': 12,
+      },
+      newTitle: {
+        type: 'string',
+        title: 'Create heading',
+        description: 'The heading of the create form, such as "New lifecycle". Without it: "New item in {collection}".',
+        'x-kn-order': 13,
       },
     },
     required: ['configType', 'listRoute', 'recordRoute'],

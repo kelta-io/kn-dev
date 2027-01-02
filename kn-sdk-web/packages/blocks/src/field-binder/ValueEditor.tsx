@@ -237,6 +237,7 @@ export function ValueEditor({
             sample={sampled}
             usedBy="page-value"
             returnTypeInferred
+            required
             layout="side"
             onCheck={setCheck}
           />

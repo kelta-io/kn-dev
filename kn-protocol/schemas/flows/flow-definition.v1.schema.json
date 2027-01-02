@@ -120,25 +120,35 @@
       "additionalProperties": false,
       "properties": {
         "errorEquals": {
+          "title": "Errors",
+          "x-kn-order": 0,
           "$ref": "#/$defs/errorNames"
         },
         "maxRetries": {
+          "title": "Max retries",
+          "x-kn-order": 1,
           "type": "integer",
           "minimum": 0,
           "default": 3,
           "description": "Retries after the first attempt; at most the setting `flows.definition.max-retry`."
         },
         "intervalSeconds": {
+          "title": "Interval seconds",
+          "x-kn-order": 2,
           "type": "number",
           "exclusiveMinimum": 0,
           "default": 1
         },
         "backoffRate": {
+          "title": "Backoff rate",
+          "x-kn-order": 3,
           "type": "number",
           "minimum": 1,
           "default": 2
         },
         "maxIntervalSeconds": {
+          "title": "Max interval seconds",
+          "x-kn-order": 4,
           "type": "number",
           "exclusiveMinimum": 0,
           "description": "Caps each wait."

@@ -153,6 +153,7 @@
     },
     {
       "name": "latencyMs",
+      "displayName": "Latency (ms)",
       "type": "LONG",
       "description": "Provider latency.",
       "systemMaintained": true

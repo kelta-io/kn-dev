@@ -35,4 +35,7 @@ notes: 'Slice p10/20 part 1 built 2026-12-16: five tenant system collections (`t
   on a packaged collection, hooks in `core-calendars`, `MANAGE_CALENDARS`, settings
   and quotas, migration `0260_calendars.sql`.
 
+  Slice p8/43 (2027-01-01): calendars, work weeks, days, schedules and cutoffs are made
+  and changed in Setup.
+
   '

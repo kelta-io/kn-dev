@@ -89,28 +89,38 @@
       "required": ["name", "approvers"],
       "properties": {
         "name": {
+          "title": "Name",
+          "x-kn-order": 0,
           "type": "string",
           "minLength": 1,
           "maxLength": 100,
           "description": "Unique in the process: what `currentStep` and an assignment's `step` name."
         },
         "condition": {
+          "title": "Condition",
+          "x-kn-order": 1,
           "type": "string",
           "maxLength": 4000,
           "x-kn-widget": "formula.boolean",
           "description": "A BOOLEAN formula over the collection; a step whose condition is false is skipped. Absent: always."
         },
         "approvers": {
+          "title": "Approvers",
+          "x-kn-order": 2,
           "type": "array",
           "minItems": 1,
           "items": {"$ref": "#/$defs/approver"}
         },
         "requireAll": {
+          "title": "All must approve",
+          "x-kn-order": 3,
           "type": "boolean",
           "default": false,
           "description": "True: every entry must resolve to a distinct available approver, and every one must approve. False: the first approval completes the step."
         },
         "touch": {
+          "title": "Always audited",
+          "x-kn-order": 4,
           "type": "boolean",
           "default": false,
           "description": "True: a decision on this step is always one `touch.flow-step` audit entry, whatever the approver's profile."
@@ -121,11 +131,14 @@
       "description": "One approver entry: exactly one of `user`, `field`, `submitterManager` and `reach` with its `subject`.",
       "oneOf": [
         {
+          "title": "A user",
           "type": "object",
           "additionalProperties": false,
           "required": ["user"],
           "properties": {
             "user": {
+              "title": "User",
+              "x-kn-order": 0,
               "type": "string",
               "maxLength": 320,
               "description": "A user of the tenant by email; the user cannot be deleted while a process names them. A sandbox's copy rebinds one that names no active user of the sandbox (`x-kn-principal-email`).", "x-kn-principal-email": true,
@@ -134,11 +147,14 @@
           }
         },
         {
+          "title": "A user field of the record",
           "type": "object",
           "additionalProperties": false,
           "required": ["field"],
           "properties": {
             "field": {
+              "title": "User field",
+              "x-kn-order": 0,
               "type": "string",
               "maxLength": 63,
               "description": "A single-valued `LOOKUP` to `users` on the collection: the record's value when the step starts.",
@@ -147,28 +163,36 @@
           }
         },
         {
+          "title": "The submitter's manager",
           "type": "object",
           "additionalProperties": false,
           "required": ["submitterManager"],
           "properties": {
             "submitterManager": {
+              "title": "Submitter's manager",
+              "x-kn-order": 0,
               "const": true,
               "description": "The submitter's `users.managerId`, which only user admins write."
             }
           }
         },
         {
+          "title": "People within reach",
           "type": "object",
           "additionalProperties": false,
           "required": ["reach", "subject"],
           "properties": {
             "reach": {
+              "title": "Reach relation",
+              "x-kn-order": 0,
               "type": "string",
               "maxLength": 100,
               "description": "A `reach-relations` item by name: the users the relation relates to the record's subject when the step starts, as the platform. The relation cannot be deleted while a process names it.",
               "x-kn-ref": {"type": "reach-relations", "by": "key", "scope": "tenant", "onDelete": "restrict"}
             },
             "subject": {
+              "title": "Subject field",
+              "x-kn-order": 1,
               "type": "string",
               "maxLength": 63,
               "description": "A single-valued field of the process's collection whose target is the relation's `subjectField` target (`400 reachSubjectMismatch` otherwise): the record's value when the step starts.",
@@ -184,10 +208,10 @@
       "x-kn-access": true,
       "description": "What each outcome writes on the record, through the write pipeline as `PlatformWriter::APPROVALS` with the acting user's attribution.",
       "properties": {
-        "submit": {"$ref": "#/$defs/updates"},
-        "approve": {"$ref": "#/$defs/updates"},
-        "reject": {"$ref": "#/$defs/updates"},
-        "recall": {"$ref": "#/$defs/updates"}
+        "submit": {"title": "On submit", "x-kn-order": 0, "$ref": "#/$defs/updates"},
+        "approve": {"title": "On approve", "x-kn-order": 1, "$ref": "#/$defs/updates"},
+        "reject": {"title": "On reject", "x-kn-order": 2, "$ref": "#/$defs/updates"},
+        "recall": {"title": "On recall", "x-kn-order": 3, "$ref": "#/$defs/updates"}
       }
     },
     "outcomeTransitions": {
@@ -196,10 +220,10 @@
       "x-kn-access": true,
       "description": "The lifecycle transition each outcome fires on the record: the counterpart of `fieldUpdates` for a field a lifecycle binds. Fired as the approval's own write (its permission is not required, its `from` state and guard are), in the outcome's transaction; a failing check fails the decision and the request stays pending.",
       "properties": {
-        "submit": {"$ref": "#/$defs/transitionRef"},
-        "approve": {"$ref": "#/$defs/transitionRef"},
-        "reject": {"$ref": "#/$defs/transitionRef"},
-        "recall": {"$ref": "#/$defs/transitionRef"}
+        "submit": {"title": "On submit", "x-kn-order": 0, "$ref": "#/$defs/transitionRef"},
+        "approve": {"title": "On approve", "x-kn-order": 1, "$ref": "#/$defs/transitionRef"},
+        "reject": {"title": "On reject", "x-kn-order": 2, "$ref": "#/$defs/transitionRef"},
+        "recall": {"title": "On recall", "x-kn-order": 3, "$ref": "#/$defs/transitionRef"}
       }
     },
     "transitionRef": {
@@ -208,11 +232,15 @@
       "required": ["lifecycle", "transition"],
       "properties": {
         "lifecycle": {
+          "title": "Lifecycle",
+          "x-kn-order": 0,
           "type": "string",
           "maxLength": 100,
           "description": "A lifecycle of the process's collection, by name."
         },
         "transition": {
+          "title": "Transition",
+          "x-kn-order": 1,
           "type": "string",
           "maxLength": 100,
           "description": "One of the lifecycle's transitions, by name."
@@ -227,12 +255,16 @@
         "required": ["field", "value"],
         "properties": {
           "field": {
+            "title": "Field",
+            "x-kn-order": 0,
             "type": "string",
             "maxLength": 63,
             "description": "A field of the collection that the writer could update.",
             "x-kn-ref": {"type": "fields", "by": "key", "scope": "tenant", "onDelete": "restrict", "within": {"attribute": "collection"}}
           },
           "value": {
+            "title": "Value",
+            "x-kn-order": 1,
             "description": "A fixed JSON value the field's type accepts, checked on save with the field's own codes; null clears it."
           }
         }

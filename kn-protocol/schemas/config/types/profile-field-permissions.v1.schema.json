@@ -6,7 +6,7 @@
   "properties": {
     "fieldId": {
       "description": "The field.",
-      "title": "fieldId",
+      "title": "Field",
       "type": "string",
       "x-kn-field-type": "MASTER_DETAIL",
       "x-kn-immutable": true,
@@ -20,7 +20,7 @@
     },
     "profileId": {
       "description": "The profile.",
-      "title": "profileId",
+      "title": "Profile",
       "type": "string",
       "x-kn-field-type": "MASTER_DETAIL",
       "x-kn-immutable": true,
@@ -40,7 +40,7 @@
         "READ_ONLY",
         "HIDDEN"
       ],
-      "title": "visibility",
+      "title": "Visibility",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2

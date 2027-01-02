@@ -252,7 +252,7 @@
       "description": "The notification category a person opts in or out of. Absent: account for a transactional template, activity for a bulk one. A transactional template needs a mandatory category (categoryNotMandatory).",
       "maxLength": 41,
       "pattern": "^[a-z][a-z0-9-]{0,40}$",
-      "title": "category",
+      "title": "Category",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 10,
@@ -265,13 +265,13 @@
     },
     "channels": {
       "description": "Per-channel template parts beyond email: an object from a channel key other than email to its parts, sms {text}, push {title, body}, in-app {title, body, route}, chat {text}. Each part is a template source under the email rules; no channel part may use a secret variable.",
-      "title": "channels",
+      "title": "Channels",
       "x-kn-field-type": "JSON",
       "x-kn-order": 9
     },
     "description": {
       "maxLength": 2000,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "TEXT",
       "x-kn-order": 3
@@ -279,7 +279,7 @@
     "html": {
       "maxLength": 524288,
       "minLength": 1,
-      "title": "html",
+      "title": "HTML",
       "type": "string",
       "x-kn-field-type": "TEXT",
       "x-kn-order": 5,
@@ -290,7 +290,7 @@
     "key": {
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
-      "title": "key",
+      "title": "Key",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 0
@@ -299,7 +299,7 @@
       "description": "Authored spelling is retained; variants of a key are unique ignoring locale case.",
       "maxLength": 35,
       "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$",
-      "title": "locale",
+      "title": "Locale",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -307,7 +307,7 @@
     "name": {
       "maxLength": 200,
       "minLength": 1,
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -315,14 +315,14 @@
     "subject": {
       "maxLength": 500,
       "minLength": 1,
-      "title": "subject",
+      "title": "Subject",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 4
     },
     "text": {
       "maxLength": 524288,
-      "title": "text",
+      "title": "Text",
       "type": "string",
       "x-kn-field-type": "TEXT",
       "x-kn-order": 6,
@@ -333,7 +333,7 @@
     "transactional": {
       "default": true,
       "description": "False: the message is bulk mail, which a suppressed recipient declines.",
-      "title": "transactional",
+      "title": "Transactional",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 8
@@ -341,7 +341,7 @@
     "variables": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
       "description": "Object JSON Schema, at most 256KiB compact UTF-8 JSON; x-kn-secret variables cannot appear in subjects. tenant and recipient are reserved render context roots.",
-      "title": "variables",
+      "title": "Variables",
       "x-kn-field-type": "JSON",
       "x-kn-order": 7
     }

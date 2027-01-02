@@ -159,6 +159,7 @@
     },
     {
       "name": "durationMs",
+      "displayName": "Duration (ms)",
       "type": "INTEGER",
       "validation": {
         "minValue": 0.0

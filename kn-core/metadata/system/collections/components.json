@@ -164,6 +164,7 @@
     },
     {
       "name": "a11y",
+      "displayName": "Accessibility",
       "type": "JSON",
       "description": "a11y",
       "required": true,

@@ -47,6 +47,7 @@
     },
     {
       "name": "statusRaw",
+      "displayName": "Raw status",
       "type": "STRING",
       "validation": {
         "maxLength": 500

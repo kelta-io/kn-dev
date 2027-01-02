@@ -74,11 +74,15 @@
         ],
         "properties": {
           "uploadId": {
+            "title": "Upload ID",
+            "x-kn-order": 0,
             "type": "string",
             "format": "uuid",
             "x-kn-internal-id": true
           },
           "receiptId": {
+            "title": "Receipt ID",
+            "x-kn-order": 1,
             "type": "string",
             "format": "uuid",
             "x-kn-internal-id": true

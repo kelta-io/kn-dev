@@ -10,13 +10,17 @@
             "params": {
               "additionalProperties": true,
               "description": "The route's parameters: literals or `$record` tokens.",
-              "type": "object"
+              "title": "Params",
+              "type": "object",
+              "x-kn-order": 1
             },
             "route": {
               "description": "The route's name.",
               "maxLength": 100,
               "minLength": 1,
-              "type": "string"
+              "title": "Route",
+              "type": "string",
+              "x-kn-order": 0
             }
           },
           "required": [
@@ -33,7 +37,9 @@
               "description": "Field name to a literal or a `$record` token. Each name is a config graph edge to a field of the row's collection.",
               "maxProperties": 20,
               "minProperties": 1,
+              "title": "Set fields",
               "type": "object",
+              "x-kn-order": 0,
               "x-kn-record-from": "collection",
               "x-kn-widget": "field-map"
             }
@@ -51,7 +57,9 @@
               "description": "The flow's name. A config graph edge: the flow cannot be deleted while an action names it.",
               "maxLength": 100,
               "minLength": 1,
+              "title": "Flow",
               "type": "string",
+              "x-kn-order": 0,
               "x-kn-ref": {
                 "by": "key",
                 "onDelete": "restrict",
@@ -73,12 +81,16 @@
               "description": "The module action's key.",
               "maxLength": 200,
               "minLength": 1,
-              "type": "string"
+              "title": "Action",
+              "type": "string",
+              "x-kn-order": 0
             },
             "parameters": {
               "additionalProperties": true,
               "description": "The action's parameters: literals or `$record` tokens.",
-              "type": "object"
+              "title": "Parameters",
+              "type": "object",
+              "x-kn-order": 1
             }
           },
           "required": [
@@ -94,7 +106,9 @@
               "description": "The child collection. A config graph edge.",
               "maxLength": 100,
               "minLength": 1,
+              "title": "Collection",
               "type": "string",
+              "x-kn-order": 0,
               "x-kn-ref": {
                 "by": "key",
                 "onDelete": "restrict",
@@ -106,7 +120,9 @@
               "description": "The child's reference field that gets this record. A config graph edge.",
               "maxLength": 100,
               "minLength": 1,
+              "title": "Field",
               "type": "string",
+              "x-kn-order": 1,
               "x-kn-ref": {
                 "by": "key",
                 "onDelete": "restrict",
@@ -120,8 +136,10 @@
             "values": {
               "additionalProperties": true,
               "description": "Child field name to a literal or a `$record` token, prefilled in the form.",
+              "title": "Values",
               "type": "object",
               "x-kn-collection-from": "collection",
+              "x-kn-order": 2,
               "x-kn-record-from": "collection",
               "x-kn-widget": "field-map"
             }
@@ -148,7 +166,9 @@
                     "$record": {
                       "maxLength": 100,
                       "minLength": 1,
-                      "type": "string"
+                      "title": "Record field",
+                      "type": "string",
+                      "x-kn-order": 0
                     }
                   },
                   "required": [
@@ -156,30 +176,40 @@
                   ],
                   "type": "object"
                 }
-              ]
+              ],
+              "title": "Assignee",
+              "x-kn-order": 4
             },
             "body": {
               "description": "The entry's body (text or HTML, imported).",
               "maxLength": 10000,
-              "type": "string"
+              "title": "Body",
+              "type": "string",
+              "x-kn-order": 2
             },
             "dueInDays": {
               "description": "A task's due date, days after today.",
               "maximum": 36500,
               "minimum": 0,
-              "type": "integer"
+              "title": "Due in days",
+              "type": "integer",
+              "x-kn-order": 3
             },
             "entryType": {
               "description": "The entry written. The collection's `composer` must list it.",
               "enum": [
                 "note",
                 "task"
-              ]
+              ],
+              "title": "Entry type",
+              "x-kn-order": 0
             },
             "title": {
               "description": "The entry's title. With no title and no body the press opens the composer.",
               "maxLength": 200,
-              "type": "string"
+              "title": "Title",
+              "type": "string",
+              "x-kn-order": 1
             }
           },
           "required": [
@@ -199,12 +229,16 @@
         "message": {
           "maxLength": 500,
           "minLength": 1,
-          "type": "string"
+          "title": "Message",
+          "type": "string",
+          "x-kn-order": 1
         },
         "title": {
           "maxLength": 100,
           "minLength": 1,
-          "type": "string"
+          "title": "Title",
+          "type": "string",
+          "x-kn-order": 0
         }
       },
       "required": [
@@ -222,7 +256,7 @@
     "active": {
       "default": true,
       "description": "False keeps the row without applying it.",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 12
@@ -230,7 +264,7 @@
     "collection": {
       "description": "The collection whose record page offers the action.",
       "maxLength": 100,
-      "title": "collection",
+      "title": "Collection",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1,
@@ -244,21 +278,21 @@
     "config": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-record-action-config.v1.schema.json",
       "description": "The kind's settings: `route` {route, params}; `update` {set}; `flow` {flow}; `module` {action, parameters}; `create-related` {collection, field, values}. A value may be `{\"$record\": \"<field>\"}`, the page record's field.",
-      "title": "config",
+      "title": "Config",
       "x-kn-field-type": "JSON",
       "x-kn-order": 7
     },
     "confirm": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-record-action-confirm.v1.schema.json",
       "description": "A confirmation before the press runs: {title?, message}. Absent: none (a `flow` asks with the flow's display name).",
-      "title": "confirm",
+      "title": "Confirm",
       "x-kn-field-type": "JSON",
       "x-kn-order": 9
     },
     "icon": {
       "description": "An icon name of the icon set.",
       "maxLength": 50,
-      "title": "icon",
+      "title": "Icon",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-icon": true,
@@ -274,7 +308,7 @@
         "create-related",
         "log-activity"
       ],
-      "title": "kind",
+      "title": "Kind",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 6
@@ -283,7 +317,7 @@
       "description": "The button's text, or an `app` message key.",
       "maxLength": 60,
       "minLength": 1,
-      "title": "label",
+      "title": "Label",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 4
@@ -292,7 +326,7 @@
       "description": "The natural key. A tenant's own rows start `tenant.`; a module's package apply may also create `<moduleId>.` names. Immutable.",
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -306,7 +340,7 @@
         "primary",
         "menu"
       ],
-      "title": "placement",
+      "title": "Placement",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 10
@@ -314,7 +348,7 @@
     "profile": {
       "description": "The one profile the action shows for; absent means every profile.",
       "maxLength": 100,
-      "title": "profile",
+      "title": "Profile",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 3,
@@ -332,7 +366,7 @@
         "record",
         "selection"
       ],
-      "title": "scope",
+      "title": "Scope",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -342,7 +376,7 @@
       "description": "The order within the page, then name.",
       "maximum": 2147483647,
       "minimum": -2147483648,
-      "title": "sortOrder",
+      "title": "Sort order",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 11
@@ -350,7 +384,7 @@
     "visibleWhen": {
       "description": "A BOOLEAN formula over the record's fields; the action shows only while it is true. A formula that fails hides the action.",
       "maxLength": 2000,
-      "title": "visibleWhen",
+      "title": "Visible when",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 8,

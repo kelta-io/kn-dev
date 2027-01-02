@@ -6,14 +6,14 @@
   "properties": {
     "defaults": {
       "description": "An object from channel key to bool: the tenant's default per channel.",
-      "title": "defaults",
+      "title": "Defaults",
       "x-kn-field-type": "JSON",
       "x-kn-order": 4
     },
     "description": {
       "description": "What the category is for.",
       "maxLength": 1000,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -22,7 +22,7 @@
       "description": "The label.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -32,7 +32,7 @@
       "maxLength": 41,
       "minLength": 1,
       "pattern": "^[a-z][a-z0-9-]{0,40}$",
-      "title": "key",
+      "title": "Key",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -42,7 +42,7 @@
     "mandatory": {
       "default": false,
       "description": "A user cannot switch it off on any channel.",
-      "title": "mandatory",
+      "title": "Mandatory",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 3
@@ -50,7 +50,7 @@
     "urgent": {
       "default": false,
       "description": "Ignores quiet hours.",
-      "title": "urgent",
+      "title": "Urgent",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 5

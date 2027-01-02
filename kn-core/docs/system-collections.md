@@ -1179,8 +1179,8 @@ Immutable: `name`.
 | `active` | `BOOLEAN` | `active` | required, default `true` | An inactive table is not found by `DECIDE`, the flow tool or the dry run. |
 | `inputs` | `JSON` | `inputs` | required | 1 to `decisions.max-inputs` inputs: name, type, required. |
 | `outputs` | `JSON` | `outputs` | required | 1 to `decisions.max-outputs` outputs: name, type. |
-| `hitPolicy` | `STRING` | `hit_policy` | required, default `"first"`, ≤ 10 chars, pattern `^(first\|unique\|collect)$` | `first`, `unique` or `collect`. |
-| `noMatch` | `STRING` | `no_match` | required, default `"empty"`, ≤ 10 chars, pattern `^(empty\|error)$` | `empty` or `error`. |
+| `hitPolicy` | `STRING` | `hit_policy` | required, default `"first"`, one of first, unique, collect | `first`, `unique` or `collect`. |
+| `noMatch` | `STRING` | `no_match` | required, default `"empty"`, one of empty, error | `empty` or `error`. |
 | `rows` | `JSON` | `rows` | required | 1 to `decisions.max-rows` rows of `when` and `then`, in order. |
 | `tests` | `JSON` | `tests` | required, default `[]` | 0 to `decisions.max-tests` embedded tests, run on every save. |
 
@@ -1634,7 +1634,7 @@ Immutable: `calendar`.
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `calendar` | `LOOKUP` → `calendars` | `calendar_id` | required | The calendar the row belongs to. Immutable. |
 | `date` | `DATE` | `calendar_date` | required | The civil date the exception is for. |
-| `kind` | `STRING` | `kind` | required, ≤ 7 chars, pattern `^(HOLIDAY\|WORKING)$` | HOLIDAY: not a working day. WORKING: a working day even if the work week says no. |
+| `kind` | `STRING` | `kind` | required, one of HOLIDAY, WORKING | HOLIDAY: not a working day. WORKING: a working day even if the work week says no. |
 | `name` | `STRING` | `name` | ≤ 100 chars | What the day is called. |
 | `note` | `STRING` | `note` | ≤ 500 chars | Free text. |
 
@@ -1656,7 +1656,7 @@ Immutable: `calendar`, `key`.
 | `key` | `STRING` | `key` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The name a cutoff rule and `period` name. Unique per calendar and effective range. |
 | `effectiveFrom` | `DATE` | `effective_from` | required | The first date the schedule covers. |
 | `effectiveTo` | `DATE` | `effective_to` |  | The last date the schedule covers; empty is open-ended. |
-| `unit` | `STRING` | `unit` | required, ≤ 5 chars, pattern `^(day\|week\|month\|year)$` | day, week, month or year. A fortnight is week/2, a quarter month/3. |
+| `unit` | `STRING` | `unit` | required, one of day, week, month, year | day, week, month or year. A fortnight is week/2, a quarter month/3. |
 | `every` | `INTEGER` | `every` | required, default `1` | The multiple of the unit. |
 | `anchorDate` | `DATE` | `anchor_date` | required | The first day of one period: it fixes the phase. `400 anchorInvalid` when the pattern cannot generate it. |
 | `daysOfMonth` | `JSON` | `days_of_month` | default `[]` | With unit month: the days periods start on, 1 to 31 ascending (`[1, 16]` is two a month); 31 and 30 mean the last day when the month is shorter. |
@@ -1680,9 +1680,9 @@ Immutable: `calendar`, `key`.
 | `effectiveFrom` | `DATE` | `effective_from` | required | The first reference date the rule covers. |
 | `effectiveTo` | `DATE` | `effective_to` |  | The last reference date the rule covers; empty is open-ended. |
 | `schedule` | `STRING` | `schedule` | ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | A period schedule key of the same calendar or its chain. Without one the anchor is the reference date. |
-| `anchor` | `STRING` | `anchor` | required, ≤ 14 chars, pattern `^(period-start\|period-end\|reference-date)$` | period-start or period-end with a schedule; reference-date without one (`400 anchorInvalid` otherwise). |
+| `anchor` | `STRING` | `anchor` | required, one of period-start, period-end, reference-date | period-start or period-end with a schedule; reference-date without one (`400 anchorInvalid` otherwise). |
 | `offsetWorkingDays` | `INTEGER` | `offset_working_days` | required, default `0` | Working days from the rolled anchor; negative is before it. |
-| `roll` | `STRING` | `roll` | required, default `"following"`, ≤ 18 chars, pattern `^(following\|preceding\|modified-following)$` | How a non-working anchor moves to a working day. |
+| `roll` | `STRING` | `roll` | required, default `"following"`, one of following, preceding, modified-following | How a non-working anchor moves to a working day. |
 | `localTime` | `STRING` | `local_time` | required, default `"23:59:59"`, ≤ 8 chars, pattern `^([01][0-9]\|2[0-3]):[0-5][0-9](:[0-5][0-9])?$` | HH:MM[:SS], a wall-clock time in the calendar's zone. A time a DST change skips is the first instant after the gap; one it repeats is its first occurrence. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What the cutoff is for. |
 
@@ -1794,7 +1794,7 @@ Immutable: `name`.
 | `name` | `STRING` | `name` | required, unique, ≤ 40 chars, pattern `^[a-z][a-z0-9-]{0,39}$` | The natural key. Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label. |
 | `description` | `STRING` | `description` | ≤ 1000 chars | What the model is for. |
-| `protocol` | `STRING` | `protocol` | required, ≤ 60 chars, pattern `^[a-z][a-z0-9-]*$` | A key of the llm-protocols catalog. |
+| `protocol` | `STRING` | `protocol` | required, ≤ 60 chars | The protocol the endpoint speaks. |
 | `baseUrl` | `STRING` | `base_url` | required, ≤ 2000 chars | An absolute https URL without userinfo, query or fragment; its host:port is an approved host (egressHostNotApproved). |
 | `model` | `STRING` | `model` | required, ≤ 200 chars | The provider's model id. |
 | `credential` | `STRING` | `credential` | required, ≤ 100 chars | The tenant credential (api-key or bearer-token) bound to baseUrl (credentialBindingMismatch). |
@@ -2051,13 +2051,13 @@ Scheduled jobs · table `scheduled_job` · core package · kind `config` · tena
 | `cron` | `STRING` | `cron` | required, ≤ 100 chars | A 5-field cron expression or @hourly, @daily, @weekly, @monthly, @yearly. |
 | `timeZone` | `STRING` | `time_zone` | required, default `"UTC"`, ≤ 64 chars | The IANA time zone the cron is read in. |
 | `active` | `BOOLEAN` | `active` | default `true` | An inactive job runs no slot; run now still runs it. |
-| `overlap` | `STRING` | `overlap` | required, default `"skip"`, ≤ 10 chars, pattern `^(skip\|allow)$` | skip: a slot due while a run is in progress is SKIPPED (OVERLAP); allow: it is queued. |
-| `missedRuns` | `STRING` | `missed_runs` | required, default `"once"`, ≤ 10 chars, pattern `^(once\|skip)$` | once: missed slots collapse into one run; skip: one SKIPPED (MISSED) run records them. |
+| `overlap` | `STRING` | `overlap` | required, default `"skip"`, one of skip, allow | skip: a slot due while a run is in progress is SKIPPED (OVERLAP); allow: it is queued. |
+| `missedRuns` | `STRING` | `missed_runs` | required, default `"once"`, one of once, skip | once: missed slots collapse into one run; skip: one SKIPPED (MISSED) run records them. |
 | `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | Lowers the type's timeout; never above it. |
 | `runAs` | `STRING` | `run_as` | ≤ 320 chars | The user a user type runs as: an active user's email. Refused on a system type. |
 | `fanOut` | `JSON` | `fan_out` |  | null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment. The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot). |
 | `calendar` | `STRING` | `calendar` | ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The key of a calendar the schedule reads for working days. Empty with `onNonWorkingDay` `run`. An unknown key is `reference`; deleting the calendar is 409 IN_USE. |
-| `onNonWorkingDay` | `STRING` | `on_non_working_day` | required, default `"run"`, ≤ 8 chars, pattern `^(run\|skip\|next\|previous)$` | What a slot on a non-working day of `calendar` does: run, skip (SKIPPED NON_WORKING_DAY), next or previous (the same local time on the next or previous working day). Not `run` needs `calendar` (`calendarRequired`). |
+| `onNonWorkingDay` | `STRING` | `on_non_working_day` | required, default `"run"`, one of run, skip, next, previous | What a slot on a non-working day of `calendar` does: run, skip (SKIPPED NON_WORKING_DAY), next or previous (the same local time on the next or previous working day). Not `run` needs `calendar` (`calendarRequired`). |
 | `nextRunAt` | `DATETIME` | `next_run_at` | system-maintained | The next slot; empty when inactive. |
 | `lastRunAt` | `DATETIME` | `last_run_at` | system-maintained | When the last run ended. |
 | `lastStatus` | `STRING` | `last_status` | system-maintained, ≤ 20 chars | The last final run's status. |

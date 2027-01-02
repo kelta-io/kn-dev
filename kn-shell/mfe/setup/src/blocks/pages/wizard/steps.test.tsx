@@ -6,21 +6,14 @@ import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { apiError, jsonApi, list } from '../../../../../../src/testing/shell.tsx';
 import type { FieldDraft } from '../../../core/fields.ts';
+import { deriveFieldName, deriveName } from '../../../core/names.ts';
 import { renderScreen } from '../../../testing.tsx';
 import { FieldListEditor } from '../collections/FieldListEditor.tsx';
 import { GrantMatrix } from '../profiles/GrantMatrix.tsx';
 import { CollectionBasics } from './CollectionBasics.tsx';
 import { CollectionReview } from './CollectionReview.tsx';
 import { draftOf, EMPTY_DRAFT } from './context.tsx';
-import {
-  checkBasics,
-  defineBody,
-  defineErrors,
-  deriveName,
-  displayFieldOf,
-  EMPTY_BASICS,
-  suggestPrefix,
-} from './steps.ts';
+import { checkBasics, defineBody, defineErrors, displayFieldOf, EMPTY_BASICS, suggestPrefix } from './steps.ts';
 import { Wizard, WizardStep } from './Wizard.tsx';
 
 const NODE = { slotIds: {}, dispatch: () => undefined, on: {}, pending: false, slots: {} };
@@ -101,6 +94,8 @@ describe('wizard/steps', () => {
     expect(deriveName('  2 Orders & Returns ')).toBe('orders__returns');
     expect(deriveName('Ünïcode')).toBe('ncode');
     expect(deriveName('x'.repeat(80))).toHaveLength(63);
+    // A field's name holds no `-`.
+    expect(deriveFieldName('Follow-up date')).toBe('follow_up_date');
   });
 
   it('checks the basics on the client', () => {

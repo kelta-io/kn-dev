@@ -77,10 +77,12 @@
       "name": "unit",
       "type": "STRING",
       "required": true,
-      "validation": {
-        "maxLength": 5,
-        "pattern": "^(day|week|month|year)$"
-      },
+      "enum": [
+        "day",
+        "week",
+        "month",
+        "year"
+      ],
       "description": "day, week, month or year. A fortnight is week/2, a quarter month/3."
     },
     {

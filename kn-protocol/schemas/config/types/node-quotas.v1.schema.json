@@ -29,7 +29,7 @@
     "active": {
       "default": true,
       "description": "An inactive quota is not enforced and keeps no counter.",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 9
@@ -37,14 +37,14 @@
     "collection": {
       "description": "The node-scoped tenant data collection a records quota counts; only for records.",
       "maxLength": 100,
-      "title": "collection",
+      "title": "Collection",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 3
     },
     "default": {
       "description": "The cap of a node with no override and no bought value: an integer from 0 to 1000000000, or null for no limit.",
-      "title": "default",
+      "title": "Default",
       "x-kn-field-type": "JSON",
       "x-kn-order": 7
     },
@@ -52,7 +52,7 @@
       "description": "The entitlement key whose value is the cap.",
       "maxLength": 255,
       "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62}){0,3}$",
-      "title": "entitlement",
+      "title": "Entitlement",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 6
@@ -60,7 +60,7 @@
     "label": {
       "description": "What the quota counts, for the refusal's detail and the usage read.",
       "maxLength": 200,
-      "title": "label",
+      "title": "Label",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -68,7 +68,7 @@
     "message": {
       "description": "The refusal's detail; empty uses the standard text.",
       "maxLength": 500,
-      "title": "message",
+      "title": "Message",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 8
@@ -81,7 +81,7 @@
         "portal-seats",
         "nodes"
       ],
-      "title": "meter",
+      "title": "Meter",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -91,7 +91,7 @@
       "description": "The quota's key.",
       "maxLength": 63,
       "pattern": "^[a-z][a-z0-9-]{0,62}$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -101,13 +101,13 @@
     "nodeTypes": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/quotas/node-quota-node-types.v1.schema.json",
       "description": "The org node types capped: 1-20 names, never the root type.",
-      "title": "nodeTypes",
+      "title": "Node types",
       "x-kn-field-type": "JSON",
       "x-kn-order": 5
     },
     "where": {
       "description": "Which rows count, for records only: field name to a non-empty array of values.",
-      "title": "where",
+      "title": "Where",
       "x-kn-field-type": "JSON",
       "x-kn-order": 4
     }

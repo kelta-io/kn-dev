@@ -145,6 +145,7 @@
     },
     {
       "name": "backchannelLogout",
+      "displayName": "Back-channel logout",
       "type": "BOOLEAN",
       "default": false,
       "access": true,
@@ -226,12 +227,14 @@
     },
     {
       "name": "idTokenSigningAlgs",
+      "displayName": "ID token signing algorithms",
       "type": "JSON",
       "systemMaintained": true,
       "description": "The document's id_token_signing_alg_values_supported met with RS256, PS256 and ES256, in that order."
     },
     {
       "name": "issParameterSupported",
+      "displayName": "Issuer parameter supported",
       "type": "BOOLEAN",
       "systemMaintained": true,
       "default": false,
@@ -239,6 +242,7 @@
     },
     {
       "name": "backchannelLogoutSupported",
+      "displayName": "Back-channel logout supported",
       "type": "BOOLEAN",
       "systemMaintained": true,
       "default": false,
@@ -246,6 +250,7 @@
     },
     {
       "name": "backchannelLogoutSessionSupported",
+      "displayName": "Back-channel logout session supported",
       "type": "BOOLEAN",
       "systemMaintained": true,
       "default": false,

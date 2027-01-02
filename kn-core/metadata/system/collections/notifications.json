@@ -63,6 +63,7 @@
     },
     {
       "name": "params",
+      "displayName": "Parameters",
       "type": "JSON",
       "description": "At most 20 string members."
     },

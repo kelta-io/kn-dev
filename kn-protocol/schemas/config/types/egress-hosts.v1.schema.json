@@ -7,7 +7,7 @@
     "description": {
       "description": "Why the tenant calls this host.",
       "maxLength": 1000,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -17,7 +17,7 @@
       "maxLength": 253,
       "minLength": 1,
       "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$",
-      "title": "host",
+      "title": "Host",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 0,
@@ -28,7 +28,7 @@
       "description": "The port calls may reach; one of the platform setting net.egress.allowed-ports (portNotAllowed).",
       "maximum": 65535,
       "minimum": 1,
-      "title": "port",
+      "title": "Port",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 1

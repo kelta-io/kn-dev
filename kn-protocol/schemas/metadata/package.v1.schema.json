@@ -1801,6 +1801,7 @@
         },
         {
           "description": "a11y",
+          "displayName": "Accessibility",
           "name": "a11y",
           "required": true,
           "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/component.v1.schema.json#/properties/a11y",
@@ -6857,6 +6858,12 @@
                   "type": "ui-routes"
                 }
               },
+              "newTitle": {
+                "description": "The heading of the create form, such as \"New lifecycle\". Without it: \"New item in {collection}\".",
+                "title": "Create heading",
+                "type": "string",
+                "x-kn-order": 13
+              },
               "readOnlyFields": {
                 "description": "Fields shown as values above an item's form, such as a system-maintained id.",
                 "items": {
@@ -6904,7 +6911,7 @@
             "parts": [],
             "root": null
           },
-          "version": "1.3.0"
+          "version": "1.4.0"
         },
         {
           "a11y": {
@@ -7861,7 +7868,7 @@
             ],
             "root": "data-table"
           },
-          "version": "1.4.0"
+          "version": "1.4.1"
         },
         {
           "a11y": {
@@ -12105,7 +12112,7 @@
             ],
             "root": "kn-image"
           },
-          "version": "1.0.0"
+          "version": "1.0.1"
         },
         {
           "a11y": {
@@ -22284,7 +22291,7 @@
           "bundle": "setup",
           "category": "setup",
           "codeExport": null,
-          "description": "Tabs in a setup view: each tab shows the blocks of its own slot.",
+          "description": "Tabs in a setup view: each tab shows the blocks of its own slot. The open tab is in the address, as `?tab=` and its value.",
           "displayName": "Setup tabs",
           "events": [],
           "icon": "route",
@@ -22318,7 +22325,7 @@
                   ],
                   "type": "object"
                 },
-                "maxItems": 4,
+                "maxItems": 5,
                 "minItems": 1,
                 "title": "Tabs",
                 "type": "array",
@@ -22354,6 +22361,11 @@
               "description": "The panel of tab 4.",
               "multiple": true,
               "name": "tab4"
+            },
+            {
+              "description": "The panel of tab 5.",
+              "multiple": true,
+              "name": "tab5"
             }
           ],
           "surface": "authoring",
@@ -22361,7 +22373,7 @@
             "parts": [],
             "root": null
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -27205,6 +27217,7 @@
         },
         {
           "description": "The block the row was sealed into; null until sealed.",
+          "displayName": "Block number",
           "name": "blockNo",
           "required": false,
           "type": "LONG"
@@ -27412,6 +27425,7 @@
         },
         {
           "description": "The apply removed the caller's own access.",
+          "displayName": "Self-lockout",
           "name": "selfLockout",
           "type": "BOOLEAN"
         },
@@ -50425,6 +50439,7 @@
         },
         {
           "description": "Query parameters by name. A value may use the same two placeholders.",
+          "displayName": "Parameters",
           "name": "params",
           "type": "JSON"
         },
@@ -52459,6 +52474,94 @@
         {
           "area": "setup",
           "chrome": "setup",
+          "description": "The emails and other messages the platform sends",
+          "enabled": true,
+          "icon": "mail",
+          "name": "core.message-templates",
+          "path": "/message-templates",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "userInterface",
+          "sortOrder": 70,
+          "target": {
+            "kind": "view",
+            "params": {
+              "collection": "message-templates"
+            },
+            "ref": "core.config-editor"
+          },
+          "title": "Message templates"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "The buttons a record page and a list offer, and what each does",
+          "enabled": true,
+          "icon": "zap",
+          "name": "core.record-buttons",
+          "path": "/record-buttons",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "userInterface",
+          "sortOrder": 71,
+          "target": {
+            "kind": "view",
+            "params": {
+              "collection": "ui-record-actions"
+            },
+            "ref": "core.config-editor"
+          },
+          "title": "Record buttons"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Value lists that picklist fields of several collections share",
+          "enabled": true,
+          "icon": "list",
+          "name": "core.shared-picklists",
+          "path": "/shared-picklists",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "dataModel",
+          "sortOrder": 57,
+          "target": {
+            "kind": "view",
+            "params": {
+              "collection": "global-picklists"
+            },
+            "ref": "core.config-editor"
+          },
+          "title": "Shared picklists"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Rows of conditions and results that flows and formulas look up",
+          "enabled": true,
+          "icon": "table",
+          "name": "core.decision-tables",
+          "path": "/decision-tables",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "automation",
+          "sortOrder": 38,
+          "target": {
+            "kind": "view",
+            "params": {
+              "collection": "decision-tables"
+            },
+            "ref": "core.config-editor"
+          },
+          "title": "Decision tables"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
           "enabled": true,
           "name": "core.config.record",
           "path": "/config/:collection/:id",
@@ -53536,6 +53639,38 @@
         {
           "area": "setup",
           "chrome": "setup",
+          "enabled": true,
+          "name": "core.connector-requests.detail",
+          "path": "/connectors/requests/:id",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.connector-requests.detail"
+          },
+          "title": "Connector request"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.connector-events.detail",
+          "path": "/connectors/events/:id",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.connector-events.detail"
+          },
+          "title": "Connector event"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
           "description": "Erasure requests, legal holds, retention policies and rules, and the tombstones of what was erased",
           "enabled": true,
           "icon": "eraser",
@@ -53784,6 +53919,22 @@
         {
           "area": "setup",
           "chrome": "setup",
+          "enabled": true,
+          "name": "core.llm-calls.detail",
+          "path": "/llm/calls/:id",
+          "permissions": [
+            "MANAGE_WORKFLOWS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.llm-calls.detail"
+          },
+          "title": "LLM call"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
           "description": "Working calendars, holidays and cutoffs that decide when work runs and when records stop changing",
           "enabled": true,
           "icon": "calendar",
@@ -53817,6 +53968,166 @@
             "ref": "core.calendar-cutoffs"
           },
           "title": "Calendar cutoffs"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.calendars.new",
+          "path": "/calendars/new",
+          "permissions": [
+            "MANAGE_CALENDARS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.calendars.form"
+          },
+          "title": "New calendar"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.calendars.edit",
+          "path": "/calendars/:id",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.calendars.form"
+          },
+          "title": "Calendar"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.calendar-rules.new",
+          "path": "/calendars/rules/new",
+          "permissions": [
+            "MANAGE_CALENDARS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.calendar-rules.form"
+          },
+          "title": "New work week"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.calendar-rules.edit",
+          "path": "/calendars/rules/:id",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.calendar-rules.form"
+          },
+          "title": "Work week"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.calendar-days.new",
+          "path": "/calendars/days/new",
+          "permissions": [
+            "MANAGE_CALENDARS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.calendar-days.form"
+          },
+          "title": "New calendar day"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.calendar-days.edit",
+          "path": "/calendars/days/:id",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.calendar-days.form"
+          },
+          "title": "Calendar day"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.period-schedules.new",
+          "path": "/calendars/schedules/new",
+          "permissions": [
+            "MANAGE_CALENDARS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.period-schedules.form"
+          },
+          "title": "New period schedule"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.period-schedules.edit",
+          "path": "/calendars/schedules/:id",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.period-schedules.form"
+          },
+          "title": "Period schedule"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.calendar-cutoffs.new",
+          "path": "/calendars/cutoffs/new",
+          "permissions": [
+            "MANAGE_CALENDARS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.calendar-cutoffs.form"
+          },
+          "title": "New cutoff"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.calendar-cutoffs.edit",
+          "path": "/calendars/cutoffs/:id",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.calendar-cutoffs.form"
+          },
+          "title": "Cutoff"
         },
         {
           "area": "setup",
@@ -55677,6 +55988,7 @@
         {
           "column": "sign_in_method",
           "description": "The auth-methods name of the oidc method the sign-in page starts for this domain: a tenant-wide method or one bound at or above the domain's node. A method an email domain names cannot be deleted.",
+          "displayName": "Sign-in method",
           "name": "signInMethod",
           "reference": {
             "collection": "auth-methods"
@@ -58161,6 +58473,12 @@
         },
         {
           "area": "setup",
+          "key": "core.config.chooseFirst",
+          "locale": "en",
+          "text": "Choose {field} first"
+        },
+        {
+          "area": "setup",
           "key": "core.config.compare",
           "locale": "en",
           "text": "Compare with current"
@@ -58221,6 +58539,12 @@
         },
         {
           "area": "setup",
+          "key": "core.config.newItem",
+          "locale": "en",
+          "text": "New item in {collection}"
+        },
+        {
+          "area": "setup",
           "key": "core.config.noChange",
           "locale": "en",
           "text": "No difference from the current version."
@@ -58230,6 +58554,12 @@
           "key": "core.config.noType",
           "locale": "en",
           "text": "This screen names no config type"
+        },
+        {
+          "area": "setup",
+          "key": "core.config.nothingToSet",
+          "locale": "en",
+          "text": "Nothing to set"
         },
         {
           "area": "setup",
@@ -58260,6 +58590,12 @@
           "key": "core.config.revertTitle",
           "locale": "en",
           "text": "Revert to this version?"
+        },
+        {
+          "area": "setup",
+          "key": "core.config.schemaUnavailable",
+          "locale": "en",
+          "text": "What {field} takes could not be read: enter the value as JSON."
         },
         {
           "area": "setup",
@@ -70883,7 +71219,7 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.3.0",
+                "componentVersion": "1.4.0",
                 "events": {},
                 "id": "editor",
                 "kind": "component",
@@ -70895,6 +71231,7 @@
                   "listRoute": "core.routes",
                   "mode": "new",
                   "newRoute": "core.routes.new",
+                  "newTitle": "New route",
                   "recordRoute": "core.routes.edit",
                   "startValues": {
                     "area": "app",
@@ -72759,7 +73096,7 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.2.0",
+                "componentVersion": "1.4.0",
                 "events": {},
                 "id": "editor",
                 "kind": "component",
@@ -72771,6 +73108,7 @@
                   "listRoute": "core.auth-methods",
                   "mode": "new",
                   "newRoute": "core.auth-methods.new",
+                  "newTitle": "New sign-in method",
                   "recordRoute": "core.auth-methods.edit"
                 },
                 "slots": {},
@@ -72884,7 +73222,7 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.4.0",
                 "events": {},
                 "id": "editor",
                 "kind": "component",
@@ -72893,6 +73231,7 @@
                   "listRoute": "core.oidc-providers",
                   "mode": "new",
                   "newRoute": "core.oidc-providers.new",
+                  "newTitle": "New OIDC provider",
                   "recordRoute": "core.oidc-providers.edit"
                 },
                 "slots": {},
@@ -73131,7 +73470,7 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.4.0",
                 "events": {},
                 "id": "editor",
                 "kind": "component",
@@ -73140,6 +73479,7 @@
                   "listRoute": "core.connected-apps",
                   "mode": "new",
                   "newRoute": "core.connected-apps.new",
+                  "newTitle": "New connected app",
                   "recordRoute": "core.connected-apps.edit"
                 },
                 "slots": {},
@@ -75018,7 +75358,7 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.4.0",
                 "events": {},
                 "id": "editor",
                 "kind": "component",
@@ -75027,6 +75367,7 @@
                   "listRoute": "core.scheduled-jobs",
                   "mode": "new",
                   "newRoute": "core.scheduled-jobs.new",
+                  "newTitle": "New scheduled job",
                   "recordRoute": "core.scheduled-jobs.detail"
                 },
                 "slots": {},
@@ -75148,7 +75489,7 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.4.0",
                 "events": {},
                 "id": "editor",
                 "kind": "component",
@@ -75157,6 +75498,7 @@
                   "listRoute": "core.approvals",
                   "mode": "new",
                   "newRoute": "core.approvals.new",
+                  "newTitle": "New approval process",
                   "recordRoute": "core.approvals.detail"
                 },
                 "slots": {},
@@ -77614,7 +77956,7 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.4.0",
                 "events": {},
                 "id": "editor",
                 "kind": "component",
@@ -77623,6 +77965,7 @@
                   "listRoute": "core.apis",
                   "mode": "new",
                   "newRoute": "core.apis.new",
+                  "newTitle": "New API",
                   "recordRoute": "core.apis.edit"
                 },
                 "slots": {},
@@ -77680,7 +78023,7 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.4.0",
                 "events": {},
                 "id": "editor",
                 "kind": "component",
@@ -77689,6 +78032,7 @@
                   "listRoute": "core.apis",
                   "mode": "new",
                   "newRoute": "core.egress-hosts.new",
+                  "newTitle": "New approved host",
                   "recordRoute": "core.egress-hosts.edit"
                 },
                 "slots": {},
@@ -78652,7 +78996,7 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.4.0",
                 "events": {},
                 "id": "editor",
                 "kind": "component",
@@ -78661,6 +79005,7 @@
                   "listRoute": "core.analytics",
                   "mode": "new",
                   "newRoute": "core.analytics.new",
+                  "newTitle": "New declaration",
                   "recordRoute": "core.analytics.edit"
                 },
                 "slots": {},
@@ -78892,7 +79237,7 @@
                           }
                         ],
                         "routes": {
-                          "detail": "core.connectors",
+                          "detail": "core.connector-requests.detail",
                           "list": "core.connectors"
                         }
                       },
@@ -78953,7 +79298,7 @@
                           }
                         ],
                         "routes": {
-                          "detail": "core.connectors",
+                          "detail": "core.connector-events.detail",
                           "list": "core.connectors"
                         }
                       },
@@ -78982,7 +79327,7 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.4.0",
                 "events": {},
                 "id": "editor",
                 "kind": "component",
@@ -78991,6 +79336,7 @@
                   "listRoute": "core.connectors",
                   "mode": "new",
                   "newRoute": "core.connectors.new",
+                  "newTitle": "New connector",
                   "recordRoute": "core.connectors.edit"
                 },
                 "slots": {},
@@ -79041,6 +79387,76 @@
           "description": "One connector: its form, enabled and mode, its inbound secret and its history.",
           "displayName": "Connector",
           "name": "core.connectors.edit",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.4.0",
+                "events": {},
+                "id": "record",
+                "kind": "component",
+                "props": {
+                  "collection": "connector-requests",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.connector-requests.detail",
+                    "list": "core.connectors"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-detail"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One request to a vendor: what was sent and what came back.",
+          "displayName": "Connector request",
+          "name": "core.connector-requests.detail",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.4.0",
+                "events": {},
+                "id": "record",
+                "kind": "component",
+                "props": {
+                  "collection": "connector-events",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.connector-events.detail",
+                    "list": "core.connectors"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-detail"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One inbound event and the request it matched.",
+          "displayName": "Connector event",
+          "name": "core.connector-events.detail",
           "published": true,
           "systemView": true
         },
@@ -79187,7 +79603,7 @@
                         ],
                         "defaultSort": "name",
                         "routes": {
-                          "detail": "core.retention-policies.detail",
+                          "detail": "core.retention-policies.edit",
                           "edit": "core.retention-policies.edit",
                           "list": "core.erasure",
                           "new": "core.retention-policies.new"
@@ -79223,7 +79639,7 @@
                         ],
                         "defaultSort": "collectionId",
                         "routes": {
-                          "detail": "core.erasure-rules.detail",
+                          "detail": "core.erasure-rules.edit",
                           "edit": "core.erasure-rules.edit",
                           "list": "core.erasure",
                           "new": "core.erasure-rules.new"
@@ -79649,7 +80065,7 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.4.0",
                 "events": {},
                 "id": "editor",
                 "kind": "component",
@@ -79658,6 +80074,7 @@
                   "listRoute": "core.erasure",
                   "mode": "new",
                   "newRoute": "core.retention-policies.new",
+                  "newTitle": "New retention policy",
                   "recordRoute": "core.retention-policies.edit"
                 },
                 "slots": {},
@@ -79715,7 +80132,7 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.4.0",
                 "events": {},
                 "id": "editor",
                 "kind": "component",
@@ -79724,6 +80141,7 @@
                   "listRoute": "core.erasure",
                   "mode": "new",
                   "newRoute": "core.erasure-rules.new",
+                  "newTitle": "New erasure rule",
                   "recordRoute": "core.erasure-rules.edit"
                 },
                 "slots": {},
@@ -79921,10 +80339,8 @@
                         ],
                         "defaultSort": "-createdAt",
                         "routes": {
-                          "detail": "core.llm-models",
-                          "edit": "core.llm-models",
-                          "list": "core.llm-models",
-                          "new": "core.llm-models"
+                          "detail": "core.llm-calls.detail",
+                          "list": "core.llm-models"
                         },
                         "rowActions": []
                       },
@@ -79953,7 +80369,7 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.4.0",
                 "events": {},
                 "id": "editor",
                 "kind": "component",
@@ -79962,6 +80378,7 @@
                   "listRoute": "core.llm-models",
                   "mode": "new",
                   "newRoute": "core.llm-models.new",
+                  "newTitle": "New model",
                   "recordRoute": "core.llm-models.edit"
                 },
                 "slots": {},
@@ -80019,7 +80436,7 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.4.0",
                 "events": {},
                 "id": "editor",
                 "kind": "component",
@@ -80028,6 +80445,7 @@
                   "listRoute": "core.llm-models",
                   "mode": "new",
                   "newRoute": "core.llm-prompts.new",
+                  "newTitle": "New prompt",
                   "recordRoute": "core.llm-prompts.edit"
                 },
                 "slots": {},
@@ -80085,7 +80503,42 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.4.0",
+                "events": {},
+                "id": "record",
+                "kind": "component",
+                "props": {
+                  "collection": "llm-calls",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.llm-calls.detail",
+                    "list": "core.llm-models"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-detail"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One call to a model: its prompt, its answer, its tokens and its cost.",
+          "displayName": "LLM call",
+          "name": "core.llm-calls.detail",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.1.0",
                 "events": {},
                 "id": "tabs",
                 "kind": "component",
@@ -80107,6 +80560,10 @@
                     {
                       "label": "Schedules",
                       "value": "schedules"
+                    },
+                    {
+                      "label": "Cutoffs",
+                      "value": "cutoffs"
                     }
                   ]
                 },
@@ -80141,12 +80598,15 @@
                         ],
                         "defaultSort": "key",
                         "routes": {
-                          "detail": "core.calendars",
-                          "edit": "core.calendars",
+                          "detail": "core.calendars.edit",
+                          "edit": "core.calendars.edit",
                           "list": "core.calendars",
-                          "new": "core.calendars"
+                          "new": "core.calendars.new"
                         },
-                        "rowActions": []
+                        "rowActions": [
+                          "edit",
+                          "delete"
+                        ]
                       },
                       "slots": {},
                       "type": "kn.record-list"
@@ -80176,12 +80636,15 @@
                         ],
                         "defaultSort": "-effectiveFrom",
                         "routes": {
-                          "detail": "core.calendars",
-                          "edit": "core.calendars",
+                          "detail": "core.calendar-rules.edit",
+                          "edit": "core.calendar-rules.edit",
                           "list": "core.calendars",
-                          "new": "core.calendars"
+                          "new": "core.calendar-rules.new"
                         },
-                        "rowActions": []
+                        "rowActions": [
+                          "edit",
+                          "delete"
+                        ]
                       },
                       "slots": {},
                       "type": "kn.record-list"
@@ -80211,12 +80674,15 @@
                         ],
                         "defaultSort": "-date",
                         "routes": {
-                          "detail": "core.calendars",
-                          "edit": "core.calendars",
+                          "detail": "core.calendar-days.edit",
+                          "edit": "core.calendar-days.edit",
                           "list": "core.calendars",
-                          "new": "core.calendars"
+                          "new": "core.calendar-days.new"
                         },
-                        "rowActions": []
+                        "rowActions": [
+                          "edit",
+                          "delete"
+                        ]
                       },
                       "slots": {},
                       "type": "kn.record-list"
@@ -80252,12 +80718,62 @@
                         ],
                         "defaultSort": "calendar",
                         "routes": {
-                          "detail": "core.calendars",
-                          "edit": "core.calendars",
+                          "detail": "core.period-schedules.edit",
+                          "edit": "core.period-schedules.edit",
                           "list": "core.calendars",
-                          "new": "core.calendars"
+                          "new": "core.period-schedules.new"
                         },
-                        "rowActions": []
+                        "rowActions": [
+                          "edit",
+                          "delete"
+                        ]
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ],
+                  "tab5": [
+                    {
+                      "componentVersion": "1.7.0",
+                      "events": {},
+                      "id": "cutoffs",
+                      "kind": "component",
+                      "props": {
+                        "collection": "cutoff-rules",
+                        "columnLayout": [
+                          {
+                            "field": "calendar"
+                          },
+                          {
+                            "field": "key"
+                          },
+                          {
+                            "field": "anchor"
+                          },
+                          {
+                            "field": "offsetWorkingDays"
+                          },
+                          {
+                            "field": "roll"
+                          },
+                          {
+                            "field": "localTime"
+                          },
+                          {
+                            "field": "effectiveFrom"
+                          }
+                        ],
+                        "defaultSort": "calendar",
+                        "routes": {
+                          "detail": "core.calendar-cutoffs.edit",
+                          "edit": "core.calendar-cutoffs.edit",
+                          "list": "core.calendars",
+                          "new": "core.calendar-cutoffs.new"
+                        },
+                        "rowActions": [
+                          "edit",
+                          "delete"
+                        ]
                       },
                       "slots": {},
                       "type": "kn.record-list"
@@ -80315,12 +80831,15 @@
                   ],
                   "defaultSort": "calendar",
                   "routes": {
-                    "detail": "core.calendar-cutoffs",
-                    "edit": "core.calendar-cutoffs",
+                    "detail": "core.calendar-cutoffs.edit",
+                    "edit": "core.calendar-cutoffs.edit",
                     "list": "core.calendar-cutoffs",
-                    "new": "core.calendar-cutoffs"
+                    "new": "core.calendar-cutoffs.new"
                   },
-                  "rowActions": []
+                  "rowActions": [
+                    "edit",
+                    "delete"
+                  ]
                 },
                 "slots": {},
                 "type": "kn.record-list"
@@ -80333,6 +80852,186 @@
           "description": "The cutoffs that stop records changing at a calendar time.",
           "displayName": "Calendar cutoffs",
           "name": "core.calendar-cutoffs",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-form",
+                "kind": "component",
+                "props": {
+                  "collection": "calendars",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.calendars.edit",
+                    "edit": "core.calendars.edit",
+                    "list": "core.calendars"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The form of a calendar.",
+          "displayName": "Calendar form",
+          "name": "core.calendars.form",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-form",
+                "kind": "component",
+                "props": {
+                  "collection": "calendar-rules",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.calendar-rules.edit",
+                    "edit": "core.calendar-rules.edit",
+                    "list": "core.calendars"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The form of a work week.",
+          "displayName": "Work week form",
+          "name": "core.calendar-rules.form",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-form",
+                "kind": "component",
+                "props": {
+                  "collection": "calendar-days",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.calendar-days.edit",
+                    "edit": "core.calendar-days.edit",
+                    "list": "core.calendars"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The form of a day of a calendar.",
+          "displayName": "Calendar day form",
+          "name": "core.calendar-days.form",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-form",
+                "kind": "component",
+                "props": {
+                  "collection": "period-schedules",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.period-schedules.edit",
+                    "edit": "core.period-schedules.edit",
+                    "list": "core.calendars"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The form of a schedule.",
+          "displayName": "Schedule form",
+          "name": "core.period-schedules.form",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-form",
+                "kind": "component",
+                "props": {
+                  "collection": "cutoff-rules",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.calendar-cutoffs.edit",
+                    "edit": "core.calendar-cutoffs.edit",
+                    "list": "core.calendar-cutoffs"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The form of a cutoff.",
+          "displayName": "Cutoff form",
+          "name": "core.calendar-cutoffs.form",
           "published": true,
           "systemView": true
         },
@@ -80374,7 +81073,7 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.4.0",
                 "events": {},
                 "id": "editor",
                 "kind": "component",
@@ -80383,6 +81082,7 @@
                   "listRoute": "core.seal-rules",
                   "mode": "new",
                   "newRoute": "core.seal-rules.new",
+                  "newTitle": "New seal rule",
                   "recordRoute": "core.seal-rules.edit"
                 },
                 "slots": {},
@@ -80471,7 +81171,7 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.4.0",
                 "events": {},
                 "id": "editor",
                 "kind": "component",
@@ -80480,6 +81180,7 @@
                   "listRoute": "core.lifecycles",
                   "mode": "new",
                   "newRoute": "core.lifecycles.new",
+                  "newTitle": "New lifecycle",
                   "recordRoute": "core.lifecycles.edit"
                 },
                 "slots": {},
@@ -80568,7 +81269,7 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.4.0",
                 "events": {},
                 "id": "editor",
                 "kind": "component",
@@ -80577,6 +81278,7 @@
                   "listRoute": "core.snapshot-specs",
                   "mode": "new",
                   "newRoute": "core.snapshot-specs.new",
+                  "newTitle": "New snapshot spec",
                   "recordRoute": "core.snapshot-specs.edit"
                 },
                 "slots": {},
@@ -81997,25 +82699,26 @@
           "access": true,
           "default": "first",
           "description": "`first`, `unique` or `collect`.",
+          "enum": [
+            "first",
+            "unique",
+            "collect"
+          ],
           "name": "hitPolicy",
           "required": true,
-          "type": "STRING",
-          "validation": {
-            "maxLength": 10,
-            "pattern": "^(first|unique|collect)$"
-          }
+          "type": "STRING"
         },
         {
           "access": true,
           "default": "empty",
           "description": "`empty` or `error`.",
+          "enum": [
+            "empty",
+            "error"
+          ],
           "name": "noMatch",
           "required": true,
-          "type": "STRING",
-          "validation": {
-            "maxLength": 10,
-            "pattern": "^(empty|error)$"
-          }
+          "type": "STRING"
         },
         {
           "access": true,
@@ -84241,13 +84944,13 @@
         },
         {
           "description": "HOLIDAY: not a working day. WORKING: a working day even if the work week says no.",
+          "enum": [
+            "HOLIDAY",
+            "WORKING"
+          ],
           "name": "kind",
           "required": true,
-          "type": "STRING",
-          "validation": {
-            "maxLength": 7,
-            "pattern": "^(HOLIDAY|WORKING)$"
-          }
+          "type": "STRING"
         },
         {
           "description": "What the day is called.",
@@ -84331,13 +85034,15 @@
         },
         {
           "description": "day, week, month or year. A fortnight is week/2, a quarter month/3.",
+          "enum": [
+            "day",
+            "week",
+            "month",
+            "year"
+          ],
           "name": "unit",
           "required": true,
-          "type": "STRING",
-          "validation": {
-            "maxLength": 5,
-            "pattern": "^(day|week|month|year)$"
-          }
+          "type": "STRING"
         },
         {
           "default": 1,
@@ -84452,13 +85157,14 @@
         },
         {
           "description": "period-start or period-end with a schedule; reference-date without one (`400 anchorInvalid` otherwise).",
+          "enum": [
+            "period-start",
+            "period-end",
+            "reference-date"
+          ],
           "name": "anchor",
           "required": true,
-          "type": "STRING",
-          "validation": {
-            "maxLength": 14,
-            "pattern": "^(period-start|period-end|reference-date)$"
-          }
+          "type": "STRING"
         },
         {
           "column": "offset_working_days",
@@ -84475,13 +85181,14 @@
         {
           "default": "following",
           "description": "How a non-working anchor moves to a working day.",
+          "enum": [
+            "following",
+            "preceding",
+            "modified-following"
+          ],
           "name": "roll",
           "required": true,
-          "type": "STRING",
-          "validation": {
-            "maxLength": 18,
-            "pattern": "^(following|preceding|modified-following)$"
-          }
+          "type": "STRING"
         },
         {
           "column": "local_time",
@@ -84567,6 +85274,7 @@
         {
           "default": [],
           "description": "The declared parameters: [{name, type (string|integer|boolean|date|uuid), required, default}]. A selector's value may be {\"param\": name}.",
+          "displayName": "Parameters",
           "name": "params",
           "type": "JSON"
         },
@@ -84680,6 +85388,7 @@
         },
         {
           "description": "The kind's params.",
+          "displayName": "Parameters",
           "name": "params",
           "systemMaintained": true,
           "type": "JSON"
@@ -85020,13 +85729,15 @@
           }
         },
         {
-          "description": "A key of the llm-protocols catalog.",
+          "description": "The protocol the endpoint speaks.",
           "name": "protocol",
+          "reference": {
+            "collection": "llm-protocols"
+          },
           "required": true,
           "type": "STRING",
           "validation": {
-            "maxLength": 60,
-            "pattern": "^[a-z][a-z0-9-]*$"
+            "maxLength": 60
           }
         },
         {
@@ -85163,6 +85874,7 @@
         },
         {
           "description": "The static system text: no variable (systemNotTemplated).",
+          "displayName": "System prompt",
           "name": "system",
           "type": "STRING",
           "validation": {
@@ -85679,6 +86391,7 @@
         },
         {
           "description": "Provider latency.",
+          "displayName": "Latency (ms)",
           "name": "latencyMs",
           "systemMaintained": true,
           "type": "LONG"
@@ -86199,6 +86912,7 @@
         },
         {
           "description": "JSON Schema of a run's params.",
+          "displayName": "Parameters",
           "name": "params",
           "required": true,
           "type": "JSON"
@@ -86618,6 +87332,7 @@
           "column": "fan_out",
           "default": false,
           "description": "Whether a schedule may fan this type out over the org nodes of a type.",
+          "displayName": "Fan-out",
           "name": "fanOut",
           "required": true,
           "type": "BOOLEAN"
@@ -87379,7 +88094,9 @@
             "properties": {
               "armed": {
                 "default": false,
-                "type": "boolean"
+                "title": "Armed",
+                "type": "boolean",
+                "x-kn-order": 0
               }
             },
             "type": "object"
@@ -87614,7 +88331,9 @@
             "properties": {
               "armed": {
                 "default": false,
-                "type": "boolean"
+                "title": "Armed",
+                "type": "boolean",
+                "x-kn-order": 0
               }
             },
             "type": "object"
@@ -87808,7 +88527,9 @@
               "flow": {
                 "description": "The name of the flow.",
                 "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                "title": "Flow",
                 "type": "string",
+                "x-kn-order": 0,
                 "x-kn-ref": {
                   "by": "key",
                   "onDelete": "restrict",
@@ -87818,7 +88539,9 @@
               },
               "input": {
                 "description": "The run's input, checked against the flow's inputSchema.",
-                "type": "object"
+                "title": "Input",
+                "type": "object",
+                "x-kn-order": 1
               }
             },
             "required": [
@@ -87851,11 +88574,15 @@
             "properties": {
               "runToken": {
                 "pattern": "^[A-Za-z0-9_-]{43}$",
-                "type": "string"
+                "title": "Run token",
+                "type": "string",
+                "x-kn-order": 1
               },
               "sandboxId": {
                 "format": "uuid",
-                "type": "string"
+                "title": "Sandbox ID",
+                "type": "string",
+                "x-kn-order": 0
               }
             },
             "required": [
@@ -87887,11 +88614,15 @@
             "properties": {
               "runToken": {
                 "pattern": "^[A-Za-z0-9_-]{43}$",
-                "type": "string"
+                "title": "Run token",
+                "type": "string",
+                "x-kn-order": 1
               },
               "sandboxId": {
                 "format": "uuid",
-                "type": "string"
+                "title": "Sandbox ID",
+                "type": "string",
+                "x-kn-order": 0
               }
             },
             "required": [
@@ -87923,8 +88654,10 @@
             "properties": {
               "sandboxId": {
                 "format": "uuid",
+                "title": "Sandbox ID",
                 "type": "string",
-                "x-kn-internal-id": true
+                "x-kn-internal-id": true,
+                "x-kn-order": 0
               }
             },
             "required": [
@@ -88554,24 +89287,24 @@
         {
           "default": "skip",
           "description": "skip: a slot due while a run is in progress is SKIPPED (OVERLAP); allow: it is queued.",
+          "enum": [
+            "skip",
+            "allow"
+          ],
           "name": "overlap",
           "required": true,
-          "type": "STRING",
-          "validation": {
-            "maxLength": 10,
-            "pattern": "^(skip|allow)$"
-          }
+          "type": "STRING"
         },
         {
           "default": "once",
           "description": "once: missed slots collapse into one run; skip: one SKIPPED (MISSED) run records them.",
+          "enum": [
+            "once",
+            "skip"
+          ],
           "name": "missedRuns",
           "required": true,
-          "type": "STRING",
-          "validation": {
-            "maxLength": 10,
-            "pattern": "^(once|skip)$"
-          }
+          "type": "STRING"
         },
         {
           "description": "Lowers the type's timeout; never above it.",
@@ -88595,6 +89328,7 @@
         {
           "column": "fan_out",
           "description": "null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment. The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot).",
+          "displayName": "Fan-out",
           "name": "fanOut",
           "type": "JSON"
         },
@@ -88611,13 +89345,16 @@
           "column": "on_non_working_day",
           "default": "run",
           "description": "What a slot on a non-working day of `calendar` does: run, skip (SKIPPED NON_WORKING_DAY), next or previous (the same local time on the next or previous working day). Not `run` needs `calendar` (`calendarRequired`).",
+          "displayName": "On a non-working day",
+          "enum": [
+            "run",
+            "skip",
+            "next",
+            "previous"
+          ],
           "name": "onNonWorkingDay",
           "required": true,
-          "type": "STRING",
-          "validation": {
-            "maxLength": 8,
-            "pattern": "^(run|skip|next|previous)$"
-          }
+          "type": "STRING"
         },
         {
           "description": "The next slot; empty when inactive.",
@@ -89146,6 +89883,7 @@
         },
         {
           "description": "How long it ran.",
+          "displayName": "Duration (ms)",
           "name": "durationMs",
           "systemMaintained": true,
           "type": "INTEGER"
@@ -93523,6 +94261,7 @@
         },
         {
           "description": "How long it took.",
+          "displayName": "Duration (ms)",
           "name": "durationMs",
           "systemMaintained": true,
           "type": "INTEGER"
@@ -94317,6 +95056,7 @@
         },
         {
           "description": "How long the test took.",
+          "displayName": "Duration (ms)",
           "name": "durationMs",
           "required": true,
           "type": "INTEGER",
@@ -94852,6 +95592,7 @@
           "access": true,
           "default": false,
           "description": "False: the submitter is never one of their request's approvers.",
+          "displayName": "Allow self-approval",
           "name": "allowSelfApproval",
           "required": true,
           "type": "BOOLEAN"
@@ -95844,6 +96585,7 @@
         },
         {
           "description": "The target (or removed) version's manifest digest.",
+          "displayName": "Manifest SHA-256",
           "name": "manifestSha256",
           "required": true,
           "type": "STRING",
@@ -95853,6 +96595,7 @@
         },
         {
           "description": "The target (or removed) version's package digest.",
+          "displayName": "Package SHA-256",
           "name": "packageSha256",
           "required": true,
           "type": "STRING",
@@ -96739,6 +97482,7 @@
           "access": true,
           "default": false,
           "description": "The app's frontend asks kn-identity to mail a sign-in link: needs authorization_code and an https or literal-loopback redirect URI. Turning it on needs a signed-in session.",
+          "displayName": "Sign-in links",
           "name": "signInLinks",
           "required": true,
           "type": "BOOLEAN"
@@ -96747,6 +97491,7 @@
           "access": true,
           "default": false,
           "description": "Visitors may sign up through the app: a PORTAL user is created pending and activated when its mailed link is redeemed. Needs signInLinks.",
+          "displayName": "Self-signup",
           "name": "selfSignup",
           "required": true,
           "type": "BOOLEAN"
@@ -96781,6 +97526,7 @@
           "access": true,
           "default": false,
           "description": "The app's code is redeemed and its refresh token used with a DPoP proof of one device key. Needs a public app with authorization_code and refresh_token.",
+          "displayName": "Require DPoP",
           "name": "requireDpop",
           "required": true,
           "type": "BOOLEAN"
@@ -97005,6 +97751,7 @@
           "access": true,
           "default": false,
           "description": "Whether the provider may end this tenant's sessions of its identities with an OpenID Connect Back-Channel Logout token posted to backchannelLogoutUri.",
+          "displayName": "Back-channel logout",
           "name": "backchannelLogout",
           "type": "BOOLEAN"
         },
@@ -97084,6 +97831,7 @@
         },
         {
           "description": "The document's id_token_signing_alg_values_supported met with RS256, PS256 and ES256, in that order.",
+          "displayName": "ID token signing algorithms",
           "name": "idTokenSigningAlgs",
           "systemMaintained": true,
           "type": "JSON"
@@ -97091,6 +97839,7 @@
         {
           "default": false,
           "description": "The document's authorization_response_iss_parameter_supported (RFC 9207): the callback then requires iss.",
+          "displayName": "Issuer parameter supported",
           "name": "issParameterSupported",
           "systemMaintained": true,
           "type": "BOOLEAN"
@@ -97098,6 +97847,7 @@
         {
           "default": false,
           "description": "The discovery document's backchannel_logout_supported.",
+          "displayName": "Back-channel logout supported",
           "name": "backchannelLogoutSupported",
           "systemMaintained": true,
           "type": "BOOLEAN"
@@ -97105,6 +97855,7 @@
         {
           "default": false,
           "description": "The discovery document's backchannel_logout_session_supported.",
+          "displayName": "Back-channel logout session supported",
           "name": "backchannelLogoutSessionSupported",
           "systemMaintained": true,
           "type": "BOOLEAN"
@@ -97618,6 +98369,7 @@
         },
         {
           "description": "How long the last send took.",
+          "displayName": "Duration (ms)",
           "name": "durationMs",
           "type": "INTEGER",
           "validation": {
@@ -97691,6 +98443,7 @@
         },
         {
           "description": "The vendor's status text.",
+          "displayName": "Raw status",
           "name": "statusRaw",
           "type": "STRING",
           "validation": {
@@ -98273,6 +99026,7 @@
         },
         {
           "description": "At most 20 string members.",
+          "displayName": "Parameters",
           "name": "params",
           "type": "JSON"
         },
@@ -98385,6 +99139,7 @@
         {
           "column": "collection_ref_id",
           "description": "The collection's id at create: a job is readable only by a reader of its collection (readThrough), and each batch compares it with the live collection.",
+          "displayName": "Collection reference",
           "name": "collectionRef",
           "reference": {
             "collection": "collections"
@@ -98636,6 +99391,7 @@
         {
           "column": "collection_ref_id",
           "description": "The job's collection: readThrough, as on the job.",
+          "displayName": "Collection reference",
           "name": "collectionRef",
           "reference": {
             "collection": "collections"
@@ -99624,6 +100380,7 @@
         {
           "column": "duration_ms",
           "description": "How long it took.",
+          "displayName": "Duration (ms)",
           "name": "durationMs",
           "systemMaintained": true,
           "type": "INTEGER"
@@ -99631,6 +100388,7 @@
         {
           "column": "database_ms",
           "description": "How long the database took of it.",
+          "displayName": "Database time (ms)",
           "name": "databaseMs",
           "systemMaintained": true,
           "type": "INTEGER"

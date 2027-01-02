@@ -116,6 +116,7 @@
     },
     {
       "name": "durationMs",
+      "displayName": "Duration (ms)",
       "type": "INTEGER",
       "description": "How long it ran.",
       "systemMaintained": true

@@ -306,25 +306,33 @@
           "properties": {
             "active": {
               "default": true,
-              "type": "boolean"
+              "title": "Active",
+              "type": "boolean",
+              "x-kn-order": 2
             },
             "color": {
               "description": "A free color, drawn as the value's dot only, never as text or background, so contrast always holds.",
               "pattern": "^#[0-9a-fA-F]{6}$",
-              "type": "string"
+              "title": "Color",
+              "type": "string",
+              "x-kn-order": 3
             },
             "icon": {
               "description": "An icon of the set, drawn before the value's label in place of its dot: a country's `flag:<code>`, say. Checked on write (`iconUnknown`).",
               "maxLength": 50,
               "minLength": 1,
+              "title": "Icon",
               "type": "string",
-              "x-kn-icon": true
+              "x-kn-icon": true,
+              "x-kn-order": 5
             },
             "label": {
               "description": "Defaults to value.",
               "maxLength": 255,
               "minLength": 1,
-              "type": "string"
+              "title": "Label",
+              "type": "string",
+              "x-kn-order": 1
             },
             "tone": {
               "description": "The value's status tone: the badge's tint and text color. Absent is neutral.",
@@ -335,12 +343,16 @@
                 "danger",
                 "neutral"
               ],
-              "type": "string"
+              "title": "Tone",
+              "type": "string",
+              "x-kn-order": 4
             },
             "value": {
               "maxLength": 255,
               "minLength": 1,
-              "type": "string"
+              "title": "Value",
+              "type": "string",
+              "x-kn-order": 0
             }
           },
           "required": [
@@ -707,7 +719,7 @@
     "active": {
       "default": true,
       "description": "Whether the record is active; inactive rows are ignored by the runtime.",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 11
@@ -715,7 +727,7 @@
     "applicableWhen": {
       "description": "BOOLEAN formula over the record: while it is true the field applies (shown, and required if required); while it is false or blank the field does not apply and must be empty.",
       "maxLength": 1048576,
-      "title": "applicableWhen",
+      "title": "Applicable when",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 5,
@@ -724,14 +736,14 @@
     "autoNumber": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/auto-number.v1.schema.json",
       "description": "The format of an auto-number field's numbers.",
-      "title": "autoNumber",
+      "title": "Auto number",
       "x-kn-field-type": "JSON",
       "x-kn-order": 18
     },
     "cascadeDelete": {
       "default": false,
       "description": "Whether deleting the parent deletes referencing records.",
-      "title": "cascadeDelete",
+      "title": "Cascade delete",
       "type": "boolean",
       "x-kn-derived": true,
       "x-kn-field-type": "BOOLEAN",
@@ -744,14 +756,14 @@
         "sensitive",
         "secret"
       ],
-      "title": "classification",
+      "title": "Classification",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 35
     },
     "collectionId": {
       "description": "Collection this row belongs to.",
-      "title": "collectionId",
+      "title": "Collection",
       "type": "string",
       "x-kn-field-type": "MASTER_DETAIL",
       "x-kn-immutable": true,
@@ -767,7 +779,7 @@
       "description": "Column that stores the field's values; set when the field is created.",
       "maxLength": 63,
       "readOnly": true,
-      "title": "columnName",
+      "title": "Column name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -775,20 +787,20 @@
     },
     "constraints": {
       "description": "JSON validation constraints for the field.",
-      "title": "constraints",
+      "title": "Constraints",
       "x-kn-field-type": "JSON",
       "x-kn-order": 19
     },
     "defaultValue": {
       "description": "Value applied when none is supplied.",
-      "title": "defaultValue",
+      "title": "Default value",
       "x-kn-field-type": "JSON",
       "x-kn-order": 8
     },
     "deprecated": {
       "default": false,
       "description": "Whether the field is deprecated: its property is marked deprecated in the tenant's OpenAPI document and the definition serves the flag. The API is unchanged.",
-      "title": "deprecated",
+      "title": "Deprecated",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 29
@@ -796,14 +808,14 @@
     "derive": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/derive.v1.schema.json",
       "description": "A derived value: a formula over the record with named one-hop lookups of a field of the record a reference points to. Stored on create and whenever a write supplies a source.",
-      "title": "derive",
+      "title": "Derive",
       "x-kn-field-type": "JSON",
       "x-kn-order": 15
     },
     "description": {
       "description": "One-line explanation of the field, surfaced by the schema endpoint.",
       "maxLength": 500,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 20
@@ -811,14 +823,14 @@
     "display": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/field-display.v1.schema.json",
       "description": "How the field's value shows: a value format, a fixed icon, a value-to-flag binding, ordered display rules (BOOLEAN formulas giving an icon and a tone) and an alignment.",
-      "title": "display",
+      "title": "Display",
       "x-kn-field-type": "JSON",
       "x-kn-order": 17
     },
     "displayName": {
       "description": "Label shown in the UI instead of the raw name.",
       "maxLength": 100,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -826,7 +838,7 @@
     "encrypted": {
       "default": false,
       "description": "Whether the stored value is ciphertext. Set when the field is created, never changed.",
-      "title": "encrypted",
+      "title": "Encrypted",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 34
@@ -838,7 +850,7 @@
         "replace",
         "keep"
       ],
-      "title": "erasureAction",
+      "title": "Erasure action",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 36
@@ -846,7 +858,7 @@
     "erasureReplacement": {
       "description": "The value replace writes; {id} is the record id. Only with erasureAction replace.",
       "maxLength": 200,
-      "title": "erasureReplacement",
+      "title": "Erasure replacement",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 37
@@ -855,7 +867,7 @@
       "description": "Ordinal position of the field within the collection.",
       "maximum": 2147483647,
       "minimum": -2147483648,
-      "title": "fieldOrder",
+      "title": "Field order",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-filled": true,
@@ -864,7 +876,7 @@
     "fieldType": {
       "description": "Field type, e.g. STRING, INTEGER, DATETIME, LOOKUP, FORMULA.",
       "maxLength": 50,
-      "title": "fieldType",
+      "title": "Field type",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 3,
@@ -878,21 +890,21 @@
     },
     "fieldTypeConfig": {
       "description": "JSON type-specific settings (currency code, formula, rollup, masking).",
-      "title": "fieldTypeConfig",
+      "title": "Field type config",
       "x-kn-field-type": "JSON",
       "x-kn-order": 21
     },
     "formula": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula.v1.schema.json",
       "description": "Nonblank formula source and immutable logical return type; never a stored output.",
-      "title": "formula",
+      "title": "Formula",
       "x-kn-field-type": "JSON",
       "x-kn-order": 13
     },
     "hierarchical": {
       "default": false,
       "description": "Whether a LOOKUP on its own collection is a tree: the ancestorsOf and descendantOf filters, the cycle check on writes and the tree picker.",
-      "title": "hierarchical",
+      "title": "Hierarchical",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 27
@@ -900,7 +912,7 @@
     "immutable": {
       "default": false,
       "description": "Whether an update may resend the stored value but never change it.",
-      "title": "immutable",
+      "title": "Immutable",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 32
@@ -908,7 +920,7 @@
     "indexed": {
       "default": false,
       "description": "Whether a database index is maintained on the column.",
-      "title": "indexed",
+      "title": "Indexed",
       "type": "boolean",
       "x-kn-derived": true,
       "x-kn-field-type": "BOOLEAN",
@@ -917,7 +929,7 @@
     "inverseName": {
       "description": "Name of the to-many relationship this reference field gives its target collection, listing the records that reference a target record.",
       "maxLength": 100,
-      "title": "inverseName",
+      "title": "Inverse name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 24
@@ -925,14 +937,14 @@
     "money": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/money-field.v1.schema.json",
       "description": "A MONEY field's currency (fixed to one code, or variable over an allowed list) and, for a fixed currency, its bounds in minor units.",
-      "title": "money",
+      "title": "Money",
       "x-kn-field-type": "JSON",
       "x-kn-order": 16
     },
     "name": {
       "description": "API name of the field, as it appears in JSON:API attributes.",
       "maxLength": 100,
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -940,13 +952,13 @@
     "picklist": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/picklist-options.v1.schema.json",
       "description": "Field-owned options or a shared global source, with optional dependency.",
-      "title": "picklist",
+      "title": "Picklist",
       "x-kn-field-type": "JSON",
       "x-kn-order": 12
     },
     "referenceCollectionId": {
       "description": "Id of the collection a relationship field points at.",
-      "title": "referenceCollectionId",
+      "title": "Reference collection",
       "type": "string",
       "x-kn-field-type": "LOOKUP",
       "x-kn-order": 26,
@@ -961,7 +973,7 @@
     "referenceTarget": {
       "description": "Name of the collection a relationship field points at.",
       "maxLength": 100,
-      "title": "referenceTarget",
+      "title": "Reference target",
       "type": "string",
       "x-kn-derived": true,
       "x-kn-field-type": "STRING",
@@ -970,7 +982,7 @@
     "relationshipName": {
       "description": "Human-readable name of the relationship.",
       "maxLength": 100,
-      "title": "relationshipName",
+      "title": "Relationship name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 23
@@ -978,7 +990,7 @@
     "relationshipType": {
       "description": "LOOKUP (nullable, set null on delete) or MASTER_DETAIL (required, cascade).",
       "maxLength": 20,
-      "title": "relationshipType",
+      "title": "Relationship type",
       "type": "string",
       "x-kn-derived": true,
       "x-kn-field-type": "STRING",
@@ -987,7 +999,7 @@
     "required": {
       "default": false,
       "description": "Whether a value must be supplied.",
-      "title": "required",
+      "title": "Required",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 4
@@ -995,14 +1007,14 @@
     "rollup": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/rollup.v1.schema.json",
       "description": "What a rollup field aggregates over its master-detail children.",
-      "title": "rollup",
+      "title": "Rollup",
       "x-kn-field-type": "JSON",
       "x-kn-order": 14
     },
     "searchable": {
       "default": false,
       "description": "Whether the field's values are indexed for full-text search.",
-      "title": "searchable",
+      "title": "Searchable",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 31
@@ -1010,7 +1022,7 @@
     "systemMaintained": {
       "default": false,
       "description": "Whether only flows and other internal paths may set or change the value; an API write that sets or changes it is rejected with 400.",
-      "title": "systemMaintained",
+      "title": "System maintained",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 30
@@ -1018,7 +1030,7 @@
     "trackHistory": {
       "default": false,
       "description": "Whether value changes are recorded in field history.",
-      "title": "trackHistory",
+      "title": "Track history",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 28
@@ -1026,7 +1038,7 @@
     "uniqueConstraint": {
       "default": false,
       "description": "Whether values must be unique across the collection.",
-      "title": "uniqueConstraint",
+      "title": "Unique constraint",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 6

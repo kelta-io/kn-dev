@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use core_formula::ValueType;
 use serde_json::{Value, json};
@@ -910,6 +910,69 @@ fn seeded_and_packaged_views_pass() {
             .collect();
         assert_eq!(problems, Vec::<&Diagnostic>::new(), "{}", view["name"]);
     }
+}
+
+/// Kn-dev spec p8/43 R21: every route a packaged view names exists in the packages it ships with,
+/// and a list's `detail`, `new` and `edit` lead away from the list. A `$route` name is read from
+/// the params of each route that opens the view (R16).
+#[test]
+fn packaged_lists_lead_somewhere() {
+    fn walk(value: &Value, visit: &mut dyn FnMut(&Value)) {
+        match value {
+            Value::Array(items) => items.iter().for_each(|item| walk(item, visit)),
+            Value::Object(members) => {
+                visit(value);
+                members.values().for_each(|member| walk(member, visit));
+            }
+            _ => {}
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let records = |path: std::path::PathBuf| -> Vec<Value> {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return Vec::new();
+        };
+        let file: Value = serde_json::from_str(&text).unwrap();
+        file["records"].as_array().unwrap().clone()
+    };
+    let core = root.join("kn-core/metadata/system/records");
+    let mut packages = vec![core.clone()];
+    for module in std::fs::read_dir(root.join("kn-protocol/modules")).unwrap() {
+        packages.push(module.unwrap().path().join("package/records"));
+    }
+    let core_routes = records(core.join("ui-routes.json"));
+    let mut lists = 0;
+    let mut wrong = Vec::new();
+    for package in packages {
+        let mut routes = core_routes.clone();
+        if package != core {
+            routes.extend(records(package.join("ui-routes.json")));
+        }
+        let names: BTreeSet<&str> = routes.iter().filter_map(|route| route["name"].as_str()).collect();
+        for view in records(package.join("ui-views.json")) {
+            walk(&view["definition"], &mut |node| {
+                let Some(named) = node["props"]["routes"].as_object() else {
+                    return;
+                };
+                let is_list = node["type"] == "kn.record-list";
+                lists += usize::from(is_list);
+                for (role, route) in named {
+                    // A route name is a literal: `seeded_and_packaged_views_pass` refuses a binding.
+                    let Some(route) = route.as_str() else {
+                        continue;
+                    };
+                    let at = format!("{}: {} {role} {route}", view["name"], node["type"]);
+                    if !names.contains(route) {
+                        wrong.push(format!("{at} does not exist"));
+                    } else if is_list && role != "list" && named["list"] == route {
+                        wrong.push(format!("{at} is the list"));
+                    }
+                }
+            });
+        }
+    }
+    assert!(lists > 40, "{lists} lists were read");
+    assert_eq!(wrong, Vec::<String>::new());
 }
 
 /// Kn-dev spec p8/35 R4, R5, R6: the seeded app and portal pages and the shipped view templates

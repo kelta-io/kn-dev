@@ -105,6 +105,7 @@
     },
     {
       "name": "fanOut",
+      "displayName": "Fan-out",
       "type": "BOOLEAN",
       "column": "fan_out",
       "required": true,

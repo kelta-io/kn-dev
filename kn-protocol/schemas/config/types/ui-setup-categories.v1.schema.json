@@ -7,7 +7,7 @@
     "description": {
       "description": "What the category holds.",
       "maxLength": 500,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -15,7 +15,7 @@
     "displayName": {
       "description": "Label.",
       "maxLength": 100,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -23,7 +23,7 @@
     "group": {
       "description": "The setup hub's filter tabs: one per group present.",
       "maxLength": 50,
-      "title": "group",
+      "title": "Group",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 4
@@ -31,7 +31,7 @@
     "icon": {
       "description": "A name of the icon set, checked on write.",
       "maxLength": 50,
-      "title": "icon",
+      "title": "Icon",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-icon": true,
@@ -41,7 +41,7 @@
       "description": "The natural key that a route row names in setupCategory.",
       "maxLength": 100,
       "pattern": "^[a-zA-Z][a-zA-Z0-9]*$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -53,7 +53,7 @@
       "description": "Order on the setup hub.",
       "maximum": 2147483647,
       "minimum": -2147483648,
-      "title": "sortOrder",
+      "title": "Sort order",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 5

@@ -6,10 +6,14 @@
           "additionalProperties": false,
           "properties": {
             "claim": {
-              "$ref": "#/$defs/pointer"
+              "$ref": "#/$defs/pointer",
+              "title": "Claim",
+              "x-kn-order": 0
             },
             "oneOf": {
-              "$ref": "#/$defs/values"
+              "$ref": "#/$defs/values",
+              "title": "One of",
+              "x-kn-order": 1
             }
           },
           "required": [
@@ -61,27 +65,41 @@
           "description": "The users fields an ID token claim maps to, each a claim pointer. An absent or invalid claim leaves the field as it is.",
           "properties": {
             "firstName": {
-              "$ref": "#/$defs/pointer"
+              "$ref": "#/$defs/pointer",
+              "title": "First name",
+              "x-kn-order": 0
             },
             "lastName": {
-              "$ref": "#/$defs/pointer"
+              "$ref": "#/$defs/pointer",
+              "title": "Last name",
+              "x-kn-order": 1
             },
             "locale": {
-              "$ref": "#/$defs/pointer"
+              "$ref": "#/$defs/pointer",
+              "title": "Locale",
+              "x-kn-order": 2
             },
             "timezone": {
-              "$ref": "#/$defs/pointer"
+              "$ref": "#/$defs/pointer",
+              "title": "Timezone",
+              "x-kn-order": 3
             }
           },
-          "type": "object"
+          "title": "Attributes",
+          "type": "object",
+          "x-kn-order": 5
         },
         "ceiling": {
           "$ref": "#/$defs/profile",
-          "description": "(v1.1) Only on a provider bound to an org node, and required there: the profile whose `assignableProfiles` and permissions bound every profile the rules give, judged as a node admin's grant is. Also required on a tenant-wide provider whose placement is emailDomain or claim."
+          "description": "(v1.1) Only on a provider bound to an org node, and required there: the profile whose `assignableProfiles` and permissions bound every profile the rules give, judged as a node admin's grant is. Also required on a tenant-wide provider whose placement is emailDomain or claim.",
+          "title": "Highest profile",
+          "x-kn-order": 7
         },
         "create": {
           "description": "Whether a verified first sign-in that matches no user creates one.",
-          "type": "boolean"
+          "title": "Create users",
+          "type": "boolean",
+          "x-kn-order": 0
         },
         "emailDomains": {
           "description": "The domains a created user's verified email may have: lower-case ASCII DNS names, matched exactly (no wildcard, no subdomain). Sorted on write. Required when create is true. Refused on a node-bound provider.",
@@ -92,8 +110,10 @@
           },
           "maxItems": 50,
           "minItems": 1,
+          "title": "Email domains",
           "type": "array",
-          "uniqueItems": true
+          "uniqueItems": true,
+          "x-kn-order": 2
         },
         "placement": {
           "additionalProperties": false,
@@ -128,16 +148,22 @@
                 "root",
                 "emailDomain",
                 "claim"
-              ]
+              ],
+              "title": "By",
+              "x-kn-order": 0
             },
             "claim": {
-              "$ref": "#/$defs/pointer"
+              "$ref": "#/$defs/pointer",
+              "title": "Claim",
+              "x-kn-order": 1
             }
           },
           "required": [
             "by"
           ],
-          "type": "object"
+          "title": "Placement",
+          "type": "object",
+          "x-kn-order": 8
         },
         "profile": {
           "additionalProperties": false,
@@ -151,7 +177,9 @@
                 {
                   "type": "null"
                 }
-              ]
+              ],
+              "title": "Default profile",
+              "x-kn-order": 1
             },
             "rules": {
               "description": "In order: the first rule whose condition holds names the profile.",
@@ -159,13 +187,19 @@
                 "additionalProperties": false,
                 "properties": {
                   "claim": {
-                    "$ref": "#/$defs/pointer"
+                    "$ref": "#/$defs/pointer",
+                    "title": "Claim",
+                    "x-kn-order": 0
                   },
                   "oneOf": {
-                    "$ref": "#/$defs/values"
+                    "$ref": "#/$defs/values",
+                    "title": "One of",
+                    "x-kn-order": 1
                   },
                   "profile": {
-                    "$ref": "#/$defs/profile"
+                    "$ref": "#/$defs/profile",
+                    "title": "Profile",
+                    "x-kn-order": 2
                   }
                 },
                 "required": [
@@ -176,17 +210,23 @@
                 "type": "object"
               },
               "maxItems": 50,
-              "type": "array"
+              "title": "Rules",
+              "type": "array",
+              "x-kn-order": 0
             }
           },
           "required": [
             "default"
           ],
-          "type": "object"
+          "title": "Profile",
+          "type": "object",
+          "x-kn-order": 4
         },
         "reapply": {
           "description": "Whether the profile and attribute rules run again at each sign-in of a user linked through this provider.",
-          "type": "boolean"
+          "title": "Apply again at each sign-in",
+          "type": "boolean",
+          "x-kn-order": 6
         },
         "require": {
           "description": "Conditions every create and reapply must meet.",
@@ -194,7 +234,9 @@
             "$ref": "#/$defs/condition"
           },
           "maxItems": 10,
-          "type": "array"
+          "title": "Conditions",
+          "type": "array",
+          "x-kn-order": 3
         },
         "status": {
           "default": "ACTIVE",
@@ -202,7 +244,9 @@
           "enum": [
             "ACTIVE",
             "PENDING_ACTIVATION"
-          ]
+          ],
+          "title": "Status of a new user",
+          "x-kn-order": 1
         }
       },
       "required": [
@@ -237,7 +281,7 @@
     "acrValues": {
       "default": [],
       "description": "0-5 unique strings of 1-255 characters, sent space-joined as acr_values at every start. A constant of the provider: nothing of the pending request's own acr_values reaches the provider.",
-      "title": "acrValues",
+      "title": "ACR values",
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
       "x-kn-order": 10
@@ -245,7 +289,7 @@
     "activatePending": {
       "default": false,
       "description": "An unlinked identity whose verified email equals the email of exactly one PENDING_ACTIVATION user links to it and activates it at the first sign-in through this provider. Needs linkRule verified-email (OIDC_PROVIDER_ACTIVATE_NEEDS_VERIFIED_EMAIL).",
-      "title": "activatePending",
+      "title": "Activate pending",
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
@@ -255,7 +299,7 @@
       "description": "From the discovery document of the current issuer; null while not ready.",
       "maxLength": 500,
       "readOnly": true,
-      "title": "authorizationEndpoint",
+      "title": "Authorization endpoint",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 16
@@ -263,7 +307,7 @@
     "backchannelLogout": {
       "default": false,
       "description": "Whether the provider may end this tenant's sessions of its identities with an OpenID Connect Back-Channel Logout token posted to backchannelLogoutUri.",
-      "title": "backchannelLogout",
+      "title": "Back-channel logout",
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
@@ -273,7 +317,7 @@
       "default": false,
       "description": "The discovery document's backchannel_logout_session_supported.",
       "readOnly": true,
-      "title": "backchannelLogoutSessionSupported",
+      "title": "Back-channel logout session supported",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 23
@@ -282,7 +326,7 @@
       "default": false,
       "description": "The discovery document's backchannel_logout_supported.",
       "readOnly": true,
-      "title": "backchannelLogoutSupported",
+      "title": "Back-channel logout supported",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 22
@@ -291,7 +335,7 @@
       "description": "This tenant's client_id at the provider, without control characters.",
       "maxLength": 255,
       "minLength": 1,
-      "title": "clientId",
+      "title": "Client ID",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -300,7 +344,7 @@
     "credential": {
       "description": "The name of the tenant credential of type oidc-client that holds the client secret, bound to this issuer and clientId. A credential a provider names cannot be deleted.",
       "maxLength": 100,
-      "title": "credential",
+      "title": "Credential",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -316,7 +360,7 @@
       "description": "When the endpoints were fetched from the current issuer's discovery document; null while the provider is not ready.",
       "format": "date-time",
       "readOnly": true,
-      "title": "discoveredAt",
+      "title": "Discovered at",
       "type": "string",
       "x-kn-field-type": "DATETIME",
       "x-kn-order": 15
@@ -325,7 +369,7 @@
       "description": "The last failed discovery's code (DESTINATION_BLOCKED, UNREACHABLE, TIMEOUT, TLS_FAILED, UNEXPECTED_ANSWER, ISSUER_MISMATCH, UNSUPPORTED), else null.",
       "maxLength": 63,
       "readOnly": true,
-      "title": "discoveryError",
+      "title": "Discovery error",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 14
@@ -339,7 +383,7 @@
         "error"
       ],
       "readOnly": true,
-      "title": "discoveryStatus",
+      "title": "Discovery status",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 13
@@ -348,7 +392,7 @@
       "description": "The admin's name for the provider, plain text; the sign-in button's default label says Continue with it.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -360,7 +404,7 @@
         "claim",
         "asserted"
       ],
-      "title": "emailTrust",
+      "title": "Email trust",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -369,7 +413,7 @@
     "idTokenSigningAlgs": {
       "description": "The document's id_token_signing_alg_values_supported met with RS256, PS256 and ES256, in that order.",
       "readOnly": true,
-      "title": "idTokenSigningAlgs",
+      "title": "ID token signing algorithms",
       "x-kn-field-type": "JSON",
       "x-kn-order": 20
     },
@@ -377,7 +421,7 @@
       "default": false,
       "description": "The document's authorization_response_iss_parameter_supported (RFC 9207): the callback then requires iss.",
       "readOnly": true,
-      "title": "issParameterSupported",
+      "title": "Issuer parameter supported",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 21
@@ -386,7 +430,7 @@
       "description": "The provider's issuer identifier: an https URL with a host and no userinfo, query or fragment. Stored as written and compared byte for byte with the discovery document's and the ID token's iss. Unique per tenant. A change clears the discovered endpoints until a new discovery succeeds.",
       "maxLength": 500,
       "minLength": 1,
-      "title": "issuer",
+      "title": "Issuer",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -396,7 +440,7 @@
       "description": "From the discovery document of the current issuer; null while not ready.",
       "maxLength": 500,
       "readOnly": true,
-      "title": "jwksUri",
+      "title": "JWKS URI",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 18
@@ -409,7 +453,7 @@
         "confirm-password",
         "never"
       ],
-      "title": "linkRule",
+      "title": "Link rule",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -420,7 +464,7 @@
       "maxLength": 63,
       "minLength": 1,
       "pattern": "^[a-z][a-z0-9-]*$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -429,7 +473,7 @@
     },
     "orgNodeId": {
       "description": "The org node this provider is bound to: it speaks only for the ACTIVE email domains of that node's subtree, and the sessions it signs in bind only assignments there. Never the root; empty for a tenant-wide provider. Immutable: a provider moves between nodes by a delete and a create. A node-bound row is the node's data, never in a config tree, an export, a plan or a sandbox copy. A node a provider names cannot be deleted.",
-      "title": "orgNodeId",
+      "title": "Org node",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "LOOKUP",
@@ -445,7 +489,7 @@
     "provisioning": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/identity/oidc-provider-provisioning.v1.schema.json",
       "description": "Just-in-time provisioning: whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules by claim pointer with a default, the mapped attributes, and whether the rules run again at each sign-in. Null provisions nothing.",
-      "title": "provisioning",
+      "title": "Provisioning",
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
       "x-kn-order": 8
@@ -458,7 +502,7 @@
         "profile"
       ],
       "description": "The scopes asked for: 1-20 unique RFC 6749 scope tokens holding openid, sorted on write.",
-      "title": "scopes",
+      "title": "Scopes",
       "x-kn-field-type": "JSON",
       "x-kn-order": 5
     },
@@ -466,7 +510,7 @@
       "description": "Null (no cap) or 300-31536000. A session and refresh family opened through this provider end at most this long after they were opened (the earlier of this and the tenant's limit).",
       "maximum": 31536000,
       "minimum": 300,
-      "title": "sessionMaxAgeSeconds",
+      "title": "Session max age seconds",
       "type": "integer",
       "x-kn-access": true,
       "x-kn-field-type": "INTEGER",
@@ -476,7 +520,7 @@
       "description": "From the discovery document of the current issuer; null while not ready.",
       "maxLength": 500,
       "readOnly": true,
-      "title": "tokenEndpoint",
+      "title": "Token endpoint",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 17
@@ -488,7 +532,7 @@
         "client_secret_post"
       ],
       "readOnly": true,
-      "title": "tokenEndpointAuthMethod",
+      "title": "Token endpoint auth method",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 19

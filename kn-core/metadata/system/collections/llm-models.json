@@ -58,12 +58,14 @@
     {
       "name": "protocol",
       "type": "STRING",
-      "description": "A key of the llm-protocols catalog.",
-      "validation": {
-        "maxLength": 60,
-        "pattern": "^[a-z][a-z0-9-]*$"
+      "description": "The protocol the endpoint speaks.",
+      "required": true,
+      "reference": {
+        "collection": "llm-protocols"
       },
-      "required": true
+      "validation": {
+        "maxLength": 60
+      }
     },
     {
       "name": "baseUrl",

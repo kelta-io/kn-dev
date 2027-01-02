@@ -28,8 +28,10 @@
           },
           "maxItems": 8,
           "minItems": 1,
+          "title": "Accepted classes (ACR)",
           "type": "array",
-          "uniqueItems": true
+          "uniqueItems": true,
+          "x-kn-order": 3
         },
         "acceptAmr": {
           "items": {
@@ -52,8 +54,10 @@
           },
           "maxItems": 8,
           "minItems": 1,
+          "title": "Accepted methods (AMR)",
           "type": "array",
-          "uniqueItems": true
+          "uniqueItems": true,
+          "x-kn-order": 2
         },
         "profiles": {
           "items": {
@@ -69,8 +73,10 @@
           },
           "maxItems": 100,
           "minItems": 1,
+          "title": "Profiles",
           "type": "array",
-          "uniqueItems": true
+          "uniqueItems": true,
+          "x-kn-order": 1
         },
         "required": {
           "enum": [
@@ -78,7 +84,9 @@
             "always",
             "profiles"
           ],
-          "type": "string"
+          "title": "Required",
+          "type": "string",
+          "x-kn-order": 0
         }
       },
       "required": [
@@ -135,7 +143,7 @@
     "enabled": {
       "default": true,
       "description": "A disabled method keeps its place and settings but is not offered, and its post is refused.",
-      "title": "enabled",
+      "title": "Enabled",
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
@@ -148,7 +156,7 @@
         "oidc",
         "magic-link"
       ],
-      "title": "kind",
+      "title": "Kind",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -159,7 +167,7 @@
       "description": "The method's visible name on the sign-in page, plain text. Null: the kind's packaged copy (module.kn-identity.sign-in.method.<kind>). A ui-messages row label.auth-methods.<name>.label translates it.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "label",
+      "title": "Label",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -170,7 +178,7 @@
         "required": "never"
       },
       "description": "The MFA rule after this method: never, always, or for the named profiles. Only served rules can be saved.",
-      "title": "mfa",
+      "title": "MFA",
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
       "x-kn-order": 7
@@ -180,7 +188,7 @@
       "maxLength": 63,
       "minLength": 1,
       "pattern": "^[a-z][a-z0-9-]*$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -189,7 +197,7 @@
     },
     "orgNodeId": {
       "description": "The org node this method is bound to: an oidc method of a node-bound provider names the provider's node; every other method names none. Never the root; empty for a tenant-wide method. Immutable. A node-bound method binds only assignments at its node or below, never counts toward the lockout guard, and is the node's data, never in a config tree, an export, a plan or a sandbox copy. A node a method names cannot be deleted.",
-      "title": "orgNodeId",
+      "title": "Org node",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "LOOKUP",
@@ -207,7 +215,7 @@
       "description": "The page lists methods by position, then name.",
       "maximum": 999,
       "minimum": 0,
-      "title": "position",
+      "title": "Position",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 3
@@ -215,7 +223,7 @@
     "profiles": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/identity/auth-method-profiles.v1.schema.json",
       "description": "The profiles this method is offered to (1-100 unique names, sorted on write); null offers it to every profile. A user of another profile cannot sign in with it.",
-      "title": "profiles",
+      "title": "Profiles",
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
       "x-kn-order": 8
@@ -223,7 +231,7 @@
     "provider": {
       "description": "The natural key of the oidc-providers row an oidc method signs in with (required for oidc). Null for every kind that needs none. A provider a method names cannot be deleted.",
       "maxLength": 100,
-      "title": "provider",
+      "title": "Provider",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -241,7 +249,7 @@
         "INTERNAL"
       ],
       "description": "The user types this method signs in (1-8, unique, each served).",
-      "title": "userTypes",
+      "title": "User types",
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
       "x-kn-order": 5

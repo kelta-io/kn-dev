@@ -97,6 +97,7 @@
     },
     {
       "name": "blockNo",
+      "displayName": "Block number",
       "type": "LONG",
       "required": false,
       "description": "The block the row was sealed into; null until sealed."

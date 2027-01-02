@@ -1741,6 +1741,12 @@ fn resolve(
                 }
             })
             .collect();
+        // Kn-dev spec p8/43 R9, R13: every field the platform declares has a name in words, a user
+        // collection's audit and node fields included; a tenant's own keeps what its author gave it.
+        let mut labelled = field.clone();
+        if origin != Origin::User || audit || org_node.iter().any(|f| f.name == *fname) {
+            labelled.display_name = Some(crate::labels::label_of(field));
+        }
         fields.push(Field {
             id: None,
             required: field
@@ -1758,7 +1764,7 @@ fn resolve(
             derive: None,
             currencies: catalog.currencies(),
             entry: entry.clone(),
-            spec: field.clone(),
+            spec: labelled,
         });
         fields.extend(companions);
     }

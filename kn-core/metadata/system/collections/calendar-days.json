@@ -48,10 +48,10 @@
       "name": "kind",
       "type": "STRING",
       "required": true,
-      "validation": {
-        "maxLength": 7,
-        "pattern": "^(HOLIDAY|WORKING)$"
-      },
+      "enum": [
+        "HOLIDAY",
+        "WORKING"
+      ],
       "description": "HOLIDAY: not a working day. WORKING: a working day even if the work week says no."
     },
     {

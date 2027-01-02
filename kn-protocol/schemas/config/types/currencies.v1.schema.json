@@ -7,7 +7,7 @@
     "active": {
       "default": true,
       "description": "An inactive currency is refused on new values and still served for stored ones.",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 5
@@ -15,7 +15,7 @@
     "code": {
       "description": "Three capitals; the natural key. Immutable.",
       "pattern": "^[A-Z]{3}$",
-      "title": "code",
+      "title": "Code",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -26,7 +26,7 @@
       "description": "Digits after the point. Immutable.",
       "maximum": 8,
       "minimum": 0,
-      "title": "exponent",
+      "title": "Exponent",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-immutable": true,
@@ -34,7 +34,7 @@
     },
     "name": {
       "maxLength": 200,
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -42,14 +42,14 @@
     "numericCode": {
       "description": "The ISO 4217 numeric code, if any.",
       "pattern": "^[0-9]{3}$",
-      "title": "numericCode",
+      "title": "Numeric code",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
     },
     "symbol": {
       "maxLength": 10,
-      "title": "symbol",
+      "title": "Symbol",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 3

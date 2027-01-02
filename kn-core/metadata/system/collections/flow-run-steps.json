@@ -141,6 +141,7 @@
     },
     {
       "name": "durationMs",
+      "displayName": "Duration (ms)",
       "type": "INTEGER",
       "systemMaintained": true,
       "description": "How long it took."

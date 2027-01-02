@@ -7,7 +7,7 @@
     "asOfRequired": {
       "default": true,
       "description": "Whether a run needs asOf.",
-      "title": "asOfRequired",
+      "title": "As of required",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 7
@@ -15,7 +15,7 @@
     "description": {
       "description": "What a run computes.",
       "maxLength": 500,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -23,20 +23,20 @@
     "displayName": {
       "description": "The label.",
       "maxLength": 100,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
     },
     "engine": {
       "description": "{type:'wasm',capability} or {type:'action',tool}.",
-      "title": "engine",
+      "title": "Engine",
       "x-kn-field-type": "JSON",
       "x-kn-order": 4
     },
     "inputs": {
       "description": "Input assembly: [{name, collection, filter, limit?, fields?}].",
-      "title": "inputs",
+      "title": "Inputs",
       "x-kn-field-type": "JSON",
       "x-kn-order": 8
     },
@@ -44,7 +44,7 @@
       "description": "The kind's key: a run's kind.",
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
-      "title": "key",
+      "title": "Key",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -53,7 +53,7 @@
     },
     "outputs": {
       "description": "Output collections: [{key, collection, runField, subjectField, lineField?, events?, trace?}].",
-      "title": "outputs",
+      "title": "Outputs",
       "x-kn-field-type": "JSON",
       "x-kn-order": 10
     },
@@ -61,14 +61,14 @@
       "description": "core, or module:<id>.",
       "maxLength": 100,
       "pattern": "^(core|module:[a-z][a-z0-9-]*)$",
-      "title": "owner",
+      "title": "Owner",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 3
     },
     "params": {
       "description": "JSON Schema of a run's params.",
-      "title": "params",
+      "title": "Parameters",
       "x-kn-field-type": "JSON",
       "x-kn-order": 6
     },
@@ -76,7 +76,7 @@
       "default": "RUN_CALCULATIONS",
       "description": "The permission that starts a run of this kind.",
       "maxLength": 100,
-      "title": "permission",
+      "title": "Permission",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 11
@@ -84,7 +84,7 @@
     "pins": {
       "description": "The snapshot-specs item captured at planning.",
       "maxLength": 100,
-      "title": "pins",
+      "title": "Pins",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 9
@@ -92,7 +92,7 @@
     "since": {
       "description": "The package version that added the kind.",
       "maxLength": 50,
-      "title": "since",
+      "title": "Since",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 13
@@ -100,7 +100,7 @@
     "subjectCollection": {
       "description": "The collection a run's subjects are records of.",
       "maxLength": 63,
-      "title": "subjectCollection",
+      "title": "Subject collection",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 5
@@ -109,7 +109,7 @@
       "description": "A chunk's deadline for this kind; empty takes calc.chunk-timeout-seconds.",
       "maximum": 2147483647,
       "minimum": -2147483648,
-      "title": "timeoutSeconds",
+      "title": "Timeout seconds",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 12

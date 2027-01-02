@@ -131,6 +131,7 @@ export function Calculated({
           fieldSchema={schema as never}
           fieldLabels={fieldLabels}
           problems={problems}
+          required
         />
       </div>
     </Dialog>

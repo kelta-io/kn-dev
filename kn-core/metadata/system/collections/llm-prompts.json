@@ -67,6 +67,7 @@
     },
     {
       "name": "system",
+      "displayName": "System prompt",
       "type": "STRING",
       "description": "The static system text: no variable (systemNotTemplated).",
       "validation": {

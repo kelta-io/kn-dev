@@ -109,17 +109,23 @@
       ],
       "properties": {
         "name": {
+          "title": "Name",
+          "x-kn-order": 0,
           "type": "string",
           "minLength": 1,
           "maxLength": 255,
           "description": "An option of the field's picklist."
         },
         "final": {
+          "title": "Final",
+          "x-kn-order": 1,
           "type": "boolean",
           "default": false,
           "description": "True: no transition leaves the state."
         },
         "description": {
+          "title": "Description",
+          "x-kn-order": 2,
           "type": "string",
           "maxLength": 1000
         }
@@ -143,17 +149,23 @@
       ],
       "properties": {
         "name": {
+          "title": "Name",
+          "x-kn-order": 0,
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
           "maxLength": 100,
           "description": "Unique in the lifecycle: what a firing names."
         },
         "displayName": {
+          "title": "Display name",
+          "x-kn-order": 1,
           "type": "string",
           "minLength": 1,
           "maxLength": 100
         },
         "from": {
+          "title": "From",
+          "x-kn-order": 2,
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
@@ -165,24 +177,32 @@
           }
         },
         "to": {
+          "title": "To",
+          "x-kn-order": 3,
           "type": "string",
           "minLength": 1,
           "maxLength": 255,
           "description": "The state it enters; not one of `from`."
         },
         "guard": {
+          "title": "Guard",
+          "x-kn-order": 4,
           "type": "string",
           "maxLength": 4000,
           "x-kn-widget": "formula.boolean",
           "description": "A BOOLEAN formula over the record as it would be after the transition's own changes (`inputs` and `set` applied); `PRIORVALUE` and `ISCHANGED` are valid; a null result is false."
         },
         "guardMessage": {
+          "title": "Guard message",
+          "x-kn-order": 5,
           "type": "string",
           "minLength": 1,
           "maxLength": 1000,
           "description": "Served as written when the guard is false."
         },
         "permission": {
+          "title": "Permission",
+          "x-kn-order": 6,
           "type": "string",
           "maxLength": 100,
           "description": "A system permission the caller must hold to fire it, by name; absent, `edit` on the record is enough.",
@@ -194,12 +214,18 @@
           }
         },
         "reason": {
+          "title": "Reason",
+          "x-kn-order": 7,
           "$ref": "#/$defs/need"
         },
         "effectiveDate": {
+          "title": "Effective date",
+          "x-kn-order": 8,
           "$ref": "#/$defs/need"
         },
         "inputs": {
+          "title": "Inputs",
+          "x-kn-order": 9,
           "type": "array",
           "uniqueItems": true,
           "description": "Fields of the collection the request may set in the same write.",
@@ -209,6 +235,8 @@
           }
         },
         "set": {
+          "title": "Set fields",
+          "x-kn-order": 10,
           "type": "array",
           "description": "Fixed field changes applied on every firing, in order.",
           "items": {
@@ -220,14 +248,18 @@
             ],
             "properties": {
               "field": {
+                "title": "Field",
+                "x-kn-order": 0,
                 "type": "string",
                 "maxLength": 63
               },
-              "value": {}
+              "value": {"title": "Value", "x-kn-order": 1}
             }
           }
         },
         "approvalOnly": {
+          "title": "Only from an approval",
+          "x-kn-order": 11,
           "type": "boolean",
           "default": false,
           "description": "True: only an approval outcome fires it."

@@ -1,10 +1,9 @@
-import { type CollectionSchemaField, type FormulaEnvironmentFieldSchema, fetchAllPages } from '@kn/sdk';
-import { useApi, useCollectionDefinition } from '@kn/sdk/react';
+import type { FormulaEnvironmentFieldSchema } from '@kn/sdk';
+import { useCollectionDefinition } from '@kn/sdk/react';
 import {
   Button,
   Checkbox,
   Combobox,
-  type ComboboxOption,
   Field,
   type FieldAria,
   Input,
@@ -14,7 +13,8 @@ import {
   Textarea,
   useT,
 } from '@kn/ui';
-import { lazy, type ReactNode, Suspense, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import { useBlocks } from './context.tsx';
 import type { FieldSample } from './field-binder/sample.ts';
 import type { ScopeLevel } from './field-binder/scope.ts';
@@ -24,6 +24,7 @@ import type { FormulaUsedBy } from './formula/surfaces.ts';
 import { useRenderers } from './hooks.ts';
 import type { LiteralProps } from './schema-form/FieldMapControl.tsx';
 import { bindingOf, branchOf, branchStart, filterOf, groupAria } from './schema-form/fieldRefs.ts';
+import { referenceKey, referenceOption, referenceOptions, useReferenceItems } from './schema-form/references.ts';
 import { useTemplateKeys } from './templates.ts';
 
 // `kn.icon-picker` and the icon set load with the first form that holds an icon member (kn-dev
@@ -48,7 +49,15 @@ export interface FormSchema {
   readonly additionalProperties?: boolean | FormSchema;
   readonly maxItems?: number;
   readonly uniqueItems?: boolean;
-  readonly 'x-kn-ref'?: { readonly type: string; readonly by?: string; readonly within?: unknown };
+  readonly 'x-kn-ref'?: {
+    readonly type: string;
+    readonly by?: string;
+    readonly within?: unknown;
+    /** A reference to `credentials` offers only these types (kn-dev spec p8/43 R2). */
+    readonly credentialTypes?: readonly string[];
+  };
+  /** The value is a user's email address: typed, since the list of users has no end. */
+  readonly 'x-kn-principal-email'?: boolean;
   /** A `field-names` or `field-map` widget lists the fields of the collection this sibling member names. */
   readonly 'x-kn-collection-from'?: string;
   /**
@@ -106,6 +115,11 @@ export interface JsonSchemaFormProps {
   readonly sources?: Readonly<Record<string, unknown>> | undefined;
   readonly attributes?: Readonly<Record<string, unknown>> | undefined;
   readonly sample?: FieldSample | undefined;
+  /**
+   * Told when a member's JSON text stops and starts to parse (kn-dev spec p8/43 R4): `onChange`
+   * never sees such text, so a host that saves must not save the value without it.
+   */
+  readonly onUnparsed?: ((pointer: string, unparsed: boolean) => void) | undefined;
 }
 
 export interface FormulaContext {
@@ -143,6 +157,7 @@ interface Context
     | 'sources'
     | 'attributes'
     | 'sample'
+    | 'onUnparsed'
   > {
   /** The objects around the value, innermost first. */
   readonly levels: readonly ScopeLevel[];
@@ -155,6 +170,9 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 
 const typeOf = (schema: FormSchema): string | undefined =>
   Array.isArray(schema.type) ? schema.type.find((type) => type !== 'null') : (schema.type as string | undefined);
+
+/** Whether the value may be `null`, which then stands for an emptied required one. */
+const nullable = (schema: FormSchema): boolean => Array.isArray(schema.type) && schema.type.includes('null');
 
 const escaped = (name: string): string => name.replaceAll('~', '~0').replaceAll('/', '~1');
 
@@ -173,6 +191,7 @@ function ordered(schema: FormSchema): readonly (readonly [string, FormSchema])[]
 const hint = (schema: FormSchema): string | undefined =>
   schema.default === undefined || isRecord(schema.default) ? undefined : String(schema.default);
 
+/** A reference by key: picked by display name, stored by key (kn-dev spec p8/43 R2). */
 function RefControl({
   schema,
   value,
@@ -186,33 +205,59 @@ function RefControl({
   readonly aria: FieldAria;
   readonly disabled: boolean;
 }): ReactNode {
-  const api = useApi();
-  const type = schema['x-kn-ref']?.type ?? '';
-  const search = async (query: string, signal: AbortSignal): Promise<readonly ComboboxOption[]> => {
-    const rows = await fetchAllPages<{ readonly attributes: Readonly<Record<string, unknown>> }>(
-      api,
-      `/api/${encodeURIComponent(type)}`,
-      { 'page[size]': 200 },
-      { signal },
+  const t = useT();
+  const ref = schema['x-kn-ref'];
+  const options = useReferenceItems(ref?.type ?? '');
+  const client = useQueryClient();
+  const items = useQuery(options);
+  const stored = typeof value === 'string' && value !== '' ? value : null;
+  if (items.isError) {
+    const noteId = `${aria.id}-unreadable`;
+    return (
+      <>
+        <Input
+          {...aria}
+          aria-describedby={[aria['aria-describedby'], noteId].filter(Boolean).join(' ')}
+          value={stored ?? ''}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.value === '' ? undefined : event.target.value)}
+        />
+        <p id={noteId} className="m-0 text-muted-fg text-xs">
+          {t('blocks.schemaForm.choicesUnavailable')}
+        </p>
+      </>
     );
-    const needle = query.toLowerCase();
-    return rows
-      .map(({ attributes }) => String(attributes.name ?? attributes.key ?? ''))
-      .filter((key) => key !== '' && key.toLowerCase().includes(needle))
-      .sort()
-      .map((key) => ({ value: key, label: key }));
-  };
+  }
+  const chosen = items.data?.find((item) => referenceKey(item) === stored);
   return (
     <Combobox
       {...aria}
-      value={typeof value === 'string' ? value : null}
-      selectedLabel={typeof value === 'string' ? value : null}
-      search={search}
+      value={stored}
+      selectedLabel={chosen === undefined ? stored : referenceOption(chosen).label}
+      search={async (query) => referenceOptions(await client.ensureQueryData(options), ref?.credentialTypes, query)}
       onChange={(next) => onChange(next ?? undefined)}
       disabled={disabled}
     />
   );
 }
+
+/**
+ * Tells the host while a member's JSON text does not parse, and when it does again or is gone.
+ * The state is the control's own, for its error.
+ */
+function useUnparsed(pointer: string, report: Context['onUnparsed']): readonly [boolean, (unparsed: boolean) => void] {
+  const [unparsed, setUnparsed] = useState(false);
+  const latest = useRef(report);
+  latest.current = report;
+  useEffect(() => {
+    if (!unparsed) return;
+    latest.current?.(pointer, true);
+    return () => latest.current?.(pointer, false);
+  }, [pointer, unparsed]);
+  return [unparsed, setUnparsed];
+}
+
+const jsonText = (value: unknown): string => (value === undefined ? '' : JSON.stringify(value, null, 2));
 
 /** A value with no form of its own, as JSON text. Text that does not parse stays, with an error. */
 function JsonControl({
@@ -228,7 +273,14 @@ function JsonControl({
   readonly disabled: boolean;
   readonly invalid: (bad: boolean) => void;
 }): ReactNode {
-  const [text, setText] = useState(value === undefined ? '' : JSON.stringify(value, null, 2));
+  const [text, setText] = useState(() => jsonText(value));
+  // A value the host changed, such as a reloaded record's, replaces the text; its own echo does not.
+  const own = useRef(value);
+  if (own.current !== value) {
+    const changed = jsonText(own.current) !== jsonText(value);
+    own.current = value;
+    if (changed) setText(jsonText(value));
+  }
   return (
     <Textarea
       {...aria}
@@ -239,12 +291,14 @@ function JsonControl({
         setText(next);
         if (next.trim() === '') {
           invalid(false);
+          own.current = undefined;
           onChange(undefined);
           return;
         }
         try {
           const parsed: unknown = JSON.parse(next);
           invalid(false);
+          own.current = parsed;
           onChange(parsed);
         } catch {
           invalid(true);
@@ -256,6 +310,7 @@ function JsonControl({
 
 function ScalarControl({
   schema,
+  required = false,
   value,
   onChange,
   aria,
@@ -264,6 +319,7 @@ function ScalarControl({
   formula,
 }: {
   readonly schema: FormSchema;
+  readonly required?: boolean;
   readonly value: unknown;
   readonly onChange: (value: unknown) => void;
   readonly aria: FieldAria;
@@ -284,6 +340,7 @@ function ScalarControl({
         onChange={(next) => onChange(next.expression === '' ? undefined : next.expression)}
         fieldSchema={fieldSchema}
         returnTypeFixed
+        required={required}
         disabled={disabled}
       />
     );
@@ -300,22 +357,22 @@ function ScalarControl({
       </Suspense>
     );
   }
-  if (schema['x-kn-ref'] !== undefined) {
+  if (schema['x-kn-ref'] !== undefined && schema['x-kn-principal-email'] !== true) {
     return <RefControl schema={schema} value={value} onChange={onChange} aria={aria} disabled={disabled} />;
   }
   if (schema.enum !== undefined) {
+    const empty = value === undefined || value === null || value === '';
+    // A stored value the list lacks stays, to be seen and changed (kn-dev spec p8/43 R1).
+    const options = empty || schema.enum.includes(value) ? schema.enum : [value, ...schema.enum];
     return (
       <NativeSelect
         {...aria}
-        value={value === undefined ? '' : String(value)}
+        value={empty ? '' : String(value)}
         disabled={disabled}
-        onChange={(event) => {
-          const chosen = schema.enum?.find((option) => String(option) === event.target.value);
-          onChange(chosen);
-        }}
+        onChange={(event) => onChange(options.find((option) => String(option) === event.target.value))}
       >
-        <option value="">{hint(schema) ?? t('blocks.schemaForm.none')}</option>
-        {schema.enum.map((option) => (
+        {required && !empty ? null : <option value="">{hint(schema) ?? t('blocks.schemaForm.none')}</option>}
+        {options.map((option) => (
           <option key={String(option)} value={String(option)}>
             {String(option)}
           </option>
@@ -375,30 +432,37 @@ function siblingName(siblings: Readonly<Record<string, unknown>>, from: string):
   return typeof named === 'string' && named !== '' ? named : undefined;
 }
 
-/** `field-names`: a checkbox per field, in definition order; a chosen name the collection lacks stays, to be removed. */
-function FieldNamesControl({
-  fields,
+/**
+ * A list of unique values as a checkbox each, in the options' order: the context collection's
+ * fields (`field-names`), or the values of an `enum` (kn-dev spec p8/43 R3). A chosen value the
+ * options lack stays, to be removed.
+ */
+function ChoicesControl({
+  options: offered,
   value,
+  required = false,
   onChange,
   aria,
   disabled,
 }: {
-  readonly fields: readonly CollectionSchemaField[];
+  readonly options: readonly { readonly name: string; readonly label: string }[];
   readonly value: unknown;
+  /** An emptied required list is `[]`, not gone. */
+  readonly required?: boolean;
   readonly onChange: (value: unknown) => void;
   readonly aria: FieldAria;
   readonly disabled: boolean;
 }): ReactNode {
   const chosen = Array.isArray(value) ? value.filter((name): name is string => typeof name === 'string') : [];
   const options = [
-    ...fields.map((field) => ({ name: field.name, label: fieldLabel(field) })),
-    ...chosen.filter((name) => !fields.some((field) => field.name === name)).map((name) => ({ name, label: name })),
+    ...offered,
+    ...chosen.filter((name) => !offered.some((option) => option.name === name)).map((name) => ({ name, label: name })),
   ];
   const toggle = (name: string, on: boolean) => {
     const next = options
       .map((option) => option.name)
       .filter((option) => (option === name ? on : chosen.includes(option)));
-    onChange(next.length === 0 ? undefined : next);
+    onChange(next.length === 0 && !required ? undefined : next);
   };
   return (
     <fieldset {...groupAria(aria)} className="m-0 grid min-w-0 gap-1 border-0 p-0">
@@ -441,6 +505,8 @@ function CollectionFieldsField({
   collection,
   record,
   disabled,
+  pointer,
+  onUnparsed,
 }: {
   readonly widget: FieldsWidget;
   readonly id: string;
@@ -453,9 +519,11 @@ function CollectionFieldsField({
   readonly collection: string | undefined;
   readonly record: string | undefined;
   readonly disabled: boolean;
+  readonly pointer: string;
+  readonly onUnparsed: Context['onUnparsed'];
 }): ReactNode {
   const t = useT();
-  const [unparsed, setUnparsed] = useState(false);
+  const [unparsed, setUnparsed] = useUnparsed(pointer, onUnparsed);
   const definition = useCollectionDefinition(collection ?? '', { enabled: collection !== undefined });
   const { ready } = useRenderers();
   const fields = collection === undefined ? undefined : definition.data?.fields;
@@ -481,7 +549,13 @@ function CollectionFieldsField({
         ) : fields === undefined ? (
           <JsonControl value={value} onChange={onChange} aria={aria} disabled={disabled} invalid={setUnparsed} />
         ) : widget === 'field-names' ? (
-          <FieldNamesControl fields={fields} value={value} onChange={onChange} aria={aria} disabled={disabled} />
+          <ChoicesControl
+            options={fields.map((field) => ({ name: field.name, label: fieldLabel(field) }))}
+            value={value}
+            onChange={onChange}
+            aria={aria}
+            disabled={disabled}
+          />
         ) : (
           <Suspense fallback={<Skeleton className="h-9 w-full" />}>
             <FieldMapControl
@@ -613,7 +687,7 @@ function TemplateVariablesField({
   readonly context: Context;
 }): ReactNode {
   const t = useT();
-  const [unparsed, setUnparsed] = useState(false);
+  const [unparsed, setUnparsed] = useUnparsed(pointer, context.onUnparsed);
   const key = context.template;
   const templates = useTemplateKeys(key !== undefined);
   const variables = key === undefined ? undefined : templates.data?.get(key)?.variables;
@@ -671,6 +745,14 @@ function TemplateVariablesField({
   );
 }
 
+/** The members of `value` that `schema` also has, such as after another shape was chosen. */
+export function keptMembers(
+  value: Readonly<Record<string, unknown>>,
+  schema: FormSchema,
+): Readonly<Record<string, unknown>> {
+  return Object.fromEntries(Object.entries(value).filter(([name]) => Object.hasOwn(schema.properties ?? {}, name)));
+}
+
 /** A branch with nothing to write: a constant, or an object of them. */
 const isConstant = (branch: FormSchema): boolean =>
   branch.const !== undefined || (branch.properties !== undefined && ordered(branch).length === 0);
@@ -708,7 +790,17 @@ function BranchField({
     one.title ?? (one.const !== undefined ? String(one.const) : (one.required?.join(', ') ?? typeOf(one) ?? ''));
   const id = `${context.idPrefix}${pointer.replaceAll('/', '-')}-branch`;
   // A value in no branch stays as it is stored: the server says what is wrong with it.
-  const foreign = value !== undefined && branch === undefined;
+  const foreign = value !== undefined && value !== null && value !== '' && branch === undefined;
+  // The item's `kind` chose another branch: the members it also has stay, the others go, since no
+  // control would show them (kn-dev spec p8/43 R3).
+  const drawn = useRef(at);
+  useEffect(() => {
+    if (drawn.current === at) return;
+    drawn.current = at;
+    if (!titled || branch?.properties === undefined || !isRecord(value)) return;
+    const kept = keptMembers(value, branch);
+    if (Object.keys(kept).length < Object.keys(value).length) onChange(kept);
+  });
   return (
     <div className="grid gap-2">
       {titled ? null : (
@@ -751,9 +843,45 @@ function BranchField({
   );
 }
 
+/** Nested controls under one name, with the value's description and error. */
+function Group({
+  label,
+  description,
+  required,
+  error,
+  children,
+}: {
+  readonly label: string;
+  readonly description: string | undefined;
+  readonly required: boolean;
+  readonly error: string | undefined;
+  readonly children: ReactNode;
+}): ReactNode {
+  const t = useT();
+  return (
+    <fieldset className="grid min-w-0 gap-2">
+      <legend className="text-sm font-medium">{required ? `${label} (${t('ui.required')})` : label}</legend>
+      {description === undefined || description === '' ? null : (
+        <p className="m-0 text-muted-fg text-xs">{description}</p>
+      )}
+      {children}
+      {error === undefined ? null : (
+        <p role="alert" className="m-0 text-danger text-xs">
+          {error}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+/** What a new list item starts with: a `oneOf` item starts with no branch chosen. */
+const blankItem = (item: FormSchema): unknown =>
+  item.oneOf !== undefined ? null : typeOf(item) === 'object' ? {} : typeOf(item) === 'array' ? [] : '';
+
 function ArrayControl({
   label,
   schema,
+  required,
   value,
   onChange,
   pointer,
@@ -761,6 +889,7 @@ function ArrayControl({
 }: {
   readonly label: string;
   readonly schema: FormSchema;
+  readonly required: boolean;
   readonly value: unknown;
   readonly onChange: (value: unknown) => void;
   readonly pointer: string;
@@ -769,71 +898,88 @@ function ArrayControl({
   const t = useT();
   const items = Array.isArray(value) ? (value as readonly unknown[]) : [];
   const item = schema.items ?? {};
-  const set = (next: readonly unknown[]) => onChange(next.length === 0 ? undefined : next);
+  // The list says what its items are, once.
+  const { description: _once, ...undescribed } = item;
+  // Items have no identity of their own, and their controls hold state (JSON text being typed, a
+  // chosen branch): each gets a key here that moves and goes with it.
+  const keys = useRef<{ readonly list: number[]; next: number }>({ list: [], next: 0 });
+  const { list } = keys.current;
+  while (list.length < items.length) {
+    list.push(keys.current.next);
+    keys.current.next += 1;
+  }
+  list.length = items.length;
+  const set = (next: readonly unknown[]) => onChange(next.length === 0 && !required ? undefined : next);
   return (
-    <fieldset className="grid gap-2">
-      <legend className="text-sm font-medium">{label}</legend>
+    <Group label={label} description={schema.description} required={required} error={context.errors?.[pointer]}>
       {items.map((entry, index) => {
         const at = `${pointer}/${index}`;
         const itemLabel = `${label} ${index + 1}`;
         return (
-          // Items have no identity of their own; a row's place is what the error pointer names.
-          // biome-ignore lint/suspicious/noArrayIndexKey: see above.
-          <div key={index} className="grid gap-1">
+          <div key={list[index]} className="grid gap-1">
             <ValueField
               name={String(index)}
               label={itemLabel}
-              schema={item}
+              schema={undescribed}
               required={false}
               value={entry}
               pointer={at}
               context={{ ...context, renderField: undefined }}
-              onChange={(next) => set(items.map((old, place) => (place === index ? next : old)))}
+              onChange={(next) =>
+                set(items.map((old, place) => (place === index ? (next === undefined ? blankItem(item) : next) : old)))
+              }
             />
-            {context.reorderableArrays && (
-              <div className="flex gap-1">
-                {([-1, 1] as const).map((offset) => {
-                  const target = index + offset;
-                  return (
-                    <Button
-                      key={offset}
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      disabled={context.disabled || target < 0 || target >= items.length}
-                      onClick={() => {
-                        const reordered = [...items];
-                        reordered.splice(index, 1);
-                        reordered.splice(target, 0, entry);
-                        set(reordered);
-                      }}
-                    >
-                      {t(offset < 0 ? 'blocks.schemaForm.moveUp' : 'blocks.schemaForm.moveDown', { label: itemLabel })}
-                    </Button>
-                  );
-                })}
-              </div>
-            )}
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={context.disabled}
-              onClick={() => set(items.filter((_, place) => place !== index))}
-            >
-              {t('blocks.schemaForm.remove', { label: itemLabel })}
-            </Button>
+            <div className="flex flex-wrap gap-1">
+              {context.reorderableArrays === true
+                ? ([-1, 1] as const).map((offset) => {
+                    const target = index + offset;
+                    return (
+                      <Button
+                        key={offset}
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={context.disabled || target < 0 || target >= items.length}
+                        onClick={() => {
+                          const reordered = [...items];
+                          reordered.splice(index, 1);
+                          reordered.splice(target, 0, entry);
+                          list.splice(target, 0, ...list.splice(index, 1));
+                          set(reordered);
+                        }}
+                      >
+                        {t(offset < 0 ? 'blocks.schemaForm.moveUp' : 'blocks.schemaForm.moveDown', {
+                          label: itemLabel,
+                        })}
+                      </Button>
+                    );
+                  })
+                : null}
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={context.disabled}
+                onClick={() => {
+                  list.splice(index, 1);
+                  set(items.filter((_, place) => place !== index));
+                }}
+              >
+                {t('blocks.schemaForm.remove', { label: itemLabel })}
+              </Button>
+            </div>
           </div>
         );
       })}
       <Button
         variant="secondary"
         size="sm"
-        disabled={context.disabled}
-        onClick={() => set([...items, typeOf(item) === 'object' ? {} : ''])}
+        className="justify-self-start"
+        disabled={context.disabled || (schema.maxItems !== undefined && items.length >= schema.maxItems)}
+        onClick={() => set([...items, blankItem(item)])}
       >
         {t('blocks.schemaForm.add', { label })}
       </Button>
-    </fieldset>
+    </Group>
   );
 }
 
@@ -857,7 +1003,7 @@ function ValueField({
   readonly context: Context;
 }): ReactNode {
   const t = useT();
-  const [unparsed, setUnparsed] = useState(false);
+  const [unparsed, setUnparsed] = useUnparsed(pointer, context.onUnparsed);
   const type = typeOf(schema);
   const disabled = context.disabled === true;
   const widget = schema['x-kn-widget'];
@@ -999,26 +1145,40 @@ function ValueField({
         collection={context.collection}
         record={recordFrom(schema, context)}
         disabled={disabled}
+        pointer={pointer}
+        onUnparsed={context.onUnparsed}
       />
     );
   } else if (type === 'object' && schema.properties !== undefined) {
     control = (
-      <fieldset className="grid gap-2">
-        <legend className="text-sm font-medium">{label}</legend>
+      <Group label={label} description={schema.description} required={required} error={context.errors?.[pointer]}>
         <Fields
           schema={schema}
           value={isRecord(value) ? value : {}}
           pointer={pointer}
           context={context}
-          onChange={(next) => onChange(Object.keys(next).length === 0 ? undefined : next)}
+          onChange={(next) => onChange(Object.keys(next).length === 0 && !required ? undefined : next)}
         />
-      </fieldset>
+      </Group>
     );
-  } else if (type === 'array') {
+  } else if (type === 'array' && schema.uniqueItems === true && schema.items?.enum !== undefined) {
+    const choices = schema.items.enum.map((option) => ({ name: String(option), label: String(option) }));
+    control = field((aria) => (
+      <ChoicesControl
+        options={choices}
+        value={value}
+        required={required}
+        onChange={onChange}
+        aria={aria}
+        disabled={disabled}
+      />
+    ));
+  } else if (type === 'array' && schema.items !== undefined) {
     control = (
       <ArrayControl
         label={label}
         schema={schema}
+        required={required}
         value={value}
         onChange={onChange}
         pointer={pointer}
@@ -1029,6 +1189,7 @@ function ValueField({
     control = field((aria) => (
       <ScalarControl
         schema={schema}
+        required={required}
         value={value}
         onChange={onChange}
         aria={aria}
@@ -1064,6 +1225,19 @@ function withSiblings(context: Context, property: FormSchema, siblings: Readonly
   };
 }
 
+/** A required checkbox shows an answer before it is ticked: its default, else `false`. */
+function withAnswers(schema: FormSchema, value: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  const unanswered = (schema.required ?? []).filter(
+    (name) => !Object.hasOwn(value, name) && typeOf(schema.properties?.[name] ?? {}) === 'boolean',
+  );
+  return unanswered.length === 0
+    ? value
+    : {
+        ...value,
+        ...Object.fromEntries(unanswered.map((name) => [name, schema.properties?.[name]?.default ?? false])),
+      };
+}
+
 function Fields({
   schema,
   value,
@@ -1091,7 +1265,9 @@ function Fields({
         context={{ ...withSiblings(context, property, value), levels }}
         onChange={(next) => {
           const { [name]: _old, ...rest } = value;
-          onChange(next === undefined ? rest : { ...rest, [name]: next });
+          const isRequired = schema.required?.includes(name) === true;
+          const stored = next === undefined && isRequired && nullable(property) ? null : next;
+          onChange(withAnswers(schema, stored === undefined ? rest : { ...rest, [name]: stored }));
         }}
       />
     );
@@ -1104,13 +1280,15 @@ function Fields({
  * string array of the context collection's field names, and `field-map`, an object keyed by them
  * with one generated control per field), spec p3/10 C15's `template-key`, a select of the tenant's
  * template keys, and `template-variables`, one field per variable of the template its
- * `x-kn-template-from` sibling names), `x-kn-ref` pickers by natural key, nested objects and
- * lists, a choice of branch for a `oneOf`, a filter as rows, the field binder for a value that
+ * `x-kn-template-from` sibling names), `x-kn-ref` pickers that show display names and store the
+ * natural key (text, and a note, when the caller may not read the target; kn-dev spec p8/43 R2),
+ * nested objects and lists, a checkbox per value of a unique `enum` list (p8/43 R3), a choice of branch for a `oneOf`, a filter as rows, the field binder for a value that
  * names a field (`x-kn-field`, or `x-kn-ref` to `fields` with `within`; kn-dev spec p8/40 R2–R4),
  * `sort-keys`, a list of field names with `-` before one that sorts descending, and `kn.icon-picker` for a string marked `x-kn-icon` (kn-dev spec p8/14 R13, lazily). The
  * context collection is `collection`, or the plain string value of the sibling member a
  * widget's `x-kn-collection-from` names; without one the widget is JSON text. A
- * required value is marked; a default is shown, not written; an emptied value removes its key.
+ * required value is marked; a default is shown, not written; an emptied value removes its key, or is `[]`,
+ * `{}` or `null` where the schema requires it.
  * The server's validator stays the authority: the form holds no rule of its own, and shows
  * `errors` at their pointers.
  */
@@ -1129,6 +1307,7 @@ export function JsonSchemaForm({
   attributes,
   sample,
   reorderableArrays,
+  onUnparsed,
 }: JsonSchemaFormProps): ReactNode {
   return (
     <div className="grid gap-3">
@@ -1149,6 +1328,7 @@ export function JsonSchemaForm({
           sources,
           attributes,
           sample,
+          onUnparsed,
           levels: [],
         }}
       />

@@ -1387,14 +1387,14 @@
     "definition": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report.v1.schema.json",
       "description": "The report (kn-protocol report.v1). Served by id only, and only to a caller from whom nothing in it is hidden.",
-      "title": "definition",
+      "title": "Definition",
       "x-kn-field-type": "JSON",
       "x-kn-order": 4
     },
     "description": {
       "description": "What the report answers.",
       "maxLength": 2000,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -1403,14 +1403,14 @@
       "description": "The title.",
       "maxLength": 255,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
     },
     "folder": {
       "description": "The folder it is sorted into. A folder gives no access.",
-      "title": "folder",
+      "title": "Folder",
       "type": "string",
       "x-kn-field-type": "LOOKUP",
       "x-kn-order": 3,
@@ -1426,14 +1426,14 @@
       "maxLength": 100,
       "minLength": 1,
       "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)?$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 0
     },
     "ownerId": {
       "description": "Whose report it is; empty on a workspace report. The server sets it, and a transfer changes it.",
-      "title": "ownerId",
+      "title": "Owner",
       "type": "string",
       "x-kn-field-type": "LOOKUP",
       "x-kn-order": 5,

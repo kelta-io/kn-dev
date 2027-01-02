@@ -148,6 +148,16 @@ describe('kn.setup-stats and kn.setup-directory', () => {
   });
 });
 
+it('a route that needs a parameter is not listed', async () => {
+  // kn-dev spec p8/43 R20: a module's detail route with a category would be a link to nowhere.
+  const [first] = SEED_ROUTES.filter((row) => row.setupCategory !== null);
+  if (first === undefined) throw new Error('no seeded route has a category');
+  const detail = { ...first, name: 'billing.invoice', path: '/m/billing/invoices/:id', title: 'Invoice' };
+  renderPart(<SetupDirectory {...NODE} props={{}} />, { rows: [...SEED_ROUTES, detail] });
+  expect(await screen.findByTestId(`setup-item-${first.name}`)).toBeVisible();
+  expect(entries()).not.toContain('billing.invoice');
+});
+
 describe('kn.setup-directory, layout links (kn-dev spec p8/36 R14, R15)', () => {
   const renderLinks = (options: Parameters<typeof renderPart>[1] = {}) =>
     renderPart(<SetupDirectory {...NODE} props={{ layout: 'links' }} />, options);

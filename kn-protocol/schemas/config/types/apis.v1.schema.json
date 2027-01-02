@@ -24,8 +24,10 @@
                 ]
               },
               "minItems": 1,
+              "title": "Accepted statuses",
               "type": "array",
-              "uniqueItems": true
+              "uniqueItems": true,
+              "x-kn-order": 8
             },
             "body": {
               "anyOf": [
@@ -36,28 +38,38 @@
                   "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json"
                 }
               ],
-              "description": "The JSON body's schema, `POST`, `PUT` and `PATCH` only; null or absent: no body."
+              "description": "The JSON body's schema, `POST`, `PUT` and `PATCH` only; null or absent: no body.",
+              "title": "Body",
+              "x-kn-order": 6
             },
             "description": {
               "description": "The tool's description.",
               "maxLength": 1000,
-              "type": "string"
+              "title": "Description",
+              "type": "string",
+              "x-kn-order": 2
             },
             "displayName": {
               "description": "The tool's label in the designer.",
               "maxLength": 100,
               "minLength": 1,
-              "type": "string"
+              "title": "Display name",
+              "type": "string",
+              "x-kn-order": 1
             },
             "idempotencyKey": {
               "default": false,
               "description": "The API honours `Idempotency-Key`: a `POST` or `PATCH` carries one and its tool is idempotent. Every `POST` and `PATCH` carries the header anyway.",
-              "type": "boolean"
+              "title": "Idempotency key",
+              "type": "boolean",
+              "x-kn-order": 9
             },
             "key": {
               "description": "The operation's key, unique in the API: its tool is `api.<api>.<key>` (at most 95 characters).",
               "pattern": "^[a-z][a-z0-9-]{0,49}$",
-              "type": "string"
+              "title": "Key",
+              "type": "string",
+              "x-kn-order": 0
             },
             "method": {
               "description": "The HTTP method.",
@@ -68,7 +80,9 @@
                 "PUT",
                 "PATCH",
                 "DELETE"
-              ]
+              ],
+              "title": "Method",
+              "x-kn-order": 3
             },
             "parameters": {
               "additionalProperties": false,
@@ -76,25 +90,35 @@
               "properties": {
                 "headers": {
                   "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
-                  "description": "The request headers a task may set: string properties whose names are not on the list of refused header names."
+                  "description": "The request headers a task may set: string properties whose names are not on the list of refused header names.",
+                  "title": "Headers",
+                  "x-kn-order": 2
                 },
                 "path": {
                   "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
-                  "description": "The path placeholders' values: an object schema whose required properties are exactly the template's placeholders."
+                  "description": "The path placeholders' values: an object schema whose required properties are exactly the template's placeholders.",
+                  "title": "Path",
+                  "x-kn-order": 0
                 },
                 "query": {
                   "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
-                  "description": "The query parameters, sent in declared order; a scalar is its JSON text, an array repeats the name, null omits it."
+                  "description": "The query parameters, sent in declared order; a scalar is its JSON text, an array repeats the name, null omits it.",
+                  "title": "Query",
+                  "x-kn-order": 1
                 }
               },
-              "type": "object"
+              "title": "Parameters",
+              "type": "object",
+              "x-kn-order": 5
             },
             "path": {
               "description": "The path template appended to the API's `baseUrl`: starts with `/`, no query or fragment; each `{name}` (`^[A-Za-z_][A-Za-z0-9_]{0,62}$`) is replaced at call time by its `path` value, percent-encoded as one segment.",
               "maxLength": 2000,
               "minLength": 1,
               "pattern": "^/[^?#]*$",
-              "type": "string"
+              "title": "Path",
+              "type": "string",
+              "x-kn-order": 4
             },
             "response": {
               "additionalProperties": false,
@@ -109,15 +133,21 @@
                     "type": "string"
                   },
                   "maxItems": 50,
+                  "title": "Headers",
                   "type": "array",
-                  "uniqueItems": true
+                  "uniqueItems": true,
+                  "x-kn-order": 1
                 },
                 "schema": {
                   "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
-                  "description": "Documentation of the answer's body for the designer and the tool's `outputSchema`; core does not check an answer against it."
+                  "description": "Documentation of the answer's body for the designer and the tool's `outputSchema`; core does not check an answer against it.",
+                  "title": "Schema",
+                  "x-kn-order": 0
                 }
               },
-              "type": "object"
+              "title": "Response",
+              "type": "object",
+              "x-kn-order": 7
             },
             "retry": {
               "anyOf": [
@@ -131,13 +161,17 @@
                   "type": "array"
                 }
               ],
-              "description": "The tool's default retry, as a list of retry rules; null or absent: the platform's default, which retries only an idempotent tool."
+              "description": "The tool's default retry, as a list of retry rules; null or absent: the platform's default, which retries only an idempotent tool.",
+              "title": "Retry",
+              "x-kn-order": 11
             },
             "timeoutSeconds": {
               "description": "The operation's timeout, under a task's own and above the API's; at most `apis.call.max-timeout-seconds` on save.",
               "maximum": 300,
               "minimum": 1,
-              "type": "integer"
+              "title": "Timeout seconds",
+              "type": "integer",
+              "x-kn-order": 10
             }
           },
           "required": [
@@ -1057,26 +1091,36 @@
             "backoffRate": {
               "default": 2,
               "minimum": 1,
-              "type": "number"
+              "title": "Backoff rate",
+              "type": "number",
+              "x-kn-order": 3
             },
             "errorEquals": {
-              "$ref": "#/$defs/errorNames"
+              "$ref": "#/$defs/errorNames",
+              "title": "Errors",
+              "x-kn-order": 0
             },
             "intervalSeconds": {
               "default": 1,
               "exclusiveMinimum": 0,
-              "type": "number"
+              "title": "Interval seconds",
+              "type": "number",
+              "x-kn-order": 2
             },
             "maxIntervalSeconds": {
               "description": "Caps each wait.",
               "exclusiveMinimum": 0,
-              "type": "number"
+              "title": "Max interval seconds",
+              "type": "number",
+              "x-kn-order": 4
             },
             "maxRetries": {
               "default": 3,
               "description": "Retries after the first attempt; at most the setting `flows.definition.max-retry`.",
               "minimum": 0,
-              "type": "integer"
+              "title": "Max retries",
+              "type": "integer",
+              "x-kn-order": 1
             }
           },
           "required": [
@@ -1818,7 +1862,7 @@
       "maxLength": 2000,
       "minLength": 1,
       "pattern": "^https://[^/@?#]+(/[^?#]*)?$",
-      "title": "baseUrl",
+      "title": "Base URL",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 3
@@ -1826,7 +1870,7 @@
     "credential": {
       "description": "The tenant credential the API carries. The credential's baseUrl (apiBaseUrl for an OAuth 2.0 connector credential) must equal the API's baseUrl. A credential an API names cannot be deleted.",
       "maxLength": 100,
-      "title": "credential",
+      "title": "Credential",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 4,
@@ -1846,7 +1890,7 @@
     "description": {
       "description": "What the API is for.",
       "maxLength": 1000,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -1855,7 +1899,7 @@
       "description": "The label the setup pages and the designer show.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -1865,7 +1909,7 @@
       "maxLength": 40,
       "minLength": 1,
       "pattern": "^[a-z][a-z0-9-]{0,39}$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -1875,7 +1919,7 @@
     "operations": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/flows/api-operations.v1.schema.json",
       "description": "The operations, 1 to apis.max-operations with unique keys: method, path template, parameter and body schemas, the response's kept headers and schema, the accepted statuses, idempotency, timeout and retry.",
-      "title": "operations",
+      "title": "Operations",
       "x-kn-field-type": "JSON",
       "x-kn-order": 6
     },
@@ -1883,7 +1927,7 @@
       "description": "A call's timeout when neither the task nor the operation sets one; at most apis.call.max-timeout-seconds.",
       "maximum": 2147483647,
       "minimum": 1,
-      "title": "timeoutSeconds",
+      "title": "Timeout seconds",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 5

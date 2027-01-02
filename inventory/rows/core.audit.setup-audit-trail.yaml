@@ -37,4 +37,7 @@ notes: 'built: slice p2/19 (2026-11-07)
   Phase 2 plan (specs/p2/README.md → Cut or merged): the setup audit trail is the
   metadata history (contract item 5) listed across collections (slice p2/19).
 
+  Slice p8/43 (2027-01-01): the generated config editor draws choices, references and
+  structured values from the type''s schema.
+
   '

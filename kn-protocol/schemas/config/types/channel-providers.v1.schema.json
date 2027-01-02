@@ -8,7 +8,7 @@
       "description": "The catalog row this provider carries. Immutable.",
       "maxLength": 31,
       "pattern": "^[a-z][a-z0-9-]{0,30}$",
-      "title": "channel",
+      "title": "Channel",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -24,7 +24,7 @@
       "description": "Kind connector: the connectors item by name.",
       "maxLength": 40,
       "pattern": "^[a-z][a-z0-9-]{0,39}$",
-      "title": "connector",
+      "title": "Connector",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 4,
@@ -38,7 +38,7 @@
     "enabled": {
       "default": true,
       "description": "Whether the provider carries attempts.",
-      "title": "enabled",
+      "title": "Enabled",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 8
@@ -49,7 +49,7 @@
         "native",
         "connector"
       ],
-      "title": "kind",
+      "title": "Kind",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -57,7 +57,7 @@
     },
     "mapping": {
       "description": "Kind connector: the operation's input member names to template strings of the channel's parts and to, deliveryId, locale and tenant.*. Checked against the operation's input schema on save.",
-      "title": "mapping",
+      "title": "Mapping",
       "x-kn-field-type": "JSON",
       "x-kn-order": 6
     },
@@ -65,7 +65,7 @@
       "description": "The provider's own pace, a token bucket per tenant.",
       "maximum": 100000,
       "minimum": 1,
-      "title": "maxPerMinute",
+      "title": "Max per minute",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 10
@@ -75,7 +75,7 @@
       "maxLength": 63,
       "minLength": 1,
       "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -90,7 +90,7 @@
         "fcm",
         "inbox"
       ],
-      "title": "native",
+      "title": "Native",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 3
@@ -98,7 +98,7 @@
     "operation": {
       "description": "Kind connector: one of the connector's operation keys.",
       "maxLength": 100,
-      "title": "operation",
+      "title": "Operation",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 5
@@ -108,14 +108,14 @@
       "description": "Lower first, 0-1000.",
       "maximum": 1000,
       "minimum": 0,
-      "title": "priority",
+      "title": "Priority",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 7
     },
     "targets": {
       "description": "Chat only: an object from a target name to its address.",
-      "title": "targets",
+      "title": "Targets",
       "x-kn-field-type": "JSON",
       "x-kn-order": 11
     },
@@ -124,7 +124,7 @@
       "description": "The cost of one message in the tenant's own unit, a decimal of up to 6 places.",
       "maxLength": 14,
       "pattern": "^[0-9]{1,7}(\\.[0-9]{1,6})?$",
-      "title": "unitCost",
+      "title": "Unit cost",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 9

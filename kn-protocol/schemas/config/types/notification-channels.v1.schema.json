@@ -10,7 +10,7 @@
         "user",
         "target"
       ],
-      "title": "addressing",
+      "title": "Addressing",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -18,7 +18,7 @@
     "defaultEnabled": {
       "default": true,
       "description": "The last step of the preference resolution.",
-      "title": "defaultEnabled",
+      "title": "Default enabled",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 5
@@ -27,7 +27,7 @@
       "description": "The label setup pages show.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -36,7 +36,7 @@
       "description": "The channel's key, as channel-providers.channel and a template's channels member name it.",
       "maxLength": 31,
       "pattern": "^[a-z][a-z0-9-]{0,30}$",
-      "title": "key",
+      "title": "Key",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -45,14 +45,14 @@
     },
     "parts": {
       "description": "The template part names the channel renders.",
-      "title": "parts",
+      "title": "Parts",
       "x-kn-field-type": "JSON",
       "x-kn-order": 3
     },
     "quietHours": {
       "default": false,
       "description": "Whether a person's quiet hours may defer a delivery on the channel.",
-      "title": "quietHours",
+      "title": "Quiet hours",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 4

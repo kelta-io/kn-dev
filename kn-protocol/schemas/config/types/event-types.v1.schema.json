@@ -7,7 +7,7 @@
     "audit": {
       "default": false,
       "description": "Stored in the audit log.",
-      "title": "audit",
+      "title": "Audit",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 10
@@ -16,7 +16,7 @@
       "description": "The group the pages filter by.",
       "maxLength": 50,
       "pattern": "^[a-z][a-z0-9-]*$",
-      "title": "category",
+      "title": "Category",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 3
@@ -24,28 +24,28 @@
     "description": {
       "description": "What it means.",
       "maxLength": 500,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
     },
     "detailsSchema": {
       "description": "On an audit entry: the JSON Schema of details.",
-      "title": "detailsSchema",
+      "title": "Details schema",
       "x-kn-field-type": "JSON",
       "x-kn-order": 13
     },
     "displayName": {
       "description": "The label.",
       "maxLength": 100,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
     },
     "inputSchema": {
       "description": "On a triggerable entry: the JSON Schema of $.input of the runs it starts.",
-      "title": "inputSchema",
+      "title": "Input schema",
       "x-kn-field-type": "JSON",
       "x-kn-order": 16
     },
@@ -53,7 +53,7 @@
       "description": "On a tenant audit entry: the capacity lane.",
       "maxLength": 20,
       "pattern": "^(ordinary|containment|intake)$",
-      "title": "lane",
+      "title": "Lane",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 12
@@ -62,7 +62,7 @@
       "description": "The envelope's eventType.",
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -73,7 +73,7 @@
       "description": "The module that owns the entry (`module:<id>`); absent on the distribution's entries.",
       "maxLength": 100,
       "pattern": "^module:[a-z][a-z0-9-]{1,62}$",
-      "title": "owner",
+      "title": "Owner",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 9
@@ -81,14 +81,14 @@
     "payloadSchema": {
       "description": "The kn-protocol schema file of the payload.",
       "maxLength": 200,
-      "title": "payloadSchema",
+      "title": "Payload schema",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 7
     },
     "producers": {
       "description": "The services that emit it.",
-      "title": "producers",
+      "title": "Producers",
       "x-kn-field-type": "JSON",
       "x-kn-order": 8
     },
@@ -96,7 +96,7 @@
       "description": "On a triggerable entry: the system permission a flow's writer needs to start a flow on it.",
       "maxLength": 100,
       "pattern": "^[A-Z][A-Z0-9_]{0,99}$",
-      "title": "readPermission",
+      "title": "Read permission",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 15
@@ -105,7 +105,7 @@
       "description": "tenant, platform or tenant-or-platform.",
       "maxLength": 20,
       "pattern": "^(tenant|platform|tenant-or-platform)$",
-      "title": "scope",
+      "title": "Scope",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 4
@@ -114,7 +114,7 @@
       "description": "On an audit entry: info or warning.",
       "maxLength": 10,
       "pattern": "^(info|warning)$",
-      "title": "severity",
+      "title": "Severity",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 11
@@ -122,7 +122,7 @@
     "since": {
       "description": "The slice that added it.",
       "maxLength": 20,
-      "title": "since",
+      "title": "Since",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 17
@@ -130,7 +130,7 @@
     "stream": {
       "description": "The stream it is published on.",
       "maxLength": 100,
-      "title": "stream",
+      "title": "Stream",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 5
@@ -138,7 +138,7 @@
     "subject": {
       "description": "The subject pattern, as documentation.",
       "maxLength": 1000,
-      "title": "subject",
+      "title": "Subject",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 6
@@ -146,7 +146,7 @@
     "triggerable": {
       "default": false,
       "description": "A flow may start on its events.",
-      "title": "triggerable",
+      "title": "Triggerable",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 14

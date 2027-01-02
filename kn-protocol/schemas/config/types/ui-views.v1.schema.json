@@ -1143,7 +1143,7 @@
     "active": {
       "default": true,
       "description": "False hides the view without unpublishing it.",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 3
@@ -1156,7 +1156,7 @@
         "setup",
         "portal"
       ],
-      "title": "area",
+      "title": "Area",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 6
@@ -1164,14 +1164,14 @@
     "definition": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/view.v1.schema.json",
       "description": "The view: kn-protocol ui/view.v1, embedded here so a reader of this type reads the language. Descriptive only: a hook validates it, so a diagnostic names the exact JSON pointer.",
-      "title": "definition",
+      "title": "Definition",
       "x-kn-field-type": "JSON",
       "x-kn-order": 10
     },
     "description": {
       "description": "What the view is for.",
       "maxLength": 1000,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -1180,7 +1180,7 @@
       "description": "The authors' label; never served before admission.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -1192,7 +1192,7 @@
         "standard",
         "watch"
       ],
-      "title": "formFactor",
+      "title": "Form factor",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 7
@@ -1201,7 +1201,7 @@
       "description": "The natural key a route's target and the generic route name. Immutable.",
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -1211,7 +1211,7 @@
     "offeredToAgents": {
       "default": false,
       "description": "Agents may show this view: kn-mcp's show_view lists it by name to a caller the view admits. Only a view of area app or portal and form factor standard may be offered (422 VIEW_NOT_OFFERABLE).",
-      "title": "offeredToAgents",
+      "title": "Offered to agents",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 8
@@ -1219,7 +1219,7 @@
     "published": {
       "default": false,
       "description": "False keeps it a draft: only validation runs, and render answers 404.",
-      "title": "published",
+      "title": "Published",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 4
@@ -1228,7 +1228,7 @@
       "description": "A system permission the caller must hold; absent means API access alone. A permission entry it names cannot be deleted.",
       "maxLength": 100,
       "pattern": "^[A-Z][A-Z0-9_]*$",
-      "title": "requiredPermission",
+      "title": "Required permission",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 5,
@@ -1243,7 +1243,7 @@
       "default": false,
       "description": "True for a view the platform's package ships; false for a view a tenant or another package made. Setup's view list hides the true rows until its \"Show system views\" toggle is on. Only the package loader sets it.",
       "readOnly": true,
-      "title": "systemView",
+      "title": "System view",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 9

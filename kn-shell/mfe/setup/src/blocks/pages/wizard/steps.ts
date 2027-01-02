@@ -15,6 +15,7 @@ import {
   isTextType,
   picklistOf,
 } from '../../../core/fields.ts';
+import { COLLECTION_NAME_MAX, COLLECTION_NAME_PATTERN } from '../../../core/names.ts';
 
 export interface Basics {
   readonly displayName: string;
@@ -47,21 +48,6 @@ export const EMPTY_BASICS: Basics = {
   composer: COMPOSER_TYPES,
   inNewMenu: true,
 };
-
-/** Spec 07: a collection's API name. */
-export const COLLECTION_NAME_PATTERN = /^[a-z][a-z0-9_-]*$/;
-export const COLLECTION_NAME_MAX = 63;
-
-/** The name a display name suggests: lower case, spaces to `_`, other characters dropped. */
-export function deriveName(displayName: string): string {
-  return displayName
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, '_')
-    .replace(/[^a-z0-9_-]/g, '')
-    .replace(/^[^a-z]+/, '')
-    .slice(0, COLLECTION_NAME_MAX);
-}
 
 const PREFIX_PATTERN = /^[a-z]{3}$/;
 const ALPHABET = 'abcdefghijklmnopqrstuvwxyz';

@@ -8,7 +8,7 @@
       "description": "The folder's name on screen.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -18,7 +18,7 @@
       "maxLength": 100,
       "minLength": 1,
       "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)?$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -27,7 +27,7 @@
     },
     "parent": {
       "description": "The folder it is in. A folder with folders in it cannot be deleted.",
-      "title": "parent",
+      "title": "Parent",
       "type": "string",
       "x-kn-field-type": "LOOKUP",
       "x-kn-order": 2,
@@ -43,7 +43,7 @@
       "description": "Its place among its siblings.",
       "maximum": 2147483647,
       "minimum": -2147483648,
-      "title": "sortOrder",
+      "title": "Sort order",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 3

@@ -105,6 +105,7 @@ export {
   type FormulaContext,
   JsonSchemaForm,
   type JsonSchemaFormProps,
+  keptMembers,
 } from './JsonSchemaForm.tsx';
 export { AccordionItemNode as AccordionItem, AccordionNode as Accordion } from './layout/Accordion.tsx';
 export { AlertNode as Alert } from './layout/Alert.tsx';
@@ -201,6 +202,7 @@ export {
 } from './report-schedule/ReportScheduleBlocks.tsx';
 export { SearchBox, type SearchBoxProps } from './SearchBox.tsx';
 export { ScanInputNode as ScanInput } from './scan/ScanInput.tsx';
+export { type ReferenceItem, referenceKey, useReferenceItems } from './schema-form/references.ts';
 export { SignatureInput, type SignatureInputProps } from './signature/SignatureInput.tsx';
 export { SliderInputNode as SliderInput } from './slider/SliderInput.tsx';
 export { SplitViewNode as SplitView } from './split-view/SplitView.tsx';

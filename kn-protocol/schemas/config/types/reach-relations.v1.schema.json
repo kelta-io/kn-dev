@@ -7,7 +7,7 @@
     "active": {
       "default": true,
       "description": "An inactive relation resolves nobody.",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
@@ -15,7 +15,7 @@
     },
     "activeWhen": {
       "description": "An optional BOOLEAN formula over a relation row, with TODAY() and NOW() in the tenant's zone: a row counts only while it is true. Absent: every row counts.",
-      "title": "activeWhen",
+      "title": "Active when",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "TEXT",
@@ -25,7 +25,7 @@
     "collection": {
       "description": "The relation collection, by name: a user collection whose rows relate a user to a subject. It cannot be deleted while a relation names it.",
       "maxLength": 63,
-      "title": "collection",
+      "title": "Collection",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -39,7 +39,7 @@
     },
     "description": {
       "maxLength": 1000,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -48,7 +48,7 @@
       "description": "The natural key, unique per tenant. Immutable.",
       "maxLength": 100,
       "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -58,7 +58,7 @@
     "subjectField": {
       "description": "A single-valued LOOKUP on the relation collection, to any collection and indexed: the subject the user looks after. It cannot be deleted while a relation names it.",
       "maxLength": 63,
-      "title": "subjectField",
+      "title": "Subject field",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -76,7 +76,7 @@
     "userField": {
       "description": "A single-valued LOOKUP to users on the relation collection: the user who looks after the subject. It cannot be deleted while a relation names it.",
       "maxLength": 63,
-      "title": "userField",
+      "title": "User field",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",

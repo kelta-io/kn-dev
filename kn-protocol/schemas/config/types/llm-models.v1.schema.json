@@ -7,7 +7,7 @@
     "active": {
       "default": true,
       "description": "An inactive model is refused by new calls.",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 11
@@ -15,7 +15,7 @@
     "baseUrl": {
       "description": "An absolute https URL without userinfo, query or fragment; its host:port is an approved host (egressHostNotApproved).",
       "maxLength": 2000,
-      "title": "baseUrl",
+      "title": "Base URL",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 4
@@ -23,7 +23,7 @@
     "credential": {
       "description": "The tenant credential (api-key or bearer-token) bound to baseUrl (credentialBindingMismatch).",
       "maxLength": 100,
-      "title": "credential",
+      "title": "Credential",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 6,
@@ -40,14 +40,14 @@
     },
     "defaults": {
       "description": "{temperature? 0-2 (not sent when unset; some models refuse it), maxOutputTokens, topP?}.",
-      "title": "defaults",
+      "title": "Defaults",
       "x-kn-field-type": "JSON",
       "x-kn-order": 7
     },
     "description": {
       "description": "What the model is for.",
       "maxLength": 1000,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -55,14 +55,14 @@
     "displayName": {
       "description": "The label.",
       "maxLength": 100,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
     },
     "limits": {
       "description": "{maxInputBytes, maxOutputTokens}.",
-      "title": "limits",
+      "title": "Limits",
       "x-kn-field-type": "JSON",
       "x-kn-order": 8
     },
@@ -70,7 +70,7 @@
       "description": "The provider's model id.",
       "maxLength": 200,
       "minLength": 1,
-      "title": "model",
+      "title": "Model",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 5
@@ -79,7 +79,7 @@
       "description": "The natural key. Immutable.",
       "maxLength": 40,
       "pattern": "^[a-z][a-z0-9-]{0,39}$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -88,24 +88,29 @@
     },
     "pricing": {
       "description": "{inputPerMillionTokens, outputPerMillionTokens (decimal strings), currency (ISO 4217)}.",
-      "title": "pricing",
+      "title": "Pricing",
       "x-kn-field-type": "JSON",
       "x-kn-order": 9
     },
     "protocol": {
-      "description": "A key of the llm-protocols catalog.",
+      "description": "The protocol the endpoint speaks.",
       "maxLength": 60,
-      "pattern": "^[a-z][a-z0-9-]*$",
-      "title": "protocol",
+      "title": "Protocol",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 3
+      "x-kn-order": 3,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "llm-protocols"
+      }
     },
     "timeoutSeconds": {
       "description": "A call's timeout when the task sets none; at most llm.call.max-timeout-seconds.",
       "maximum": 2147483647,
       "minimum": 1,
-      "title": "timeoutSeconds",
+      "title": "Timeout seconds",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 10

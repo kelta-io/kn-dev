@@ -898,26 +898,36 @@
             "backoffRate": {
               "default": 2,
               "minimum": 1,
-              "type": "number"
+              "title": "Backoff rate",
+              "type": "number",
+              "x-kn-order": 3
             },
             "errorEquals": {
-              "$ref": "#/$defs/errorNames"
+              "$ref": "#/$defs/errorNames",
+              "title": "Errors",
+              "x-kn-order": 0
             },
             "intervalSeconds": {
               "default": 1,
               "exclusiveMinimum": 0,
-              "type": "number"
+              "title": "Interval seconds",
+              "type": "number",
+              "x-kn-order": 2
             },
             "maxIntervalSeconds": {
               "description": "Caps each wait.",
               "exclusiveMinimum": 0,
-              "type": "number"
+              "title": "Max interval seconds",
+              "type": "number",
+              "x-kn-order": 4
             },
             "maxRetries": {
               "default": 3,
               "description": "Retries after the first attempt; at most the setting `flows.definition.max-retry`.",
               "minimum": 0,
-              "type": "integer"
+              "title": "Max retries",
+              "type": "integer",
+              "x-kn-order": 1
             }
           },
           "required": [
@@ -1756,7 +1766,7 @@
     "active": {
       "default": false,
       "description": "True lets its trigger start it. Activation needs a runnable flow: a run-as user when the trigger type needs one, and no state type or tool that has not landed (FLOW_NOT_RUNNABLE).",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 3
@@ -1764,14 +1774,14 @@
     "definition": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-definition.v1.schema.json",
       "description": "The state machine (kn-protocol flow-definition.v1): startAt and states. Each problem is a 422 FLOW_* error at its member.",
-      "title": "definition",
+      "title": "Definition",
       "x-kn-field-type": "JSON",
       "x-kn-order": 8
     },
     "description": {
       "description": "What the flow is for.",
       "maxLength": 1000,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -1780,7 +1790,7 @@
       "description": "The label the designer and the run history show.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -1788,14 +1798,14 @@
     "inputSchema": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
       "description": "The JSON Schema (a subset of its keywords) of a launch's input; a subflow tool's parameters.",
-      "title": "inputSchema",
+      "title": "Input schema",
       "x-kn-field-type": "JSON",
       "x-kn-order": 5
     },
     "layout": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-layout.v1.schema.json",
       "description": "The designer's canvas positions (kn-protocol flow-layout.v1): each state's x and y keyed by its pointer in definition. The engine never reads it.",
-      "title": "layout",
+      "title": "Layout",
       "x-kn-field-type": "JSON",
       "x-kn-order": 14
     },
@@ -1803,7 +1813,7 @@
       "description": "The natural key: unique per tenant, what a subflow tool and a scheduled job name. Immutable.",
       "maxLength": 63,
       "pattern": "^[a-z][a-z0-9-]{0,62}$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -1813,7 +1823,7 @@
     "outputSchema": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
       "description": "The JSON Schema of the flow's result; a subflow tool's output.",
-      "title": "outputSchema",
+      "title": "Output schema",
       "x-kn-field-type": "JSON",
       "x-kn-order": 6
     },
@@ -1821,7 +1831,7 @@
       "description": "How long finished runs are kept, 1 to 3650 days; empty uses the platform's.",
       "maximum": 3650,
       "minimum": 1,
-      "title": "retentionDays",
+      "title": "Retention days",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 13
@@ -1829,7 +1839,7 @@
     "runAs": {
       "description": "The email of the user a run acts as: it must name a user of the tenant, and an active flow whose trigger type requiresRunAs needs an ACTIVE one. An access attribute: a run acts with this user's permissions.",
       "maxLength": 320,
-      "title": "runAs",
+      "title": "Run as",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -1843,7 +1853,7 @@
         "trigger",
         "root"
       ],
-      "title": "runAt",
+      "title": "Run at",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 10
@@ -1851,7 +1861,7 @@
     "signals": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-signals.v1.schema.json",
       "description": "The signals its waits may wait for (kn-protocol flow-signals.v1): each member a signal name, with an optional description and payloadSchema (a subset of its keywords). A signal wait naming no member is 422 FLOW_SIGNAL_UNDECLARED.",
-      "title": "signals",
+      "title": "Signals",
       "x-kn-field-type": "JSON",
       "x-kn-order": 7
     },
@@ -1863,7 +1873,7 @@
         "errors",
         "none"
       ],
-      "title": "stepLogging",
+      "title": "Step logging",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 11
@@ -1872,7 +1882,7 @@
       "description": "A run's deadline; empty uses the platform's.",
       "maximum": 2147483647,
       "minimum": 1,
-      "title": "timeoutSeconds",
+      "title": "Timeout seconds",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 12
@@ -1880,7 +1890,7 @@
     "trigger": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-trigger.v1.schema.json",
       "description": "What starts it (kn-protocol flow-trigger.v1): a trigger-types key and its config, checked against that type's configSchema. An access attribute only when the old or the new value has type webhook: a webhook flow is reachable from the internet and its runs act as runAs.",
-      "title": "trigger",
+      "title": "Trigger",
       "x-kn-access": {
         "when": {
           "in": [

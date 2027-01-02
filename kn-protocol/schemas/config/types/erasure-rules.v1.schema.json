@@ -11,7 +11,7 @@
         "exclude"
       ],
       "maxLength": 7,
-      "title": "action",
+      "title": "Action",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -19,7 +19,7 @@
     },
     "collectionId": {
       "description": "The collection whose reference field the rule names. Immutable.",
-      "title": "collectionId",
+      "title": "Collection",
       "type": "string",
       "x-kn-field-type": "MASTER_DETAIL",
       "x-kn-immutable": true,
@@ -34,7 +34,7 @@
     "referenceField": {
       "description": "A LOOKUP or MASTER_DETAIL field of the collection.",
       "maxLength": 100,
-      "title": "referenceField",
+      "title": "Reference field",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,

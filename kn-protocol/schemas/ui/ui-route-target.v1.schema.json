@@ -10,6 +10,8 @@
   "additionalProperties": false,
   "properties": {
     "kind": {
+      "title": "Kind",
+      "x-kn-order": 0,
       "enum": [
         "component",
         "redirect",
@@ -18,12 +20,16 @@
       ]
     },
     "ref": {
+      "title": "Reference",
+      "x-kn-order": 1,
       "type": "string",
       "minLength": 1,
       "maxLength": 100,
       "description": "A `components` key with the placement `route` (`component`), a route name (`redirect`) or a `ui-views` name (`view`). Required for those kinds; `external` has none."
     },
     "params": {
+      "title": "Params",
+      "x-kn-order": 2,
       "type": "object",
       "description": "The component's props. The record blocks take `collection`, `id`, `routes` (the sibling list, detail, new and edit route names), `columns`, `filters`, `rowActions`, `actions` and `fieldControls`; the setup hub takes `stats`. `slots: true` asks the shell to render the slot assignments of the route's area on this page.",
       "additionalProperties": {
@@ -31,11 +37,15 @@
       }
     },
     "url": {
+      "title": "URL",
+      "x-kn-order": 3,
       "type": "string",
       "minLength": 1,
       "description": "`external` only: the absolute URL."
     },
     "newTab": {
+      "title": "New tab",
+      "x-kn-order": 4,
       "type": "boolean",
       "default": true,
       "description": "`external` only: open in a new tab with `noopener`. Default true."
@@ -217,6 +227,8 @@
       "additionalProperties": false,
       "properties": {
         "$route": {
+          "title": "Path parameter",
+          "x-kn-order": 0,
           "type": "string",
           "pattern": "^[a-z][a-zA-Z0-9]*$"
         }

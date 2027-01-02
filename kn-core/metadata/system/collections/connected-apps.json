@@ -132,6 +132,7 @@
     },
     {
       "name": "signInLinks",
+      "displayName": "Sign-in links",
       "type": "BOOLEAN",
       "required": true,
       "default": false,
@@ -140,6 +141,7 @@
     },
     {
       "name": "selfSignup",
+      "displayName": "Self-signup",
       "type": "BOOLEAN",
       "required": true,
       "default": false,
@@ -174,6 +176,7 @@
     },
     {
       "name": "requireDpop",
+      "displayName": "Require DPoP",
       "type": "BOOLEAN",
       "required": true,
       "default": false,

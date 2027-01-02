@@ -1,5 +1,6 @@
 // `kn.setup-directory` (spec p2/41, was the setup hub's body; spec p1/11 → Setup hub; R26, C7): the
-// enabled route rows with a `setupCategory` the caller may open, grouped by the manifest's
+// enabled route rows with a `setupCategory` the caller may open and a path that needs no parameter
+// (kn-dev spec p8/43 R20, as `chrome/setupHome.ts` and the palette), grouped by the manifest's
 // categories, with search, pinned and recent entries (`localStorage`, keyed by route name) and
 // category-group tabs. With `layout: links` (kn-dev spec p8/36 R14, R15) the categories are columns
 // of plain links, and a match in a description shows that description. The view puts the page header and the counts (`kn.setup-stats`) beside it.
@@ -196,7 +197,10 @@ export function SetupDirectory({ props }: ViewComponentProps): ReactNode {
   const [recent] = useState(() => readShortcuts(localStorage, SETUP_RECENT_KEY));
 
   const entries = useMemo(
-    () => rows.filter((row) => row.setupCategory !== null && mayOpen(row, permissions.systemPermissions)),
+    () =>
+      rows.filter(
+        (row) => row.setupCategory !== null && !row.path.includes(':') && mayOpen(row, permissions.systemPermissions),
+      ),
     [rows, permissions],
   );
   const byName = useMemo(() => new Map(entries.map((row) => [row.name, row])), [entries]);

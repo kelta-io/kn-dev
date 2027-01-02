@@ -501,6 +501,80 @@ it('x-kn-icon draws the picker', async () => {
   expect(onValue).toHaveBeenLastCalledWith({});
 });
 
+// kn-dev spec p8/43 R3.
+it('a unique list of enum values is checkboxes', async () => {
+  const user = userEvent.setup();
+  const onValue = vi.fn();
+  const grants = { type: 'array', uniqueItems: true, items: { enum: ['code', 'refresh', 'machine'] } };
+  renderBlock(
+    <Harness
+      schema={{
+        type: 'object',
+        required: ['needed'],
+        properties: { needed: { ...grants, title: 'Needed' }, spare: { ...grants, title: 'Spare' } },
+      }}
+      onValue={onValue}
+    />,
+  );
+  const needed = within(await screen.findByRole('group', { name: /^Needed/ }));
+  await user.click(needed.getByRole('checkbox', { name: 'refresh' }));
+  await user.click(needed.getByRole('checkbox', { name: 'code' }));
+  // In the schema's order, whatever the order they were ticked in.
+  expect(onValue).toHaveBeenLastCalledWith({ needed: ['code', 'refresh'] });
+  const spare = within(screen.getByRole('group', { name: 'Spare' })).getByRole('checkbox', { name: 'machine' });
+  await user.click(spare);
+  await user.click(spare);
+  expect(onValue).toHaveBeenLastCalledWith({ needed: ['code', 'refresh'] });
+  await user.click(needed.getByRole('checkbox', { name: 'code' }));
+  await user.click(needed.getByRole('checkbox', { name: 'refresh' }));
+  expect(onValue).toHaveBeenLastCalledWith({ needed: [] });
+});
+
+it("a list item's JSON text moves and goes with it", async () => {
+  const user = userEvent.setup();
+  const onValue = vi.fn();
+  renderBlock(
+    <Harness
+      reorderableArrays
+      initial={{ rows: [{ body: { a: 1 } }, { body: { b: 2 } }] }}
+      schema={{
+        type: 'object',
+        properties: {
+          rows: {
+            type: 'array',
+            title: 'Rows',
+            items: { type: 'object', properties: { body: { type: 'object', title: 'Body' } } },
+          },
+        },
+      }}
+      onValue={onValue}
+    />,
+  );
+  const texts = () => screen.getAllByRole('textbox', { name: 'Body' }).map((box) => (box as HTMLTextAreaElement).value);
+  await user.click(await screen.findByRole('button', { name: 'Move Rows 2 up' }));
+  expect(texts().map((text) => JSON.parse(text))).toEqual([{ b: 2 }, { a: 1 }]);
+  await user.click(screen.getByRole('button', { name: 'Remove Rows 1' }));
+  expect(texts().map((text) => JSON.parse(text))).toEqual([{ a: 1 }]);
+  expect(onValue).toHaveBeenLastCalledWith({ rows: [{ body: { a: 1 } }] });
+});
+
+it('a required checkbox answers false before it is ticked', async () => {
+  const user = userEvent.setup();
+  const onValue = vi.fn();
+  renderBlock(
+    <Harness
+      schema={{
+        type: 'object',
+        required: ['create', 'name'],
+        properties: { create: { type: 'boolean', title: 'Create' }, name: { type: 'string', title: 'Name' } },
+      }}
+      onValue={onValue}
+    />,
+  );
+  await user.type(await screen.findByRole('textbox', { name: /^Name/ }), 'x');
+  expect(onValue).toHaveBeenLastCalledWith({ create: false, name: 'x' });
+});
+
 it('x-kn-ref finds any row by its natural key', async () => {
   const user = userEvent.setup();
   const onValue = vi.fn();

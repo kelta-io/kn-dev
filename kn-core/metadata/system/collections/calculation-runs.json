@@ -64,6 +64,7 @@
     },
     {
       "name": "params",
+      "displayName": "Parameters",
       "type": "JSON",
       "description": "The kind's params.",
       "systemMaintained": true

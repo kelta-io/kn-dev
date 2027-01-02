@@ -92,6 +92,7 @@
     },
     {
       "name": "selfLockout",
+      "displayName": "Self-lockout",
       "type": "BOOLEAN",
       "description": "The apply removed the caller's own access."
     },

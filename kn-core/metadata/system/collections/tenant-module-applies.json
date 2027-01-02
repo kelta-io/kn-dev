@@ -52,6 +52,7 @@
     },
     {
       "name": "manifestSha256",
+      "displayName": "Manifest SHA-256",
       "type": "STRING",
       "required": true,
       "validation": {
@@ -61,6 +62,7 @@
     },
     {
       "name": "packageSha256",
+      "displayName": "Package SHA-256",
       "type": "STRING",
       "required": true,
       "validation": {

@@ -80,10 +80,11 @@
       "required": true,
       "default": "first",
       "access": true,
-      "validation": {
-        "maxLength": 10,
-        "pattern": "^(first|unique|collect)$"
-      },
+      "enum": [
+        "first",
+        "unique",
+        "collect"
+      ],
       "description": "`first`, `unique` or `collect`."
     },
     {
@@ -92,10 +93,10 @@
       "required": true,
       "default": "empty",
       "access": true,
-      "validation": {
-        "maxLength": 10,
-        "pattern": "^(empty|error)$"
-      },
+      "enum": [
+        "empty",
+        "error"
+      ],
       "description": "`empty` or `error`."
     },
     {

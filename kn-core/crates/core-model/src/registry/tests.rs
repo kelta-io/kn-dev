@@ -552,3 +552,96 @@ fn setup_grade_holds_core_and_module_permissions() {
     assert!(!registry.is_setup_grade("SEND_EMAIL"));
     assert!(registry.setup_grade().windows(2).all(|pair| pair[0] < pair[1]));
 }
+
+fn embedded() -> SystemCollectionRegistry {
+    SystemCollectionRegistry::build(
+        package::core_without_platform(),
+        Vec::new(),
+        &[],
+        DEFAULT_REGEX_BACKTRACK_LIMIT,
+    )
+    .unwrap()
+}
+
+/// Kn-dev spec p8/43 R9, R11: every field of every system collection, the audit fields and the
+/// kernel's included, is named in words, and no two fields of one collection alike.
+#[test]
+fn every_system_field_has_a_unique_label_in_words() {
+    // Words start with a capital or a digit, and never run together as in an API name.
+    let words = fancy_regex::Regex::new(r"^[A-Z0-9](?!.*(?:_|[a-z][A-Z])).*$").unwrap();
+    let mut wrong = Vec::new();
+    for collection in embedded().collections() {
+        let mut labels: BTreeMap<String, &str> = BTreeMap::new();
+        for field in &collection.fields {
+            let label = field.spec.display_name.clone().unwrap_or_default();
+            let at = format!("{}.{}: {label:?}", collection.name(), field.name());
+            // DPoP (RFC 9449) is written so.
+            if !words.is_match(&label.replace("DPoP", "DPOP")).unwrap() {
+                wrong.push(at.clone());
+            }
+            if let Some(other) = labels.insert(label.to_lowercase(), field.name()) {
+                wrong.push(format!("{at} is also {other}'s"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Kn-dev spec p8/43 R13: a tenant's own field without a display name is served without one; the
+/// fields the platform adds to its collection are named as a system collection's.
+#[test]
+fn a_tenant_field_without_a_display_name_is_served_without_one() {
+    let registry = embedded();
+    let mut spec = registry.get("profiles").unwrap().spec.clone();
+    spec.name = "orders".to_owned();
+    spec.table = "orders".to_owned();
+    spec.fields = vec![
+        FieldSpec::new("dueDate", "DATE"),
+        FieldSpec {
+            display_name: Some("Order total".to_owned()),
+            ..FieldSpec::new("total", "INTEGER")
+        },
+    ];
+    spec.natural_key = None;
+    spec.display_field = None;
+    spec.immutable_fields.clear();
+    spec.owner = None;
+    let collection = registry.resolve_user(&spec).unwrap();
+    let label = |name: &str| collection.field(name).unwrap().spec.display_name.clone();
+    assert_eq!(label("dueDate"), None);
+    assert_eq!(label("total").as_deref(), Some("Order total"));
+    assert_eq!(label("createdAt").as_deref(), Some("Created at"));
+    assert_eq!(label(crate::tree::ORG_NODE_FIELD).as_deref(), Some("Org node"));
+}
+
+/// Kn-dev spec p8/43 R14: what the kernel and the package say about a collection or a field is for
+/// people, so it names no spec and no rule. kn-protocol's `served-text.test.mjs` reads the rest.
+#[test]
+fn no_description_cites_a_spec() {
+    let citation = fancy_regex::Regex::new(
+        r"(?i)\bspecs? (?:p\d|ops/)|\bp\d{1,2}/\d{2}\b|\((?:[RCDQSX]\d{1,3}[a-z]?)(?:[,;) –-]|$)|\brule \d",
+    )
+    .unwrap();
+    let mut wrong = Vec::new();
+    for collection in embedded().collections() {
+        let fields = collection
+            .fields
+            .iter()
+            .filter_map(|field| Some((field.name(), field.spec.description.as_deref()?)));
+        let agent = collection.spec.agent.as_ref().and_then(|agent| agent.detail.as_deref());
+        for (at, text) in collection
+            .spec
+            .description
+            .as_deref()
+            .map(|text| ("", text))
+            .into_iter()
+            .chain(agent.map(|text| ("agent", text)))
+            .chain(fields)
+        {
+            if citation.is_match(text).unwrap() {
+                wrong.push(format!("{}.{at}: {text}", collection.name()));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
