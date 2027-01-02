@@ -151,6 +151,15 @@ describe('the outline of a narrow page', () => {
     expect(dispatch).toHaveBeenLastCalledWith('drill', { row: 'g0.0', column: 5 });
   });
 
+  it('names a figure with the words it shows', () => {
+    draw(fixtureNode(compact, 'cross', 4).model as Ready);
+    for (const figure of screen.getAllByTestId('kn-pivot-cell')) {
+      // The name sets a colon after the label. Colons aside, the words shown stand in it as they are.
+      const words = (text: string | null) => (text ?? '').replaceAll(':', '').split(/\s+/).filter(Boolean).join(' ');
+      expect(words(figure.getAttribute('aria-label'))).toContain(words(figure.textContent));
+    }
+  });
+
   it('draws an open row above its own', () => {
     draw(fixtureNode(compact, 'cross').model as Ready);
     expect(screen.getAllByRole('listitem').map((item) => item.dataset.level)).toEqual([

@@ -284,7 +284,6 @@ function Grid({ model, dispatch }: { readonly model: Ready; readonly dispatch: D
   );
 }
 
-/** A narrow page (R38): the outer rows with one figure each; a row opens the next level. */
 type Entry = Ready['outline'][number];
 
 /** One value of an outline row, under its name when the table has several. */
@@ -299,11 +298,11 @@ function Figure({
 }): ReactNode {
   const t = useT();
   const { label, text, change, column } = figure;
+  // The spaces keep the words apart where the text is read without the layout, so it is part of the button's name.
   const shown = (
     <>
-      {label === null ? null : <span className="font-normal text-muted-fg text-xs">{label}</span>}
-      <span className="font-medium">{text}</span>
-      {change === null ? null : <Change change={change} />}
+      {label === null ? null : <span className="font-normal text-muted-fg text-xs">{label}</span>}{' '}
+      <span className="font-medium">{text}</span> {change === null ? null : <Change change={change} />}
     </>
   );
   // Under names the figures of a row stand on one line, whether or not one has a change.
@@ -327,6 +326,7 @@ function Figure({
   );
 }
 
+/** A narrow page (R38): the outer rows with every value; a row opens the next level. */
 function Outline({ model, dispatch }: { readonly model: Ready; readonly dispatch: Dispatch }): ReactNode {
   return (
     <ul
