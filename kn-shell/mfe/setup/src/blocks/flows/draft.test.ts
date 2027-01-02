@@ -4,11 +4,11 @@ import { changedAttributes, clearDraft, draftKey, readDraft, storeDraft } from '
 describe('draft', () => {
   it('a refused draft survives a reload in the tab', () => {
     const storage = window.sessionStorage;
-    const key = draftKey('acme', 'f1', 'u1');
+    const key = draftKey('f1', 'u1');
     const draft = { attributes: { displayName: 'Mine' }, positions: { '/states/A': { x: 1, y: 2 } } };
     storeDraft(storage, key, draft, '"v1"');
     expect(readDraft(storage, key)).toEqual({ draft, etag: '"v1"' });
-    expect(readDraft(storage, draftKey('acme', 'f1', 'u2'))).toBeNull();
+    expect(readDraft(storage, draftKey('f1', 'u2'))).toBeNull();
     storage.setItem(key, '{not json');
     expect(readDraft(storage, key)).toBeNull();
     clearDraft(storage, key);

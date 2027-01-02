@@ -94,25 +94,22 @@ test.describe('P11.03 what changed', forSlice('p11/03'), () => {
     if (made !== undefined) await deleteCollection(request, tenantA, made);
   });
 
-  test('agrees with the metric route', async ({ request }) => {
-    const range = new URLSearchParams({ rangeFrom: JUNE.from, rangeTo: JUNE.to, timeZone: 'UTC' });
+  test('a metric moves as its records do', async ({ request }) => {
+    // The metric's own breakdown gives each group's change (kn-dev spec p8/09 R11): the same figures.
+    const range = new URLSearchParams({ rangeFrom: JUNE.from, rangeTo: JUNE.to, timeZone: 'UTC', compareTo: 'previous', groupBy: 'region' });
     let route: ApiResult | undefined;
     await eventually('the metric is served', async () => {
-      route = await call(request, tenantA, 'GET', `/api/metric-definitions/${metric}/drivers?${range}`);
+      route = await call(request, tenantA, 'GET', `/api/metric-definitions/${metric}/results?${range}`);
       if (![200, 404, 503].includes(route.status)) throw new Error(show(route));
       return route.status === 200;
     });
-    const served = resourceOf(route as ApiResult).attributes;
     const own = await answer(request, tenantA, { definition: definition(), value: 'm', by: ['region', 'stage'], timeZone: 'UTC' });
     expect(own.total).toMatchObject({ value: '6', previous: '3', delta: '3' });
-    const deltas = (values: unknown): string[] => listOf(values).map((one) => String(Number(one.delta)));
-    for (const field of ['region', 'stage']) {
-      const theirs = listOf(served.dimensions).find((one) => (one.field ?? one.name) === field);
-      expect(theirs, JSON.stringify(served)).toBeDefined();
-      const mine = listOf(own.dimensions).find((one) => one.field === field);
-      expect(deltas(mine?.values)).toEqual(deltas(theirs?.values));
-    }
     expect(lines(own, 'region')).toEqual(['north 4<2 2', 'south 2<1 1']);
+    expect(listOf(own.dimensions).map((one) => one.field)).toEqual(['region', 'stage']);
+    const deltas = (values: unknown): number[] => listOf(values).map((one) => Number(one.delta)).sort();
+    const region = listOf(own.dimensions).find((one) => one.field === 'region');
+    expect(deltas(region?.values)).toEqual(deltas(resourceOf(route as ApiResult).attributes.groups));
   });
 
   test('one cell', async ({ request }) => {

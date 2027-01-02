@@ -583,7 +583,7 @@ async fn spent_sign_in_links_are_deleted_after_retention(pool: PgPoolOptions, co
     let rows = links(&s, user.user_id).await;
     let (spent, open) = (rows[0].0, rows[1].0);
     assert_eq!(
-        crate::magic_link::cleanup::run_once(&s.h.state).await,
+        crate::link_cleanup::run_once(&s.h.state).await,
         0,
         "within the retention"
     );
@@ -599,7 +599,7 @@ async fn spent_sign_in_links_are_deleted_after_retention(pool: PgPoolOptions, co
     .execute(&mut admin)
     .await
     .unwrap();
-    assert_eq!(crate::magic_link::cleanup::run_once(&s.h.state).await, 1);
+    assert_eq!(crate::link_cleanup::run_once(&s.h.state).await, 1);
     let left: Vec<Uuid> = links(&s, user.user_id).await.into_iter().map(|r| r.0).collect();
     assert_eq!(left, [open]);
     let intents: i64 = sqlx::query_scalar("SELECT count(*) FROM identity.delivery_intent WHERE link_id = $1")

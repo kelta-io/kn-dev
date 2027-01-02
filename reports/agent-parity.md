@@ -10,12 +10,12 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-462 operations, 126 system collections.
+460 operations, 126 system collections.
 
 | Agent path | Operations |
 |---|---|
 | never (refused) | 117 |
-| tool read | 113 |
+| tool read | 111 |
 | never (platform) | 60 |
 | tool plan | 40 |
 | never (caller-credential) | 32 |
@@ -265,12 +265,6 @@ tool serves it.
 | POST | `/api/flow-signals` | createFlowSignal | tool write | flows |  |
 | GET | `/api/flow-signals/{id}` | getFlowSignal | tool read | flows |  |
 
-### core/flow-scripts
-
-| Method | Path | Operation | Agent path | Toolset | Detail |
-|---|---|---|---|---|---|
-| POST | `/api/flow-script-evaluations` | createFlowScriptEvaluation | tool read | checks | Checks a flow script, and runs it once on a sample input; stores nothing. |
-
 ### core/form-documents
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
@@ -314,7 +308,6 @@ tool serves it.
 |---|---|---|---|---|---|
 | GET | `/api/metric-definitions` | listMetricDefinitions | tool read | metrics |  |
 | GET | `/api/metric-definitions/{name}` | getMetricDefinition | tool read | metrics |  |
-| GET | `/api/metric-definitions/{name}/drivers` | listMetricDrivers | tool read | metrics |  |
 | GET | `/api/metric-definitions/{name}/results` | getMetricResults | tool read | metrics |  |
 
 ### core/module-action-calls

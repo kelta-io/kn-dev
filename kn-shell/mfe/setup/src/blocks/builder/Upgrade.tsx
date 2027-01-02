@@ -1,5 +1,5 @@
 // Upgrade (spec p2/35 R18, p2/29 Q3): a node of an old major stays until the author asks. The
-// compiled upgraders' preview shows the new definition and its diagnostics; applying it is an
+// compiled upgraders' preview shows the new definition and what the server finds in it; applying it is an
 // ordinary edit, saved by the same `PATCH`. Nothing upgrades on its own.
 import { PACKAGED_UPGRADERS, previewViewUpgrade, type ViewUpgrader } from '@kn/blocks/view-runtime';
 import { Button, Dialog, useT } from '@kn/ui';
@@ -23,7 +23,7 @@ export function UpgradeButton({ node }: { readonly node: ComponentNode }): React
       size="sm"
       onClick={(event) => {
         event.stopPropagation();
-        store.reviewUpgrade(previewViewUpgrade(store.definition, UPGRADERS.current));
+        void store.reviewUpgrade(previewViewUpgrade(store.definition, UPGRADERS.current));
       }}
     >
       {t('core.builder.upgrade')}
@@ -40,7 +40,7 @@ export function UpgradeDialog(): ReactNode {
       open={upgrade !== null}
       onOpenChange={(open) => {
         if (!open) {
-          store.reviewUpgrade(null);
+          void store.reviewUpgrade(null);
         }
       }}
       title={t('core.builder.upgradeTitle')}
@@ -48,7 +48,7 @@ export function UpgradeDialog(): ReactNode {
       {upgrade === null ? null : (
         <div className="grid gap-2">
           <ul className="text-sm">
-            {upgrade.diagnostics.map((item) => (
+            {upgrade.diagnostics?.map((item) => (
               <li key={`${item.code}:${item.pointer}`}>{`${item.code} ${item.pointer}`}</li>
             ))}
           </ul>
@@ -58,7 +58,7 @@ export function UpgradeDialog(): ReactNode {
           <Button
             onClick={() => {
               store.edit(() => upgrade.definition, t('core.builder.upgraded', { name: upgrade.upgraded.join(', ') }));
-              store.reviewUpgrade(null);
+              void store.reviewUpgrade(null);
             }}
           >
             {t('core.builder.upgradeApply')}

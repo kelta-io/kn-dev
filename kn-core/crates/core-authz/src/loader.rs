@@ -379,6 +379,14 @@ where
                 .resolve(registry)
                 .map_err(|errors| refused(errors.join("; ")))?
         };
+        // Kn-dev spec p4/13 C2: a core-package collection `writableBy: modules` is written by the
+        // install principals of every module, under the grants each one's consent holds.
+        let modules_written = system && resolved.spec.writable_by == Some(core_model::WritableBy::Modules);
+        let writers = if modules_written {
+            Some(all_module_writers(&module_profiles))
+        } else {
+            writers.remove(&id)
+        };
         let access = CollectionAccess {
             name,
             system,
@@ -386,6 +394,7 @@ where
             read_permission: resolved.spec.read_permission.clone(),
             write_permission: resolved.spec.write_permission.clone(),
             create_permission: resolved.spec.sharing.as_ref().map(|s| s.create_permission.clone()),
+            writers,
         };
         // A stored owner the definition could not resolve closes this collection alone (spec
         // p2/25 C17); the rest of the tenant keeps working.
@@ -410,21 +419,12 @@ where
                 custodians.remove(&id).unwrap_or_default()
             },
         });
-        // Kn-dev spec p4/13 C2: a core-package collection `writableBy: modules` is written by the
-        // install principals of every module, under the grants each one's consent holds.
-        let modules_written = system && resolved.spec.writable_by == Some(core_model::WritableBy::Modules);
-        let writers = if modules_written {
-            Some(all_module_writers(&module_profiles))
-        } else {
-            writers.remove(&id)
-        };
         collections.push(CollectionInput {
             id,
             access,
             owner,
             config: resolved.spec.kind == core_model::Kind::Config,
             closed,
-            writers,
         });
         served.insert(id, resolved);
     }

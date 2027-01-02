@@ -28,6 +28,7 @@ pub mod hosts;
 pub mod impersonation;
 pub mod internal;
 pub mod keys;
+pub mod link_cleanup;
 pub mod magic_link;
 pub mod method_removal;
 pub mod metrics;
@@ -325,8 +326,7 @@ pub fn service(
         .background_task(wiring::delivery_worker(state.clone(), nats.clone()))
         .background_task(wiring::tenant_sweep(state.clone(), nats.clone(), reloaded))
         .background_task(wiring::service_token_cleanup(state.clone()))
-        .background_task(wiring::recovery_cleanup(state.clone()))
-        .background_task(wiring::sign_in_link_cleanup(state.clone()))
+        .background_task(wiring::link_cleanup(state.clone()))
         .background_task(wiring::impersonation_sweep(state.clone()))
         .background_task(wiring::history_prune(state.clone(), prunes))
         .health_check(wiring::nats_health(nats.clone()))

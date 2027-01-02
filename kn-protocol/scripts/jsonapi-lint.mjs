@@ -76,7 +76,7 @@ export const TREE_OUT = join(root, 'generated/tree-operations.json')
 export const TREE_SCHEMA = 'schemas/tree/tree-tag.v1.schema.json'
 export const TREE_STATE = 'schemas/tree/tree-state.json'
 export const REALTIME = 'asyncapi/realtime.v1.yaml'
-const CORE_PACKAGE = 'schemas/metadata/package.v1.schema.json'
+const CORE_PERMISSIONS = '../kn-core/metadata/system/records/permissions.json'
 
 const MEDIA_TYPE = 'application/vnd.api+json'
 const DOCUMENT_SCHEMA = 'schemas/jsonapi/document.schema.json'
@@ -157,15 +157,12 @@ export const toolsets = () => toolsetsDocument().map((t) => t.name)
 
 /**
  * Every permission name a gate may name (spec p8/05 C4): core's permission catalog (the core
- * package's `permissions` records, `schemas/metadata/package.v1.schema.json`'s example) and each
+ * package's `records/permissions.json`, in kn-core) and each
  * module package's `records/permissions.json`.
  */
 export function permissionNames() {
   const names = new Set()
-  const core = JSON.parse(readFileSync(join(root, CORE_PACKAGE), 'utf8'))
-  for (const example of core.examples ?? []) {
-    if (example?.collection === 'permissions') for (const r of example.records ?? []) names.add(r.name)
-  }
+  for (const r of JSON.parse(readFileSync(join(root, CORE_PERMISSIONS), 'utf8')).records) names.add(r.name)
   const modules = join(root, 'modules')
   for (const id of existsSync(modules) ? readdirSync(modules).sort() : []) {
     const file = join(modules, id, 'package/records/permissions.json')

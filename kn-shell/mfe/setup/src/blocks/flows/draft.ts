@@ -1,7 +1,10 @@
 // The designer's draft (kn-dev spec p3/13 C6 g, C11, D9): the working copy of one flow's
-// attributes, its undo and redo (100 steps), and its copy in the tab's `sessionStorage` (by tenant,
-// flow and user), offered back after a reload; Save and Discard clear it.
+// attributes, its undo and redo (100 steps), and its copy among the workspace's drafts of this tab
+// (by flow and user), offered back after a reload; Save, Discard and sign-out clear it.
+import type { BlocksEditing } from '@kn/blocks';
 import type { JsonObject, Positions } from './document.ts';
+
+type DraftStorage = NonNullable<BlocksEditing['drafts']>;
 
 /** The attributes the designer edits (C10, C13), and the canvas positions (C5). */
 export interface Draft {
@@ -90,9 +93,11 @@ export function redo(history: History): History {
     : { past: [...history.past, history.present].slice(-UNDO_DEPTH), present: next, future };
 }
 
-/** The `sessionStorage` key of one flow's draft for one user in one tenant (D9). */
-export const draftKey = (slug: string, flowId: string, user: string): string =>
-  `kn.flow-draft:${slug}:${flowId}:${user}`;
+/**
+ * The name of one flow's draft for one user (D9) among the workspace's drafts of this tab
+ * (`BlocksEditing.drafts`), which sign-out clears.
+ */
+export const draftKey = (flowId: string, user: string): string => `flow:${flowId}:${user}`;
 
 interface Stored {
   readonly draft: Draft;
@@ -101,7 +106,7 @@ interface Stored {
 }
 
 /** Keeps the draft in the tab (C11); a storage failure is silent: the draft is still in memory. */
-export function storeDraft(storage: Storage | undefined, key: string, draft: Draft, etag: string | null): void {
+export function storeDraft(storage: DraftStorage | null, key: string, draft: Draft, etag: string | null): void {
   try {
     storage?.setItem(key, JSON.stringify({ draft, etag } satisfies Stored));
   } catch {
@@ -110,7 +115,7 @@ export function storeDraft(storage: Storage | undefined, key: string, draft: Dra
 }
 
 /** The stored draft, read leniently: anything malformed is no draft. */
-export function readDraft(storage: Storage | undefined, key: string): Stored | null {
+export function readDraft(storage: DraftStorage | null, key: string): Stored | null {
   try {
     const raw = storage?.getItem(key);
     if (raw === null || raw === undefined) {
@@ -137,7 +142,7 @@ export function readDraft(storage: Storage | undefined, key: string): Stored | n
   }
 }
 
-export function clearDraft(storage: Storage | undefined, key: string): void {
+export function clearDraft(storage: DraftStorage | null, key: string): void {
   try {
     storage?.removeItem(key);
   } catch {

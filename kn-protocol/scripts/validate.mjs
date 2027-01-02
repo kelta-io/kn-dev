@@ -398,6 +398,16 @@ for (const file of walk(modulesDir, (p) => p.endsWith('/package/routes.json'))) 
     routeIds.add(route.id)
   }
 }
+// Every file of the core package (kn-core/metadata/system/; kn-edge's two at the root of it are read below as
+// route files) against the package schema, which carries no copy of them.
+{
+  const corePackage = resolve(root, '../kn-core/metadata/system')
+  const check = ajv.getSchema('https://schemas.kelta.io/kn-protocol/schemas/metadata/package.v1.schema.json')
+  for (const file of walk(corePackage, (p) => /\/(package|(collections|records|platform)\/[^/]+)\.json$/.test(p))) {
+    counts.packageFiles++
+    if (!check(readData(file))) fail(relative(root, file), formatErrors(check.errors))
+  }
+}
 // Core-owned and module-owned package examples use the same definition/namespace contract.
 const definitionFiles = [join(root, 'packages'), modulesDir].flatMap((dir) => walk(dir, (p) => p.endsWith('/platform/setting-definitions.json')))
 for (const file of definitionFiles) {

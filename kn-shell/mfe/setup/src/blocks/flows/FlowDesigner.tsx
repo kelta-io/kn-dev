@@ -3,17 +3,17 @@
 // - New (`mode: new`, C3): name, display name and trigger; posts the flow inactive with the
 //   smallest valid definition and opens it.
 // - The draft (C4, C6 g, C11, D9): the flow's editable attributes and canvas positions, with undo
-//   and redo, kept in the tab's `sessionStorage` and offered back after a reload.
+//   and redo, kept among the tab's drafts (sign-out clears them) and offered back after a reload.
 // - Save (C11): one `PATCH` of the changed attributes with `If-Match`; the server is the only
 //   validator, and its errors mark their state and field. `409` asks before replacing the other
 //   version.
 // - The header: unsaved marker, the Active switch (C12), Test (C15), More (copy, delete).
 // - Tabs: Design, Settings, JSON (C13), Runs (C17), History (C14).
 // - Keyboard (C20): Ctrl/Cmd+Z, Shift+Z or Y, S, C and V.
-import { RecordList, type RecordListProps } from '@kn/blocks';
+import { RecordList, type RecordListProps, useBlocks } from '@kn/blocks';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { useApi, useCollectionDefinition } from '@kn/sdk/react';
-import { useNavigation, useWorkspace } from '@kn/shell-api';
+import { useNavigation } from '@kn/shell-api';
 import { useFullPage } from '@kn/shell-api/setup';
 import {
   AlertDialog,
@@ -116,15 +116,6 @@ const draftOf = (attributes: JsonObject): Draft => ({
   ),
   positions: positionsOf(attributes.layout ?? null),
 });
-
-/** The session storage of the tab, or undefined where the browser blocks it. */
-function tabStorage(): Storage | undefined {
-  try {
-    return window.sessionStorage;
-  } catch {
-    return undefined;
-  }
-}
 
 function NewFlow({ routes }: { readonly routes: Routes }): ReactNode {
   const t = useT();
@@ -266,9 +257,8 @@ function Editor({
   const t = useT();
   const api = useApi();
   const navigation = useNavigation();
-  const { slug } = useWorkspace();
-  const storage = tabStorage();
-  const key = draftKey(slug, flowId, user);
+  const storage = useBlocks().editing?.drafts ?? null;
+  const key = draftKey(flowId, user);
   const [saved, setSaved] = useState<Loaded>(initial);
   const [history, setHistory] = useState<History>(() => historyOf(draftOf(initial.attributes)));
   const [offer, setOffer] = useState<Draft | null>(() => {

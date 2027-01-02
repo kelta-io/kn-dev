@@ -53,8 +53,13 @@ sealed intent (`delivery`).
   asked from. Redeemed in the same browser while that request is open, it writes the notice
   `r.<binding>` in `KN_IDENTITY_PENDING`; authorize takes it once for the new pending request
   (`password_reset`, the login hint).
-- **Retention.** The task `recovery link cleanup` (hourly) deletes spent and expired reset and
-  verification links older than `identity.recovery-link.retention-days`, with their intents.
+- **Retention.** One task, `link cleanup` (`link_cleanup.rs`; at start, then hourly), deletes every
+  kind of ended link with its final mail intent: reset and verification links (redeemed, revoked or
+  expired), and first-password and admin-reset links (redeemed or revoked), after
+  `identity.recovery-link.retention-days`; sign-in, invite, signup and link-code links after
+  `identity.sign-in-link.retention-days`. An expired first-password or admin-reset link that nobody
+  used stays: it holds back the automatic invite. So does a link whose mail is unsettled or whose
+  intent a `delivery_work` row names.
 
 ## Sign-in links (kn-dev spec p5/10)
 
@@ -69,7 +74,7 @@ gap sweep, which also keeps an active `PORTAL` user's links). They differ from a
   Continue post (`magic_link::redeem`). A magic link remembers the pending request that asked
   (`pending_key`, `binding_hash`); another browser first answers a confirmation whose one-time
   value's digest is stored for 300 s (`confirm_hash`, `confirm_expires_at`).
-- The `sign-in link cleanup` task deletes spent ones (redeemed, revoked or expired) after
+- The `link cleanup` task deletes spent ones (redeemed, revoked or expired) after
   `identity.sign-in-link.retention-days`, with their mail intents; a link whose intent a
   `delivery_work` row references stays.
 
@@ -118,6 +123,6 @@ request, never from the mail intent's input.
 - **Revocation by configuration.** C10's reconcile (`connected_apps::registry::revoke_link_codes`)
   revokes open link-codes whose app is no longer a portal app, and open `PORTAL_SIGNUP` links
   whose app no longer offers signup (`ineligible`, per user under the user lock).
-- **Cleanup.** The `sign-in link cleanup` task deletes spent link-codes like other sign-in links,
+- **Cleanup.** The `link cleanup` task deletes spent link-codes like other sign-in links,
   and per routable tenant calls core's expired-signup route while it answers `more` (at most 20
   calls a run), which anonymizes signups that were never redeemed.

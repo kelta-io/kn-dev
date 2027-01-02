@@ -1,8 +1,7 @@
 //! `kn.interval-tree`'s `move` (kn-dev spec p8/31 R13, R14): the prop rules a props schema cannot
 //! say. The shape of `move` (its members, `snapMinutes`' bounds) is the descriptor's schema.
 //!
-//! The source and prop rules need no collection, so the UI core's admission and the client's
-//! `view-runtime/check.ts` hold them too. The field rules run where the catalog has the source's
+//! The source and prop rules need no collection, so the UI core's admission holds them too. The field rules run where the catalog has the source's
 //! collection, which is on the server only.
 
 use serde_json::{Map, Value};

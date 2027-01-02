@@ -1041,58 +1041,6 @@ async fn revoke_in(
     Ok(())
 }
 
-// --- Retention ---------------------------------------------------------------------------------
-
-/// How many ended links one tenant's pass deletes at most.
-const CLEANUP_BATCH: i64 = 1000;
-
-/// One cleanup pass (C16): every tenant's ended `PASSWORD_RESET` and `EMAIL_VERIFICATION` links
-/// older than `identity.sign-in-link.retention-days` (the claim link retention), with their final
-/// intents, one `TenantTx` each. A failed tenant is logged and left for the next pass.
-pub async fn cleanup(state: &Identity) -> u64 {
-    let mut deleted = 0;
-    for tenant in state.tenants.all().into_iter().map(|doc| doc.id) {
-        let Ok(id) = TenantId::from_uuid(tenant) else {
-            continue;
-        };
-        let Ok(values) = state.settings.tenant(id).await else {
-            continue;
-        };
-        let retention = values.recovery_retention();
-        let pass = async {
-            let mut tx = state
-                .db
-                .begin_tenant(
-                    &crate::store::scope(id),
-                    kn_db::NodeBinding::root("kn-identity:recovery"),
-                )
-                .await
-                .map_err(|error| error.to_string())?;
-            let n = sql::delete_ended_recovery_links(&mut tx, retention, CLEANUP_BATCH)
-                .await
-                .map_err(|error| error.to_string())?;
-            tx.commit().await.map_err(|error| error.to_string())?;
-            Ok::<u64, String>(n)
-        };
-        match pass.await {
-            Ok(n) => deleted += n,
-            Err(error) => tracing::warn!(tenant_id = %tenant, error = %error, "recovery link cleanup failed"),
-        }
-    }
-    deleted
-}
-
-/// The background task `recovery link cleanup`: at start, then hourly.
-pub async fn run_cleanup(state: AppState, cancel: tokio_util::sync::CancellationToken) {
-    loop {
-        cleanup(&state).await;
-        tokio::select! {
-            () = cancel.cancelled() => return,
-            () = tokio::time::sleep(Duration::from_secs(3600)) => {}
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -908,6 +908,7 @@ mod tests {
                     read_permission: None,
                     write_permission: Some(vec!["MANAGE_ROWS".into()]),
                     create_permission: None,
+                    writers: None,
                 },
                 CollectionAccess {
                     name: "invoices".into(),
@@ -916,6 +917,7 @@ mod tests {
                     read_permission: None,
                     write_permission: None,
                     create_permission: None,
+                    writers: None,
                 },
             ],
             grants: access::Grants::default(),
@@ -984,6 +986,7 @@ mod tests {
             read_permission: None,
             write_permission: Some(vec!["NEVER_HELD".into()]),
             create_permission: None,
+            writers: None,
         });
         let writes = grants(json!({
             "objects": [{"collection": "user-entitlements", "actions": ["read", "create", "edit", "delete"]}],
@@ -997,6 +1000,7 @@ mod tests {
             read_permission: None,
             write_permission: Some(vec!["NEVER_HELD".into()]),
             create_permission: None,
+            writers: None,
         });
         let other = grants(json!({"objects": [{"collection": "tenant-modules", "actions": ["edit"]}]}));
         assert_eq!(bound(&other, &catalog, &Owned::default(), &admin).len(), 1);

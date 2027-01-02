@@ -22,11 +22,11 @@ fn collection(n: u128, system: bool, permissions: Option<Vec<String>>) -> Collec
             read_permission: permissions.clone(),
             write_permission: permissions,
             create_permission: None,
+            writers: None,
         },
         owner: None,
         config: false,
         closed: false,
-        writers: None,
     }
 }
 

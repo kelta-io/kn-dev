@@ -1,0 +1,3 @@
+# Gate evidence (scripts/gate.sh writes it, parity.yml reads it): data, not for review. GitHub folds
+# it and leaves it out of a diff's line count.
+reports/*-gate*.json -diff linguist-generated

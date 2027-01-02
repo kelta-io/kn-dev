@@ -71,11 +71,13 @@ function make(routes = discoveryRoute()) {
 describe('sign-out', () => {
   it("clears this workspace's kept drafts and no other's (kn-dev spec p11/04 R4)", async () => {
     const { deps, sessionStorage } = make();
-    const own = [`${draftPrefix(SLUG)}report:new:u1`, `${draftPrefix(SLUG)}report:r1:u1`];
+    const own = ['report:new:u1', 'report:r1:u1', 'flow:f1:u1', 'builder-samples:page'].map(
+      (name) => `${draftPrefix(SLUG)}${name}`,
+    );
     const other = `${draftPrefix('other-co')}report:new:u1`;
     for (const key of [...own, other]) sessionStorage.setItem(key, 'draft');
     await signOut(CONFIG, SLUG, deps);
-    expect(own.map((key) => sessionStorage.getItem(key))).toEqual([null, null]);
+    expect(own.filter((key) => sessionStorage.getItem(key) !== null)).toEqual([]);
     expect(sessionStorage.getItem(other)).toBe('draft');
   });
 

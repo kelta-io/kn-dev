@@ -59,7 +59,7 @@ impl Log for BulkJobsLog {
             max_age: MAX_AGE_KEY,
             max_age_default: 90,
             max_age_min: 1,
-            dry_run: DRY_RUN_KEY,
+            dry_run: Some(DRY_RUN_KEY),
         }
     }
 

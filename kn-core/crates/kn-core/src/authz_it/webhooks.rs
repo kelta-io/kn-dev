@@ -577,6 +577,61 @@ async fn verifications_over_the_cap_answer_503_before_any_lookup(pool: PgPoolOpt
     );
 }
 
+/// Kn-dev spec p10/16 R21: a slow upload to the connector receiver holds the tenant's slot, so the
+/// next delivery is `503` with `Retry-After: 1` before its name is looked up; the slot is free again
+/// once the upload ends, and another tenant never waits for it.
+#[sqlx::test(migrations = false)]
+async fn a_slow_connector_delivery_holds_its_tenants_slot(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use tokio::io::AsyncWriteExt;
+
+    let h = Harness::with_settings(
+        pool,
+        connect,
+        &[("connectors.inbound.max-concurrent-verifications", "1")],
+    )
+    .await;
+    let send = async |tenant: &T| {
+        let path = format!("/{}/connector-events/nobody", tenant.slug);
+        let assertion = h.running.assertion(tenant.uuid(), None, "POST", &path);
+        h.http
+            .post(h.running.url(&path))
+            .header(kn_service::assertion::HEADER, assertion)
+            .header("content-type", "application/json")
+            .body("{}")
+            .send()
+            .await
+            .unwrap()
+    };
+    assert_eq!(send(&h.a).await.status(), StatusCode::UNAUTHORIZED);
+
+    let path = format!("/{}/connector-events/nobody", h.a.slug);
+    let url = reqwest::Url::parse(&h.running.url(&path)).unwrap();
+    let host = format!("{}:{}", url.host_str().unwrap(), url.port().unwrap());
+    let head = format!(
+        "POST {path} HTTP/1.1\r\nhost: {host}\r\n{}: {}\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n{{",
+        kn_service::assertion::HEADER,
+        h.running.assertion(h.a.uuid(), None, "POST", &path),
+    );
+    let mut slow = tokio::net::TcpStream::connect(&host).await.unwrap();
+    slow.write_all(head.as_bytes()).await.unwrap();
+
+    let until = async |status: StatusCode| {
+        for _ in 0..100 {
+            let answer = send(&h.a).await;
+            if answer.status() == status {
+                return answer;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("never answered {status}");
+    };
+    let busy = until(StatusCode::SERVICE_UNAVAILABLE).await;
+    assert_eq!(busy.headers()["retry-after"], "1");
+    assert_eq!(send(&h.b).await.status(), StatusCode::UNAUTHORIZED, "another tenant");
+    drop(slow);
+    until(StatusCode::UNAUTHORIZED).await;
+}
+
 /// C9, D5: an inactive run-as user answers `503` with `Retry-After` half the tolerance and
 /// starts nothing.
 #[sqlx::test(migrations = false)]

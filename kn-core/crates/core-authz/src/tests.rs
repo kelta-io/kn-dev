@@ -45,11 +45,11 @@ fn collection(name: &str, writers: Option<BTreeSet<Uuid>>) -> CollectionInput {
             read_permission: None,
             write_permission: None,
             create_permission: None,
+            writers,
         },
         owner: None,
         config: false,
         closed: false,
-        writers,
     }
 }
 
@@ -147,7 +147,7 @@ fn writable_by_module_clamps_grants_to_read() {
     }
     // The writers are part of the bundle's input hash.
     let mut changed = input.clone();
-    changed.collections[0].writers = None;
+    changed.collections[0].access.writers = None;
     assert_ne!(
         Compiled::compile(&changed).unwrap().metadata().input_hash,
         compiled.metadata().input_hash

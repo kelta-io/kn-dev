@@ -424,6 +424,13 @@ mod tests {
         ),
         ("connectors.inbound.max-body-bytes", r#"262144"#, "P", "platform", false),
         (
+            "connectors.inbound.max-concurrent-verifications",
+            r#"16"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
             "connectors.inbound.max-tolerance-seconds",
             r#"900"#,
             "P",

@@ -1,6 +1,6 @@
 # P8.09 — Metrics: named measures an agent and a view ask for by name
 
-> **Status:** ✅ Built ([#928](https://github.com/kelta-io/kn-dev/pull/928), merged 2026-12-02; implementer, 2026-12-01: §10). Was ⚪ Draft (extractor, 2026-12-01; revised three times the same day for the reviewer bot's three reviews on kelta-io/kn-dev#923, answered in §9); §5 answered by Craig (2026-12-01). **Security slice:** the
+> **Status:** ✅ Built ([#928](https://github.com/kelta-io/kn-dev/pull/928), merged 2026-12-02; implementer, 2026-12-01: §10). Was ⚪ Draft (extractor, 2026-12-01; revised three times the same day for the reviewer bot's three reviews on kelta-io/kn-dev#923, answered in §9); §5 answered by Craig (2026-12-01). Amended 2027-01-01 (ops/simplification stage 1): the drivers route (R15) is removed; `get_metric_results` and p11/03's report drivers answer it. **Security slice:** the
 > results read records through the collection's read scope and field security (the access stage of
 > p2/03's aggregates), and the slice adds a toolset to kn-protocol's `schemas/agent/toolsets.json`
 > and tags to `x-kn-agent`, which decide what kn-mcp generates (security paths, p8/05). Craig
@@ -64,21 +64,19 @@ p2/43 built, under the same read scope, field security and limits.
 | measure | what a metric computes per group: `count`, `sum`, `avg`, `min` or `max` of a field, or a `ratio` of two measures (R2) |
 | dimension | a field a metric's results may be grouped and filtered by, declared by the metric (R3) |
 | result | the answer of one metric query: a total and optional groups, each with its value and, with `compareTo`, its previous value and delta (R13) |
-| drivers | the dimension values that moved a metric most between two ranges (R15) |
 
 ## 1. Scope
 
 Inventory rows: `core.query.metrics` (new), `mcp.agent-parity` (the agent surface gains the
 `metrics` toolset).
 
-The slice adds the config type `metrics`, the checks a metric's write passes, three read routes and
+The slice adds the config type `metrics`, the checks a metric's write passes, the read routes and
 one view source:
 
 - `GET /api/metric-definitions` and `GET /api/metric-definitions/{name}`: the metrics the caller may
   query;
 - `GET /api/metric-definitions/{name}/results`: one metric over a range, with grain, breakdown,
   filter and comparison;
-- `GET /api/metric-definitions/{name}/drivers`: what moved it;
 - the view source `{kind: "metric"}`.
 
 kn-mcp gets the four reads as generated operation tools in a new toolset `metrics`, from tags alone
@@ -137,9 +135,9 @@ Out of scope:
 | R12 | **Compilation.** A query is one or more `_aggregate` reads of the metric's collection. Each read uses the metric's filter, the query's dimension filters and `timeField` in `[from, to)`, groups by the time bucket and the `groupBy` dimensions, and asks for the measure. A ratio reads numerator and denominator, and `compareTo` reads the previous range too. **One transaction:** the request runs in one `REPEATABLE READ READ ONLY` `TenantTx`. It makes **one** access-stage decision for the metric's collection (`read_scope`, with p2/24's field security, p2/25's owner scope and guest rules, and for a delegated token p5/01 C11's meet), and that decision carries every `Engine::aggregate` call (`core-query/src/engine.rs:681`). R14's reference labels read other collections, so each referenced collection gets its own access-stage decision, as every include level does (p2/03), in the same transaction. Every number and label in one answer comes from one snapshot. Every `_aggregate` rule holds unchanged: field security, `query.aggregate.max-group-by` (the time bucket counts), filled buckets and ordering. `query.aggregate.max-groups` applies to each read **and** to the answer's union of keys (R11). Over either is `400 AGGREGATE_TOO_LARGE`, checked before any row is read where the bucket count decides it. The route adds no query planner and no SQL of its own. | yes | One engine, so a metric never disagrees with the aggregate it names, and every limit and security rule is already tested (§9 N2, N3) |
 | R13 | **The result.** Attributes: `metric` (name), `displayName`, `format`, `goodDirection`, `range {from, to, preset?}`, `previousRange?`, `timeZone`, `timeBucket?` (the unit used, never `auto`), `groupBy`, `total` and `groups`. `total` is over the whole range, and each group is `{key, label, value, previous?, delta?, deltaRatio?}`. `value` and `previous` are decimal strings or `null`. A ratio's value is exact (decimal, scale `query.aggregate.avg-scale`), `null` when its denominator is 0. `delta` is `value − previous`; `deltaRatio` is `delta / abs(previous)`, `null` when `previous` is 0 or either side is `null`, computed as p2/43 R24 does. Groups are ordered as `_aggregate` orders them. | yes | One shape for every metric: a tile binds `total.value` and `total.previous`, a chart binds `groups`, and an agent reads both |
 | R14 | **Labels.** Each group's `label` holds one member per key field. <ul><li>A picklist key shows its option label.</li><li>A reference key shows the referenced record's display value, read as the caller in R12's transaction under the target collection's own access-stage decision (R12), one list request per reference field per answer (as p2/43 R12). A denied target collection, a row outside its read scope, or a display field hidden from the caller shows the id.</li><li>A boolean shows the `core.ui-messages` texts `kn.value.true` and `kn.value.false`, and a null key `kn.chart.empty-key`, in the caller's locale by `core_metadata::ui_messages::locale_chain` (`core-metadata/src/ui_messages.rs:378`, read through `core_authz::views::caller_facts`): `users.locale`, then its language, then `en`, as every ui-messages read is. No metric route reads `Accept-Language`, which a module route would not forward anyway.</li><li>A time bucket has no label member. Its key is the bucket's start, an RFC 3339 instant in `timeZone` (a `YYYY-MM-DD` date for a `DATE` field). The server has no locale formatter for dates, and adding one for a label would duplicate the clients': the view runtime formats it with the format vectors' `datetime` kind (kn-ui-core `format`), and an agent reads the date itself.</li><li>Anything else shows the key as text.</li></ul> | yes | An agent answering a person needs "Platform team", not a UUID. p2/43 R12 does this in the view runtime; here the server does it once for every client, with the texts as data (rule 1; §9 N4, round 2 B2, N2, N4) |
-| R15 | **`GET /api/metric-definitions/{name}/drivers`** takes R9's parameters except `groupBy` and `timeBucket`, and needs a comparison (`compareTo`, default `previous`). For each dimension, up to `query.metrics.max-driver-dimensions` in declared order, it reads the metric grouped by that dimension over both ranges, in R12's one transaction. It ranks the values by `abs(delta)` and keeps the top `query.metrics.drivers-top`. The answer is one `metric-drivers` resource: `total` as R13, and `dimensions [{field, label, values [{key, label, value, previous, delta, deltaRatio, share}]}]`. `share` is the value's `delta` over the total's `delta`, and `null` when the total's is 0. Only the measures `count` and `sum` have drivers; the others answer `400 INVALID_QUERY` `drivers need a count or sum measure`, because only additive measures split into parts. `Cache-Control: no-store`. | yes | "Why did it change?" is the question people ask after the number. It is a bounded set of aggregates, not a model |
-| R16 | **Agent tags.** The four operations are tagged `x-kn-agent {expose: tool, tier: read, gate: none, toolset: metrics}`: `listMetricDefinitions`, `getMetricDefinition`, `getMetricResults` and `listMetricDrivers`. `gate: none` is right because R7 and R8 decide per metric from the caller's collection read, as `aggregateFlowRuns` is gated `none` while its route decides. `schemas/agent/toolsets.json` gains `{name: "metrics", title: "Metrics", description: "The tenant's named metrics: find one, read it over a range with a breakdown and a comparison, and see what moved it."}`. kn-mcp's `module-settings.json` `operation-toolsets` changes in a new kn-mcp version: its `items.enum` gains `metrics`, `maxItems` becomes 9, and the default gains `metrics`. An install on the default gains the four tools when it moves to that version: 54 toolset tools become 58, under `max-operation-tools`' default of 100. An install with a stored value keeps it, and its admin adds `metrics` by hand. The install plan (p4/03) shows the settings schema change. kn-mcp then lists `list_metric_definitions`, `get_metric_definition`, `get_metric_results` and `list_metric_drivers` with no hand-written code (p8/05). | yes | "A new operation tool is a tag, not code" (kn-mcp `CLAUDE.md`). The closed enum is part of the contract, so it changes with it (§9 N6) |
-| R17 | **The agent doc** `kn://docs/metrics` (`kn-mcp/docs/agents/metrics.md`) says: prefer a metric over `aggregate_records` when one matches; find it with `list_metric_definitions` `filter[q]`; quote its `displayName` and range in the answer; use `drivers` for "why"; and, where `show_view` exists (p8/08), show a metric as a `kn.stat` or `kn.chart` over a `metric` source. `kn://docs/configuration` names the `metrics` type. | yes | The tools are only as good as the agent's choice of them |
+| R15 | **Removed** (2027-01-01, ops/simplification stage 1): `GET /api/metric-definitions/{name}/drivers`. `…/results` with `compareTo` and a `groupBy` serves each value's previous value and delta, and `POST /api/report-drivers` (p11/03 R38) ranks what moved a figure of any report, a metric's included. No screen used it. | no | One way to ask "why did it change?" |
+| R16 | **Agent tags.** The three operations are tagged `x-kn-agent {expose: tool, tier: read, gate: none, toolset: metrics}`: `listMetricDefinitions`, `getMetricDefinition` and `getMetricResults`. `gate: none` is right because R7 and R8 decide per metric from the caller's collection read, as `aggregateFlowRuns` is gated `none` while its route decides. `schemas/agent/toolsets.json` gains `{name: "metrics", title: "Metrics", description: "The tenant's named metrics: find one, read it over a range with a breakdown and a comparison."}`. kn-mcp's `module-settings.json` `operation-toolsets` changes in a new kn-mcp version: its `items.enum` gains `metrics`, `maxItems` becomes 9, and the default gains `metrics`. An install on the default gains the tools when it moves to that version, under `max-operation-tools`' default of 100. An install with a stored value keeps it, and its admin adds `metrics` by hand. The install plan (p4/03) shows the settings schema change. kn-mcp then lists `list_metric_definitions`, `get_metric_definition` and `get_metric_results` with no hand-written code (p8/05). | yes | "A new operation tool is a tag, not code" (kn-mcp `CLAUDE.md`). The closed enum is part of the contract, so it changes with it (§9 N6) |
+| R17 | **The agent doc** `kn://docs/metrics` (`kn-mcp/docs/agents/metrics.md`) says: prefer a metric over `aggregate_records` when one matches; find it with `list_metric_definitions` `filter[q]`; quote its `displayName` and range in the answer; for "why", compare with `compareTo` and a `groupBy`; and, where `show_view` exists (p8/08), show a metric as a `kn.stat` or `kn.chart` over a `metric` source. `kn://docs/configuration` names the `metrics` type. | yes | The tools are only as good as the agent's choice of them |
 
 ### The view source
 
@@ -152,8 +150,8 @@ Out of scope:
 
 | # | Rule | Visible? | Why |
 |---|---|---|---|
-| R20 | New settings (scopes platform, tier and tenant; exposure platform): `query.metrics.max-dimensions` (integer 1–20, default 10), `query.metrics.max-driver-dimensions` (1–10, default 5), `query.metrics.drivers-top` (1–20, default 5). Every other bound is `_aggregate`'s. | no | Rule 1 |
-| R21 | **Timeouts.** A results or drivers request runs under the record API's statement timeout as one request (rule 8). A drivers read is at most `2 × max-driver-dimensions` aggregates, all in one snapshot. | no | Bounded work per request |
+| R20 | New settings (scopes platform, tier and tenant; exposure platform): `query.metrics.max-dimensions` (integer 1–20, default 10); `query.metrics.max-driver-dimensions` (1–10, default 5) and `query.metrics.drivers-top` (1–20, default 5) now bound p11/03's report drivers. Every other bound is `_aggregate`'s. | no | Rule 1 |
+| R21 | **Timeouts.** A results request runs under the record API's statement timeout as one request (rule 8). | no | Bounded work per request |
 
 ### Design calls
 
@@ -162,7 +160,7 @@ Out of scope:
 | C1 | A metric is one collection, one measure (or one ratio). | It covers the dashboard jobs of K1 and K2 and every tile today's tenants have (one aggregate per widget). Cross-collection metrics need joins `_aggregate` does not do (§5 Q3). |
 | C2 | Read through `metric-definitions`, write through the `metrics` config rows. | The same split as `collection-definitions` and the collection config. Members get a filtered catalog, admins get plan/apply, and neither route needs custom authorization. |
 | C3 | The server adds labels (R14), where `aggregate` sources add them in the view runtime (p2/43 R12). | Agents are a client with no runtime to add them. The view runtime reuses the server's labels for `metric` sources and adds no reads of its own; it formats only the time bucket's label, which needs no read (R18). |
-| C4 | Drivers are aggregates, not statistics. | Ranked deltas per dimension answer "what moved" exactly and cheaply, and need no model, sampling or significance claim. |
+| C4 | (Now p11/03 R38.) Drivers are aggregates, not statistics. | Ranked deltas per dimension answer "what moved" exactly and cheaply, and need no model, sampling or significance claim. |
 
 ## 4. Not ported
 
@@ -218,13 +216,11 @@ Craig answered on 2026-12-01: each question as recommended (Q1–Q5).
 | R12 | `› a metric's count equals _aggregate's under the same filter`, `› max-groups applies to the union of keys (AGGREGATE_TOO_LARGE)`, `› a member's result counts only rows they may read`, `› get_metric_results under a delegated token is the meet`; `core-query metrics::tests::one_transaction_one_decision` | black-box; kn-core unit |
 | R13 | `› a ratio with a zero denominator is null`, `› deltaRatio is null when previous is 0`, `› values are decimal strings` | black-box |
 | R14 | `› a picklist group is labelled with its option`, `› a reference group is labelled with its display value`, `› an unreadable reference is labelled with its id`, `› a reference label respects the target collection's row rules`, `› a hidden display field is labelled with its id`, `› a boolean is labelled from ui-messages in users.locale`, `› a time bucket's key is its start in timeZone` | black-box |
-| R15 | `› drivers rank values by abs(delta) and keep drivers-top`, `› drivers of an avg metric are INVALID_QUERY`, `› share is null when the total delta is 0` | black-box |
 | R16 | `mcp-operations.spec.ts › the metrics toolset lists four tools`, `› get_metric_results answers as the caller`, `› an install with a stored operation-toolsets value does not gain metrics`; `kn-mcp lib::tests::module_settings_parse` (enum and `maxItems`); `agent-surface.mjs --check` | black-box; kn-mcp unit; Guards |
 | R17 | `kn-mcp resources::tests::index_equals_the_files` (extended), `› kn://docs/metrics reads` | kn-mcp unit; black-box |
 | R18 | `view-corpus.v1.json` cases `metric-source-*` (unknown name `VIEW_SOURCE_UNRESOLVED`, undeclared dimension `VIEW_SOURCE_INVALID`); `kn-ui-core` fixture `render/sources/metric.json`, `check::tests::metric_bindings_are_inputs`, `admission::tests::served_metric_is_permissive`, `normalize::tests::metric_bucket_gets_a_date_label`; `check.test.ts › a metric source's shape is checked`; `› deleting a metric a published view uses is IN_USE`, `› a member's view validation with a metric is answered permissively`, `› deactivating a metric a published view uses is allowed and the node shows not-found`, `› a view naming an inactive metric still saves`; `acceptance/ui-runtime/tests/metric-source.spec.ts › a stat tile shows a metric with its delta`, `› an unreadable metric is the node's error` | conformance; black-box |
 | R19 | corpus cases (R18) | kn-core + kn-sdk-web unit |
 | R20 | `core-settings catalog::tests::metrics_settings_have_bounds` | kn-core unit |
-| R21 | `core-query metrics::tests::drivers_reads_are_bounded_and_one_snapshot` | kn-core unit |
 | K1–K4 | `acceptance/api/tests/aggregate*.spec.ts` and `acceptance/ui-runtime/tests/charts.spec.ts` stay green | black-box |
 
 ## 7. Contracts touched
@@ -233,7 +229,7 @@ Craig answered on 2026-12-01: each question as recommended (Q1–Q5).
 - `kn-protocol/schemas/metadata/metric-definition.v1.schema.json` (new: measure, filter, dimensions,
   format).
 - `kn-protocol/openapi/core/metrics.yaml` (new: the four routes, tagged per R16);
-  `kn-protocol/schemas/core/metric-result.v1.schema.json` and `metric-drivers.v1.schema.json`, beside `record-aggregate.v1`
+  `kn-protocol/schemas/core/metric-result.v1.schema.json`, beside `record-aggregate.v1`
   (new); `errors.yaml` gains `METRIC_INVALID` and `METRIC_NOT_FOUND`.
 - `kn-protocol/schemas/ui/view.v1.schema.json`: `$defs/metricSource`; `view-corpus.v1.json` cases
   (the tenant-data ones `serverOnly`).
@@ -347,13 +343,11 @@ step's check (R1a) before the package installs. The type keeps the name `metrics
 - A request with no user is `401`: metric routes have no guest read.
 - The definitions list is filtered and paged in memory from the rows read in the request; it takes
   only `filter[q]` among filters.
-- The drivers' `total` is the sum of the first dimension's groups, so a drivers request stays within
-  `2 × max-driver-dimensions` reads (R21); with no dimension it is two ungrouped reads.
 - A metric without `timeField` has no `range` in its answer.
 - The preset resolver is core-query's own (`metrics::range`, on `aggregate::buckets`), run on the
   same p2/43 vectors as the clients'.
 - R11's "null on the other side" holds for every measure: a key new in the current range has
-  `previous: null`, so a `sum` value new this period has `delta: null` and ranks last among drivers.
+  `previous: null`, so a `sum` value new this period has `delta: null`.
   A count's missing side is 0. Open for Craig: whether a sum's missing side should count as 0 too.
 - `min`/`max` of a DATE or DATETIME field serve the field's value (`metric-result.v1` `$defs/measured`)
   and have `null` deltas.
@@ -373,9 +367,9 @@ step's check (R1a) before the package installs. The type keeps the name `metrics
 - `kn.stat`'s `format` and `goodDirection` are not bindable, so R19's case writes them as literals
   copied from the metric.
 
-*Caching (R7, R9, R15).* kn-core marks the definitions `private, no-cache` and the results and
-drivers `private, no-store`. No client sees either: the edge's `api` profile sets `no-store` on
-every answer (p1/10 → Security headers), and the stricter value is right for all four routes, which
+*Caching (R7, R9).* kn-core marks the definitions `private, no-cache` and the results
+`private, no-store`. No client sees either: the edge's `api` profile sets `no-store` on
+every answer (p1/10 → Security headers), and the stricter value is right for every route, which
 serve no `ETag` to revalidate with. The spec, `metrics.yaml` and the acceptance cases state what a
 client gets (corrected 2026-12-30; they stated kn-core's values).
 
@@ -384,8 +378,7 @@ client gets (corrected 2026-12-30; they stated kn-core's values).
   the blocks' format descriptor is TypeScript, so `scripts/metric-contract.test.mjs` checks every
   catalog `format` prop against it instead of a `$ref`.
 - `dimension.label` is text or `{"$message": key}`. `metric-definitions` serves an absent
-  `description`, `timeField` or `defaultRange` as `null`. `metric-drivers` also carries `metric`,
-  `displayName`, `format`, `goodDirection`, `range`, `previousRange` and `timeZone`.
+  `description`, `timeField` or `defaultRange` as `null`.
 - kn-mcp's version is **1.8.0**, not the next after 1.6.0: p8/08 (kelta-io/kn-dev#926) took 1.7.0
   first. Its manifest `description` names `metrics`, worded to fit 1,000 characters.
 

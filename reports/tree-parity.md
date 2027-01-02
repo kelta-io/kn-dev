@@ -14,18 +14,18 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 117 | 47 | 29 | 202 | 4 | 399 |
+| core | 116 | 47 | 29 | 201 | 4 | 397 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 16 | 8 | 29 | 60 |
 | kn-notify | 0 | 9 | 0 | 7 | 4 | 20 |
 | module:kn-files | 7 | 0 | 0 | 5 | 4 | 16 |
 | module:kn-mcp | 4 | 0 | 0 | 0 | 0 | 4 |
 | module:kn-observability | 0 | 0 | 0 | 9 | 0 | 9 |
-| **All** | **128** | **63** | **45** | **231** | **42** | **509** |
+| **All** | **127** | **63** | **45** | **230** | **42** | **507** |
 
 ## What a non-root binding reaches today
 
-128 `reach` operations (on collections whose `treeScope` is not `root`: 37 of 126 system collections, and every user collection), 63 `self` operations and 45 `subtree-admin` operations.
+127 `reach` operations (on collections whose `treeScope` is not `root`: 37 of 126 system collections, and every user collection), 63 `self` operations and 45 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -289,12 +289,6 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | POST | `/{slug}/api/flow-signals` | createFlowSignal | reach |  |
 | GET | `/{slug}/api/flow-signals/{id}` | getFlowSignal | reach |  |
 
-#### `openapi/core/flow-scripts.yaml`
-
-| Method | Path | Operation | Scope | Until |
-|---|---|---|---|---|
-| POST | `/{slug}/api/flow-script-evaluations` | createFlowScriptEvaluation | root-only |  |
-
 #### `openapi/core/form-documents.yaml`
 
 | Method | Path | Operation | Scope | Until |
@@ -340,7 +334,6 @@ The operations each slice is to open. A slice that opens none of them retags eac
 |---|---|---|---|---|
 | GET | `/{slug}/api/metric-definitions` | listMetricDefinitions | self |  |
 | GET | `/{slug}/api/metric-definitions/{name}` | getMetricDefinition | self |  |
-| GET | `/{slug}/api/metric-definitions/{name}/drivers` | listMetricDrivers | reach |  |
 | GET | `/{slug}/api/metric-definitions/{name}/results` | getMetricResults | reach |  |
 
 #### `openapi/core/module-action-calls.yaml`

@@ -746,12 +746,12 @@ needs the defaults of `query.aggregate.max-groups` (1000) and `query.aggregate.a
 
 Spec: [`specs/p8/09-metrics.md`](../../specs/p8/09-metrics.md) §6. The config type `metrics` (rows
 `POST /api/metrics`, JSON:API, setup readers only) and its read routes `GET /api/metric-definitions`,
-`/{name}`, `/{name}/results` and `/{name}/drivers`, and the `metric` view source's save and validation
+`/{name}` and `/{name}/results`, and the `metric` view source's save and validation
 rules. Kelta Next only; written with the spec, before the slice is built.
 
 | File | Kind | Spec rows (§6) |
 |---|---|---|
-| `tests/metrics.spec.ts` | Playwright `request` spec: `› P8.09 metrics` (its own nine-collection fixture) | R1, R1a, R2–R4, R5's preset case, R6–R11, R12 (not the delegated case), R13–R15, R18's API cases |
+| `tests/metrics.spec.ts` | Playwright `request` spec: `› P8.09 metrics` (its own nine-collection fixture) | R1, R1a, R2–R4, R5's preset case, R6–R11, R12 (not the delegated case), R13, R14, R18's API cases |
 | `tests/reports/engine.spec.ts` | Playwright `request` spec: `› P11.01 report engine` (`forSlice('p11/01')`, 17 cases; its own three-collection fixture; `ALLOW_MUTATION`, `PLATFORM_TOKEN` and `MEMBER_TOKEN` for two of them) | [p11/01](../../specs/p11/01-report-engine.md) R2–R19, R24, R35–R39 |
 | `tests/reports/engine-access.spec.ts` | Playwright `request` spec: `› P11.01 report access` (`forSlice('p11/01')`, 6 cases; the reader is `MEMBER_TOKEN`) | p11/01 R21, R28–R33 (a caller at an org node and one without `CREATE_REPORTS` are `org-tree`'s `reports.spec.ts`) |
 | `tests/reports/reports.spec.ts` | Playwright `request` spec: `› P11.02 saved reports` (`forSlice('p11/02')`, 6 cases; `MEMBER_TOKEN` for three) | [p11/02](../../specs/p11/02-reports-and-sharing.md) K1, R1, R2, R5, R11, R19 |
@@ -786,10 +786,8 @@ and R12's delegated case need kn-mcp and are in
 
 Environment as for slice p2/03 above, and `MEMBER_TOKEN` (a Standard User) for the member cases.
 `ALLOW_MUTATION=1` and the platform operator (`PLATFORM_TOKEN`) for `› more than max-dimensions is
-METRIC_INVALID`, `› max-groups applies to the union of keys (AGGREGATE_TOO_LARGE)` and the second
-half of `› drivers rank values by abs(delta) and keep drivers-top`, which lower tenant A's
-`query.metrics.max-dimensions`, `query.aggregate.max-groups` or `query.metrics.drivers-top` and
-remove the value after, and for the second half of `› a boolean is labelled from ui-messages in
+METRIC_INVALID` and `› max-groups applies to the union of keys (AGGREGATE_TOO_LARGE)`, which lower
+tenant A's `query.metrics.max-dimensions` or `query.aggregate.max-groups` and remove the value after, and for the second half of `› a boolean is labelled from ui-messages in
 users.locale`, which adds a `fr` text of `kn.value.true` and sets the member's `users.locale` to
 `fr_FR`, then restores both. `› a member's view validation with a metric is answered permissively`
 makes a user of its own profile (API_ACCESS and CUSTOMIZE_APPLICATION, no VIEW_SETUP) and calls as

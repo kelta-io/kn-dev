@@ -5,7 +5,6 @@
 
 use std::collections::BTreeSet;
 
-use core_model::canonical::to_canonical_pretty;
 use core_model::protocol::META_SCHEMA_ID;
 use core_model::{Collection, Field};
 use futures::FutureExt as _;
@@ -32,9 +31,10 @@ fn schema_of(name: &str) -> Value {
     core_types().into_iter().find(|(n, _)| n == name).unwrap().1
 }
 
-/// One snapshot per Phase 1 config type, in canonical pretty form (the published files).
+/// The config types, each generated schema equal to the published file (`schemas/config/types/`), which
+/// kn-core's `tests` writes under `KN_UPDATE_DOCS=1`.
 #[test]
-fn phase1_types_snapshot() {
+fn every_type_is_the_published_one() {
     let types = core_types();
     let mut names: Vec<&str> = types.iter().map(|(n, _)| n.as_str()).collect();
     names.sort_unstable();
@@ -112,7 +112,12 @@ fn phase1_types_snapshot() {
         ]
     );
     for (name, schema) in &types {
-        insta::assert_snapshot!(format!("type_{name}"), to_canonical_pretty(schema));
+        let path = format!(
+            "{}/../../../kn-protocol/schemas/config/types/{name}.v1.schema.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let published: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(&published == schema, "{name}: {path} is not the generated schema");
     }
 }
 

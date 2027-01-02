@@ -21,17 +21,7 @@ export function WithRecordActions({
   // Always the provider: a setup view's actions load after it renders, and a changed wrapper
   // would remount the view under it, reopening its session.
   return (
-    <BlocksProvider
-      navigation={blocks.navigation}
-      permissions={blocks.permissions}
-      recordActions={held}
-      fallbacks={blocks.fallbacks}
-      settings={blocks.settings}
-      userId={blocks.userId}
-      realtime={blocks.realtime}
-      moduleRoutes={blocks.moduleRoutes}
-      files={blocks.files}
-    >
+    <BlocksProvider {...blocks} recordActions={held}>
       {children}
     </BlocksProvider>
   );

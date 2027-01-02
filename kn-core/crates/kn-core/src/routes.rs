@@ -368,7 +368,7 @@ fn table(
     let routes = crate::flow_runs::add(routes);
     // Kn-dev spec p8/42 R21: a trial of a flow's script.
     let routes = crate::script_evaluations::add(routes);
-    // Kn-dev spec p8/09 R7, R9, R15: the metric catalog, results and drivers.
+    // Kn-dev spec p8/09 R7, R9: the metric catalog and results.
     let routes = crate::metric_definitions::add::<CoreState, RecordGate>(routes);
     // Kn-dev spec p11/01 R19, R24: a report's check and its run.
     let routes = crate::reports::add::<CoreState, RecordGate>(routes, report_runs.clone());

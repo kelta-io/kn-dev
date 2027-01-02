@@ -291,7 +291,7 @@ fn served_definition_leaves_out_filters() {
 fn parameters_are_checked() {
     let m = counted();
     let time = Some(TimeKind::Datetime);
-    let refused = |params: &[(&str, &str)]| match ask(&m, time, &p(params), &clock(), false) {
+    let refused = |params: &[(&str, &str)]| match ask(&m, time, &p(params), &clock()) {
         Err(Refusal::Invalid { parameter, .. }) => parameter,
         other => panic!("{other:?}"),
     };
@@ -305,7 +305,7 @@ fn parameters_are_checked() {
     assert_eq!(refused(&[("compareTo", "last")]), Some("compareTo".into()));
     assert_eq!(refused(&[("timeZone", "Mars/Olympus")]), Some("timeZone".into()));
     // No range: the default range.
-    let asked = ask(&m, time, &[], &clock(), false).unwrap();
+    let asked = ask(&m, time, &[], &clock()).unwrap();
     let range = asked.range.unwrap();
     assert_eq!(range.preset.as_deref(), Some("30d"));
     assert_eq!(range.current, window("2026-02-08T12:00:00Z", "2026-03-10T12:00:00Z"));
@@ -315,7 +315,7 @@ fn parameters_are_checked() {
         time_field: None,
         ..counted()
     };
-    match ask(&timeless, None, &p(&[("rangePreset", "7d")]), &clock(), false) {
+    match ask(&timeless, None, &p(&[("rangePreset", "7d")]), &clock()) {
         Err(Refusal::Invalid { parameter, detail }) => {
             assert_eq!(parameter.as_deref(), Some("rangePreset"));
             assert_eq!(detail, "metric open-gadgets has no time field");
@@ -492,8 +492,6 @@ fn limits() -> Limits {
     Limits {
         max_groups: 1000,
         avg_scale: 6,
-        max_driver_dimensions: 5,
-        drivers_top: 5,
     }
 }
 
@@ -563,55 +561,6 @@ fn one_transaction_one_decision() {
         .now_or_never()
         .unwrap();
     assert!(matches!(refused, Err(Failed(Refusal::NotFound(_)))));
-}
-
-/// R15, R21: drivers read at most `2 × max-driver-dimensions` aggregates, all under one
-/// decision, and rank by `abs(delta)`.
-#[test]
-fn drivers_reads_are_bounded_and_one_snapshot() {
-    let m = metric(json!({
-        "name": "gadget-count", "displayName": "Gadgets", "collection": "gadgets",
-        "measure": {"kind": "count"},
-        "timeField": "seen",
-        "dimensions": [{"field": "name"}, {"field": "colour"}, {"field": "size"}, {"field": "big"},
-            {"field": "active"}, {"field": "owner"}, {"field": "born"}]
-    }));
-    let mut fake = Fake::new();
-    let (attributes, canonical) = drivers(&mut fake, &m, &p(&[("rangePreset", "7d")]), &clock(), &limits())
-        .now_or_never()
-        .unwrap()
-        .unwrap();
-    assert_eq!(fake.decisions(), 1);
-    let aggregates = fake.aggregates();
-    assert_eq!(aggregates.len(), 10, "2 × max-driver-dimensions");
-    assert!(aggregates.iter().all(|(d, _)| *d == 1));
-    let dimensions = attributes["dimensions"].as_array().unwrap();
-    assert_eq!(dimensions.len(), 5);
-    assert_eq!(dimensions[0]["field"], json!("name"));
-    // The total is the sum of the first dimension's groups: 1 + 2 in both ranges.
-    assert_eq!(
-        attributes["total"],
-        json!({"value": "3", "previous": "3", "delta": "0", "deltaRatio": "0"})
-    );
-    // A zero total delta has no share.
-    assert_eq!(dimensions[0]["values"][0]["share"], Value::Null);
-    assert!(canonical.contains(&("compareTo".to_owned(), "previous".to_owned())));
-    // An average has no drivers.
-    let avg = Metric {
-        measure: MeasureDef::Simple(Simple {
-            kind: Kind::Avg,
-            field: Some("size".into()),
-            filter: None,
-        }),
-        ..m
-    };
-    let refused = drivers(&mut Fake::new(), &avg, &[], &clock(), &limits())
-        .now_or_never()
-        .unwrap();
-    match refused {
-        Err(Failed(Refusal::Invalid { detail, .. })) => assert_eq!(detail, "drivers need a count or sum measure"),
-        other => panic!("{other:?}"),
-    }
 }
 
 /// R11, R12: the answer's union of keys is held to `max-groups`.

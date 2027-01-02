@@ -242,7 +242,7 @@ admin) takes a `PORTAL` target too:
   input. `POST I/claim-links` (the operator's hand-over) still refuses a `PORTAL` target.
 - **Retention.** A sign-in link that is redeemed, revoked or expired is deleted, with its final mail
   intent, `identity.sign-in-link.retention-days` after it ended, by the background task
-  `sign-in link cleanup` (hourly, one `TenantTx` per tenant, bounded batches; restartable). Other
+  `link cleanup`, which runs every kind's retention (hourly, one `TenantTx` per tenant, bounded batches; restartable). Other
   purposes keep today's retention.
 - **Mail.** `user.magic_link` (`firstName?`, `actionUrl`, `expiresAt`, `tenant.brand`) and
   `user.portal_invite` (the same) are packaged in kn-notify's package with the other identity

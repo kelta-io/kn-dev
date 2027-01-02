@@ -1,6 +1,6 @@
 # Simplification and completeness plan: fewer mechanisms, same capabilities, and one path from idea to production
 
-> **Status:** 📝 Proposal, third version, 2027-01-01. Only Q9, Q14 and Q17 (section 8) and step C1's spec are decided. Nothing is built.
+> **Status:** 📝 Proposal, third version, 2027-01-01. Only Q9, Q14 and Q17 (section 8) and step C1's spec are decided. Stage 1 is built (section 7, "What stage 1 did"); nothing else is.
 > **Source checked:** kn-dev `main` at `5700f045f`, by reading. Nothing was built or deleted. Part two also ran
 > the published images locally.
 > **Evidence:** the first pass, eight area reviews at `9f2b65e48`, is in [`reports/simplification/`](../../reports/simplification/).
@@ -182,6 +182,23 @@ start now, and code stages should wait for it or accept another gate run.
 - **Make the nightly run green, then run all acceptance suites in it.** Nightly has no pass in its last 50 runs and the gate 3
   in its last 100 (checked on GitHub, 1 January). Nightly still runs 1 of 16 browser suites. Reporting's 186 gate cases have
   no gate run recorded in the tree. Every later stage needs this net.
+
+**What stage 1 did** (one PR, 2027-01-01):
+- **Fixed:** D2, D4, D5, D8 and D9. D1 goes with the data safety spec (p8/44, slice 44d), which rewrites that erasure path.
+- **S1:** one rule, `access::decides` and `CollectionAccess::may_write`. What `/api/me/permissions`, a config plan and a
+  module's consent say about a collection only modules write is now what the gate does.
+- **D5 is a limit, not one receiver:** the connector receiver verified with no bound on deliveries in flight. Both receivers
+  now take a slot from one type (`kn-core/src/inbound_slots.rs`) before they read a body. Their checks stay apart: each has
+  its own signature schemes and answers.
+- **D9:** a deleted schedule's row goes with its runs. One that somebody stopped stays, because the stop holds for a later
+  schedule of the same report (p11/06 R19).
+- **Found on the way:** the wrapper around every view's record actions dropped the page's drafts, list density and org node,
+  so kept report drafts, the question before leaving, density and filters by the person's own node did not work in a view.
+- **Deleted:** the TypeScript validator and four helpers, `metric-drivers`, the embedded examples and the schema snapshots.
+  One screen did use the validator, the builder's upgrade dialog; it now asks the server.
+- **Kept:** the gate result dumps. `parity.yml` reads them, so they are marked as generated instead (`.gitattributes`).
+- **Nightly:** its two failures are fixed. It does not run every suite: the gate does, on both topologies, and passed on
+  `main` on 1 January after 9.5 hours. A nightly with all suites needs the gate to be much faster first.
 
 ### Stage 2. Authoring (medium)
 A1 to A5, then A7. A6 when p6/18 part B is scheduled.

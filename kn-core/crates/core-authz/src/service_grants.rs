@@ -45,7 +45,7 @@ impl Grantable {
         for collection in collections.iter().filter(|c| c.access.system) {
             // A system collection `writableBy: modules` (kn-dev spec p4/13 C2) is the one system
             // collection a module's principal writes: `writers` is set only for it.
-            if collection.writers.is_some() {
+            if collection.access.writers.is_some() {
                 continue;
             }
             system_collections.insert(collection.id);
@@ -129,11 +129,11 @@ mod tests {
                 read_permission: None,
                 write_permission: write.map(|w| w.iter().map(|s| (*s).to_owned()).collect()),
                 create_permission: None,
+                writers: None,
             },
             owner: None,
             config: false,
             closed: false,
-            writers: None,
         }
     }
 
