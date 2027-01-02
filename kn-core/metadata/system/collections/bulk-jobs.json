@@ -1,7 +1,7 @@
 {
   "name": "bulk-jobs",
   "displayName": "Bulk jobs",
-  "description": "One bulk record job (kn-dev spec p6/09): one file, one collection, one operation. Created by POST with the file as base64 (C5); every row is written through the record entry as the job's owner (C2, C3); cancelled by PATCH status CANCELLED (C14). The job's own fields are written by the batch runner; fileName and columns are computed per reader (C22).",
+  "description": "One bulk record job: one file, one collection, one operation. Created by POST with the file as base64; every row is written through the record entry as the job's owner; cancelled by PATCH status CANCELLED. The job's own fields are written by the batch runner; fileName and columns are computed per reader.",
   "table": "bulk_job",
   "idPrefix": "bjo",
   "kind": "log",
@@ -29,7 +29,7 @@
     "read": true,
     "write": "never",
     "reason": "refused",
-    "detail": "A bulk job's caller is a person, never a delegation: BULK_RECORD_JOBS is not delegation-grantable (kn-dev spec p6/09 C4), so no delegated create or cancel could pass."
+    "detail": "A bulk job's caller is a person, never a delegation: BULK_RECORD_JOBS is not delegation-grantable, so no delegated create or cancel could pass."
   },
   "treeScope": "node",
   "treeReads": "down",
@@ -42,7 +42,7 @@
         "collection": "org-nodes",
         "relationshipName": "Org Node"
       },
-      "description": "The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in."
+      "description": "The org node the record sits at: the context it was created in."
     },
     {
       "name": "operation",
@@ -59,7 +59,7 @@
         "pattern": "^(insert|update|upsert|delete|flow)$"
       },
       "required": true,
-      "description": "insert, update, upsert or delete (C1); `update` or `flow` for a job started from a list's selection (kn-dev spec p8/26 R13)."
+      "description": "insert, update, upsert or delete; `update` or `flow` for a job started from a list's selection."
     },
     {
       "name": "collection",
@@ -68,7 +68,7 @@
         "maxLength": 63
       },
       "required": true,
-      "description": "The API name of the user collection the job writes (C6)."
+      "description": "The API name of the user collection the job writes."
     },
     {
       "name": "collectionRef",
@@ -78,7 +78,7 @@
         "collection": "collections"
       },
       "systemMaintained": true,
-      "description": "The collection's id at create: a job is readable only by a reader of its collection (readThrough), and each batch compares it with the live collection (C9)."
+      "description": "The collection's id at create: a job is readable only by a reader of its collection (readThrough), and each batch compares it with the live collection."
     },
     {
       "name": "matchField",
@@ -86,7 +86,7 @@
       "validation": {
         "maxLength": 63
       },
-      "description": "The field that finds a row's record: id or a field unique on its own (C7); absent for insert."
+      "description": "The field that finds a row's record: id or a field unique on its own; absent for insert."
     },
     {
       "name": "delimiter",
@@ -95,7 +95,7 @@
         "maxLength": 1,
         "pattern": "^(,|;|\\t|\\|)$"
       },
-      "description": "CSV only: the delimiter, one of `,` (default), `;`, a tab or `|` (C5)."
+      "description": "CSV only: the delimiter, one of `,` (default), `;`, a tab or `|`."
     },
     {
       "name": "format",
@@ -111,7 +111,7 @@
         "pattern": "^(csv|json|xlsx|selection)$"
       },
       "systemMaintained": true,
-      "description": "csv, json or xlsx, from the file's media type (C5); `selection` for a job started from a list's selection (kn-dev spec p8/26 R13)."
+      "description": "csv, json or xlsx, from the file's media type; `selection` for a job started from a list's selection."
     },
     {
       "name": "fileBytes",
@@ -126,7 +126,7 @@
         "maxLength": 100
       },
       "systemMaintained": true,
-      "description": "The `ui-record-actions` name a selection job runs; absent for a file job (kn-dev spec p8/26 R13). The create's body names it; its values or flow are frozen on the job."
+      "description": "The `ui-record-actions` name a selection job runs; absent for a file job. The create's body names it; its values or flow are frozen on the job."
     },
     {
       "name": "sourceKind",
@@ -140,13 +140,13 @@
         "pattern": "^(ids|query)$"
       },
       "systemMaintained": true,
-      "description": "Where a selection job's rows came from: `ids` (the chosen rows) or `query` (a list's filter), frozen to ids at create (kn-dev spec p8/26 R15)."
+      "description": "Where a selection job's rows came from: `ids` (the chosen rows) or `query` (a list's filter), frozen to ids at create."
     },
     {
       "name": "dryRun",
       "type": "BOOLEAN",
       "default": false,
-      "description": "A dry run (C21): every row is checked and rolled back; nothing is written."
+      "description": "A dry run: every row is checked and rolled back; nothing is written."
     },
     {
       "name": "status",
@@ -162,7 +162,7 @@
         "maxLength": 9,
         "pattern": "^(QUEUED|RUNNING|COMPLETED|FAILED|CANCELLED)$"
       },
-      "description": "QUEUED, RUNNING, COMPLETED, FAILED or CANCELLED. A PATCH sets only CANCELLED (C14)."
+      "description": "QUEUED, RUNNING, COMPLETED, FAILED or CANCELLED. A PATCH sets only CANCELLED."
     },
     {
       "name": "errorCode",
@@ -181,7 +181,7 @@
         "pattern": "^(ACTOR_UNAVAILABLE|CREDENTIAL_REVOKED|COLLECTION_GONE|TIMEOUT|EXHAUSTED|ABANDONED|ORG_CONTEXT_ENDED)$"
       },
       "systemMaintained": true,
-      "description": "Why a FAILED job failed: ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED, ABANDONED (C2, C9, C11) or ORG_CONTEXT_ENDED (kn-dev spec p9/06 R4)."
+      "description": "Why a FAILED job failed: ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED, ABANDONED or ORG_CONTEXT_ENDED."
     },
     {
       "name": "rowsTotal",
@@ -239,7 +239,7 @@
       "name": "credential",
       "type": "JSON",
       "serverOnly": true,
-      "description": "The creating PAT or connected app, {kind, id}; null for a browser session (C2). Never served.",
+      "description": "The creating PAT or connected app, {kind, id}; null for a browser session. Never served.",
       "systemMaintained": true
     },
     {
@@ -251,7 +251,7 @@
       },
       "serverOnly": true,
       "systemMaintained": true,
-      "description": "The assignment the job acts through (kn-dev spec p9/06 R30, R31): the creator's at the bound node; none only at the root. Never served."
+      "description": "The assignment the job acts through: the creator's at the bound node; none only at the root. Never served."
     },
     {
       "name": "boundAt",
@@ -259,7 +259,7 @@
       "column": "bound_at",
       "serverOnly": true,
       "systemMaintained": true,
-      "description": "When the job's node context was last seen alive (kn-dev spec p9/06 R2): its create's check. Never served."
+      "description": "When the job's node context was last seen alive: its create's check. Never served."
     }
   ]
 }

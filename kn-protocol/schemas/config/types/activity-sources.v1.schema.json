@@ -2,7 +2,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "What a record's activity timeline reads (spec p2/30 → Activity sources). Only packages write it.",
+  "description": "What a record's activity timeline reads. Only packages write it.",
   "properties": {
     "actorField": {
       "description": "The attribute of a result that holds its author (`entries`).",

@@ -423,7 +423,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/metrics.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A tenant's named measures (kn-dev spec p8/09 R1–R6): one number of one user collection, a count, sum, average, minimum or maximum, or a ratio of two, under a fixed filter, over an optional date field, with the dimensions a query may break it down by and the format it prints with. A write is checked against the collection as it is (422 METRIC_INVALID). Setup readers read these rows whole; members and agents read GET /api/metric-definitions, which lists only the metrics they may query.",
+  "description": "A tenant's named measures: one number of one user collection, a count, sum, average, minimum or maximum, or a ratio of two, under a fixed filter, over an optional date field, with the dimensions a query may break it down by and the format it prints with. A write is checked against the collection as it is (422 METRIC_INVALID). Setup readers read these rows whole; members and agents read GET /api/metric-definitions, which lists only the metrics they may query.",
   "properties": {
     "active": {
       "default": true,

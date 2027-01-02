@@ -1,7 +1,7 @@
 {
   "name": "erasure-rules",
   "displayName": "Erasure rules",
-  "description": "Which referencing records an erasure of a subject pulls in or keeps out (kn-dev spec p10/08 R24). A security-grade config change.",
+  "description": "Which referencing records an erasure of a subject pulls in or keeps out. A security-grade config change.",
   "table": "erasure_rule",
   "idPrefix": "eru",
   "moduleWrite": "user",
@@ -27,7 +27,7 @@
   "agent": {
     "read": true,
     "write": "plan",
-    "detail": "A rule widens or narrows what an erasure destroys: an agent drafts plans a person approves (kn-dev spec p10/08 R24)."
+    "detail": "A rule widens or narrows what an erasure destroys: an agent drafts plans a person approves."
   },
   "fields": [
     {

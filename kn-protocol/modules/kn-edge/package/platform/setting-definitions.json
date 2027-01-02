@@ -4,7 +4,7 @@
     {
       "key": "edge.trusted-proxies",
       "label": "Trusted proxies",
-      "description": "Peers whose X-Forwarded-For hops the edge believes, walked right to left (spec p1/10 Listeners and trust). Also: whose X-Forwarded-Proto is believed when PROXY is off.",
+      "description": "Peers whose X-Forwarded-For hops the edge believes, walked right to left. Also: whose X-Forwarded-Proto is believed when PROXY is off.",
       "category": "edge",
       "schema": {
         "type": "array",
@@ -110,7 +110,7 @@
     {
       "key": "edge.pat.cache-ttl-seconds",
       "label": "PAT cache TTL",
-      "description": "How long the edge caches a personal access token read from core (spec p2/01 → Edge). A revocation marker evicts an entry at once. Its maximum plus edge.internal-call.timeout-ms stays below KN_REVOCATIONS' max_age, so a marker outlives every cached entry.",
+      "description": "How long the edge caches a personal access token read from core. A revocation marker evicts an entry at once. Its maximum plus edge.internal-call.timeout-ms stays below KN_REVOCATIONS' max_age, so a marker outlives every cached entry.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -126,7 +126,7 @@
     {
       "key": "edge.pat.negative-ttl-seconds",
       "label": "PAT cache negative TTL",
-      "description": "How long the edge caches core's 404 for a personal access token (spec p2/01 → Edge).",
+      "description": "How long the edge caches core's 404 for a personal access token.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -142,7 +142,7 @@
     {
       "key": "edge.pat.cache-max-entries",
       "label": "PAT cache capacity",
-      "description": "The most personal access tokens the edge caches (spec p2/01 → Edge).",
+      "description": "The most personal access tokens the edge caches.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -158,7 +158,7 @@
     {
       "key": "edge.pat.last-used-window-seconds",
       "label": "PAT last-used window",
-      "description": "How often the edge reports the personal access tokens it admitted, in one batched POST /internal/pats/last-used (spec p2/01 → Edge, C11). A changed value applies at once.",
+      "description": "How often the edge reports the personal access tokens it admitted, in one batched POST /internal/pats/last-used. A changed value applies at once.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -174,7 +174,7 @@
     {
       "key": "edge.pat.last-used-max-tokens",
       "label": "PAT last-used batch size",
-      "description": "The most tokens one last-used report carries; a larger window is sent in several calls (spec p2/01 → Edge).",
+      "description": "The most tokens one last-used report carries; a larger window is sent in several calls.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -190,7 +190,7 @@
     {
       "key": "edge.quota.usage-window-seconds",
       "label": "Quota usage window",
-      "description": "How often the edge reports the API calls it forwarded per tenant and UTC day, in batched POST /internal/quota-usage calls (spec p2/06 → Usage). A changed value applies at once.",
+      "description": "How often the edge reports the API calls it forwarded per tenant and UTC day, in batched POST /internal/quota-usage calls. A changed value applies at once.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -270,7 +270,7 @@
     {
       "key": "edge.custom-hosts.read-timeout-ms",
       "label": "Custom host read timeout",
-      "description": "Timeout of each of the edge's reads of core's custom-host registry, certificate and ACME challenge routes (kn-dev spec p9/10 R19, R22).",
+      "description": "Timeout of each of the edge's reads of core's custom-host registry, certificate and ACME challenge routes.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -286,7 +286,7 @@
     {
       "key": "edge.tls.certificate-cache-entries",
       "label": "TLS certificate cache entries",
-      "description": "The most custom-host certificates the edge's TLS listener keeps in memory (kn-dev spec p9/10 R22). Past it, the entry used longest ago is dropped and read again on its next handshake.",
+      "description": "The most custom-host certificates the edge's TLS listener keeps in memory. Past it, the entry used longest ago is dropped and read again on its next handshake.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -302,7 +302,7 @@
     {
       "key": "edge.tls.key-read-min-interval-seconds",
       "label": "TLS key read interval",
-      "description": "The edge reads one custom host's certificate and key at most once per this interval (kn-dev spec p9/10 R22); a handshake that would need a read inside it fails, so cycling SNI cannot flood the reads or the audit. 0: no spacing.",
+      "description": "The edge reads one custom host's certificate and key at most once per this interval; a handshake that would need a read inside it fails, so cycling SNI cannot flood the reads or the audit. 0: no spacing.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -671,7 +671,7 @@
     {
       "key": "edge.response-headers",
       "label": "Response-header profiles",
-      "description": "Profile name to header name to value. A route names its profile; the edge sets every header of it on every response, replacing the upstream's. A value may contain {issuerOrigin} (the issuer's origin), {scriptHashes} (the hashes of the inline scripts the upstream names in its Kn-Script-Hashes response header, spec p2/09a; empty when it names none), {imageOrigins} (edge.image-origins, space-separated, spec p2/05; empty when it lists none) and {connectOrigins} (edge.connect-origins, space-separated, kn-dev spec p6/04 C16; empty when it lists none). The `module` profile (kn-dev spec p4/06 C11) is the one every module route answers under: a sandboxed, non-sniffed, uncached answer that cannot run script as the platform's origin, be framed or be read from another site; a stored value without it falls back to `api`, whose policy has no sandbox, so add it. The `static` profile (kn-dev spec p5/19 C25) is the one the CLI's files (`/cli/**`) answer under: `nosniff` and `no-referrer` only, so the upstream's own `Cache-Control` (immutable release files, an uncached manifest) and content type stand. The `shell` profile's `frame-src 'none'` (kn-dev spec p4/16 C13) lets the shell frame no other document. A customized `shell` profile without {connectOrigins} in its connect-src ignores edge.connect-origins; kn migrate warns while that lists any. Set-Cookie, Content-Type, Content-Length, Transfer-Encoding, Location, Kn-* and Access-Control-* are refused.",
+      "description": "Profile name to header name to value. A route names its profile; the edge sets every header of it on every response, replacing the upstream's. A value may contain {issuerOrigin} (the issuer's origin), {scriptHashes} (the hashes of the inline scripts the upstream names in its Kn-Script-Hashes response header; empty when it names none), {imageOrigins} (edge.image-origins, space-separated; empty when it lists none) and {connectOrigins} (edge.connect-origins, space-separated; empty when it lists none). The `module` profile is the one every module route answers under: a sandboxed, non-sniffed, uncached answer that cannot run script as the platform's origin, be framed or be read from another site; a stored value without it falls back to `api`, whose policy has no sandbox, so add it. The `static` profile is the one the CLI's files (`/cli/**`) answer under: `nosniff` and `no-referrer` only, so the upstream's own `Cache-Control` (immutable release files, an uncached manifest) and content type stand. The `shell` profile's `frame-src 'none'` lets the shell frame no other document. A customized `shell` profile without {connectOrigins} in its connect-src ignores edge.connect-origins; kn migrate warns while that lists any. Set-Cookie, Content-Type, Content-Length, Transfer-Encoding, Location, Kn-* and Access-Control-* are refused.",
       "category": "edge",
       "schema": {
         "type": "object",
@@ -752,7 +752,7 @@
     {
       "key": "edge.image-origins",
       "label": "Image origins",
-      "description": "Origins the shell may load images from (spec p2/05 D11): https://host[:port], no wildcard. The shell profile's Content-Security-Policy lists them in img-src through {imageOrigins}. An operator who sets ui.map.image-url adds its origin here.",
+      "description": "Origins the shell may load images from: https://host[:port], no wildcard. The shell profile's Content-Security-Policy lists them in img-src through {imageOrigins}. An operator who sets ui.map.image-url adds its origin here.",
       "category": "edge",
       "schema": {
         "type": "array",
@@ -773,7 +773,7 @@
     {
       "key": "edge.connect-origins",
       "label": "Connect origins",
-      "description": "Origins the shell may fetch from besides its own and the issuer's (kn-dev spec p6/04 C16): https://host[:port], no wildcard. The shell profile's Content-Security-Policy lists them in connect-src through {connectOrigins}. The shell reads them too and uploads to no other origin (kn-dev spec p2/46 R44). An operator whose file store hands the browser presigned upload URLs adds the store's public origin here. A stored edge.response-headers value whose shell profile lacks {connectOrigins} ignores this setting; kn migrate warns.",
+      "description": "Origins the shell may fetch from besides its own and the issuer's: https://host[:port], no wildcard. The shell profile's Content-Security-Policy lists them in connect-src through {connectOrigins}. The shell reads them too and uploads to no other origin. An operator whose file store hands the browser presigned upload URLs adds the store's public origin here. A stored edge.response-headers value whose shell profile lacks {connectOrigins} ignores this setting; kn migrate warns.",
       "category": "edge",
       "schema": {
         "type": "array",
@@ -810,7 +810,7 @@
     {
       "key": "edge.audit.coalesce-seconds",
       "label": "Audit coalescing window",
-      "description": "How long the edge folds repeats of one access.denied event (same tenant, user, client address, route, method, authentication method and permission or policy) into a first event; a closed event carries the count when the window ends (spec p2/11 → Coalescing). A changed value applies to windows opened after it.",
+      "description": "How long the edge folds repeats of one access.denied event (same tenant, user, client address, route, method, authentication method and permission or policy) into a first event; a closed event carries the count when the window ends. A changed value applies to windows opened after it.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -826,7 +826,7 @@
     {
       "key": "edge.audit.max-open-windows",
       "label": "Audit open windows",
-      "description": "The most open access.denied windows one edge process holds; opening one past it closes the oldest. This bounds memory, it is not flood protection, which is the intake lane (spec p2/11 → Coalescing).",
+      "description": "The most open access.denied windows one edge process holds; opening one past it closes the oldest. This bounds memory, it is not flood protection, which is the intake lane.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -842,7 +842,7 @@
     {
       "key": "edge.audit.flush-ms",
       "label": "Audit report interval",
-      "description": "How often the edge sends its buffered audit events to core in one POST /internal/audit-events (spec p2/11 → Edge reports). A changed value applies at once.",
+      "description": "How often the edge sends its buffered audit events to core in one POST /internal/audit-events. A changed value applies at once.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -858,7 +858,7 @@
     {
       "key": "edge.audit.batch-max",
       "label": "Audit report batch size",
-      "description": "The most audit events in one report; a full batch is sent at once (spec p2/11 → Edge reports).",
+      "description": "The most audit events in one report; a full batch is sent at once.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -874,7 +874,7 @@
     {
       "key": "edge.audit.buffer-max",
       "label": "Audit report buffer",
-      "description": "The most audit events the edge holds while core does not answer; a denial that finds the buffer full is dropped and counted (kn_edge_audit_dropped_total, spec p2/11 → Edge reports).",
+      "description": "The most audit events the edge holds while core does not answer; a denial that finds the buffer full is dropped and counted (kn_edge_audit_dropped_total).",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -937,7 +937,7 @@
     {
       "key": "edge.tenant-policies.refresh-wait-ms",
       "label": "Tenant policy refresh wait",
-      "description": "How long a request waits for a pending tenant policy refresh to publish before answering 503 with Retry-After (spec p2/14, convergence window). No fetch, stale fallback or grace period: the check runs only on a current snapshot. 0 disables the wait.",
+      "description": "How long a request waits for a pending tenant policy refresh to publish before answering 503 with Retry-After (convergence window). No fetch, stale fallback or grace period: the check runs only on a current snapshot. 0 disables the wait.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -953,7 +953,7 @@
     {
       "key": "edge.rate-limit.user-share",
       "label": "Member share of the tenant budget",
-      "description": "The share of a tenant's API rate and burst one member may use (kn-dev spec p2/18). Empty (null) is no member cap. It does nothing until quota.api-calls-per-day is finite.",
+      "description": "The share of a tenant's API rate and burst one member may use. Empty (null) is no member cap. It does nothing until quota.api-calls-per-day is finite.",
       "category": "edge",
       "schema": {
         "type": [
@@ -974,7 +974,7 @@
     {
       "key": "edge.rate-limit.app-per-minute",
       "label": "Per-app request budget (per minute)",
-      "description": "The calls a minute each connected app's tokens may make in the tenant (kn-dev spec p10/15 R16), the default for every app whose own rateLimitPerMinute is empty. Empty (null) is no per-app budget at all: the edge makes no app admission call, and an app's own rateLimitPerMinute does nothing. An app's budget never raises the tenant's or a member's: every applicable budget must admit.",
+      "description": "The calls a minute each connected app's tokens may make in the tenant, the default for every app whose own rateLimitPerMinute is empty. Empty (null) is no per-app budget at all: the edge makes no app admission call, and an app's own rateLimitPerMinute does nothing. An app's budget never raises the tenant's or a member's: every applicable budget must admit.",
       "category": "edge",
       "schema": {
         "type": [
@@ -995,7 +995,7 @@
     {
       "key": "edge.rate-limit.burst-seconds",
       "label": "Rate burst",
-      "description": "How many seconds of a finite rate may arrive at once, shared by every replica (kn-dev spec p2/18). A value of D calls a day allows D / 86400 a second with a burst of about D x this / 86400. A shape, not a budget.",
+      "description": "How many seconds of a finite rate may arrive at once, shared by every replica. A value of D calls a day allows D / 86400 a second with a burst of about D x this / 86400. A shape, not a budget.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -1013,7 +1013,7 @@
     {
       "key": "edge.rate-limit.guest-burst-seconds",
       "label": "Guest rate burst",
-      "description": "How many seconds of a finite guest budget may arrive at once (kn-dev spec p2/18 -> Guest budget). The default of an hour keeps a day's total within about 4 % of the budget. A shape, not a budget.",
+      "description": "How many seconds of a finite guest budget may arrive at once. The default of an hour keeps a day's total within about 4 % of the budget. A shape, not a budget.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -1031,7 +1031,7 @@
     {
       "key": "edge.rate-limit.exempt-cidrs",
       "label": "Rate-limit exempt networks",
-      "description": "Literal networks that bypass tenant, member and app or global address budgets (kn-dev spec p2/18, D3). They never bypass the sign-in page limit, the PAT lookup budget, an issuer rule, a guest budget, authentication or authorization.",
+      "description": "Literal networks that bypass tenant, member and app or global address budgets. They never bypass the sign-in page limit, the PAT lookup budget, an issuer rule, a guest budget, authentication or authorization.",
       "category": "edge",
       "schema": {
         "type": "array",
@@ -1052,7 +1052,7 @@
     {
       "key": "edge.rate-limit.ip-path-budgets",
       "label": "Address budgets by path",
-      "description": "Per-address budgets on path prefixes (kn-dev spec p2/18). The longest matching prefix of the surface wins; a rule whose methods exclude the request does not match, and a urlClient rule matches only a URL client's authorize request (kn-dev spec p8/07 C8). An IPv6 address counts by its /64. Empty is no limit, the default. An operator who has installed a rate admission authority may add a urlClient rule on /oauth2/authorize to bound the client metadata document fetches an anonymous caller can cause (kn-core docs/runbooks/rate-admission.md).",
+      "description": "Per-address budgets on path prefixes. The longest matching prefix of the surface wins; a rule whose methods exclude the request does not match, and a urlClient rule matches only a URL client's authorize request. An IPv6 address counts by its /64. Empty is no limit, the default. An operator who has installed a rate admission authority may add a urlClient rule on /oauth2/authorize to bound the client metadata document fetches an anonymous caller can cause (kn-core docs/runbooks/rate-admission.md).",
       "category": "edge",
       "schema": {
         "type": "array",
@@ -1108,7 +1108,7 @@
             },
             "urlClient": {
               "const": true,
-              "description": "(kn-dev spec p8/07 C8) Only on the issuer surface: the rule counts only authorize requests from a URL client (a GET whose client_id query parameter starts with https://; a POST whatever its body, which the edge does not read)."
+              "description": "Only on the issuer surface: the rule counts only authorize requests from a URL client (a GET whose client_id query parameter starts with https://; a POST whatever its body, which the edge does not read)."
             }
           }
         },
@@ -1123,7 +1123,7 @@
     {
       "key": "edge.rate-limit.pat-lookup-per-minute",
       "label": "PAT lookups per address",
-      "description": "Real personal access token lookups one address may cause a minute, spent before the lookup (kn-dev spec p2/18 -> Refused PATs). Every reloaded delivery empties the PAT cache, so size it for all the live tokens behind one address. Empty (null) is no limit.",
+      "description": "Real personal access token lookups one address may cause a minute, spent before the lookup. Every reloaded delivery empties the PAT cache, so size it for all the live tokens behind one address. Empty (null) is no limit.",
       "category": "edge",
       "schema": {
         "type": [
@@ -1142,7 +1142,7 @@
     {
       "key": "edge.rate-limit.admission-timeout-ms",
       "label": "Admission timeout",
-      "description": "One total timeout per Core admission call, pool, locks and commit included (kn-dev spec p2/18). A call past it answers 503.",
+      "description": "One total timeout per Core admission call, pool, locks and commit included. A call past it answers 503.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -1159,7 +1159,7 @@
     {
       "key": "edge.rate-limit.max-active-keys",
       "label": "Active rate keys",
-      "description": "Active keys and deny-memo entries one replica holds (kn-dev spec p2/18). An evicted memo entry only costs a Core call; in-flight results are never dropped.",
+      "description": "Active keys and deny-memo entries one replica holds. An evicted memo entry only costs a Core call; in-flight results are never dropped.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -1191,7 +1191,7 @@
     {
       "key": "edge.rate-limit.idle-seconds",
       "label": "Rate key idle time",
-      "description": "How long a fully refilled rate key stays before it may be collected (kn-dev spec p2/18).",
+      "description": "How long a fully refilled rate key stays before it may be collected.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -1207,7 +1207,7 @@
     {
       "key": "native.apple.app-ids",
       "label": "Apple app ids",
-      "description": "The native Apple app builds of this platform, as <TEAMID>.<bundle id> (kn-dev spec p8/02 R51): the association file lists them, and each bundle id, lower-cased, is an app scheme the native client may redirect to (kn-dev spec p8/03 R3).",
+      "description": "The native Apple app builds of this platform, as <TEAMID>.<bundle id>: the association file lists them, and each bundle id, lower-cased, is an app scheme the native client may redirect to.",
       "category": "native",
       "schema": {
         "type": "array",
@@ -1229,7 +1229,7 @@
     {
       "key": "native.apple.min-version",
       "label": "Minimum Apple app version",
-      "description": "The oldest native Apple app version (<YYYY>.<M>.<n>, the platform version it was released with) this platform serves (kn-dev spec p8/02 R59): an older app shows Update required and does nothing else. Null serves every version.",
+      "description": "The oldest native Apple app version (<YYYY>.<M>.<n>, the platform version it was released with) this platform serves: an older app shows Update required and does nothing else. Null serves every version.",
       "category": "native",
       "schema": {
         "type": [
@@ -1249,7 +1249,7 @@
     {
       "key": "native.android.app-ids",
       "label": "Android app ids",
-      "description": "The native Android app builds of this platform, as package names: each, lower-cased, is an app scheme the native client may redirect to (kn-dev spec p8/03 R3, R29).",
+      "description": "The native Android app builds of this platform, as package names: each, lower-cased, is an app scheme the native client may redirect to.",
       "category": "native",
       "schema": {
         "type": "array",

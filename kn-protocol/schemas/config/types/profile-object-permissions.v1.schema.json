@@ -2,7 +2,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "The record actions a profile has on one collection (spec p2/04 → Grants). Each flag is false unless set; at most one row per profile and collection.",
+  "description": "The record actions a profile has on one collection. Each flag is false unless set; at most one row per profile and collection.",
   "properties": {
     "canCreate": {
       "default": false,

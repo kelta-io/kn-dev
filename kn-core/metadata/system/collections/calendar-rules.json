@@ -1,7 +1,7 @@
 {
   "name": "calendar-rules",
   "displayName": "Calendar rules",
-  "description": "The work week of a calendar, effective-dated (kn-dev spec p10/20 R5). Two rules of one calendar never overlap: a range key the database enforces (`409 RANGE_OVERLAP`).",
+  "description": "The work week of a calendar, effective-dated. Two rules of one calendar never overlap: a range key the database enforces (`409 RANGE_OVERLAP`).",
   "table": "calendar_rule",
   "idPrefix": "car",
   "kind": "data",
@@ -21,7 +21,7 @@
   "agent": {
     "read": true,
     "write": "plan",
-    "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
+    "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves."
   },
   "treeScope": "root-write",
   "rangeKeys": [

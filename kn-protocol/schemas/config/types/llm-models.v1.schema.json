@@ -2,7 +2,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-models.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A named model endpoint the LLM step may call (kn-dev spec p10/12 R1): protocol, base URL on an approved host, the provider's model id, the bound credential, defaults, limits and price. A model is a place tenant data can go, so writing one needs MANAGE_LLM_MODELS and a PAT needs session consent (R2).",
+  "description": "A named model endpoint the LLM step may call: protocol, base URL on an approved host, the provider's model id, the bound credential, defaults, limits and price. A model is a place tenant data can go, so writing one needs MANAGE_LLM_MODELS and a PAT needs session consent.",
   "properties": {
     "active": {
       "default": true,
@@ -93,7 +93,7 @@
       "x-kn-order": 9
     },
     "protocol": {
-      "description": "A key of the llm-protocols catalog (R3).",
+      "description": "A key of the llm-protocols catalog.",
       "maxLength": 60,
       "pattern": "^[a-z][a-z0-9-]*$",
       "title": "protocol",

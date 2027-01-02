@@ -1,7 +1,7 @@
 {
   "name": "form-templates",
   "displayName": "Form templates",
-  "description": "An official PDF a person fills, reviews and signs through the API (kn-dev spec p6/17 R1): the PDF, its fields and where each goes, rules, the signature and the records a signature creates. A save reads and draws the PDF in the sandboxed renderer (R2). A started form keeps the version it was started with (R7).",
+  "description": "An official PDF a person fills, reviews and signs through the API: the PDF, its fields and where each goes, rules, the signature and the records a signature creates. A save reads and draws the PDF in the sandboxed renderer. A started form keeps the version it was started with.",
   "moduleWrite": "user",
   "table": "form_template",
   "idPrefix": "fte",
@@ -29,7 +29,7 @@
   "agent": {
     "read": true,
     "write": "direct",
-    "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    "detail": "Through the config tools, as the delegated setup grant allows."
   },
   "fields": [
     {
@@ -77,7 +77,7 @@
       "type": "BOOLEAN",
       "required": true,
       "default": false,
-      "description": "Only an active template starts forms; deactivating it also stops the review and the signature of its open forms (R7)."
+      "description": "Only an active template starts forms; deactivating it also stops the review and the signature of its open forms."
     },
     {
       "name": "source",
@@ -87,7 +87,7 @@
         "minLength": 1,
         "maxLength": 2796204
       },
-      "description": "The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer (R2, R27). Never in a list."
+      "description": "The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer. Never in a list."
     },
     {
       "name": "signer",
@@ -97,7 +97,7 @@
       "validation": {
         "maxLength": 512
       },
-      "description": "A to-one path ending in a reference to users: who answers and signs (R9). An access attribute."
+      "description": "A to-one path ending in a reference to users: who answers and signs. An access attribute."
     },
     {
       "name": "permission",
@@ -109,7 +109,7 @@
       "reference": {
         "collection": "permissions"
       },
-      "description": "A permission a starter holds besides START_FORM_DOCUMENTS, and a reader of a form's status holds in its place (R8, R28).",
+      "description": "A permission a starter holds besides START_FORM_DOCUMENTS, and a reader of a form's status holds in its place.",
       "access": true
     },
     {
@@ -123,7 +123,7 @@
       "reference": {
         "collection": "permissions"
       },
-      "description": "A permission a reader of a signed form other than its signer holds (R28)."
+      "description": "A permission a reader of a signed form other than its signer holds."
     },
     {
       "name": "availableFrom",
@@ -144,7 +144,7 @@
         "minValue": 0.0,
         "maxValue": 36500.0
       },
-      "description": "Days a signed form is kept from every delete (R33); 0 keeps none."
+      "description": "Days a signed form is kept from every delete; 0 keeps none."
     },
     {
       "name": "fileName",
@@ -169,13 +169,13 @@
       "type": "JSON",
       "required": true,
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json#/$defs/fields",
-      "description": "The form's fields, each with its place on the page (R3-R5)."
+      "description": "The form's fields, each with its place on the page."
     },
     {
       "name": "rules",
       "type": "JSON",
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json#/$defs/rules",
-      "description": "Refusals judged at review, over form field names (R6)."
+      "description": "Refusals judged at review, over form field names."
     },
     {
       "name": "signature",
@@ -192,13 +192,13 @@
       "validation": {
         "maxLength": 320
       },
-      "description": "The email of the user the writes run as (R22): the saving admin holds every grant of it. Required with writes. An access attribute."
+      "description": "The email of the user the writes run as: the saving admin holds every grant of it. Required with writes. An access attribute."
     },
     {
       "name": "writes",
       "type": "JSON",
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json#/$defs/writes",
-      "description": "Records created with the signature, in its transaction (R22, R23). An access attribute.",
+      "description": "Records created with the signature, in its transaction. An access attribute.",
       "access": true
     }
   ]

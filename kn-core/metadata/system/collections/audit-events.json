@@ -1,7 +1,7 @@
 {
   "name": "audit-events",
   "displayName": "Audit events",
-  "description": "The tenant's security audit log (spec p2/11). Inserted by the audit writer, never updated.",
+  "description": "The tenant's security audit log. Inserted by the audit writer, never updated.",
   "table": "audit_event",
   "idPrefix": "aev",
   "readOnly": true,
@@ -63,7 +63,7 @@
       "name": "actorKind",
       "type": "STRING",
       "required": false,
-      "description": "How the actor acted (spec p10/19 R1): person, token, app, service, delegated, agent, platform-admin, operator, system or anonymous.",
+      "description": "How the actor acted: person, token, app, service, delegated, agent, platform-admin, operator, system or anonymous.",
       "validation": {
         "maxLength": 20
       }
@@ -72,7 +72,7 @@
       "name": "actorViaModule",
       "type": "STRING",
       "required": false,
-      "description": "The module install an actor acted through (R3).",
+      "description": "The module install an actor acted through.",
       "validation": {
         "maxLength": 63
       }
@@ -81,7 +81,7 @@
       "name": "actorViaKind",
       "type": "STRING",
       "required": false,
-      "description": "The install's kind: integration or agent (R3).",
+      "description": "The install's kind: integration or agent.",
       "validation": {
         "maxLength": 20
       }
@@ -90,7 +90,7 @@
       "name": "retentionClass",
       "type": "STRING",
       "required": false,
-      "description": "The chain and retention window of the row (R22a).",
+      "description": "The chain and retention window of the row.",
       "validation": {
         "maxLength": 32
       }
@@ -99,14 +99,14 @@
       "name": "blockNo",
       "type": "LONG",
       "required": false,
-      "description": "The block the row was sealed into; null until sealed (R25)."
+      "description": "The block the row was sealed into; null until sealed."
     },
     {
       "name": "redacted",
       "type": "BOOLEAN",
       "column": "redacted_any",
       "required": false,
-      "description": "Whether a personal member of the row (login, address, user agent, name, or a marked details path) was redacted for an erasure; the row still verifies (R41)."
+      "description": "Whether a personal member of the row (login, address, user agent, name, or a marked details path) was redacted for an erasure; the row still verifies."
     },
     {
       "name": "actor",
@@ -121,7 +121,7 @@
       "name": "actorVia",
       "type": "LOOKUP",
       "column": "actor_via_id",
-      "description": "The module install's service principal the actor acted through with a delegated token (kn-dev spec p5/01 C18); null otherwise.",
+      "description": "The module install's service principal the actor acted through with a delegated token; null otherwise.",
       "reference": {
         "collection": "users"
       }
@@ -131,7 +131,7 @@
       "type": "LOOKUP",
       "column": "actor_org_node_id",
       "required": true,
-      "description": "The org node the actor acted at (kn-dev spec p9/06 R56): a user's bound node, the root for every other actor and for system work.",
+      "description": "The org node the actor acted at: a user's bound node, the root for every other actor and for system work.",
       "reference": {
         "collection": "org-nodes"
       }
@@ -140,7 +140,7 @@
       "name": "actorOrgAssignment",
       "type": "LOOKUP",
       "column": "actor_org_assignment_id",
-      "description": "The assignment a user acted through (kn-dev spec p9/06 R56); null for system work and every other actor.",
+      "description": "The assignment a user acted through; null for system work and every other actor.",
       "reference": {
         "collection": "org-assignments"
       }

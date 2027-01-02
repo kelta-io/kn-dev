@@ -2,7 +2,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/snapshot-specs.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A named recipe for a data snapshot (kn-dev spec p10/07 R1): the settings, config items and records a capture pins, with parameters in place of values. Config: a capture reads the spec and the caller's own access; the spec grants no read.",
+  "description": "A named recipe for a data snapshot: the settings, config items and records a capture pins, with parameters in place of values. Config: a capture reads the spec and the caller's own access; the spec grants no read.",
   "properties": {
     "active": {
       "default": true,

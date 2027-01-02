@@ -279,7 +279,7 @@
               "$ref": "#/$defs/count"
             },
             "icon": {
-              "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write. Absent on a source.",
+              "description": "A name of the icon set, checked on write. Absent on a source.",
               "maxLength": 50,
               "type": "string",
               "x-kn-icon": true
@@ -356,7 +356,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A menu and its whole tree (spec p2/22): shared rows drive the chrome's regions, and a row with an owner is that user's favorites. Members read menus only through the manifest, filtered for them; this collection is the authors' surface.",
+  "description": "A menu and its whole tree: shared rows drive the chrome's regions, and a row with an owner is that user's favorites. Members read menus only through the manifest, filtered for them; this collection is the authors' surface.",
   "properties": {
     "description": {
       "description": "What the menu is for.",
@@ -384,7 +384,7 @@
       "x-kn-order": 6
     },
     "icon": {
-      "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write.",
+      "description": "A name of the icon set, checked on write.",
       "maxLength": 50,
       "title": "icon",
       "type": "string",

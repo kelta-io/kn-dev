@@ -1,7 +1,7 @@
 {
   "name": "scheduled-jobs",
   "displayName": "Scheduled jobs",
-  "description": "A job type run on a cron schedule in an IANA time zone (spec p3/01). nextRunAt, lastRunAt and lastStatus are the scheduler's: not config, never in the tree.",
+  "description": "A job type run on a cron schedule in an IANA time zone. nextRunAt, lastRunAt and lastStatus are the scheduler's: not config, never in the tree.",
   "table": "scheduled_job",
   "idPrefix": "sjo",
   "moduleWrite": "user",
@@ -18,7 +18,7 @@
   "agent": {
     "read": true,
     "write": "direct",
-    "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    "detail": "Through the config tools, as the delegated setup grant allows."
   },
   "fields": [
     {
@@ -134,7 +134,7 @@
       "name": "fanOut",
       "type": "JSON",
       "column": "fan_out",
-      "description": "null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment (kn-dev spec p9/06 R22). The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot)."
+      "description": "null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment. The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot)."
     },
     {
       "name": "calendar",
@@ -143,7 +143,7 @@
         "maxLength": 63,
         "pattern": "^[a-z][a-z0-9-]{0,62}$"
       },
-      "description": "The key of a calendar the schedule reads for working days (kn-dev spec p10/20 R21). Empty with `onNonWorkingDay` `run`. An unknown key is `reference`; deleting the calendar is 409 IN_USE."
+      "description": "The key of a calendar the schedule reads for working days. Empty with `onNonWorkingDay` `run`. An unknown key is `reference`; deleting the calendar is 409 IN_USE."
     },
     {
       "name": "onNonWorkingDay",

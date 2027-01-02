@@ -1,7 +1,7 @@
 {
   "name": "org-node-offboardings",
   "displayName": "Org node offboardings",
-  "description": "Offboardings of a suspended node and its subtree (kn-dev spec p9/12 R22-R52): frozen from the start, exported, then purged once the requester confirms the export's digest, or cancelled before the purge starts. Started, confirmed and cancelled only through `/api/org-node-offboardings`; the generic routes read them. Read with OFFBOARD_ORG_NODES or VIEW_SETUP at the root only. A row is kept after its offboarding ends; it never holds a digest, a part or a file name.",
+  "description": "Offboardings of a suspended node and its subtree: frozen from the start, exported, then purged once the requester confirms the export's digest, or cancelled before the purge starts. Started, confirmed and cancelled only through `/api/org-node-offboardings`; the generic routes read them. Read with OFFBOARD_ORG_NODES or VIEW_SETUP at the root only. A row is kept after its offboarding ends; it never holds a digest, a part or a file name.",
   "table": "org_node_offboarding",
   "idPrefix": "ono",
   "readOnly": true,
@@ -18,7 +18,7 @@
     "read": false,
     "write": "never",
     "reason": "refused",
-    "detail": "An offboarding erases a subtree for good: a person starts, confirms and cancels it, and reads it, never an agent (kn-dev spec p9/12 R22, R55)."
+    "detail": "An offboarding erases a subtree for good: a person starts, confirms and cancels it, and reads it, never an agent."
   },
   "fields": [
     {
@@ -30,7 +30,7 @@
         "collection": "org-nodes"
       },
       "systemMaintained": true,
-      "description": "The offboarded node. Kept after the purge deletes the node: its tombstone has the same id (R53)."
+      "description": "The offboarded node. Kept after the purge deletes the node: its tombstone has the same id."
     },
     {
       "name": "status",
@@ -50,7 +50,7 @@
         "maxLength": 15
       },
       "systemMaintained": true,
-      "description": "EXPORTING, EXPORT_FAILED, EXPORTED, PURGE_SCHEDULED, PURGING, PURGE_BLOCKED, PURGED or CANCELLED (R57)."
+      "description": "EXPORTING, EXPORT_FAILED, EXPORTED, PURGE_SCHEDULED, PURGING, PURGE_BLOCKED, PURGED or CANCELLED."
     },
     {
       "name": "nodeCount",
@@ -81,7 +81,7 @@
         "maxLength": 17
       },
       "systemMaintained": true,
-      "description": "With EXPORT_FAILED (kept by a cancel of it): EXPORT_BUSY (the quiesce wait timed out), EXPORT_TOO_LARGE (`org-tree.exports.max-tenant-bytes`), ORG_CONTEXT_ENDED (the requester's assignment ended) or EXPORT_ERROR (R30, R34); UNCONFIRMED on a CANCELLED row whose export expired unconfirmed (R37)."
+      "description": "With EXPORT_FAILED (kept by a cancel of it): EXPORT_BUSY (the quiesce wait timed out), EXPORT_TOO_LARGE (`org-tree.exports.max-tenant-bytes`), ORG_CONTEXT_ENDED (the requester's assignment ended) or EXPORT_ERROR; UNCONFIRMED on a CANCELLED row whose export expired unconfirmed."
     },
     {
       "name": "blockers",
@@ -89,7 +89,7 @@
       "required": true,
       "default": [],
       "systemMaintained": true,
-      "description": "What keeps the purge from starting (R40): `{kind, collection, field, count}` items, `kind` `reference` or `domain`. Counts only, never a record id."
+      "description": "What keeps the purge from starting: `{kind, collection, field, count}` items, `kind` `reference` or `domain`. Counts only, never a record id."
     },
     {
       "name": "requestedBy",
@@ -100,7 +100,7 @@
         "collection": "users"
       },
       "systemMaintained": true,
-      "description": "The user who started it: the only one who reads the export, confirms the purge or erases the export (R35, R39)."
+      "description": "The user who started it: the only one who reads the export, confirms the purge or erases the export."
     },
     {
       "name": "confirmedBy",
@@ -110,13 +110,13 @@
         "collection": "users"
       },
       "systemMaintained": true,
-      "description": "The user who confirmed the purge: the requester (R39)."
+      "description": "The user who confirmed the purge: the requester."
     },
     {
       "name": "notBefore",
       "type": "DATETIME",
       "systemMaintained": true,
-      "description": "PURGE_SCHEDULED: when the purge may start, the confirmation plus `org-tree.offboarding.purge-delay-hours` (R39)."
+      "description": "PURGE_SCHEDULED: when the purge may start, the confirmation plus `org-tree.offboarding.purge-delay-hours`."
     },
     {
       "name": "exportReadyAt",
@@ -128,13 +128,13 @@
       "name": "exportExpiresAt",
       "type": "DATETIME",
       "systemMaintained": true,
-      "description": "When the export is erased: the purge plus `org-tree.offboarding.export-retention-days`; before the purge, an unconfirmed export's end (R37)."
+      "description": "When the export is erased: the purge plus `org-tree.offboarding.export-retention-days`; before the purge, an unconfirmed export's end."
     },
     {
       "name": "exportErasedAt",
       "type": "DATETIME",
       "systemMaintained": true,
-      "description": "When the export was erased (R37)."
+      "description": "When the export was erased."
     },
     {
       "name": "confirmedAt",
@@ -146,19 +146,19 @@
       "name": "purgeStartedAt",
       "type": "DATETIME",
       "systemMaintained": true,
-      "description": "When the purge started (R40)."
+      "description": "When the purge started."
     },
     {
       "name": "purgedAt",
       "type": "DATETIME",
       "systemMaintained": true,
-      "description": "When the purge finished (R51)."
+      "description": "When the purge finished."
     },
     {
       "name": "cancelledAt",
       "type": "DATETIME",
       "systemMaintained": true,
-      "description": "When it was cancelled (R28)."
+      "description": "When it was cancelled."
     }
   ]
 }

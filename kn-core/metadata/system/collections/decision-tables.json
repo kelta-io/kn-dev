@@ -1,7 +1,7 @@
 {
   "name": "decision-tables",
   "displayName": "Decision tables",
-  "description": "Rows of conditions to outputs with a hit policy, evaluated by formulas (`DECIDE`), flows (`decision.evaluate`) and the dry run (kn-dev spec p10/05). A table is a pure function of its inputs and its definition: no clock, no read, no randomness. Its embedded tests run on every save, on a config plan and on a git apply, so a table cannot be stored with a failing test.",
+  "description": "Rows of conditions to outputs with a hit policy, evaluated by formulas (`DECIDE`), flows (`decision.evaluate`) and the dry run. A table is a pure function of its inputs and its definition: no clock, no read, no randomness. Its embedded tests run on every save, on a config plan and on a git apply, so a table cannot be stored with a failing test.",
   "table": "decision_table",
   "idPrefix": "dta",
   "naturalKey": [
@@ -21,7 +21,7 @@
   "agent": {
     "read": true,
     "write": "plan",
-    "detail": "A decision table decides amounts, levels and rates that rules and approvals act on: an agent drafts plans a person approves (spec p10/05 R17)."
+    "detail": "A decision table decides amounts, levels and rates that rules and approvals act on: an agent drafts plans a person approves."
   },
   "fields": [
     {

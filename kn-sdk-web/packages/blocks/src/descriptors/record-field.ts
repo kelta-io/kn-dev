@@ -64,7 +64,7 @@ export const recordFieldDescriptor: ComponentDescriptor = {
       display: {
         ...FIELD_DISPLAY,
         description:
-          "How the value shows here: each member replaces the field's own display (kn-dev spec p8/14 R24); rules are replaced whole.",
+          "How the value shows here: each member replaces the field's own display; rules are replaced whole.",
         'x-kn-order': 6,
       },
     },

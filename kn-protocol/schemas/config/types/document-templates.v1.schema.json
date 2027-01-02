@@ -1558,7 +1558,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A PDF layout of one data collection's records (kn-dev spec p6/12 C3, C4): page setup, header, body and footer as a block tree (kn-protocol document-template.v1). A save checks every path, format, condition and asset against the collection (C6). Only an active template generates; any template previews.",
+  "description": "A PDF layout of one data collection's records: page setup, header, body and footer as a block tree (kn-protocol document-template.v1). A save checks every path, format, condition and asset against the collection. Only an active template generates; any template previews.",
   "properties": {
     "active": {
       "default": false,

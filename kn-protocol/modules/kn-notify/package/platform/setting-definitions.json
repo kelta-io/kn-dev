@@ -4,7 +4,7 @@
     {
       "key": "notify.smtp.host",
       "label": "SMTP relay host",
-      "description": "The SMTP relay kn-notify delivers through. Null: no relay, and every delivery fails with RELAY_NOT_CONFIGURED. A guard setting (kn-dev spec p3/05 C11): a personal access token cannot change it.",
+      "description": "The SMTP relay kn-notify delivers through. Null: no relay, and every delivery fails with RELAY_NOT_CONFIGURED. A guard setting: a personal access token cannot change it.",
       "category": "notify",
       "schema": {
         "type": [
@@ -24,7 +24,7 @@
     {
       "key": "notify.smtp.port",
       "label": "SMTP relay port",
-      "description": "The relay's port. A guard setting (kn-dev spec p3/05 C11): a personal access token cannot change it.",
+      "description": "The relay's port. A guard setting: a personal access token cannot change it.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -41,7 +41,7 @@
     {
       "key": "notify.smtp.tls",
       "label": "SMTP TLS",
-      "description": "none: plaintext (a relay inside the deployment, such as Mailpit); starttls: upgrade on the plain port; tls: TLS from the first byte. A guard setting (kn-dev spec p3/05 C11): a personal access token cannot change it.",
+      "description": "none: plaintext (a relay inside the deployment, such as Mailpit); starttls: upgrade on the plain port; tls: TLS from the first byte. A guard setting: a personal access token cannot change it.",
       "category": "notify",
       "schema": {
         "enum": [
@@ -60,7 +60,7 @@
     {
       "key": "notify.smtp.credential",
       "label": "SMTP credential",
-      "description": "The name of the platform credential (`/api/admin/platform-credentials`, type `smtp-login`) kn-notify authenticates with; null: no authentication. Never the password itself. Core opens it only when its `host` equals `notify.smtp.host` and `notify.smtp.tls` is `starttls` or `tls` (kn-dev spec p3/05 C14); otherwise every delivery fails with CREDENTIAL_UNAVAILABLE, CREDENTIAL_BINDING_MISMATCH or CREDENTIAL_NEEDS_TLS. A guard setting: a personal access token cannot change it.",
+      "description": "The name of the platform credential (`/api/admin/platform-credentials`, type `smtp-login`) kn-notify authenticates with; null: no authentication. Never the password itself. Core opens it only when its `host` equals `notify.smtp.host` and `notify.smtp.tls` is `starttls` or `tls`; otherwise every delivery fails with CREDENTIAL_UNAVAILABLE, CREDENTIAL_BINDING_MISMATCH or CREDENTIAL_NEEDS_TLS. A guard setting: a personal access token cannot change it.",
       "category": "notify",
       "schema": {
         "type": [
@@ -123,7 +123,7 @@
     {
       "key": "notify.from.name",
       "label": "From name",
-      "description": "The display name of the From address; a tenant may set its own, and an org node its own (kn-dev spec p9/08 R20: read at the message's node at each attempt). Null: the address alone.",
+      "description": "The display name of the From address; a tenant may set its own, and an org node its own (read at the message's node at each attempt). Null: the address alone.",
       "category": "email",
       "schema": {
         "type": [
@@ -144,7 +144,7 @@
     {
       "key": "notify.relay.host",
       "label": "Relay host",
-      "description": "This workspace's own SMTP relay. Set, every mail of the workspace is sent through it, or fails with its code, never through the platform relay; null: the platform relay carries the workspace's mail (kn-dev spec p5/12 C3). A guard setting (kn-dev spec p5/12 C1): a personal access token cannot change it.",
+      "description": "This workspace's own SMTP relay. Set, every mail of the workspace is sent through it, or fails with its code, never through the platform relay; null: the platform relay carries the workspace's mail. A guard setting: a personal access token cannot change it.",
       "category": "email",
       "schema": {
         "type": [
@@ -165,7 +165,7 @@
     {
       "key": "notify.relay.port",
       "label": "Relay port",
-      "description": "The relay's port. It must be one of the platform's notify.relay.allowed-ports, else every delivery fails with DESTINATION_BLOCKED. A guard setting (kn-dev spec p5/12 C1): a personal access token cannot change it.",
+      "description": "The relay's port. It must be one of the platform's notify.relay.allowed-ports, else every delivery fails with DESTINATION_BLOCKED. A guard setting: a personal access token cannot change it.",
       "category": "email",
       "schema": {
         "type": "integer",
@@ -183,7 +183,7 @@
     {
       "key": "notify.relay.tls",
       "label": "Relay TLS",
-      "description": "starttls: required STARTTLS on the plain port (a relay that does not offer it fails with TLS_FAILED); tls: TLS from the first byte. The certificate is always verified against the relay host; there is no plaintext transport (kn-dev spec p5/12 C4). A guard setting (kn-dev spec p5/12 C1): a personal access token cannot change it.",
+      "description": "starttls: required STARTTLS on the plain port (a relay that does not offer it fails with TLS_FAILED); tls: TLS from the first byte. The certificate is always verified against the relay host; there is no plaintext transport. A guard setting: a personal access token cannot change it.",
       "category": "email",
       "schema": {
         "enum": [
@@ -202,7 +202,7 @@
     {
       "key": "notify.relay.credential",
       "label": "Relay login",
-      "description": "The name of this workspace's credential (`/api/credentials`, type `smtp-login`) the relay login is kept in; null: no authentication. Never the password itself. It is opened only for the relay notify.relay.host names: a login bound to another host fails with CREDENTIAL_BINDING_MISMATCH (kn-dev spec p5/12 C7). A guard setting (kn-dev spec p5/12 C1): a personal access token cannot change it.",
+      "description": "The name of this workspace's credential (`/api/credentials`, type `smtp-login`) the relay login is kept in; null: no authentication. Never the password itself. It is opened only for the relay notify.relay.host names: a login bound to another host fails with CREDENTIAL_BINDING_MISMATCH. A guard setting: a personal access token cannot change it.",
       "category": "email",
       "schema": {
         "type": [
@@ -231,7 +231,7 @@
     {
       "key": "notify.relay.from-address",
       "label": "Relay From address",
-      "description": "The From address and envelope sender of mail sent through this workspace's relay. Null with a relay: every delivery fails with RELAY_NOT_CONFIGURED. Never used with the platform relay, which sends from notify.from.address (kn-dev spec p5/12 C10). An org node may hold its own address, read at the message's node at each attempt (kn-dev spec p9/10 R34). A guard setting (kn-dev spec p5/12 C1): a personal access token cannot change it.",
+      "description": "The From address and envelope sender of mail sent through this workspace's relay. Null with a relay: every delivery fails with RELAY_NOT_CONFIGURED. Never used with the platform relay, which sends from notify.from.address. An org node may hold its own address, read at the message's node at each attempt. A guard setting: a personal access token cannot change it.",
       "category": "email",
       "schema": {
         "type": [
@@ -253,7 +253,7 @@
     {
       "key": "notify.relay.allowed-ports",
       "label": "Tenant relay ports",
-      "description": "The ports a workspace's own relay may use (kn-dev spec p5/12 C5); a delivery or a login test to another port fails with DESTINATION_BLOCKED before any connection. The relay host is checked by net.egress.denied-cidrs and net.egress.allowed-hosts. A guard setting: a personal access token cannot change it.",
+      "description": "The ports a workspace's own relay may use; a delivery or a login test to another port fails with DESTINATION_BLOCKED before any connection. The relay host is checked by net.egress.denied-cidrs and net.egress.allowed-hosts. A guard setting: a personal access token cannot change it.",
       "category": "notify",
       "schema": {
         "type": "array",
@@ -299,7 +299,7 @@
     {
       "key": "notify.flows.max-sends-per-hour",
       "label": "Flow mails per hour",
-      "description": "How many mails a tenant's flows may queue with the email step in a rolling hour; 0 turns flow mail off. A step past it fails Notify.LimitExceeded and queues nothing; a replayed step is not counted. A tenant may only lower it. API sends and system mail are counted apart (kn-dev spec p3/10 C13).",
+      "description": "How many mails a tenant's flows may queue with the email step in a rolling hour; 0 turns flow mail off. A step past it fails Notify.LimitExceeded and queues nothing; a replayed step is not counted. A tenant may only lower it. API sends and system mail are counted apart.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -318,7 +318,7 @@
     {
       "key": "notify.modules.max-sends-per-hour",
       "label": "Module mails per hour",
-      "description": "How many mails a tenant's modules may queue through the port kn-notify.send in a rolling hour, every module that is not a system module together; 0 turns module mail off. A call past it answers Notify.LimitExceeded and queues nothing; a replayed call is not counted. A tenant may only lower it. API sends, flow mail and system mail are counted apart (kn-dev spec p4/07 C22).",
+      "description": "How many mails a tenant's modules may queue through the port kn-notify.send in a rolling hour, every module that is not a system module together; 0 turns module mail off. A call past it answers Notify.LimitExceeded and queues nothing; a replayed call is not counted. A tenant may only lower it. API sends, flow mail and system mail are counted apart.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -337,7 +337,7 @@
     {
       "key": "notify.reports.max-sends-per-hour",
       "label": "Report deliveries per hour",
-      "description": "How many deliveries of scheduled reports a tenant may send in a rolling hour, one per person, address or chat channel; 0 stops them. A delivery past it answers Notify.LimitExceeded, queues nothing and is tried again later; a replayed call is not counted. A tenant may only lower it. Nothing else counts here, and a report delivery counts toward no other hourly cap of sends (kn-dev spec p11/06 R25).",
+      "description": "How many deliveries of scheduled reports a tenant may send in a rolling hour, one per person, address or chat channel; 0 stops them. A delivery past it answers Notify.LimitExceeded, queues nothing and is tried again later; a replayed call is not counted. A tenant may only lower it. Nothing else counts here, and a report delivery counts toward no other hourly cap of sends.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -405,7 +405,7 @@
     {
       "key": "notify.email.max-attachment-bytes",
       "label": "Attachment size limit",
-      "description": "The most bytes of all files attached to one mail, before they are encoded (kn-dev spec p11/05 R24). Over it the sender mails a link instead. A tenant or tier value may only lower the inherited one.",
+      "description": "The most bytes of all files attached to one mail, before they are encoded. Over it the sender mails a link instead. A tenant or tier value may only lower the inherited one.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -536,7 +536,7 @@
     {
       "key": "notify.core-call.attachment-timeout-ms",
       "label": "Core attachment timeout",
-      "description": "The timeout of kn-notify's read of one attached file from core, right before it sends (kn-dev spec p11/05 R22).",
+      "description": "The timeout of kn-notify's read of one attached file from core, right before it sends.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -552,7 +552,7 @@
     {
       "key": "notify.log-retention.max-age-days",
       "label": "Email log retention",
-      "description": "Sent and failed messages created longer ago than this are deleted by kn-notify.email-log.retention; queued and sending messages stay (kn-dev spec p3/04 C14).",
+      "description": "Sent and failed messages created longer ago than this are deleted by kn-notify.email-log.retention; queued and sending messages stay.",
       "category": "retention",
       "schema": {
         "type": "integer",
@@ -570,7 +570,7 @@
     {
       "key": "notify.log-retention.dry-run",
       "label": "Email log retention dry run",
-      "description": "kn-notify.email-log.retention counts what it would delete and deletes nothing (kn-dev spec p3/04 C14).",
+      "description": "kn-notify.email-log.retention counts what it would delete and deletes nothing.",
       "category": "retention",
       "schema": {
         "type": "boolean"
@@ -585,7 +585,7 @@
     {
       "key": "notify.feedback.ses.topic-arns",
       "label": "SES feedback topics",
-      "description": "The Amazon SNS topics whose bounce and complaint notifications this workspace accepts (kn-dev spec p5/13 C15). Subscribe each topic over HTTPS to {platform.public-base-url}/{workspace}/notify/ses-feedback. Empty: every notification is refused with 403. A guard setting: a personal access token cannot change it.",
+      "description": "The Amazon SNS topics whose bounce and complaint notifications this workspace accepts. Subscribe each topic over HTTPS to {platform.public-base-url}/{workspace}/notify/ses-feedback. Empty: every notification is refused with 403. A guard setting: a personal access token cannot change it.",
       "category": "email",
       "schema": {
         "type": "array",
@@ -607,7 +607,7 @@
     {
       "key": "notify.feedback.ses.cert-hosts",
       "label": "SNS certificate hosts",
-      "description": "The hosts an SNS signing certificate and a subscription confirmation may be fetched from (kn-dev spec p5/13 C16): a literal host[:port] in which {region} stands for one region label such as us-west-2; no other wildcard. A guard setting.",
+      "description": "The hosts an SNS signing certificate and a subscription confirmation may be fetched from: a literal host[:port] in which {region} stands for one region label such as us-west-2; no other wildcard. A guard setting.",
       "category": "notify",
       "schema": {
         "type": "array",
@@ -633,7 +633,7 @@
     {
       "key": "notify.feedback.ses.cert-subjects",
       "label": "SNS certificate names",
-      "description": "The DNS names an SNS signing certificate must carry in a subject alternative name (kn-dev spec p5/13 C17). A guard setting.",
+      "description": "The DNS names an SNS signing certificate must carry in a subject alternative name. A guard setting.",
       "category": "notify",
       "schema": {
         "type": "array",
@@ -658,7 +658,7 @@
     {
       "key": "notify.feedback.ses.min-signature-version",
       "label": "SNS minimum signature version",
-      "description": "The lowest SNS SignatureVersion accepted (kn-dev spec p5/13 C17): 1 is RSA with SHA-1, 2 with SHA-256. A guard setting.",
+      "description": "The lowest SNS SignatureVersion accepted: 1 is RSA with SHA-1, 2 with SHA-256. A guard setting.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -677,7 +677,7 @@
     {
       "key": "notify.feedback.ses.cert-timeout-ms",
       "label": "SNS fetch timeout",
-      "description": "The deadline of an SNS signing certificate fetch and of a subscription confirmation (kn-dev spec p5/13 C17, C18).",
+      "description": "The deadline of an SNS signing certificate fetch and of a subscription confirmation.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -693,7 +693,7 @@
     {
       "key": "notify.feedback.ses.cert-cache-seconds",
       "label": "SNS certificate cache",
-      "description": "How long each replica keeps a fetched SNS signing certificate (kn-dev spec p5/13 C17).",
+      "description": "How long each replica keeps a fetched SNS signing certificate.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -709,7 +709,7 @@
     {
       "key": "notify.feedback.ses.max-age-seconds",
       "label": "SNS message maximum age",
-      "description": "The oldest SNS message accepted, by its Timestamp (kn-dev spec p5/13 C14, C20); keep the subscription's delivery retries within it.",
+      "description": "The oldest SNS message accepted, by its Timestamp; keep the subscription's delivery retries within it.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -725,7 +725,7 @@
     {
       "key": "notify.push.enabled",
       "label": "Push notifications",
-      "description": "Whether this workspace sends push notifications to its users' devices (kn-dev spec p8/02 R53, Q6). Off: a push send answers 409 PUSH_DISABLED and nothing is sent; devices stay registered. Each user still decides through the device's own prompt.",
+      "description": "Whether this workspace sends push notifications to its users' devices. Off: a push send answers 409 PUSH_DISABLED and nothing is sent; devices stay registered. Each user still decides through the device's own prompt.",
       "category": "notify",
       "schema": {
         "type": "boolean"
@@ -741,7 +741,7 @@
     {
       "key": "notify.push.web.ttl-seconds",
       "label": "Browser push time to live",
-      "description": "How long, in seconds, a browser's push service may hold a push for a browser that is offline (the TTL of RFC 8030; kn-dev spec p6/14 R15). Past it the push is dropped: a late alert is noise. 0 delivers only to a browser that is reachable now.",
+      "description": "How long, in seconds, a browser's push service may hold a push for a browser that is offline (the TTL of RFC 8030). Past it the push is dropped: a late alert is noise. 0 delivers only to a browser that is reachable now.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -759,7 +759,7 @@
     {
       "key": "notify.push.app-ids",
       "label": "Push app ids of this workspace",
-      "description": "The workspace's own native app ids a device may register for push: an Apple <TEAMID>.<bundle id> or an Android package name (kn-dev spec p10/15 R30 b). A registration is admitted when its app id is here or in the platform's native.apple.app-ids or native.android.app-ids. Those platform lists are also the platform client's redirect schemes (kn-dev spec p8/03 R3), so a workspace's app ids are a key of their own: this one extends no redirect scheme. A send to a workspace's own app still needs a platform credential bound to its app id.",
+      "description": "The workspace's own native app ids a device may register for push: an Apple <TEAMID>.<bundle id> or an Android package name. A registration is admitted when its app id is here or in the platform's native.apple.app-ids or native.android.app-ids. Those platform lists are also the platform client's redirect schemes, so a workspace's app ids are a key of their own: this one extends no redirect scheme. A send to a workspace's own app still needs a platform credential bound to its app id.",
       "category": "notify",
       "schema": {
         "type": "array",
@@ -782,7 +782,7 @@
     {
       "key": "notify.push.apns.production-url",
       "label": "APNs production endpoint",
-      "description": "The APNs provider API kn-notify sends a production device's push to (kn-dev spec p8/02 R52). HTTPS only. A guard setting: a personal access token cannot change it.",
+      "description": "The APNs provider API kn-notify sends a production device's push to. HTTPS only. A guard setting: a personal access token cannot change it.",
       "category": "notify",
       "schema": {
         "type": "string",
@@ -799,7 +799,7 @@
     {
       "key": "notify.push.apns.sandbox-url",
       "label": "APNs sandbox endpoint",
-      "description": "The APNs provider API kn-notify sends a development build's (sandbox) push to (kn-dev spec p8/02 R52). HTTPS only. A guard setting: a personal access token cannot change it.",
+      "description": "The APNs provider API kn-notify sends a development build's (sandbox) push to. HTTPS only. A guard setting: a personal access token cannot change it.",
       "category": "notify",
       "schema": {
         "type": "string",
@@ -816,7 +816,7 @@
     {
       "key": "notify.push.apns.timeout-ms",
       "label": "APNs request timeout",
-      "description": "The deadline of one APNs request, connection included (kn-dev spec p8/02 R52, rule 8). Past it the attempt is retried with the delivery backoff.",
+      "description": "The deadline of one APNs request, connection included. Past it the attempt is retried with the delivery backoff.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -832,7 +832,7 @@
     {
       "key": "notify.channels.email.enabled",
       "label": "Email channel on",
-      "description": "Whether this workspace sends on this channel at all; off skips every delivery on it (R21). (kn-dev spec p10/13)",
+      "description": "Whether this workspace sends on this channel at all; off skips every delivery on it.",
       "category": "notify",
       "schema": {
         "type": "boolean"
@@ -848,7 +848,7 @@
     {
       "key": "notify.channels.email.max-per-hour",
       "label": "Email sends per hour",
-      "description": "The most deliveries on this channel in an hour; 0 closes the channel, null is unlimited (R49). (kn-dev spec p10/13)",
+      "description": "The most deliveries on this channel in an hour; 0 closes the channel, null is unlimited.",
       "category": "notify",
       "schema": {
         "type": [
@@ -870,7 +870,7 @@
     {
       "key": "notify.channels.email.max-per-day",
       "label": "Email sends per day",
-      "description": "The most deliveries on this channel in a day; 0 closes the channel, null is unlimited (R49). (kn-dev spec p10/13)",
+      "description": "The most deliveries on this channel in a day; 0 closes the channel, null is unlimited.",
       "category": "notify",
       "schema": {
         "type": [
@@ -892,7 +892,7 @@
     {
       "key": "notify.channels.email.max-cost-per-day",
       "label": "Email cost per day",
-      "description": "The most cost, in the tenant's own unit, the providers of this channel add in a day; null is unlimited (R50). (kn-dev spec p10/13)",
+      "description": "The most cost, in the tenant's own unit, the providers of this channel add in a day; null is unlimited.",
       "category": "notify",
       "schema": {
         "type": [
@@ -913,7 +913,7 @@
     {
       "key": "notify.channels.email.max-per-user-per-day",
       "label": "Email per user per day",
-      "description": "The most deliveries one user receives on this channel in a rolling day; 0 is off (R23). (kn-dev spec p10/13)",
+      "description": "The most deliveries one user receives on this channel in a rolling day; 0 is off.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -931,7 +931,7 @@
     {
       "key": "notify.channels.sms.enabled",
       "label": "Text message channel on",
-      "description": "Whether this workspace sends on this channel at all; off skips every delivery on it (R21). (kn-dev spec p10/13)",
+      "description": "Whether this workspace sends on this channel at all; off skips every delivery on it.",
       "category": "notify",
       "schema": {
         "type": "boolean"
@@ -947,7 +947,7 @@
     {
       "key": "notify.channels.sms.max-per-hour",
       "label": "Text message sends per hour",
-      "description": "The most deliveries on this channel in an hour; 0 closes the channel, null is unlimited (R49). (kn-dev spec p10/13)",
+      "description": "The most deliveries on this channel in an hour; 0 closes the channel, null is unlimited.",
       "category": "notify",
       "schema": {
         "type": [
@@ -969,7 +969,7 @@
     {
       "key": "notify.channels.sms.max-per-day",
       "label": "Text message sends per day",
-      "description": "The most deliveries on this channel in a day; 0 closes the channel, null is unlimited (R49). (kn-dev spec p10/13)",
+      "description": "The most deliveries on this channel in a day; 0 closes the channel, null is unlimited.",
       "category": "notify",
       "schema": {
         "type": [
@@ -991,7 +991,7 @@
     {
       "key": "notify.channels.sms.max-cost-per-day",
       "label": "Text message cost per day",
-      "description": "The most cost, in the tenant's own unit, the providers of this channel add in a day; null is unlimited (R50). (kn-dev spec p10/13)",
+      "description": "The most cost, in the tenant's own unit, the providers of this channel add in a day; null is unlimited.",
       "category": "notify",
       "schema": {
         "type": [
@@ -1012,7 +1012,7 @@
     {
       "key": "notify.channels.sms.max-per-user-per-day",
       "label": "Text message per user per day",
-      "description": "The most deliveries one user receives on this channel in a rolling day; 0 is off (R23). (kn-dev spec p10/13)",
+      "description": "The most deliveries one user receives on this channel in a rolling day; 0 is off.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -1030,7 +1030,7 @@
     {
       "key": "notify.channels.push.enabled",
       "label": "Push channel on",
-      "description": "Whether this workspace sends on this channel at all; off skips every delivery on it (R21). (kn-dev spec p10/13)",
+      "description": "Whether this workspace sends on this channel at all; off skips every delivery on it.",
       "category": "notify",
       "schema": {
         "type": "boolean"
@@ -1046,7 +1046,7 @@
     {
       "key": "notify.channels.push.max-per-hour",
       "label": "Push sends per hour",
-      "description": "The most deliveries on this channel in an hour; 0 closes the channel, null is unlimited (R49). (kn-dev spec p10/13)",
+      "description": "The most deliveries on this channel in an hour; 0 closes the channel, null is unlimited.",
       "category": "notify",
       "schema": {
         "type": [
@@ -1068,7 +1068,7 @@
     {
       "key": "notify.channels.push.max-per-day",
       "label": "Push sends per day",
-      "description": "The most deliveries on this channel in a day; 0 closes the channel, null is unlimited (R49). (kn-dev spec p10/13)",
+      "description": "The most deliveries on this channel in a day; 0 closes the channel, null is unlimited.",
       "category": "notify",
       "schema": {
         "type": [
@@ -1090,7 +1090,7 @@
     {
       "key": "notify.channels.push.max-cost-per-day",
       "label": "Push cost per day",
-      "description": "The most cost, in the tenant's own unit, the providers of this channel add in a day; null is unlimited (R50). (kn-dev spec p10/13)",
+      "description": "The most cost, in the tenant's own unit, the providers of this channel add in a day; null is unlimited.",
       "category": "notify",
       "schema": {
         "type": [
@@ -1111,7 +1111,7 @@
     {
       "key": "notify.channels.push.max-per-user-per-day",
       "label": "Push per user per day",
-      "description": "The most deliveries one user receives on this channel in a rolling day; 0 is off (R23). (kn-dev spec p10/13)",
+      "description": "The most deliveries one user receives on this channel in a rolling day; 0 is off.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -1129,7 +1129,7 @@
     {
       "key": "notify.channels.in-app.enabled",
       "label": "In-app channel on",
-      "description": "Whether this workspace sends on this channel at all; off skips every delivery on it (R21). (kn-dev spec p10/13)",
+      "description": "Whether this workspace sends on this channel at all; off skips every delivery on it.",
       "category": "notify",
       "schema": {
         "type": "boolean"
@@ -1145,7 +1145,7 @@
     {
       "key": "notify.channels.in-app.max-per-hour",
       "label": "In-app sends per hour",
-      "description": "The most deliveries on this channel in an hour; 0 closes the channel, null is unlimited (R49). (kn-dev spec p10/13)",
+      "description": "The most deliveries on this channel in an hour; 0 closes the channel, null is unlimited.",
       "category": "notify",
       "schema": {
         "type": [
@@ -1167,7 +1167,7 @@
     {
       "key": "notify.channels.in-app.max-per-day",
       "label": "In-app sends per day",
-      "description": "The most deliveries on this channel in a day; 0 closes the channel, null is unlimited (R49). (kn-dev spec p10/13)",
+      "description": "The most deliveries on this channel in a day; 0 closes the channel, null is unlimited.",
       "category": "notify",
       "schema": {
         "type": [
@@ -1189,7 +1189,7 @@
     {
       "key": "notify.channels.in-app.max-cost-per-day",
       "label": "In-app cost per day",
-      "description": "The most cost, in the tenant's own unit, the providers of this channel add in a day; null is unlimited (R50). (kn-dev spec p10/13)",
+      "description": "The most cost, in the tenant's own unit, the providers of this channel add in a day; null is unlimited.",
       "category": "notify",
       "schema": {
         "type": [
@@ -1210,7 +1210,7 @@
     {
       "key": "notify.channels.in-app.max-per-user-per-day",
       "label": "In-app per user per day",
-      "description": "The most deliveries one user receives on this channel in a rolling day; 0 is off (R23). (kn-dev spec p10/13)",
+      "description": "The most deliveries one user receives on this channel in a rolling day; 0 is off.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -1228,7 +1228,7 @@
     {
       "key": "notify.channels.chat.enabled",
       "label": "Chat channel on",
-      "description": "Whether this workspace sends on this channel at all; off skips every delivery on it (R21). (kn-dev spec p10/13)",
+      "description": "Whether this workspace sends on this channel at all; off skips every delivery on it.",
       "category": "notify",
       "schema": {
         "type": "boolean"
@@ -1244,7 +1244,7 @@
     {
       "key": "notify.channels.chat.max-per-hour",
       "label": "Chat sends per hour",
-      "description": "The most deliveries on this channel in an hour; 0 closes the channel, null is unlimited (R49). (kn-dev spec p10/13)",
+      "description": "The most deliveries on this channel in an hour; 0 closes the channel, null is unlimited.",
       "category": "notify",
       "schema": {
         "type": [
@@ -1266,7 +1266,7 @@
     {
       "key": "notify.channels.chat.max-per-day",
       "label": "Chat sends per day",
-      "description": "The most deliveries on this channel in a day; 0 closes the channel, null is unlimited (R49). (kn-dev spec p10/13)",
+      "description": "The most deliveries on this channel in a day; 0 closes the channel, null is unlimited.",
       "category": "notify",
       "schema": {
         "type": [
@@ -1288,7 +1288,7 @@
     {
       "key": "notify.channels.chat.max-cost-per-day",
       "label": "Chat cost per day",
-      "description": "The most cost, in the tenant's own unit, the providers of this channel add in a day; null is unlimited (R50). (kn-dev spec p10/13)",
+      "description": "The most cost, in the tenant's own unit, the providers of this channel add in a day; null is unlimited.",
       "category": "notify",
       "schema": {
         "type": [
@@ -1309,7 +1309,7 @@
     {
       "key": "notify.channels.chat.max-per-user-per-day",
       "label": "Chat per user per day",
-      "description": "The most deliveries one user receives on this channel in a rolling day; 0 is off (R23). (kn-dev spec p10/13)",
+      "description": "The most deliveries one user receives on this channel in a rolling day; 0 is off.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -1327,7 +1327,7 @@
     {
       "key": "notify.provider.breaker-failures",
       "label": "Provider breaker failures",
-      "description": "Consecutive provider-class failures that open a provider's breaker (R7). (kn-dev spec p10/13)",
+      "description": "Consecutive provider-class failures that open a provider's breaker.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -1343,7 +1343,7 @@
     {
       "key": "notify.provider.breaker-seconds",
       "label": "Provider breaker seconds",
-      "description": "Seconds an open provider breaker waits before a probe (R7). (kn-dev spec p10/13)",
+      "description": "Seconds an open provider breaker waits before a probe.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -1359,7 +1359,7 @@
     {
       "key": "notify.push.fcm.url",
       "label": "FCM endpoint",
-      "description": "The FCM HTTP v1 API kn-notify sends Android pushes to (R41). HTTPS only. A guard setting: a personal access token cannot change it. (kn-dev spec p10/13)",
+      "description": "The FCM HTTP v1 API kn-notify sends Android pushes to. HTTPS only. A guard setting: a personal access token cannot change it.",
       "category": "notify",
       "schema": {
         "type": "string",
@@ -1376,7 +1376,7 @@
     {
       "key": "notify.push.fcm.token-url",
       "label": "FCM token endpoint",
-      "description": "The OAuth 2.0 token endpoint a service account's JWT-bearer grant is exchanged at (R41). HTTPS only; a guard setting. (kn-dev spec p10/13)",
+      "description": "The OAuth 2.0 token endpoint a service account's JWT-bearer grant is exchanged at. HTTPS only; a guard setting.",
       "category": "notify",
       "schema": {
         "type": "string",
@@ -1393,7 +1393,7 @@
     {
       "key": "notify.push.fcm.timeout-ms",
       "label": "FCM request timeout",
-      "description": "The deadline of one FCM or token request (R41, rule 8). (kn-dev spec p10/13)",
+      "description": "The deadline of one FCM or token request.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -1409,7 +1409,7 @@
     {
       "key": "notify.inbox.retention-days",
       "label": "Inbox retention",
-      "description": "Days an inbox row is kept (R34). (kn-dev spec p10/13)",
+      "description": "Days an inbox row is kept.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -1427,7 +1427,7 @@
     {
       "key": "notify.inbox.max-per-user",
       "label": "Inbox size per user",
-      "description": "The newest rows kept per user (R34). (kn-dev spec p10/13)",
+      "description": "The newest rows kept per user.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -1445,7 +1445,7 @@
     {
       "key": "notify.inbox.retention-dry-run",
       "label": "Inbox retention dry run",
-      "description": "Count only, delete nothing, until armed (R34). (kn-dev spec p10/13)",
+      "description": "Count only, delete nothing, until armed.",
       "category": "notify",
       "schema": {
         "type": "boolean"
@@ -1461,7 +1461,7 @@
     {
       "key": "notify.deliveries.retention-days",
       "label": "Delivery log retention",
-      "description": "Days a channel delivery is kept (R48). (kn-dev spec p10/13)",
+      "description": "Days a channel delivery is kept.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -1479,7 +1479,7 @@
     {
       "key": "notify.deliveries.retention-dry-run",
       "label": "Delivery log retention dry run",
-      "description": "Count only, delete nothing, until armed (R48). (kn-dev spec p10/13)",
+      "description": "Count only, delete nothing, until armed.",
       "category": "notify",
       "schema": {
         "type": "boolean"
@@ -1495,7 +1495,7 @@
     {
       "key": "notify.destinations.code-ttl-seconds",
       "label": "Verification code life",
-      "description": "Seconds a destination verification code lives (R16). (kn-dev spec p10/13)",
+      "description": "Seconds a destination verification code lives.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -1513,7 +1513,7 @@
     {
       "key": "notify.destinations.verify-max-per-hour",
       "label": "Verifications per hour",
-      "description": "The most destination verifications one user starts in an hour (R16). (kn-dev spec p10/13)",
+      "description": "The most destination verifications one user starts in an hour.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -1531,7 +1531,7 @@
     {
       "key": "notify.quiet-hours.max-defer-hours",
       "label": "Quiet hours longest deferral",
-      "description": "The most hours a quiet-hours deferral holds a delivery (R22). (kn-dev spec p10/13)",
+      "description": "The most hours a quiet-hours deferral holds a delivery.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -1549,7 +1549,7 @@
     {
       "key": "notify.sms.max-chars",
       "label": "Text message length",
-      "description": "The longest rendered `sms` part in characters (R9). (kn-dev spec p10/13)",
+      "description": "The longest rendered `sms` part in characters.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -1567,7 +1567,7 @@
     {
       "key": "notify.sms.segment-chars",
       "label": "Text message segment",
-      "description": "Characters per billed segment of GSM text; non-GSM text counts 70 (R50). (kn-dev spec p10/13)",
+      "description": "Characters per billed segment of GSM text; non-GSM text counts 70.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -1585,7 +1585,7 @@
     {
       "key": "notify.channel.part.max-bytes",
       "label": "Channel part size",
-      "description": "The largest source of one channel template part in bytes (R9). (kn-dev spec p10/13)",
+      "description": "The largest source of one channel template part in bytes.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -1603,7 +1603,7 @@
     {
       "key": "notify.idempotency.ttl-hours",
       "label": "Idempotency window",
-      "description": "Hours a send's idempotency key is remembered (R28). (kn-dev spec p10/13)",
+      "description": "Hours a send's idempotency key is remembered.",
       "category": "notify",
       "schema": {
         "type": "integer",

@@ -2,7 +2,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/erasure-rules.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Which referencing records an erasure of a subject pulls in or keeps out (kn-dev spec p10/08 R24). A security-grade config change.",
+  "description": "Which referencing records an erasure of a subject pulls in or keeps out. A security-grade config change.",
   "properties": {
     "action": {
       "description": "include pulls the referencing record into the erasure set; exclude keeps a master-detail child out.",

@@ -1,7 +1,7 @@
 {
   "name": "org-assignments",
   "displayName": "Org assignments",
-  "description": "A user's assignments (kn-dev spec p9/02): a profile the user holds at a node of the tenant's org tree, one per user per node. The one at the root is the user's root assignment, which users.profileId reads. A credential acts as one assignment; suspending or removing it ends that assignment's credentials. Data, not config: in no tree, export, plan or bundle. Read like users (VIEW_ALL_DATA, MODIFY_ALL_DATA or MANAGE_USERS), written with MANAGE_USERS or MODIFY_ALL_DATA.",
+  "description": "A user's assignments: a profile the user holds at a node of the tenant's org tree, one per user per node. The one at the root is the user's root assignment, which users.profileId reads. A credential acts as one assignment; suspending or removing it ends that assignment's credentials. Data, not config: in no tree, export, plan or bundle. Read like users (VIEW_ALL_DATA, MODIFY_ALL_DATA or MANAGE_USERS), written with MANAGE_USERS or MODIFY_ALL_DATA.",
   "table": "org_assignment",
   "idPrefix": "oas",
   "kind": "data",

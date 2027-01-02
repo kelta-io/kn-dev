@@ -1,7 +1,7 @@
 {
   "name": "node-quotas",
   "displayName": "Node quotas",
-  "description": "A cap per org node (kn-dev spec p9/11 R1): how many rows of a collection, seats, portal seats or child nodes a node of a listed type and everything below it may hold. The cap comes from the node's override, its node-entitlements row or the quota's default, in that order (R3); core checks it inside every write that adds under a capped node.",
+  "description": "A cap per org node: how many rows of a collection, seats, portal seats or child nodes a node of a listed type and everything below it may hold. The cap comes from the node's override, its node-entitlements row or the quota's default, in that order; core checks it inside every write that adds under a capped node.",
   "table": "node_quota",
   "idPrefix": "nqu",
   "displayField": "label",
@@ -21,7 +21,7 @@
   "agent": {
     "read": true,
     "write": "direct",
-    "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    "detail": "Through the config tools, as the delegated setup grant allows."
   },
   "fields": [
     {
@@ -68,7 +68,7 @@
       "name": "where",
       "type": "JSON",
       "column": "where_filter",
-      "description": "Which rows count, for records only: field name to a non-empty array of values (spec p2/06's where)."
+      "description": "Which rows count, for records only: field name to a non-empty array of values."
     },
     {
       "name": "nodeTypes",

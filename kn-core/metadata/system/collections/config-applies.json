@@ -1,7 +1,7 @@
 {
   "name": "config-applies",
   "displayName": "Config applies",
-  "description": "The tenant's configuration applies (spec p2/31 R39). Written by the apply coordinator, never updated.",
+  "description": "The tenant's configuration applies. Written by the apply coordinator, never updated.",
   "table": "config_apply",
   "idPrefix": "cap",
   "readOnly": true,
@@ -127,7 +127,7 @@
       "validation": {
         "maxLength": 63
       },
-      "description": "The bundle the apply installed (spec p2/36)."
+      "description": "The bundle the apply installed."
     },
     {
       "name": "bundleVersion",

@@ -628,7 +628,7 @@
     },
     "trackHistory": {
       "default": false,
-      "description": "Whether each write of a record of this collection also writes a version (spec p2/30). Turning it off keeps the versions already written.",
+      "description": "Whether each write of a record of this collection also writes a version. Turning it off keeps the versions already written.",
       "title": "trackHistory",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
@@ -671,7 +671,7 @@
       "x-kn-order": 17
     },
     "writableBy": {
-      "description": "Who may write the collection's records beyond the grants: module (only the install principals of the module whose package created the collection). Set by a module's package only. modules is core's own package's (kn-dev spec p4/13 C2) and is refused here whoever writes.",
+      "description": "Who may write the collection's records beyond the grants: module (only the install principals of the module whose package created the collection). Set by a module's package only. modules is core's own package's and is refused here whoever writes.",
       "enum": [
         "module",
         "modules"

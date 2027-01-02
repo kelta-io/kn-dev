@@ -1382,7 +1382,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/reports.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A saved report (kn-dev spec p11/02): a definition the report engine runs as whoever reads it. A report with an owner is that person's, opened by them and by the people, profiles and org nodes they share it with; one without an owner belongs to the workspace.",
+  "description": "A saved report: a definition the report engine runs as whoever reads it. A report with an owner is that person's, opened by them and by the people, profiles and org nodes they share it with; one without an owner belongs to the workspace.",
   "properties": {
     "definition": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report.v1.schema.json",

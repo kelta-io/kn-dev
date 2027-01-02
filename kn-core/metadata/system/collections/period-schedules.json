@@ -1,7 +1,7 @@
 {
   "name": "period-schedules",
   "displayName": "Period schedules",
-  "description": "How periods repeat, effective-dated (kn-dev spec p10/20 R8): a unit, a multiple, an anchor date and, for months, the days periods start on.",
+  "description": "How periods repeat, effective-dated: a unit, a multiple, an anchor date and, for months, the days periods start on.",
   "table": "period_schedule",
   "idPrefix": "psc",
   "kind": "data",
@@ -23,7 +23,7 @@
   "agent": {
     "read": true,
     "write": "plan",
-    "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
+    "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves."
   },
   "treeScope": "root-write",
   "rangeKeys": [

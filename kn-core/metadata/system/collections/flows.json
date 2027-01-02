@@ -1,7 +1,7 @@
 {
   "name": "flows",
   "displayName": "Flows",
-  "description": "A tenant's automations (spec p3/02): a trigger, a state machine in the flow language and how it runs. Every save is checked completely and kept in the metadata history; a run pins the version it started with.",
+  "description": "A tenant's automations: a trigger, a state machine in the flow language and how it runs. Every save is checked completely and kept in the metadata history; a run pins the version it started with.",
   "table": "flow",
   "idPrefix": "flw",
   "moduleWrite": "user",
@@ -25,7 +25,7 @@
   "agent": {
     "read": true,
     "write": "direct",
-    "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    "detail": "Through the config tools, as the delegated setup grant allows."
   },
   "fields": [
     {
@@ -82,7 +82,7 @@
     {
       "name": "inputSchema",
       "type": "JSON",
-      "description": "The JSON Schema (spec p1/04's subset) of a launch's input; a subflow tool's parameters.",
+      "description": "The JSON Schema (a subset of its keywords) of a launch's input; a subflow tool's parameters.",
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json"
     },
     {
@@ -94,7 +94,7 @@
     {
       "name": "signals",
       "type": "JSON",
-      "description": "The signals its waits may wait for (kn-protocol flow-signals.v1, spec p3/08 C7): each member a signal name, with an optional description and payloadSchema (spec p1/04's subset). A signal wait naming no member is 422 FLOW_SIGNAL_UNDECLARED.",
+      "description": "The signals its waits may wait for (kn-protocol flow-signals.v1): each member a signal name, with an optional description and payloadSchema (a subset of its keywords). A signal wait naming no member is 422 FLOW_SIGNAL_UNDECLARED.",
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-signals.v1.schema.json"
     },
     {
@@ -124,7 +124,7 @@
         "trigger",
         "root"
       ],
-      "description": "Where a record-, event- or schedule-triggered run binds (kn-dev spec p9/06 R16): trigger (the record's or event's node) or root. A root run needs runAs with a live root assignment; a manual or webhook flow takes trigger only (notApplicable)."
+      "description": "Where a record-, event- or schedule-triggered run binds: trigger (the record's or event's node) or root. A root run needs runAs with a live root assignment; a manual or webhook flow takes trigger only (notApplicable)."
     },
     {
       "name": "stepLogging",
@@ -158,7 +158,7 @@
     {
       "name": "layout",
       "type": "JSON",
-      "description": "The designer's canvas positions (kn-protocol flow-layout.v1, spec p3/13 C5): each state's x and y keyed by its pointer in definition. The engine never reads it.",
+      "description": "The designer's canvas positions (kn-protocol flow-layout.v1): each state's x and y keyed by its pointer in definition. The engine never reads it.",
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-layout.v1.schema.json"
     }
   ]

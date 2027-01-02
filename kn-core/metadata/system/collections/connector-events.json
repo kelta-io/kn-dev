@@ -1,7 +1,7 @@
 {
   "name": "connector-events",
   "displayName": "Connector events",
-  "description": "One inbound delivery from a vendor (kn-dev spec p10/16 R22): verified, matched to a request by its external reference, or kept as an orphan. A redelivery of one event id changes nothing.",
+  "description": "One inbound delivery from a vendor: verified, matched to a request by its external reference, or kept as an orphan. A redelivery of one event id changes nothing.",
   "table": "connector_event",
   "idPrefix": "coe",
   "fieldGrants": false,
@@ -15,7 +15,7 @@
     "read": true,
     "write": "never",
     "reason": "platform",
-    "detail": "The receiver records it (kn-dev spec p10/16 R22)."
+    "detail": "The receiver records it."
   },
   "fields": [
     {
@@ -56,7 +56,7 @@
     {
       "name": "matched",
       "type": "BOOLEAN",
-      "description": "Whether a request had the reference. False is an orphan (R23)."
+      "description": "Whether a request had the reference. False is an orphan."
     },
     {
       "name": "ignored",

@@ -2,7 +2,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/report-folders.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A folder reports are sorted into (kn-dev spec p11/02 R5), at most three levels deep. It gives and takes no access.",
+  "description": "A folder reports are sorted into, at most three levels deep. It gives and takes no access.",
   "properties": {
     "displayName": {
       "description": "The folder's name on screen.",

@@ -95,7 +95,7 @@
     },
     "platformDerived": {
       "default": false,
-      "description": "The platform derives the value: it stays out of record history (spec p2/30).",
+      "description": "The platform derives the value: it stays out of record history.",
       "readOnly": true,
       "title": "platformDerived",
       "type": "boolean",

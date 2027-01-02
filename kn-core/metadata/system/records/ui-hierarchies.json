@@ -4,7 +4,7 @@
     {
       "name": "core.org-tree",
       "displayName": "Org tree",
-      "description": "The org tree from the caller's binding node down (kn-dev spec p9/13 R6): the top row is the root at the root, the binding node below it.",
+      "description": "The org tree from the caller's binding node down: the top row is the root at the root, the binding node below it.",
       "levels": [
         {
           "key": "top",

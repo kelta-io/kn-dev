@@ -1,7 +1,7 @@
 {
   "name": "connector-requests",
   "displayName": "Connector requests",
-  "description": "One call of a connector operation and everything that happened to it (kn-dev spec p10/16 R10): status, idempotency key, external reference, the allowlisted exchange. Written by core only; no secret, header, token or raw body is a field.",
+  "description": "One call of a connector operation and everything that happened to it: status, idempotency key, external reference, the allowlisted exchange. Written by core only; no secret, header, token or raw body is a field.",
   "table": "connector_request",
   "idPrefix": "cre",
   "fieldGrants": false,
@@ -15,7 +15,7 @@
     "read": true,
     "write": "never",
     "reason": "platform",
-    "detail": "The call function records it (kn-dev spec p10/16 R10); a call goes through a flow tool or the connector-calls route."
+    "detail": "The call function records it; a call goes through a flow tool or the connector-calls route."
   },
   "fields": [
     {
@@ -51,7 +51,7 @@
         "EXPIRED",
         "CANCELLED"
       ],
-      "description": "QUEUED, SENDING, PENDING, SUCCEEDED, FAILED, UNKNOWN, EXPIRED or CANCELLED (R18)."
+      "description": "QUEUED, SENDING, PENDING, SUCCEEDED, FAILED, UNKNOWN, EXPIRED or CANCELLED."
     },
     {
       "name": "idempotencyKey",
@@ -61,7 +61,7 @@
         "maxLength": 200,
         "pattern": "^[A-Za-z0-9_.:-]{1,200}$"
       },
-      "description": "The key; unique per connector and operation (R12)."
+      "description": "The key; unique per connector and operation."
     },
     {
       "name": "externalReference",
@@ -69,7 +69,7 @@
       "validation": {
         "maxLength": 500
       },
-      "description": "The vendor's own id, read from its answer; matches a later inbound message (R22)."
+      "description": "The vendor's own id, read from its answer; matches a later inbound message."
     },
     {
       "name": "correlation",
@@ -85,7 +85,7 @@
         "module",
         "system"
       ],
-      "description": "flow, module or system (R29)."
+      "description": "flow, module or system."
     },
     {
       "name": "caller",
@@ -127,17 +127,17 @@
     {
       "name": "error",
       "type": "JSON",
-      "description": "{name, cause?, vendorCode?}: an R16 name and a static cause; never a vendor body."
+      "description": "{name, cause?, vendorCode?}: the failure's name and a fixed cause; never a vendor's body."
     },
     {
       "name": "request",
       "type": "JSON",
-      "description": "The allowlisted members of the input, by pointer (R17)."
+      "description": "The allowlisted members of the input, by pointer."
     },
     {
       "name": "response",
       "type": "JSON",
-      "description": "The allowlisted members of the answer, by pointer (R17)."
+      "description": "The allowlisted members of the answer, by pointer."
     },
     {
       "name": "requestBytes",
@@ -179,7 +179,7 @@
       "name": "expiresAt",
       "type": "DATETIME",
       "required": true,
-      "description": "When the retention job may delete it (R19)."
+      "description": "When the retention job may delete it."
     }
   ]
 }

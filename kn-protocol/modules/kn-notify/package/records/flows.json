@@ -4,7 +4,7 @@
     {
       "name": "core-record-entry-assigned",
       "displayName": "Notify on task assignment",
-      "description": "Tells a user that a task on a record was assigned to them, unless they assigned it themselves (kn-dev spec p8/25 R19). Turn it off or edit it here.",
+      "description": "Tells a user that a task on a record was assigned to them, unless they assigned it themselves. Turn it off or edit it here.",
       "active": true,
       "trigger": {
         "type": "record",

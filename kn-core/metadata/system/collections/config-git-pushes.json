@@ -1,7 +1,7 @@
 {
   "name": "config-git-pushes",
   "displayName": "Saves to git",
-  "description": "One save of the tenant's configuration to git (spec p3/15 C3-C8): written by POST /api/config-git-pushes and its queue job, never edited. The row also keeps, unexposed, the connection copied at the request. Only the newest config.git.pushes.keep rows of a tenant are kept. Not config: in no tree, export or bundle.",
+  "description": "One save of the tenant's configuration to git: written by POST /api/config-git-pushes and its queue job, never edited. The row also keeps, unexposed, the connection copied at the request. Only the newest config.git.pushes.keep rows of a tenant are kept. Not config: in no tree, export or bundle.",
   "table": "config_git_push",
   "idPrefix": "cgp",
   "fieldGrants": false,
@@ -79,7 +79,7 @@
         "ABANDONED",
         "INTERNAL_ERROR"
       ],
-      "description": "On FAILED: why (spec p3/15 C11)."
+      "description": "On FAILED: why."
     },
     {
       "name": "environment",
@@ -157,7 +157,7 @@
       "validation": {
         "maxLength": 2000
       },
-      "description": "<web origin>/<owner>/<name>/pull/<number>, derived, never read from GitHub (spec p3/15 C13)."
+      "description": "<web origin>/<owner>/<name>/pull/<number>, derived, never read from GitHub."
     },
     {
       "name": "written",

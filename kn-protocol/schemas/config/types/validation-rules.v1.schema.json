@@ -2,7 +2,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Rules a write of a user collection must pass (spec p2/26). A rule is a boolean formula that is true when the record is invalid. Rules belong to their collection's definition and go with it.",
+  "description": "Rules a write of a user collection must pass. A rule is a boolean formula that is true when the record is invalid. Rules belong to their collection's definition and go with it.",
   "properties": {
     "active": {
       "default": true,

@@ -4,7 +4,7 @@
     {
       "key": "mcp.max-in-flight",
       "label": "Most MCP requests at once per process",
-      "description": "The most MCP requests one kn-mcp process runs at once, across every caller (kn-dev spec p8/21 R7). A request over it waits up to mcp.max-in-flight-wait-ms for a slot, then is answered 503 with data.code MCP_BUSY.",
+      "description": "The most MCP requests one kn-mcp process runs at once, across every caller. A request over it waits up to mcp.max-in-flight-wait-ms for a slot, then is answered 503 with data.code MCP_BUSY.",
       "category": "mcp",
       "schema": {
         "type": "integer",
@@ -20,7 +20,7 @@
     {
       "key": "mcp.max-in-flight-wait-ms",
       "label": "Longest wait for an MCP request slot",
-      "description": "How long, in milliseconds, an MCP request over mcp.max-in-flight waits for a slot before it is answered 503 MCP_BUSY (kn-dev spec p8/21 R7). 0 refuses at once.",
+      "description": "How long, in milliseconds, an MCP request over mcp.max-in-flight waits for a slot before it is answered 503 MCP_BUSY. 0 refuses at once.",
       "category": "mcp",
       "schema": {
         "type": "integer",
@@ -36,7 +36,7 @@
     {
       "key": "mcp.catalog-cache-max-bytes",
       "label": "Memory for MCP catalogs per process",
-      "description": "The most bytes one kn-mcp process keeps of its callers' catalogs (kn-dev spec p8/37 R14); the least recently used leave first. 0 turns the cache off.",
+      "description": "The most bytes one kn-mcp process keeps of its callers' catalogs; the least recently used leave first. 0 turns the cache off.",
       "category": "mcp",
       "schema": {
         "type": "integer",
@@ -52,7 +52,7 @@
     {
       "key": "mcp.catalog-cache-max-age-seconds",
       "label": "Longest use of a kept MCP catalog",
-      "description": "How long, in seconds, a kept part of a caller's catalog is used after it was read (kn-dev spec p8/37 R14). A change drops it sooner. 0 turns the cache off.",
+      "description": "How long, in seconds, a kept part of a caller's catalog is used after it was read. A change drops it sooner. 0 turns the cache off.",
       "category": "mcp",
       "schema": {
         "type": "integer",
@@ -68,7 +68,7 @@
     {
       "key": "mcp.max-view-cores",
       "label": "Most views opened at once on a processor",
-      "description": "The most steps of opening views one kn-mcp process computes at once (kn-dev spec p8/37 R17a); others wait within their time bound.",
+      "description": "The most steps of opening views one kn-mcp process computes at once; others wait within their time bound.",
       "category": "mcp",
       "schema": {
         "type": "integer",

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-permissions.v1.schema.json",
   "title": "Connected app permissions v1 (connected-apps.permissions)",
-  "description": "The grants a machine app's service principal holds (kn-dev spec p5/08 C13): the shape of a module manifest's `permissions` (spec p4/02 C15a), closed, with the same bounds and no wildcards. `API_ACCESS` is implied and never listed (`API_ACCESS_IMPLIED`). Core resolves each name and bounds the writer (`CONSENT_EXCEEDS_CALLER`).",
+  "description": "The grants a machine app's service principal holds: the shape of a module manifest's `permissions`, closed, with the same bounds and no wildcards. `API_ACCESS` is implied and never listed (`API_ACCESS_IMPLIED`). Core resolves each name and bounds the writer (`CONSENT_EXCEEDS_CALLER`).",
   "type": "object",
   "additionalProperties": false,
   "properties": {

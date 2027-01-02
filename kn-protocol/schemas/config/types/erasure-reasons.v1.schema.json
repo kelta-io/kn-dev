@@ -2,7 +2,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/erasure-reasons.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Why a subject's data is erased (kn-dev spec p10/08 R21): the catalog an erasure request's reasonKey names. Core seeds four; a tenant adds its own and deactivates, never deletes, one.",
+  "description": "Why a subject's data is erased: the catalog an erasure request's reasonKey names. Core seeds four; a tenant adds its own and deactivates, never deletes, one.",
   "properties": {
     "active": {
       "default": true,

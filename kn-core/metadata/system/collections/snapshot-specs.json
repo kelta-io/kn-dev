@@ -1,7 +1,7 @@
 {
   "name": "snapshot-specs",
   "displayName": "Snapshot specs",
-  "description": "A named recipe for a data snapshot (kn-dev spec p10/07 R1): the settings, config items and records a capture pins, with parameters in place of values. Config: a capture reads the spec and the caller's own access; the spec grants no read.",
+  "description": "A named recipe for a data snapshot: the settings, config items and records a capture pins, with parameters in place of values. Config: a capture reads the spec and the caller's own access; the spec grants no read.",
   "table": "snapshot_spec",
   "idPrefix": "ssp",
   "moduleWrite": "user",
@@ -19,7 +19,7 @@
   "agent": {
     "read": true,
     "write": "plan",
-    "detail": "A spec decides what a capture pins; an agent drafts plans a person approves (kn-dev spec p10/07 R7)."
+    "detail": "A spec decides what a capture pins; an agent drafts plans a person approves."
   },
   "fields": [
     {

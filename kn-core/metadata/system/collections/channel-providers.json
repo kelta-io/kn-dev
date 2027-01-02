@@ -1,7 +1,7 @@
 {
   "name": "channel-providers",
   "displayName": "Channel providers",
-  "description": "What carries one channel for this tenant (kn-dev spec p10/13 R2): a built-in transport or a connector operation (spec p10/16), in priority order, with a unit cost and an own pace. Holds no secret: credentials are the connector's or the platform's (R53).",
+  "description": "What carries one channel for this tenant: a built-in transport or a connector operation, in priority order, with a unit cost and an own pace. Holds no secret: credentials are the connector's or the platform's.",
   "table": "channel_provider",
   "idPrefix": "cpr",
   "fieldGrants": false,
@@ -26,7 +26,7 @@
   "agent": {
     "read": true,
     "write": "plan",
-    "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A)."
+    "detail": "A security-administration area: an agent drafts plans a person approves."
   },
   "fields": [
     {
@@ -63,7 +63,7 @@
         "native",
         "connector"
       ],
-      "description": "native: a built-in transport; connector: a spec p10/16 connector operation. Immutable."
+      "description": "native: a built-in transport; connector: an operation of a connector. Immutable."
     },
     {
       "name": "native",
@@ -100,7 +100,7 @@
     {
       "name": "mapping",
       "type": "JSON",
-      "description": "Kind connector: the operation's input member names to template strings of the channel's parts and to, deliveryId, locale and tenant.* (R6). Checked against the operation's input schema on save."
+      "description": "Kind connector: the operation's input member names to template strings of the channel's parts and to, deliveryId, locale and tenant.*. Checked against the operation's input schema on save."
     },
     {
       "name": "priority",
@@ -111,7 +111,7 @@
         "minValue": 0.0,
         "maxValue": 1000.0
       },
-      "description": "Lower first, 0-1000 (R4)."
+      "description": "Lower first, 0-1000."
     },
     {
       "name": "enabled",
@@ -128,7 +128,7 @@
         "pattern": "^[0-9]{1,7}(\\.[0-9]{1,6})?$"
       },
       "default": "0",
-      "description": "The cost of one message in the tenant's own unit, a decimal of up to 6 places (R50)."
+      "description": "The cost of one message in the tenant's own unit, a decimal of up to 6 places."
     },
     {
       "name": "maxPerMinute",
@@ -137,12 +137,12 @@
         "minValue": 1.0,
         "maxValue": 100000.0
       },
-      "description": "The provider's own pace, a token bucket per tenant (R8)."
+      "description": "The provider's own pace, a token bucket per tenant."
     },
     {
       "name": "targets",
       "type": "JSON",
-      "description": "Chat only: an object from a target name to its address (R15)."
+      "description": "Chat only: an object from a target name to its address."
     }
   ]
 }

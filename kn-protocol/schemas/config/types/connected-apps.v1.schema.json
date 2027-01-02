@@ -2,7 +2,7 @@
   "$defs": {
     "connected-app-grant-types.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-grant-types.v1.schema.json",
-      "description": "The OAuth 2.0 grants a connected app may use (kn-dev spec p5/08 C1). Core checks the combinations (C3): `public` forbids `client_credentials`, `refresh_token` needs `authorization_code`.",
+      "description": "The OAuth 2.0 grants a connected app may use. Core checks the combinations: `public` forbids `client_credentials`, `refresh_token` needs `authorization_code`.",
       "items": {
         "enum": [
           "authorization_code",
@@ -19,7 +19,7 @@
     "connected-app-permissions.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-permissions.v1.schema.json",
       "additionalProperties": false,
-      "description": "The grants a machine app's service principal holds (kn-dev spec p5/08 C13): the shape of a module manifest's `permissions` (spec p4/02 C15a), closed, with the same bounds and no wildcards. `API_ACCESS` is implied and never listed (`API_ACCESS_IMPLIED`). Core resolves each name and bounds the writer (`CONSENT_EXCEEDS_CALLER`).",
+      "description": "The grants a machine app's service principal holds: the shape of a module manifest's `permissions`, closed, with the same bounds and no wildcards. `API_ACCESS` is implied and never listed (`API_ACCESS_IMPLIED`). Core resolves each name and bounds the writer (`CONSENT_EXCEEDS_CALLER`).",
       "properties": {
         "fields": {
           "items": {
@@ -101,7 +101,7 @@
     },
     "connected-app-redirect-uris.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-redirect-uris.v1.schema.json",
-      "description": "The exact redirect URIs of a connected app's code flow (kn-dev spec p5/08 C3, C9): 0-10, unique, each at most 2000 characters. Core also checks each URI's form (no fragment, no userinfo; `https`, `http` on a literal loopback IP, or a reverse-domain private-use scheme for a `public` app) against `connected-app-redirect-uri-vectors.json`, which kn-identity's client rules share.",
+      "description": "The exact redirect URIs of a connected app's code flow: 0-10, unique, each at most 2000 characters. Core also checks each URI's form (no fragment, no userinfo; `https`, `http` on a literal loopback IP, or a reverse-domain private-use scheme for a `public` app) against `connected-app-redirect-uri-vectors.json`, which kn-identity's client rules share.",
       "items": {
         "maxLength": 2000,
         "minLength": 1,
@@ -114,7 +114,7 @@
     },
     "connected-app-scopes.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-scopes.v1.schema.json",
-      "description": "The scopes a connected app may ask for (kn-dev spec p5/08 C1, C15): a closed set. `api` is the one scope that reaches the API (a token's `aud` is `I/api` exactly when its scope holds it); `openid`, `profile` and `email` are the ID token's and userinfo's, and need `authorization_code`.",
+      "description": "The scopes a connected app may ask for: a closed set. `api` is the one scope that reaches the API (a token's `aud` is `I/api` exactly when its scope holds it); `openid`, `profile` and `email` are the ID token's and userinfo's, and need `authorization_code`.",
       "items": {
         "enum": [
           "openid",
@@ -133,7 +133,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "OAuth 2.0 clients a tenant registers (kn-dev spec p5/08): machine apps that call the API with client_credentials as their own service principal, and code-flow apps that act for a signed-in user. clientId and principalId are core's; a secret is minted in kn-identity and never stored here.",
+  "description": "OAuth 2.0 clients a tenant registers: machine apps that call the API with client_credentials as their own service principal, and code-flow apps that act for a signed-in user. clientId and principalId are core's; a secret is minted in kn-identity and never stored here.",
   "properties": {
     "accessTokenTtlSeconds": {
       "default": 900,
@@ -156,7 +156,7 @@
     },
     "browserSessionBound": {
       "default": true,
-      "description": "The app's grant records the browser session it came from (kn-dev spec p10/15 R3, p8/03 R11). false needs requireDpop: signing out of the browser then does not end the app.",
+      "description": "The app's grant records the browser session it came from. false needs requireDpop: signing out of the browser then does not end the app.",
       "title": "browserSessionBound",
       "type": "boolean",
       "x-kn-access": true,
@@ -204,7 +204,7 @@
     },
     "firstParty": {
       "default": false,
-      "description": "The tenant builds and runs this app (kn-dev spec p10/15 R1): its code flow asks no consent and its refresh families list in the user's device sessions. Needs a public app with authorization_code. Its grants stay amr app. Turning it on needs a signed-in session.",
+      "description": "The tenant builds and runs this app: its code flow asks no consent and its refresh families list in the user's device sessions. Needs a public app with authorization_code. Its grants stay amr app. Turning it on needs a signed-in session.",
       "title": "firstParty",
       "type": "boolean",
       "x-kn-access": true,
@@ -258,7 +258,7 @@
       "x-kn-order": 24
     },
     "rateLimitPerMinute": {
-      "description": "Requests per minute this app may make across all its users (kn-dev spec p10/15 R16). Null: the platform setting edge.rate-limit.app-per-minute, which is unlimited by default.",
+      "description": "Requests per minute this app may make across all its users. Null: the platform setting edge.rate-limit.app-per-minute, which is unlimited by default.",
       "maximum": 1000000,
       "minimum": 1,
       "title": "rateLimitPerMinute",
@@ -269,7 +269,7 @@
     },
     "realtime": {
       "default": false,
-      "description": "The app's token may open the realtime socket (kn-dev spec p10/15 R11). Needs firstParty. Turning it on needs a signed-in session.",
+      "description": "The app's token may open the realtime socket. Needs firstParty. Turning it on needs a signed-in session.",
       "title": "realtime",
       "type": "boolean",
       "x-kn-access": true,
@@ -286,7 +286,7 @@
       "x-kn-order": 5
     },
     "refreshIdleTimeoutSeconds": {
-      "description": "The app's refresh token idle limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.idle-timeout-seconds, never lengthens it. Null: the tenant's.",
+      "description": "The app's refresh token idle limit in seconds: shortens the tenant's identity.refresh.idle-timeout-seconds, never lengthens it. Null: the tenant's.",
       "maximum": 31536000,
       "minimum": 300,
       "title": "refreshIdleTimeoutSeconds",
@@ -296,7 +296,7 @@
       "x-kn-order": 18
     },
     "refreshMaxAgeSeconds": {
-      "description": "The app's refresh family age limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.max-age-seconds, never lengthens it. Null: the tenant's.",
+      "description": "The app's refresh family age limit in seconds: shortens the tenant's identity.refresh.max-age-seconds, never lengthens it. Null: the tenant's.",
       "maximum": 31536000,
       "minimum": 300,
       "title": "refreshMaxAgeSeconds",
@@ -307,7 +307,7 @@
     },
     "requireConsent": {
       "default": true,
-      "description": "The code flow asks each user to approve the app's scopes before its first code, and again for a wider scope (kn-dev spec p5/09). Turning it off needs a signed-in session.",
+      "description": "The code flow asks each user to approve the app's scopes before its first code, and again for a wider scope. Turning it off needs a signed-in session.",
       "title": "requireConsent",
       "type": "boolean",
       "x-kn-access": true,
@@ -316,7 +316,7 @@
     },
     "requireDpop": {
       "default": false,
-      "description": "The app's code is redeemed and its refresh token used with a DPoP proof of one device key (kn-dev spec p10/15 R2, p8/03 R4-R9). Needs a public app with authorization_code and refresh_token.",
+      "description": "The app's code is redeemed and its refresh token used with a DPoP proof of one device key. Needs a public app with authorization_code and refresh_token.",
       "title": "requireDpop",
       "type": "boolean",
       "x-kn-access": true,
@@ -342,7 +342,7 @@
     },
     "signInLinks": {
       "default": false,
-      "description": "The app's frontend asks kn-identity to mail a sign-in link (kn-dev spec p5/11): needs authorization_code and an https or literal-loopback redirect URI. Turning it on needs a signed-in session.",
+      "description": "The app's frontend asks kn-identity to mail a sign-in link: needs authorization_code and an https or literal-loopback redirect URI. Turning it on needs a signed-in session.",
       "title": "signInLinks",
       "type": "boolean",
       "x-kn-access": true,
@@ -351,7 +351,7 @@
     },
     "signsDocuments": {
       "default": false,
-      "description": "A person signed in through this app may review and sign their own forms (kn-dev spec p6/17 R18). Needs firstParty. Turning it on needs a signed-in session.",
+      "description": "A person signed in through this app may review and sign their own forms. Needs firstParty. Turning it on needs a signed-in session.",
       "title": "signsDocuments",
       "type": "boolean",
       "x-kn-access": true,

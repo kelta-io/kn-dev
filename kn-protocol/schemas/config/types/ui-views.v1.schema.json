@@ -1138,7 +1138,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Declarative tenant views (spec p2/29): a versioned, permission-checked tree of catalog components, sources and actions. Members read one admitted view through GET /api/ui-views/{name}/render; this collection is the authors' surface.",
+  "description": "Declarative tenant views: a versioned, permission-checked tree of catalog components, sources and actions. Members read one admitted view through GET /api/ui-views/{name}/render; this collection is the authors' surface.",
   "properties": {
     "active": {
       "default": true,
@@ -1150,7 +1150,7 @@
     },
     "area": {
       "default": "app",
-      "description": "Who the view is for. Any stored value but exactly app or portal reads as setup (spec p2/41). A PORTAL caller renders portal views only; an INTERNAL caller previews them with VIEW_SETUP (kn-dev spec p5/10).",
+      "description": "Who the view is for. Any stored value but exactly app or portal reads as setup. A PORTAL caller renders portal views only; an INTERNAL caller previews them with VIEW_SETUP.",
       "enum": [
         "app",
         "setup",
@@ -1163,7 +1163,7 @@
     },
     "definition": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/view.v1.schema.json",
-      "description": "The view: kn-protocol ui/view.v1, embedded here so a reader of this type reads the language (kn-dev spec p8/17 R1). Descriptive only: a hook validates it, so a diagnostic names the exact JSON pointer.",
+      "description": "The view: kn-protocol ui/view.v1, embedded here so a reader of this type reads the language. Descriptive only: a hook validates it, so a diagnostic names the exact JSON pointer.",
       "title": "definition",
       "x-kn-field-type": "JSON",
       "x-kn-order": 10
@@ -1187,7 +1187,7 @@
     },
     "formFactor": {
       "default": "standard",
-      "description": "The screen the view is for (kn-dev spec p8/02 W3). standard: every renderer the required renderers name. watch: a view of area app for the Apple Watch companion, whose every node key must claim the watch renderer (VIEW_RENDERER_MISSING otherwise); the UI manifest lists it in watchViews.",
+      "description": "The screen the view is for. standard: every renderer the required renderers name. watch: a view of area app for the Apple Watch companion, whose every node key must claim the watch renderer (VIEW_RENDERER_MISSING otherwise); the UI manifest lists it in watchViews.",
       "enum": [
         "standard",
         "watch"
@@ -1210,7 +1210,7 @@
     },
     "offeredToAgents": {
       "default": false,
-      "description": "Agents may show this view (kn-dev spec p8/10 R1): kn-mcp's show_view lists it by name to a caller the view admits. Only a view of area app or portal and form factor standard may be offered (422 VIEW_NOT_OFFERABLE).",
+      "description": "Agents may show this view: kn-mcp's show_view lists it by name to a caller the view admits. Only a view of area app or portal and form factor standard may be offered (422 VIEW_NOT_OFFERABLE).",
       "title": "offeredToAgents",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",

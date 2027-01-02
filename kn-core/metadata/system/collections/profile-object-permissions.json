@@ -1,7 +1,7 @@
 {
   "name": "profile-object-permissions",
   "displayName": "Profile object permissions",
-  "description": "The record actions a profile has on one collection (spec p2/04 → Grants). Each flag is false unless set; at most one row per profile and collection.",
+  "description": "The record actions a profile has on one collection. Each flag is false unless set; at most one row per profile and collection.",
   "grants": true,
   "table": "profile_object_permission",
   "idPrefix": "pop",
@@ -26,7 +26,7 @@
   "agent": {
     "read": true,
     "write": "plan",
-    "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A)."
+    "detail": "A security-administration area: an agent drafts plans a person approves."
   },
   "fields": [
     {

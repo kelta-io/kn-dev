@@ -1,7 +1,7 @@
 {
   "name": "erasure-request-items",
   "displayName": "Erasure request items",
-  "description": "One record of a request's erasure set and its outcome (kn-dev spec p10/08 R25): ids, never a value. Read at a root binding.",
+  "description": "One record of a request's erasure set and its outcome: ids, never a value. Read at a root binding.",
   "table": "erasure_request_item",
   "idPrefix": "eri",
   "kind": "log",
@@ -15,7 +15,7 @@
     "read": false,
     "write": "never",
     "reason": "refused",
-    "detail": "An erasure is a person's act (kn-dev spec p10/08 R27)."
+    "detail": "An erasure is a person's act."
   },
   "fields": [
     {

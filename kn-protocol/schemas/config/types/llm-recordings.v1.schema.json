@@ -2,7 +2,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-recordings.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A stored model answer keyed by request hash, replayed in tests without any call (kn-dev spec p10/12 R30, R31). Created by the engine in record mode and by an admin import; deletable. Holds model answers, so it has the retention and field-security posture of llm-calls.",
+  "description": "A stored model answer keyed by request hash, replayed in tests without any call. Created by the engine in record mode and by an admin import; deletable. Holds model answers, so it has the retention and field-security posture of llm-calls.",
   "properties": {
     "finishReason": {
       "description": "stop, length, content-filter or other.",
@@ -54,7 +54,7 @@
       "x-kn-order": 9
     },
     "requestHash": {
-      "description": "The canonical request hash (R32).",
+      "description": "The canonical request hash.",
       "maxLength": 64,
       "minLength": 64,
       "pattern": "^[0-9a-f]{64}$",

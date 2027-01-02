@@ -474,7 +474,7 @@ fn collections_collection() -> CollectionSpec {
     CollectionSpec {
         id_prefix: Some("col".into()),
         // Kn-dev spec p8/04 R7.
-        agent: agent(true, AgentWrite::Direct, None, Some("Through the config tools, as the delegated setup grant allows (spec p5/15).")),
+        agent: agent(true, AgentWrite::Direct, None, Some("Through the config tools, as the delegated setup grant allows.")),
         // Kn-dev spec p4/03 C7: a module package defines user collections as the admin.
         module_write: Some(ModuleWrite::User),
         package_rows: None,
@@ -560,7 +560,7 @@ fn collections_collection() -> CollectionSpec {
                 field("adapterConfig", "JSON").describe("JSON storage-adapter configuration."),
                 field("trackHistory", "BOOLEAN")
                     .default_value(json!(false))
-                    .describe("Whether each write of a record of this collection also writes a version (spec p2/30). Turning it off keeps the versions already written."),
+                    .describe("Whether each write of a record of this collection also writes a version. Turning it off keeps the versions already written."),
                 field("captureGeo", "BOOLEAN")
                     .default_value(json!(false))
                     .describe("Whether request-origin geo is stamped onto records."),
@@ -639,7 +639,7 @@ fn collections_collection() -> CollectionSpec {
                 field("writableBy", "STRING").max(10).one_of(&["module", "modules"]).access().describe(
                     "Who may write the collection's records beyond the grants: module (only the install \
                      principals of the module whose package created the collection). Set by a module's \
-                     package only. modules is core's own package's (kn-dev spec p4/13 C2) and is refused \
+                     package only. modules is core's own package's and is refused \
                      here whoever writes.",
                 ),
                 // Spec p3/06 C12: a package sets its collections' in their definition.
@@ -667,7 +667,7 @@ fn fields() -> CollectionSpec {
             true,
             AgentWrite::Direct,
             None,
-            Some("Through the config tools, as the delegated setup grant allows (spec p5/15)."),
+            Some("Through the config tools, as the delegated setup grant allows."),
         ),
         // Kn-dev spec p4/03 C7: and their fields.
         module_write: Some(ModuleWrite::User),
@@ -867,7 +867,7 @@ fn field_types() -> CollectionSpec {
     CollectionSpec {
         id_prefix: Some("fty".into()),
         // Kn-dev spec p8/04 R7.
-        agent: agent(true, AgentWrite::Direct, None, Some("Tenant CUSTOM_ field types, through the config tools (spec p5/15).")),
+        agent: agent(true, AgentWrite::Direct, None, Some("Tenant CUSTOM_ field types, through the config tools.")),
         description: Some(
             "The field types a field can have: storage, type rules, companions, aliases, renderer and search.".into(),
         ),
@@ -901,7 +901,7 @@ fn field_types() -> CollectionSpec {
                     .required()
                     .system_maintained()
                     .default_value(json!(false))
-                    .describe("The platform derives the value: it stays out of record history (spec p2/30)."),
+                    .describe("The platform derives the value: it stays out of record history."),
                 field("storageType", "STRING")
                     .one_of(&storage_types)
                     .replace_on_change()

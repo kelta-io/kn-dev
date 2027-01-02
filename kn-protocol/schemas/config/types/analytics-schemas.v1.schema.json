@@ -2,7 +2,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/analytics-schemas.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A named, versioned declaration of the views a replication tool may read (kn-dev spec p10/17 R1): per view one collection, named typed classified columns, an optional row filter and a redaction per column. Saving one publishes a Postgres schema of views for the granted read-only logins; a version's contract is frozen (R28).",
+  "description": "A named, versioned declaration of the views a replication tool may read: per view one collection, named typed classified columns, an optional row filter and a redaction per column. Saving one publishes a Postgres schema of views for the granted read-only logins; a version's contract is frozen.",
   "properties": {
     "description": {
       "description": "What the surface is for.",
@@ -22,7 +22,7 @@
     },
     "drift": {
       "default": "NONE",
-      "description": "NONE, MISSING_VIEW, DEFINITION_CHANGED, ORPHAN_OBJECT or BLOCKED_COLUMN (R36). Set by the platform.",
+      "description": "NONE, MISSING_VIEW, DEFINITION_CHANGED, ORPHAN_OBJECT or BLOCKED_COLUMN. Set by the platform.",
       "pattern": "^(NONE|MISSING_VIEW|DEFINITION_CHANGED|ORPHAN_OBJECT|BLOCKED_COLUMN)$",
       "title": "drift",
       "type": "string",
@@ -30,7 +30,7 @@
       "x-kn-order": 9
     },
     "lastChangeAt": {
-      "description": "When the newest change of the declaration's tables was written: the freshness of its views (R35). Set by the health job; empty before its first run or while the tables are empty.",
+      "description": "When the newest change of the declaration's tables was written: the freshness of its views. Set by the health job; empty before its first run or while the tables are empty.",
       "format": "date-time",
       "title": "lastChangeAt",
       "type": "string",
@@ -49,14 +49,14 @@
     },
     "policy": {
       "default": {},
-      "description": "{pii: exclude|allow, sensitive: exclude|allow, allowJson, filterExitMarkers} (R9).",
+      "description": "{pii: exclude|allow, sensitive: exclude|allow, allowJson, filterExitMarkers}.",
       "title": "policy",
       "x-kn-field-type": "JSON",
       "x-kn-order": 8
     },
     "status": {
       "default": "active",
-      "description": "active, deprecated or retired (R30), or applying or blocked (set by the platform).",
+      "description": "active, deprecated or retired, or applying or blocked (set by the platform).",
       "pattern": "^(active|deprecated|retired|applying|blocked)$",
       "title": "status",
       "type": "string",
@@ -64,7 +64,7 @@
       "x-kn-order": 4
     },
     "sunsetAt": {
-      "description": "When a deprecated version retires: at least analytics.deprecation.min-days ahead (R30).",
+      "description": "When a deprecated version retires: at least analytics.deprecation.min-days ahead.",
       "format": "date",
       "title": "sunsetAt",
       "type": "string",
@@ -81,7 +81,7 @@
       "x-kn-order": 5
     },
     "version": {
-      "description": "The version, 1 or more. Immutable; a breaking change is the next version (R28).",
+      "description": "The version, 1 or more. Immutable; a breaking change is the next version.",
       "maximum": 2147483647,
       "minimum": 1,
       "title": "version",
@@ -92,7 +92,7 @@
     },
     "views": {
       "default": [],
-      "description": "[{name, collection, description, columns: [{name, field, type, description, classification, redaction}], filter, changeTracking}] (R2, R3).",
+      "description": "[{name, collection, description, columns: [{name, field, type, description, classification, redaction}], filter, changeTracking}].",
       "title": "views",
       "x-kn-field-type": "JSON",
       "x-kn-order": 7

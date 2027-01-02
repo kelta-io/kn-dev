@@ -2,7 +2,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-protocols.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "The wire shapes the LLM step speaks (kn-dev spec p10/12 R3): read-only to tenants, seeded by core's package; each entry joins an adapter in core-llm.",
+  "description": "The wire shapes the LLM step speaks: read-only to tenants, seeded by core's package; each entry joins an adapter in core-llm.",
   "properties": {
     "description": {
       "description": "What the shape is.",

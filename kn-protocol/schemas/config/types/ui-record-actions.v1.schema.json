@@ -2,7 +2,7 @@
   "$defs": {
     "ui-record-action-config.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-record-action-config.v1.schema.json",
-      "description": "The `config` of a `ui-record-actions` row (kn-dev spec p8/23 R12, R13): the settings of its `kind`, one of six shapes. `route`: `{route, params}` opens a route as `kn.action-button` does. `update`: `{set}` is a map of field name to a literal or `{\"$record\": <field>}`, sent as one `PATCH` with the record's `If-Match`. `flow`: `{flow}` launches a flow with this record (kn-dev spec p8/19). `module`: `{action, parameters}` is one module action call with this record's collection and id. `create-related`: `{collection, field, values}` opens the child's create form with `field` set to this record. `log-activity`: `{entryType, title, body, dueInDays, assignee}` writes a note or a task on this record (kn-dev spec p8/25 R27). The only binding is the token `{\"$record\": <field>}`, which reads a field of the page's record where a value may stand (`route.params`, `update.set`, `module.parameters`, `create-related.values`, `log-activity.assignee`); `400 recordActionFieldUnknown` when the collection has no such field. The row's `kind` must match the shape (`400`). A row with `scope: selection` (kn-dev spec p8/26 R8) is `update` or `flow` only, and its `set` holds no `{\"$record\": …}` token (`400 recordActionScopeBinding`): it runs over a selection of rows, one action, no per-row value.",
+      "description": "The `config` of a `ui-record-actions` row: the settings of its `kind`, one of six shapes. `route`: `{route, params}` opens a route as `kn.action-button` does. `update`: `{set}` is a map of field name to a literal or `{\"$record\": <field>}`, sent as one `PATCH` with the record's `If-Match`. `flow`: `{flow}` launches a flow with this record. `module`: `{action, parameters}` is one module action call with this record's collection and id. `create-related`: `{collection, field, values}` opens the child's create form with `field` set to this record. `log-activity`: `{entryType, title, body, dueInDays, assignee}` writes a note or a task on this record. The only binding is the token `{\"$record\": <field>}`, which reads a field of the page's record where a value may stand (`route.params`, `update.set`, `module.parameters`, `create-related.values`, `log-activity.assignee`); `400 recordActionFieldUnknown` when the collection has no such field. The row's `kind` must match the shape (`400`). A row with `scope: selection` is `update` or `flow` only, and its `set` holds no `{\"$record\": …}` token (`400 recordActionScopeBinding`): it runs over a selection of rows, one action, no per-row value.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -194,7 +194,7 @@
     "ui-record-action-confirm.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-record-action-confirm.v1.schema.json",
       "additionalProperties": false,
-      "description": "The confirmation a `ui-record-actions` row asks before its press runs (kn-dev spec p8/23 R18): the core draws it, never the host. `title` and `message` are text or an `app` message key.",
+      "description": "The confirmation a `ui-record-actions` row asks before its press runs: the core draws it, never the host. `title` and `message` are text or an `app` message key.",
       "properties": {
         "message": {
           "maxLength": 500,
@@ -217,7 +217,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-record-actions.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A button a collection's record page offers, as data (kn-dev spec p8/23): open a route, update fields, launch a flow, call a module action or create a related record, shown in the header or the More actions menu when the record and the caller allow it. A press runs through the normal record API, so validation, field security and the approval lock still decide. Members get the rows that apply to them through the manifest.",
+  "description": "A button a collection's record page offers, as data: open a route, update fields, launch a flow, call a module action or create a related record, shown in the header or the More actions menu when the record and the caller allow it. A press runs through the normal record API, so validation, field security and the approval lock still decide. Members get the rows that apply to them through the manifest.",
   "properties": {
     "active": {
       "default": true,
@@ -327,7 +327,7 @@
     },
     "scope": {
       "default": "record",
-      "description": "`record`: a button of one record's page; `selection`: an action of a list's bar, run on the selected rows as one bulk job (kn-dev spec p8/26 R8). A `selection` action is an `update` or a `flow` with no `visibleWhen` and no `$record` value.",
+      "description": "`record`: a button of one record's page; `selection`: an action of a list's bar, run on the selected rows as one bulk job. A `selection` action is an `update` or a `flow` with no `visibleWhen` and no `$record` value.",
       "enum": [
         "record",
         "selection"
@@ -348,7 +348,7 @@
       "x-kn-order": 11
     },
     "visibleWhen": {
-      "description": "A BOOLEAN formula over the record's fields (spec p2/16); the action shows only while it is true. A formula that fails hides the action.",
+      "description": "A BOOLEAN formula over the record's fields; the action shows only while it is true. A formula that fails hides the action.",
       "maxLength": 2000,
       "title": "visibleWhen",
       "type": "string",

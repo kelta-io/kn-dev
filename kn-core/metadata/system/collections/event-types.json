@@ -1,7 +1,7 @@
 {
   "name": "event-types",
   "displayName": "Event types",
-  "description": "Every event the platform publishes, with its stream, producers and, for audit entries, severity, lane and details schema (spec p2/11). Only packages write it.",
+  "description": "Every event the platform publishes, with its stream, producers and, for audit entries, severity, lane and details schema. Only packages write it.",
   "table": "event_type",
   "idPrefix": "ety",
   "readOnly": true,
@@ -108,7 +108,7 @@
         "maxLength": 100,
         "pattern": "^module:[a-z][a-z0-9-]{1,62}$"
       },
-      "description": "The module that owns the entry (`module:<id>`, kn-dev spec p4/05 C20); absent on the distribution's entries."
+      "description": "The module that owns the entry (`module:<id>`); absent on the distribution's entries."
     },
     {
       "name": "audit",
@@ -143,7 +143,7 @@
       "name": "triggerable",
       "type": "BOOLEAN",
       "default": false,
-      "description": "A flow may start on its events (kn-dev spec p3/09 C2)."
+      "description": "A flow may start on its events."
     },
     {
       "name": "readPermission",

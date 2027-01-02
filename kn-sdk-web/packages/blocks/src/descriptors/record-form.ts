@@ -109,7 +109,7 @@ export const recordFormDescriptor: ComponentDescriptor = {
             choicesFrom: {
               type: 'string',
               description:
-                "A LOOKUP field's choices from one named list of the workspace's API (kn-dev spec p9/13 R14): read once per form with `page[size]=200` and filtered as the user types, in place of searching the target collection. A stored value keeps its served label.",
+                "A LOOKUP field's choices from one named list of the workspace's API: read once per form with `page[size]=200` and filtered as the user types, in place of searching the target collection. A stored value keeps its served label.",
               pattern: '^/api/[a-z][a-z0-9-]*$',
               maxLength: 128,
             },

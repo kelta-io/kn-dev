@@ -1,7 +1,7 @@
 {
   "name": "approval-assignments",
   "displayName": "Approval assignments",
-  "description": "One approver of one started step of a request (kn-dev spec p3/11 C5, C6; spec p3/12 C5). The approvals engine writes it when its step starts; its approver approves or rejects it by PATCH status. Read by its approver, its request's submitter, approvals admins and its record's readers (C13).",
+  "description": "One approver of one started step of a request. The approvals engine writes it when its step starts; its approver approves or rejects it by PATCH status. Read by its approver, its request's submitter, approvals admins and its record's readers.",
   "table": "approval_assignment",
   "idPrefix": "aas",
   "kind": "log",
@@ -22,7 +22,7 @@
         "collection": "org-nodes",
         "relationshipName": "Org Node"
       },
-      "description": "The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in."
+      "description": "The org node the record sits at: the context it was created in."
     },
     {
       "name": "request",

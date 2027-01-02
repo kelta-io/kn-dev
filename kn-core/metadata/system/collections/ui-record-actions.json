@@ -1,7 +1,7 @@
 {
   "name": "ui-record-actions",
   "displayName": "UI record actions",
-  "description": "A button a collection's record page offers, as data (kn-dev spec p8/23): open a route, update fields, launch a flow, call a module action or create a related record, shown in the header or the More actions menu when the record and the caller allow it. A press runs through the normal record API, so validation, field security and the approval lock still decide. Members get the rows that apply to them through the manifest.",
+  "description": "A button a collection's record page offers, as data: open a route, update fields, launch a flow, call a module action or create a related record, shown in the header or the More actions menu when the record and the caller allow it. A press runs through the normal record API, so validation, field security and the approval lock still decide. Members get the rows that apply to them through the manifest.",
   "table": "ui_record_action",
   "idPrefix": "ura",
   "fieldGrants": false,
@@ -22,7 +22,7 @@
   "agent": {
     "read": true,
     "write": "direct",
-    "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    "detail": "Through the config tools, as the delegated setup grant allows."
   },
   "fields": [
     {
@@ -57,7 +57,7 @@
         "record",
         "selection"
       ],
-      "description": "`record`: a button of one record's page; `selection`: an action of a list's bar, run on the selected rows as one bulk job (kn-dev spec p8/26 R8). A `selection` action is an `update` or a `flow` with no `visibleWhen` and no `$record` value."
+      "description": "`record`: a button of one record's page; `selection`: an action of a list's bar, run on the selected rows as one bulk job. A `selection` action is an `update` or a `flow` with no `visibleWhen` and no `$record` value."
     },
     {
       "name": "profile",
@@ -117,7 +117,7 @@
       "validation": {
         "maxLength": 2000
       },
-      "description": "A BOOLEAN formula over the record's fields (spec p2/16); the action shows only while it is true. A formula that fails hides the action."
+      "description": "A BOOLEAN formula over the record's fields; the action shows only while it is true. A formula that fails hides the action."
     },
     {
       "name": "confirm",

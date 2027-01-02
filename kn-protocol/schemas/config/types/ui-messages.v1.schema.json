@@ -2,11 +2,11 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Admin and app copy, per locale (spec p2/41 → Copy). The core package seeds the setup copy; a tenant edits a packaged row, adds a locale variant, or adds keys under tenant. and label. GET /api/ui/messages serves the caller's catalog: app for everyone, setup only with setup access. A row with a messageSet belongs to that message set (kn-dev spec p9/08 R11).",
+  "description": "Admin and app copy, per locale. The core package seeds the setup copy; a tenant edits a packaged row, adds a locale variant, or adds keys under tenant. and label. GET /api/ui/messages serves the caller's catalog: app for everyone, setup only with setup access. A row with a messageSet belongs to that message set.",
   "properties": {
     "area": {
       "default": "setup",
-      "description": "setup copy reaches only callers with setup access; app copy reaches every member; identity copy reaches only kn-identity's tenant pages (never GET /api/ui/messages) and is written only with MANAGE_USERS, on a key kn-identity's package ships (spec p5/02 C9).",
+      "description": "setup copy reaches only callers with setup access; app copy reaches every member; identity copy reaches only kn-identity's tenant pages (never GET /api/ui/messages) and is written only with MANAGE_USERS, on a key kn-identity's package ships.",
       "enum": [
         "setup",
         "app",
@@ -38,7 +38,7 @@
       "x-kn-order": 1
     },
     "messageSet": {
-      "description": "The message set (kn-dev spec p9/08 R11): empty is the base catalog. Immutable.",
+      "description": "The message set: empty is the base catalog. Immutable.",
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9-]*$",
       "title": "messageSet",

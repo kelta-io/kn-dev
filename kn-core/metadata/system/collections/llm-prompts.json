@@ -1,7 +1,7 @@
 {
   "name": "llm-prompts",
   "displayName": "LLM prompts",
-  "description": "A prompt as immutable numbered versions (kn-dev spec p10/12 R4, R5): system text, a user template over declared variables, and the output schema the answer is validated against. A published version never changes.",
+  "description": "A prompt as immutable numbered versions: system text, a user template over declared variables, and the output schema the answer is validated against. A published version never changes.",
   "table": "llm_prompt",
   "idPrefix": "lpr",
   "moduleWrite": "user",
@@ -24,7 +24,7 @@
   "agent": {
     "read": true,
     "write": "plan",
-    "detail": "Config type: the config tools' rules apply (kn-dev spec p10/12 R34)."
+    "detail": "Config type: the config tools' rules apply."
   },
   "treeScope": "root-write",
   "fields": [
@@ -41,7 +41,7 @@
     {
       "name": "version",
       "type": "INTEGER",
-      "description": "The version, 1 or more; a POST without it takes max + 1 of the name (R4). Immutable.",
+      "description": "The version, 1 or more; a POST without it takes max + 1 of the name. Immutable.",
       "required": true,
       "validation": {
         "minValue": 1.0
@@ -58,7 +58,7 @@
     {
       "name": "status",
       "type": "STRING",
-      "description": "DRAFT, PUBLISHED or RETIRED (R5).",
+      "description": "DRAFT, PUBLISHED or RETIRED.",
       "validation": {
         "maxLength": 12
       },
@@ -68,7 +68,7 @@
     {
       "name": "system",
       "type": "STRING",
-      "description": "The static system text: no variable (systemNotTemplated, R7).",
+      "description": "The static system text: no variable (systemNotTemplated).",
       "validation": {
         "maxLength": 20000
       }
@@ -76,7 +76,7 @@
     {
       "name": "user",
       "type": "STRING",
-      "description": "The user template: {{name}} substitution only (R6).",
+      "description": "The user template: {{name}} substitution only.",
       "validation": {
         "maxLength": 100000
       },
@@ -91,7 +91,7 @@
     {
       "name": "outputSchema",
       "type": "JSON",
-      "description": "JSON Schema of the answer, object at the root; required to publish (R8)."
+      "description": "JSON Schema of the answer, object at the root; required to publish."
     },
     {
       "name": "model",
@@ -112,7 +112,7 @@
     {
       "name": "reviewRequired",
       "type": "BOOLEAN",
-      "description": "A step that names this prompt must set a review (R28).",
+      "description": "A step that names this prompt must set a review.",
       "default": false
     },
     {

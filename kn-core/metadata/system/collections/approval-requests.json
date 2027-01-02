@@ -1,7 +1,7 @@
 {
   "name": "approval-requests",
   "displayName": "Approval requests",
-  "description": "One submission of one record (kn-dev spec p3/11 C3, C4, C8): submitted by POST naming the record, recalled or cancelled by PATCH status; the approvals engine writes the rest. Read by its submitter, its approvers, approvals admins and its record's readers (C13). It pins a copy of its process, which is not served.",
+  "description": "One submission of one record: submitted by POST naming the record, recalled or cancelled by PATCH status; the approvals engine writes the rest. Read by its submitter, its approvers, approvals admins and its record's readers. It pins a copy of its process, which is not served.",
   "table": "approval_request",
   "idPrefix": "apr",
   "kind": "log",
@@ -29,7 +29,7 @@
         "collection": "org-nodes",
         "relationshipName": "Org Node"
       },
-      "description": "The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in."
+      "description": "The org node the record sits at: the context it was created in."
     },
     {
       "name": "collection",
@@ -136,7 +136,7 @@
       "type": "JSON",
       "systemMaintained": true,
       "serverOnly": true,
-      "description": "The process as submitted (C4). Never served: it holds field-update values a reader may not see."
+      "description": "The process as submitted. Never served: it holds field-update values a reader may not see."
     },
     {
       "name": "recordEditability",
@@ -146,7 +146,7 @@
         "LOCKED",
         "ADMIN_ONLY"
       ],
-      "description": "The pinned process's editability, which the record lock reads (C11)."
+      "description": "The pinned process's editability, which the record lock reads."
     }
   ]
 }

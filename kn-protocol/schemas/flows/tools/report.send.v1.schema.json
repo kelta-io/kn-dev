@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/tools/report.send.v1.schema.json",
   "title": "report.send v1",
-  "description": "The core tool `report.send`. Sends a report of the workspace to people of the workspace in one run of the report deliveries (kn-dev spec p11/07 R17), which begins when the step commits, so a retried or resumed step sends once. The report runs afterwards, however long it takes. The flow never learns who got it or how it ended; the run's user can read that with the run's id. Needs Share Reports for others than that user. `$defs/input` is its catalog entry's `inputSchema`, `$defs/output` its `outputSchema`.",
+  "description": "The core tool `report.send`. Sends a report of the workspace to people of the workspace in one run of the report deliveries, which begins when the step commits, so a retried or resumed step sends once. The report runs afterwards, however long it takes. The flow never learns who got it or how it ended; the run's user can read that with the run's id. Needs Share Reports for others than that user. `$defs/input` is its catalog entry's `inputSchema`, `$defs/output` its `outputSchema`.",
   "$defs": {
     "input": {
       "type": "object",

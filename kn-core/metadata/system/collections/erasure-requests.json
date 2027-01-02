@@ -1,7 +1,7 @@
 {
   "name": "erasure-requests",
   "displayName": "Erasure requests",
-  "description": "A subject's erasure: plan, confirm, run, report (kn-dev spec p10/08 R21-R27). Needs ERASE_PERSONAL_DATA in a signed-in session; read at a root binding. The row is the regulator's report: it holds no field value and is never deleted.",
+  "description": "A subject's erasure: plan, confirm, run, report. Needs ERASE_PERSONAL_DATA in a signed-in session; read at a root binding. The row is the regulator's report: it holds no field value and is never deleted.",
   "table": "erasure_request",
   "idPrefix": "err",
   "kind": "log",
@@ -17,7 +17,7 @@
     "read": false,
     "write": "never",
     "reason": "refused",
-    "detail": "An erasure is a person's act (kn-dev spec p10/08 R27, p8/04 R4)."
+    "detail": "An erasure is a person's act."
   },
   "immutableFields": [
     "subjectCollection",
@@ -121,7 +121,7 @@
       "name": "surfaces",
       "type": "JSON",
       "systemMaintained": true,
-      "description": "What the platform erased, announced or retained, per surface (R26)."
+      "description": "What the platform erased, announced or retained, per surface."
     },
     {
       "name": "confirmCounts",

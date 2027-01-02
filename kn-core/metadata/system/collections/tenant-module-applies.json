@@ -1,7 +1,7 @@
 {
   "name": "tenant-module-applies",
   "displayName": "Module applies",
-  "description": "The consent record of every committed module install, upgrade and uninstall (kn-dev spec p4/03 C3). Written by the apply route only, never updated or purged.",
+  "description": "The consent record of every committed module install, upgrade and uninstall. Written by the apply route only, never updated or purged.",
   "table": "tenant_module_apply",
   "idPrefix": "tma",
   "readOnly": true,
@@ -102,7 +102,7 @@
     {
       "name": "delegatedGrants",
       "type": "JSON",
-      "description": "The consented delegated grants: {system, objects, fields} (kn-dev spec p5/01 C4). Null when the version declares none and has no acting route, and on an uninstall."
+      "description": "The consented delegated grants: {system, objects, fields}. Null when the version declares none and has no acting route, and on an uninstall."
     },
     {
       "name": "egress",

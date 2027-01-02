@@ -672,7 +672,7 @@
     },
     {
       "active": true,
-      "description": "A member's or a plan's entitlements: an object of entitlement keys to a boolean, an integer cap, null (no limit) or a list of strings (kn-dev spec p4/13 C4). The key pattern, the key count (200) and the size (16 KiB) are checked on every write.",
+      "description": "A member's or a plan's entitlements: an object of entitlement keys to a boolean, an integer cap, null (no limit) or a list of strings. The key pattern, the key count (200) and the size (16 KiB) are checked on every write.",
       "displayName": "Entitlements",
       "key": "ENTITLEMENTS",
       "renderer": "json",
@@ -694,7 +694,7 @@
           ],
           "uniqueItems": true
         },
-        "description": "The schema the `values` and `entitlements` fields declare: this schema within kn-core's JSON Schema subset. The key pattern, the key count and the size are server checks (kn-dev spec p4/13 C4).",
+        "description": "The schema the `values` and `entitlements` fields declare: this schema within kn-core's JSON Schema subset. The key pattern, the key count and the size are server checks.",
         "type": "object"
       },
       "search": "none",
@@ -738,7 +738,7 @@
         "defined_values"
       ],
       "behavior": "defined-values",
-      "description": "Values whose shape is a definition set chosen by the record's own fields (kn-dev spec p10/11): {set, values}, the set pinned by the server and each key validated as a field of its item's type.",
+      "description": "Values whose shape is a definition set chosen by the record's own fields: {set, values}, the set pinned by the server and each key validated as a field of its item's type.",
       "displayName": "Defined values",
       "key": "DEFINED_VALUES",
       "renderer": "json",

@@ -1,7 +1,7 @@
 {
   "name": "sandboxes",
   "displayName": "Sandboxes",
-  "description": "The tenant's sandboxes (kn-dev spec p6/03): one row per sandbox tenant created from this tenant, never deleted. Written only by /api/admin/sandboxes and its two job handlers, as the platform writer sandboxes; read with MANAGE_SANDBOXES. Not config: in no tree, export or bundle.",
+  "description": "The tenant's sandboxes: one row per sandbox tenant created from this tenant, never deleted. Written only by /api/admin/sandboxes and its two job handlers, as the platform writer sandboxes; read with MANAGE_SANDBOXES. Not config: in no tree, export or bundle.",
   "table": "sandbox",
   "idPrefix": "san",
   "fieldGrants": false,
@@ -30,7 +30,7 @@
         "maxLength": 61,
         "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$"
       },
-      "description": "The slug suffix: lower-case letters, digits and single hyphens (C3). Unique in the tenant across every status (R7). Immutable."
+      "description": "The slug suffix: lower-case letters, digits and single hyphens. Unique in the tenant across every status. Immutable."
     },
     {
       "name": "description",
@@ -66,7 +66,7 @@
       "type": "BOOLEAN",
       "required": true,
       "default": true,
-      "description": "False: the sandbox holds only the core package until a refresh (C9)."
+      "description": "False: the sandbox holds only the core package until a refresh."
     },
     {
       "name": "status",
@@ -86,7 +86,7 @@
       "name": "failure",
       "type": "JSON",
       "systemMaintained": true,
-      "description": "{code, detail} of the last failed step; no config content, value, email or token (R12). Cleared by the next success."
+      "description": "{code, detail} of the last failed step; no config content, value, email or token. Cleared by the next success."
     },
     {
       "name": "requestedBy",
@@ -156,7 +156,7 @@
       "type": "JSON",
       "systemMaintained": true,
       "serverOnly": true,
-      "description": "The create request's verified OIDC initiator (spec p2/17), kept for the provision run. Never served."
+      "description": "The create request's verified OIDC initiator, kept for the provision run. Never served."
     }
   ]
 }

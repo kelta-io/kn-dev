@@ -1,7 +1,7 @@
 {
   "name": "calendar-days",
   "displayName": "Calendar days",
-  "description": "An exception to the work week, one per date (kn-dev spec p10/20 R6): a holiday, or an extra working day. A correction is an edit or a delete of the row.",
+  "description": "An exception to the work week, one per date: a holiday, or an extra working day. A correction is an edit or a delete of the row.",
   "table": "calendar_day",
   "idPrefix": "cda",
   "kind": "data",
@@ -21,7 +21,7 @@
   "agent": {
     "read": true,
     "write": "plan",
-    "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
+    "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves."
   },
   "treeScope": "root-write",
   "fields": [

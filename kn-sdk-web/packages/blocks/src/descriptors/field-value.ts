@@ -77,7 +77,7 @@ export const fieldValueDescriptor: ComponentDescriptor = {
         type: 'object',
         title: 'Display',
         description:
-          "The shared core's display object for the value (kn.record-list.v1 $defs/display, kn-dev spec p8/14 R25): drawn as the core decided it, its icon before the text and its tone as a tone badge; nothing is formatted.",
+          "The shared core's display object for the value (kn.record-list.v1 $defs/display): drawn as the core decided it, its icon before the text and its tone as a tone badge; nothing is formatted.",
         'x-kn-order': 9,
       },
     },

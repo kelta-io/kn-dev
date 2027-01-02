@@ -594,7 +594,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A saved query of one collection (spec p2/28): columns, filters, sort, page size, grouping and a mode. A row without an owner is a shared view, authored with MANAGE_LISTVIEWS; a row with one is that user's saved view, reached only through /api/me/list-views. A shared view is read by everyone who may read its collection.",
+  "description": "A saved query of one collection: columns, filters, sort, page size, grouping and a mode. A row without an owner is a shared view, authored with MANAGE_LISTVIEWS; a row with one is that user's saved view, reached only through /api/me/list-views. A shared view is read by everyone who may read its collection.",
   "properties": {
     "collectionId": {
       "description": "The collection the view lists. Immutable; deleting the collection deletes its views.",
@@ -612,7 +612,7 @@
     },
     "columnDisplay": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/column-display.v1.schema.json",
-      "description": "Per column, a field display (kn-protocol column-display.v1, kn-dev spec p8/14 R24) that overrides the field's own member by member: at most 50, each key one of columns.",
+      "description": "Per column, a field display (kn-protocol column-display.v1) that overrides the field's own member by member: at most 50, each key one of columns.",
       "title": "columnDisplay",
       "x-kn-field-type": "JSON",
       "x-kn-order": 11

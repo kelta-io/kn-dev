@@ -1,7 +1,7 @@
 {
   "name": "module-tasks",
   "displayName": "Module tasks",
-  "description": "One async module action call waiting for its outcome (kn-dev spec p4/04 C10, C15a). Written by the flow engine and the task routes only.",
+  "description": "One async module action call waiting for its outcome. Written by the flow engine and the task routes only.",
   "table": "module_task",
   "idPrefix": "mta",
   "readOnly": true,

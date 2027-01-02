@@ -1,7 +1,7 @@
 {
   "name": "bulk-job-results",
   "displayName": "Bulk job results",
-  "description": "One data row's result of a bulk record job (kn-dev spec p6/09): written by the batch runner with no pipeline, history or event; the API only reads them. Readable exactly when the job is (owner scope on owner, readThrough on collectionRef); recordId and errors are computed per reader (C22).",
+  "description": "One data row's result of a bulk record job: written by the batch runner with no pipeline, history or event; the API only reads them. Readable exactly when the job is (owner scope on owner, readThrough on collectionRef); recordId and errors are computed per reader.",
   "table": "bulk_job_result",
   "idPrefix": "bjr",
   "kind": "log",
@@ -36,7 +36,7 @@
         "collection": "org-nodes",
         "relationshipName": "Org Node"
       },
-      "description": "The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in."
+      "description": "The org node the record sits at: the context it was created in."
     },
     {
       "name": "job",
@@ -104,7 +104,7 @@
         "pattern": "^(created|updated|deleted|launched)$"
       },
       "systemMaintained": true,
-      "description": "created, updated or deleted on success, or `launched` for a flow row (the run started, kn-dev spec p8/26 R19); null on failure."
+      "description": "created, updated or deleted on success, or `launched` for a flow row (the run started); null on failure."
     }
   ]
 }

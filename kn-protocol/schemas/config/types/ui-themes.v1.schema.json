@@ -485,7 +485,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A tenant's colors, logo and density per mode (spec p2/23). The caller's effective ui.theme.active names the row the manifest serves; members get a theme only through the manifest.",
+  "description": "A tenant's colors, logo and density per mode. The caller's effective ui.theme.active names the row the manifest serves; members get a theme only through the manifest.",
   "properties": {
     "defaultMode": {
       "default": "system",
@@ -502,7 +502,7 @@
     },
     "density": {
       "default": "normal",
-      "description": "The density when the caller's ui.density is null (normal by default, kn-dev spec ops/ui-ledger R20).",
+      "description": "The density when the caller's ui.density is null (normal by default).",
       "enum": [
         "compact",
         "normal",

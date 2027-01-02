@@ -1,7 +1,7 @@
 {
   "name": "member-quotas",
   "displayName": "Member quotas",
-  "description": "A count quota per owner (kn-dev spec p4/13 C5): how many rows of one collection a member may own, by one entitlement key. Core counts inside every write; a member's limit is read from their user-entitlements row.",
+  "description": "A count quota per owner: how many rows of one collection a member may own, by one entitlement key. Core counts inside every write; a member's limit is read from their user-entitlements row.",
   "table": "member_quota",
   "idPrefix": "mqu",
   "displayField": "label",
@@ -20,7 +20,7 @@
   "agent": {
     "read": true,
     "write": "direct",
-    "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    "detail": "Through the config tools, as the delegated setup grant allows."
   },
   "fields": [
     {
@@ -66,7 +66,7 @@
       "name": "where",
       "type": "JSON",
       "column": "where_filter",
-      "description": "Which rows count: field name to a non-empty array of values (spec p2/06's where)."
+      "description": "Which rows count: field name to a non-empty array of values."
     },
     {
       "name": "appliesTo",

@@ -1,7 +1,7 @@
 {
   "name": "record-transitions",
   "displayName": "Record transitions",
-  "description": "The stage history of a record (kn-dev spec p10/01 R25-R29): who moved it, when, from which state to which, why and effective when. Written by the transition engine in the firing's own transaction, never by a caller; append-only (a PATCH or DELETE is refused, only retention deletes). Read as the subject record is: a caller reads a record's transitions through `filter[collection]` and `filter[record]`, or every row of a collection it reads whole.",
+  "description": "The stage history of a record: who moved it, when, from which state to which, why and effective when. Written by the transition engine in the firing's own transaction, never by a caller; append-only (a PATCH or DELETE is refused, only retention deletes). Read as the subject record is: a caller reads a record's transitions through `filter[collection]` and `filter[record]`, or every row of a collection it reads whole.",
   "table": "record_transition",
   "idPrefix": "rtr",
   "kind": "log",

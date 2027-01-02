@@ -96,7 +96,7 @@
       "type": "BOOLEAN",
       "required": true,
       "default": true,
-      "description": "False: the message is bulk mail, which a suppressed recipient declines (kn-dev spec p5/13 C2)."
+      "description": "False: the message is bulk mail, which a suppressed recipient declines."
     }
   ]
 }

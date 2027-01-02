@@ -84,7 +84,7 @@
     {
       "key": "operation-toolsets",
       "displayName": "Operation toolsets",
-      "description": "The toolsets whose tools named after API operations the catalog lists (kn-dev spec p8/05 C7; admin, the security reads and draft tools, p8/06 R17); [] lists none. The kn://docs/operations resource names each toolset.",
+      "description": "The toolsets whose tools named after API operations the catalog lists (admin, the security reads and draft tools); [] lists none. The kn://docs/operations resource names each toolset.",
       "schema": {
         "type": "array",
         "items": {
@@ -133,7 +133,7 @@
     {
       "key": "max-view-bytes",
       "displayName": "Largest view definition",
-      "description": "The most bytes of one view definition show_view checks (kn-dev spec p8/08 R3); a larger one is the tool error INVALID_ARGUMENT.",
+      "description": "The most bytes of one view definition show_view checks; a larger one is the tool error INVALID_ARGUMENT.",
       "schema": {
         "type": "integer",
         "minimum": 4096,
@@ -144,7 +144,7 @@
     {
       "key": "max-listed-views",
       "displayName": "Most saved views show_view lists",
-      "description": "The most offered saved views show_view names in its input (kn-dev spec p8/10 R9); more are reached by name only. 0 turns show_view's saved-view input off.",
+      "description": "The most offered saved views show_view names in its input; more are reached by name only. 0 turns show_view's saved-view input off.",
       "schema": {
         "type": "integer",
         "minimum": 0,
@@ -155,7 +155,7 @@
     {
       "key": "list-ttl-ms",
       "displayName": "How long an agent may reuse a list",
-      "description": "How long an agent may reuse a list or a read resource (tools, resources, templates, resource contents) before asking again, in milliseconds (kn-dev spec p8/12 C7); 0 asks every time.",
+      "description": "How long an agent may reuse a list or a read resource (tools, resources, templates, resource contents) before asking again, in milliseconds; 0 asks every time.",
       "schema": {
         "type": "integer",
         "minimum": 0,
@@ -166,7 +166,7 @@
     {
       "key": "max-in-flight-per-caller",
       "displayName": "Most requests at once per person",
-      "description": "The most MCP requests one person of this tenant runs at once on one kn-mcp process (kn-dev spec p8/21 R6); one more is answered 429 with data.code MCP_BUSY_CALLER and Retry-After.",
+      "description": "The most MCP requests one person of this tenant runs at once on one kn-mcp process; one more is answered 429 with data.code MCP_BUSY_CALLER and Retry-After.",
       "schema": {
         "type": "integer",
         "minimum": 1,
@@ -177,7 +177,7 @@
     {
       "key": "max-view-relays-in-flight",
       "displayName": "Most view reads at once",
-      "description": "The most reads one open view sends at once (kn-dev spec p8/21 R3, R9); the view queues the rest. Never above max-in-flight-per-caller.",
+      "description": "The most reads one open view sends at once; the view queues the rest. Never above max-in-flight-per-caller.",
       "schema": {
         "type": "integer",
         "minimum": 1,
@@ -188,7 +188,7 @@
     {
       "key": "max-view-open-reads",
       "displayName": "Most reads when a view opens",
-      "description": "The most reads view_open sends for one view before it answers (kn-dev spec p8/37 R19); the view reads the rest itself. 0 stops offering view_open, so a view reads everything itself.",
+      "description": "The most reads view_open sends for one view before it answers; the view reads the rest itself. 0 stops offering view_open, so a view reads everything itself.",
       "schema": {
         "type": "integer",
         "minimum": 0,
@@ -199,7 +199,7 @@
     {
       "key": "view-open-wait-ms",
       "displayName": "Longest wait when a view opens",
-      "description": "How long view_open reads for one view before it answers with what it has, in milliseconds (kn-dev spec p8/37 R19).",
+      "description": "How long view_open reads for one view before it answers with what it has, in milliseconds.",
       "schema": {
         "type": "integer",
         "minimum": 100,
@@ -210,7 +210,7 @@
     {
       "key": "max-listed-collection-names",
       "displayName": "Most collection names per tool",
-      "description": "The most collection names a tool lists for its collection argument (kn-dev spec p8/37 R23). Over it, the tool says that list_collections names them; the call checks the name either way.",
+      "description": "The most collection names a tool lists for its collection argument. Over it, the tool says that list_collections names them; the call checks the name either way.",
       "schema": {
         "type": "integer",
         "minimum": 1,
@@ -221,7 +221,7 @@
     {
       "key": "max-listed-tool-bytes",
       "displayName": "Largest listed tool",
-      "description": "The most bytes one tool takes in the tool list (kn-dev spec p8/41 R1). Over it, its largest arguments are listed in a short form, and describe_tool answers their schema.",
+      "description": "The most bytes one tool takes in the tool list. Over it, its largest arguments are listed in a short form, and describe_tool answers their schema.",
       "schema": {
         "type": "integer",
         "minimum": 2048,
@@ -232,7 +232,7 @@
     {
       "key": "max-model-result-bytes",
       "displayName": "Largest result an agent reads",
-      "description": "The most bytes of a tool result the model reads (kn-dev spec p8/41 R18); a larger one says which arguments make it smaller. Files, plans, drafts and what a view reads are bounded by max-result-bytes alone.",
+      "description": "The most bytes of a tool result the model reads; a larger one says which arguments make it smaller. Files, plans, drafts and what a view reads are bounded by max-result-bytes alone.",
       "schema": {
         "type": "integer",
         "minimum": 16384,

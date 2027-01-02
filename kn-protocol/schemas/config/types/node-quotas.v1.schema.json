@@ -24,7 +24,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/node-quotas.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A cap per org node (kn-dev spec p9/11 R1): how many rows of a collection, seats, portal seats or child nodes a node of a listed type and everything below it may hold. The cap comes from the node's override, its node-entitlements row or the quota's default, in that order (R3); core checks it inside every write that adds under a capped node.",
+  "description": "A cap per org node: how many rows of a collection, seats, portal seats or child nodes a node of a listed type and everything below it may hold. The cap comes from the node's override, its node-entitlements row or the quota's default, in that order; core checks it inside every write that adds under a capped node.",
   "properties": {
     "active": {
       "default": true,
@@ -106,7 +106,7 @@
       "x-kn-order": 5
     },
     "where": {
-      "description": "Which rows count, for records only: field name to a non-empty array of values (spec p2/06's where).",
+      "description": "Which rows count, for records only: field name to a non-empty array of values.",
       "title": "where",
       "x-kn-field-type": "JSON",
       "x-kn-order": 4

@@ -1,7 +1,7 @@
 {
   "name": "analytics-columns",
   "displayName": "Analytics columns",
-  "description": "The published column contracts of analytics declarations (p10/17 R19 and R43).",
+  "description": "The published column contracts of analytics declarations.",
   "table": "analytics_column_catalog",
   "idPrefix": "anc",
   "kind": "log",
@@ -15,7 +15,7 @@
     "read": false,
     "write": "never",
     "reason": "refused",
-    "detail": "This catalog serves the tenant analytics setup views (p10/17 R43)."
+    "detail": "This catalog serves the tenant analytics setup views."
   },
   "fields": [
     {

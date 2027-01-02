@@ -309,12 +309,12 @@
               "type": "boolean"
             },
             "color": {
-              "description": "A free color, drawn as the value's dot only, never as text or background, so contrast always holds (kn-dev spec ops/ui-ledger C5).",
+              "description": "A free color, drawn as the value's dot only, never as text or background, so contrast always holds.",
               "pattern": "^#[0-9a-fA-F]{6}$",
               "type": "string"
             },
             "icon": {
-              "description": "An icon of the set (kn-dev spec p8/14 R3, R11), drawn before the value's label in place of its dot: a country's `flag:<code>`, say. Checked on write (`iconUnknown`).",
+              "description": "An icon of the set, drawn before the value's label in place of its dot: a country's `flag:<code>`, say. Checked on write (`iconUnknown`).",
               "maxLength": 50,
               "minLength": 1,
               "type": "string",
@@ -327,7 +327,7 @@
               "type": "string"
             },
             "tone": {
-              "description": "The value's status tone (kn-dev spec ops/ui-ledger R5, C5): the badge's tint and text color. Absent is neutral.",
+              "description": "The value's status tone: the badge's tint and text color. Absent is neutral.",
               "enum": [
                 "success",
                 "info",
@@ -443,7 +443,7 @@
         },
         "stage": {
           "default": false,
-          "description": "The field is the record's stage or status (kn-dev spec ops/ui-ledger R23): the default record page draws it as a badge beside the title and as a stage path. The first marked picklist of a collection wins.",
+          "description": "The field is the record's stage or status: the default record page draws it as a badge beside the title and as a stage path. The first marked picklist of a collection wins.",
           "type": "boolean"
         },
         "values": {

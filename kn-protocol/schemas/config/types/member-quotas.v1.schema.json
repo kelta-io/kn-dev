@@ -2,7 +2,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A count quota per owner (kn-dev spec p4/13 C5): how many rows of one collection a member may own, by one entitlement key. Core counts inside every write; a member's limit is read from their user-entitlements row.",
+  "description": "A count quota per owner: how many rows of one collection a member may own, by one entitlement key. Core counts inside every write; a member's limit is read from their user-entitlements row.",
   "properties": {
     "active": {
       "default": true,
@@ -72,7 +72,7 @@
       "x-kn-unique": true
     },
     "where": {
-      "description": "Which rows count: field name to a non-empty array of values (spec p2/06's where).",
+      "description": "Which rows count: field name to a non-empty array of values.",
       "title": "where",
       "x-kn-field-type": "JSON",
       "x-kn-order": 4

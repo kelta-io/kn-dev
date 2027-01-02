@@ -1,7 +1,7 @@
 {
   "name": "document-templates",
   "displayName": "Document templates",
-  "description": "A PDF layout of one data collection's records (kn-dev spec p6/12 C3, C4): page setup, header, body and footer as a block tree (kn-protocol document-template.v1). A save checks every path, format, condition and asset against the collection (C6). Only an active template generates; any template previews.",
+  "description": "A PDF layout of one data collection's records: page setup, header, body and footer as a block tree (kn-protocol document-template.v1). A save checks every path, format, condition and asset against the collection. Only an active template generates; any template previews.",
   "moduleWrite": "user",
   "table": "document_template",
   "idPrefix": "dte",
@@ -26,7 +26,7 @@
   "agent": {
     "read": true,
     "write": "direct",
-    "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    "detail": "Through the config tools, as the delegated setup grant allows."
   },
   "fields": [
     {

@@ -1,7 +1,7 @@
 {
   "name": "calendars",
   "displayName": "Calendars",
-  "description": "A named working calendar (kn-dev spec p10/20 R1): a time zone and an optional parent whose rules and days it inherits. Shared reference data, written at the root and read at every node. The platform ships no calendar content; a tenant or a module package loads its own.",
+  "description": "A named working calendar: a time zone and an optional parent whose rules and days it inherits. Shared reference data, written at the root and read at every node. The platform ships no calendar content; a tenant or a module package loads its own.",
   "table": "calendar",
   "idPrefix": "cal",
   "kind": "data",
@@ -20,7 +20,7 @@
   "agent": {
     "read": true,
     "write": "plan",
-    "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
+    "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves."
   },
   "treeScope": "root-write",
   "fields": [

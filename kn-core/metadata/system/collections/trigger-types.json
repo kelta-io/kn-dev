@@ -1,7 +1,7 @@
 {
   "name": "trigger-types",
   "displayName": "Trigger types",
-  "description": "What can start a flow (spec p3/02 C14), each with the schema of a flow's trigger config. Only packages write it; every API caller may read it.",
+  "description": "What can start a flow, each with the schema of a flow's trigger config. Only packages write it; every API caller may read it.",
   "table": "trigger_type",
   "idPrefix": "tty",
   "fieldGrants": false,
@@ -55,7 +55,7 @@
       "name": "configSchema",
       "type": "JSON",
       "required": true,
-      "description": "The JSON Schema (spec p1/04's subset) of a flow's trigger.config.",
+      "description": "The JSON Schema (a subset of its keywords) of a flow's trigger.config.",
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/trigger-types.v1.schema.json#/properties/configSchema"
     },
     {
@@ -70,13 +70,13 @@
       "type": "BOOLEAN",
       "required": true,
       "default": false,
-      "description": "True: a flow of this type may declare its launch input with inputSchema. False: the trigger supplies $.input, so a flow that sets inputSchema is refused (inputSchemaNotAllowed, spec p3/13 C10)."
+      "description": "True: a flow of this type may declare its launch input with inputSchema. False: the trigger supplies $.input, so a flow that sets inputSchema is refused (inputSchemaNotAllowed)."
     },
     {
       "name": "runState",
       "type": "JSON",
       "required": true,
-      "description": "The JSON Schema of what the trigger puts in the run state (spec p3/03).",
+      "description": "The JSON Schema of what the trigger puts in the run state.",
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/trigger-types.v1.schema.json#/properties/runState"
     },
     {

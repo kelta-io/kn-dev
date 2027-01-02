@@ -2,10 +2,10 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/notification-categories.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "What kind of message it is (kn-dev spec p10/13 R18): the unit a person opts in or out of, with the tenant's default per channel and whether it is mandatory or urgent.",
+  "description": "What kind of message it is: the unit a person opts in or out of, with the tenant's default per channel and whether it is mandatory or urgent.",
   "properties": {
     "defaults": {
-      "description": "An object from channel key to bool: the tenant's default per channel (R20 step 4).",
+      "description": "An object from channel key to bool: the tenant's default per channel.",
       "title": "defaults",
       "x-kn-field-type": "JSON",
       "x-kn-order": 4
@@ -41,7 +41,7 @@
     },
     "mandatory": {
       "default": false,
-      "description": "A user cannot switch it off on any channel (R18, R20).",
+      "description": "A user cannot switch it off on any channel.",
       "title": "mandatory",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
@@ -49,7 +49,7 @@
     },
     "urgent": {
       "default": false,
-      "description": "Ignores quiet hours (R22).",
+      "description": "Ignores quiet hours.",
       "title": "urgent",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",

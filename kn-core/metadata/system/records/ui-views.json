@@ -1367,7 +1367,7 @@
     {
       "name": "core.users.new-portal",
       "displayName": "New portal user",
-      "description": "The new portal user screen: a PORTAL user of the Portal User profile (kn-dev spec p5/10 C14).",
+      "description": "The new portal user screen: a PORTAL user of the Portal User profile.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -3230,7 +3230,7 @@
     {
       "name": "core.reporting",
       "displayName": "Reporting",
-      "description": "Who may do what with reports, what a model is sent, the limits and the slowest reports (kn-dev spec p11/07 R24, R25).",
+      "description": "Who may do what with reports, what a model is sent, the limits and the slowest reports.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -3286,7 +3286,7 @@
     {
       "name": "core.config-git",
       "displayName": "Git",
-      "description": "The git connection, Save to git, the saves and, for MANAGE_WORKFLOWS readers, the latest drift run (spec p3/15 C15).",
+      "description": "The git connection, Save to git, the saves and, for MANAGE_WORKFLOWS readers, the latest drift run.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -3314,7 +3314,7 @@
     {
       "name": "core.sandboxes",
       "displayName": "Sandboxes",
-      "description": "The tenant's sandboxes (kn-dev spec p6/03): the list with each one's status and failure, New sandbox, Refresh for the owner (the plan before the apply) and Archive.",
+      "description": "The tenant's sandboxes: the list with each one's status and failure, New sandbox, Refresh for the owner (the plan before the apply) and Archive.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -4661,7 +4661,7 @@
     {
       "name": "core.portal.home",
       "displayName": "Portal home",
-      "description": "Where a PORTAL user lands after sign-in (kn-dev spec p5/10 C15). A tenant edits it or retargets core.portal.",
+      "description": "Where a PORTAL user lands after sign-in. A tenant edits it or retargets core.portal.",
       "active": true,
       "published": true,
       "area": "portal",
@@ -4703,7 +4703,7 @@
     {
       "name": "core.tasks.mine",
       "displayName": "My tasks",
-      "description": "The open tasks assigned to the caller (kn-dev spec p8/25 R18).",
+      "description": "The open tasks assigned to the caller.",
       "active": true,
       "published": true,
       "area": "app",
@@ -4761,7 +4761,7 @@
     {
       "name": "core.reports.library",
       "displayName": "Reports",
-      "description": "The question for a new report, and the reports the caller may open by who they belong to (kn-dev specs p11/02 R33, p11/03 R40).",
+      "description": "The question for a new report, and the reports the caller may open by who they belong to.",
       "active": true,
       "published": true,
       "area": "app",
@@ -5359,7 +5359,7 @@
     {
       "name": "core.reports.new",
       "displayName": "New report",
-      "description": "The report builder, from a collection, a metric or a draft (kn-dev spec p11/04 R1, R2).",
+      "description": "The report builder, from a collection, a metric or a draft.",
       "active": true,
       "published": true,
       "area": "app",
@@ -5397,7 +5397,7 @@
     {
       "name": "core.reports.edit",
       "displayName": "Edit report",
-      "description": "The report builder over a saved report (kn-dev spec p11/04 R1).",
+      "description": "The report builder over a saved report.",
       "active": true,
       "published": true,
       "area": "app",
@@ -5439,7 +5439,7 @@
     {
       "name": "core.reports.schedule",
       "displayName": "Schedule and deliver",
-      "description": "Makes a schedule that sends a saved report (kn-dev spec p11/06 R27).",
+      "description": "Makes a schedule that sends a saved report.",
       "active": true,
       "published": true,
       "area": "app",
@@ -5481,7 +5481,7 @@
     {
       "name": "core.reports.schedule-edit",
       "displayName": "Edit schedule",
-      "description": "Changes a schedule that sends a report (kn-dev spec p11/06 R27).",
+      "description": "Changes a schedule that sends a report.",
       "active": true,
       "published": true,
       "area": "app",
@@ -5523,7 +5523,7 @@
     {
       "name": "core.reports.schedule-runs",
       "displayName": "Runs and deliveries",
-      "description": "What a schedule sent, and to whom (kn-dev spec p11/06 R29).",
+      "description": "What a schedule sent, and to whom.",
       "active": true,
       "published": true,
       "area": "app",
@@ -5565,7 +5565,7 @@
     {
       "name": "core.reports.schedules",
       "displayName": "Report schedules",
-      "description": "Every schedule of the workspace, without the content of its report, for Manage Reports (kn-dev spec p11/06 R24).",
+      "description": "Every schedule of the workspace, without the content of its report, for Manage Reports.",
       "active": true,
       "published": true,
       "area": "app",
@@ -5618,7 +5618,7 @@
     {
       "name": "core.approvals.inbox",
       "displayName": "Approvals",
-      "description": "What waits on the caller's decision and what they submitted (kn-dev spec p3/12 C12).",
+      "description": "What waits on the caller's decision and what they submitted.",
       "active": true,
       "published": true,
       "area": "app",
@@ -5744,7 +5744,7 @@
     {
       "name": "core.bulk-jobs.list",
       "displayName": "Bulk jobs",
-      "description": "Every bulk record job the caller may read, newest first, live as each batch runs (kn-dev spec p6/09 C17).",
+      "description": "Every bulk record job the caller may read, newest first, live as each batch runs.",
       "active": true,
       "published": true,
       "area": "app",
@@ -5846,7 +5846,7 @@
     {
       "name": "core.bulk-jobs.detail",
       "displayName": "Bulk job",
-      "description": "One bulk record job: its fields and counts, Cancel while it runs, Download of its results as CSV, and its row results filtered by outcome (kn-dev spec p6/09 C17).",
+      "description": "One bulk record job: its fields and counts, Cancel while it runs, Download of its results as CSV, and its row results filtered by outcome.",
       "active": true,
       "published": true,
       "area": "app",
@@ -5953,7 +5953,7 @@
     {
       "name": "core.bulk-jobs.new",
       "displayName": "New bulk job",
-      "description": "The bulk job form: operation, collection, match field, CSV delimiter, dry run and the file (kn-dev spec p6/09 C17, C18).",
+      "description": "The bulk job form: operation, collection, match field, CSV delimiter, dry run and the file.",
       "active": true,
       "published": true,
       "area": "app",
@@ -6943,7 +6943,7 @@
     {
       "name": "core.apis",
       "displayName": "APIs",
-      "description": "The outside APIs this tenant's flows call, their operations, and the hosts they may reach (kn-dev spec p6/10 C16).",
+      "description": "The outside APIs this tenant's flows call, their operations, and the hosts they may reach.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -7193,7 +7193,7 @@
     {
       "name": "core.org.people",
       "displayName": "People",
-      "description": "The people with an assignment at your node or below, and the invitation of a new one (kn-dev spec p9/07 R16, R20, R34).",
+      "description": "The people with an assignment at your node or below, and the invitation of a new one.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -7260,7 +7260,7 @@
     {
       "name": "core.org.people.invite",
       "displayName": "Invite someone",
-      "description": "Invites a person by email to a node at or below yours, with a profile you may grant (kn-dev spec p9/07 R20, R34).",
+      "description": "Invites a person by email to a node at or below yours, with a profile you may grant.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -7299,7 +7299,7 @@
     {
       "name": "core.org.people.detail",
       "displayName": "Person",
-      "description": "A person in your organization: their attributes, their assignments at your node or below, and the account actions on a user you own (kn-dev spec p9/07 R34).",
+      "description": "A person in your organization: their attributes, their assignments at your node or below, and the account actions on a user you own.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -7405,7 +7405,7 @@
     {
       "name": "core.org.nodes",
       "displayName": "Nodes",
-      "description": "Your node and the nodes below it, as a tree (kn-dev spec p9/07 R10, R34; p9/13 R6).",
+      "description": "Your node and the nodes below it, as a tree.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -7454,7 +7454,7 @@
     {
       "name": "core.org.nodes.detail",
       "displayName": "Node",
-      "description": "A node at or below yours: its attributes, health, usage, the nodes below it, its people, and a new node below it (kn-dev spec p9/13 R9, R13, R16).",
+      "description": "A node at or below yours: its attributes, health, usage, the nodes below it, its people, and a new node below it.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -7763,7 +7763,7 @@
     {
       "name": "core.org.nodes.edit",
       "displayName": "Edit node",
-      "description": "Rename, suspend, resume or override a node below yours (kn-dev spec p9/13 R9).",
+      "description": "Rename, suspend, resume or override a node below yours.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -7798,7 +7798,7 @@
     {
       "name": "core.org.assignments.new",
       "displayName": "New assignment",
-      "description": "Assigns a person a profile at a node; from a node's page the node, from a person's page the person (kn-dev spec p9/13 R15, p9/07 R34).",
+      "description": "Assigns a person a profile at a node; from a node's page the node, from a person's page the person.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -7845,7 +7845,7 @@
     {
       "name": "core.org.assignments.edit",
       "displayName": "Edit assignment",
-      "description": "Changes an assignment's profile or status (kn-dev spec p9/13 R15).",
+      "description": "Changes an assignment's profile or status.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -7885,7 +7885,7 @@
     {
       "name": "core.analytics",
       "displayName": "Analytics extraction",
-      "description": "The declared views a replication tool may read: each declaration's version, status, drift and freshness (kn-dev spec p10/17 R43).",
+      "description": "The declared views a replication tool may read: each declaration's version, status, drift and freshness.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -8099,7 +8099,7 @@
     {
       "name": "core.analytics.new",
       "displayName": "New declaration",
-      "description": "The declaration form: its views, columns, filter and redactions (kn-dev spec p10/17 R1, R43).",
+      "description": "The declaration form: its views, columns, filter and redactions.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -8131,7 +8131,7 @@
     {
       "name": "core.analytics.edit",
       "displayName": "Declaration",
-      "description": "One declaration: its views and policy, its status and its sunset. Deprecate it here by setting status and sunsetAt (kn-dev spec p10/17 R30, R43).",
+      "description": "One declaration: its views and policy, its status and its sunset. Deprecate it here by setting status and sunsetAt.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -8165,7 +8165,7 @@
     {
       "name": "core.connectors",
       "displayName": "Connectors",
-      "description": "The vendor connectors this tenant calls: enablement and mode, the request log with its filters, and the inbound events that matched no request (kn-dev spec p10/16 R43).",
+      "description": "The vendor connectors this tenant calls: enablement and mode, the request log with its filters, and the inbound events that matched no request.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -8498,7 +8498,7 @@
     {
       "name": "core.erasure",
       "displayName": "Erasure and retention",
-      "description": "Erasure requests, legal holds, retention policies, erasure rules and the tombstones of what was erased (kn-dev spec p10/08).",
+      "description": "Erasure requests, legal holds, retention policies, erasure rules and the tombstones of what was erased.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -8706,7 +8706,7 @@
     {
       "name": "core.erasure-tombstones",
       "displayName": "Erasure tombstones",
-      "description": "The tombstones of what was erased: ids and field names only (kn-dev spec p10/08 R16).",
+      "description": "The tombstones of what was erased: ids and field names only.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -8756,7 +8756,7 @@
     {
       "name": "core.legal-holds.new",
       "displayName": "Place a legal hold",
-      "description": "Place a hold on a subject or a collection (kn-dev spec p10/08 R28, R29).",
+      "description": "Place a hold on a subject or a collection.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -8913,7 +8913,7 @@
     {
       "name": "core.legal-holds.detail",
       "displayName": "Legal hold",
-      "description": "A hold and its release (kn-dev spec p10/08 R29).",
+      "description": "A hold and its release.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -8948,7 +8948,7 @@
     {
       "name": "core.erasure-requests.new",
       "displayName": "Request an erasure",
-      "description": "Anonymize or delete a subject's personal data; it is planned, then confirmed (kn-dev spec p10/08 R21).",
+      "description": "Anonymize or delete a subject's personal data; it is planned, then confirmed.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -9061,7 +9061,7 @@
     {
       "name": "core.erasure-requests.detail",
       "displayName": "Erasure request",
-      "description": "The plan, the confirmation and the report of one erasure (kn-dev spec p10/08 R23, R26).",
+      "description": "The plan, the confirmation and the report of one erasure.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -9096,7 +9096,7 @@
     {
       "name": "core.retention-policies.new",
       "displayName": "New retention policy",
-      "description": "When a collection's records expire and what happens (kn-dev spec p10/08 R5).",
+      "description": "When a collection's records expire and what happens.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -9162,7 +9162,7 @@
     {
       "name": "core.erasure-rules.new",
       "displayName": "New erasure rule",
-      "description": "Whether a reference pulls its record into an erasure (kn-dev spec p10/08 R24).",
+      "description": "Whether a reference pulls its record into an erasure.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -9228,7 +9228,7 @@
     {
       "name": "core.llm-models",
       "displayName": "LLM",
-      "description": "The models flows call, their prompts, and the log of calls (kn-dev spec p10/12 R39).",
+      "description": "The models flows call, their prompts, and the log of calls.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -9532,7 +9532,7 @@
     {
       "name": "core.calendars",
       "displayName": "Calendars",
-      "description": "Working calendars, their work weeks, holidays, period schedules and cutoff rules (kn-dev spec p10/20).",
+      "description": "Working calendars, their work weeks, holidays, period schedules and cutoff rules.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -9731,7 +9731,7 @@
     {
       "name": "core.calendar-cutoffs",
       "displayName": "Calendar cutoffs",
-      "description": "The cutoffs that stop records changing at a calendar time (kn-dev spec p10/20).",
+      "description": "The cutoffs that stop records changing at a calendar time.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -10081,7 +10081,7 @@
     {
       "name": "core.home",
       "displayName": "Home",
-      "description": "The default home page: what waits on the caller, their notifications, recently opened records and favorites (kn-dev spec p8/27 R2).",
+      "description": "The default home page: what waits on the caller, their notifications, recently opened records and favorites.",
       "active": true,
       "published": true,
       "area": "app",
@@ -10207,7 +10207,7 @@
     {
       "name": "core.inbox",
       "displayName": "Inbox",
-      "description": "The signed-in user's notifications (kn-dev spec p8/27 R16).",
+      "description": "The signed-in user's notifications.",
       "active": true,
       "published": true,
       "area": "app",

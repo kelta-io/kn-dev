@@ -2,7 +2,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "The system permissions (spec p2/04 → The permissions catalog): what a profile may hold, what the profile editor shows for it and what it grants on data collections. Only packages write it.",
+  "description": "The system permissions: what a profile may hold, what the profile editor shows for it and what it grants on data collections. Only packages write it.",
   "properties": {
     "category": {
       "description": "The editor groups permissions by it.",
@@ -14,7 +14,7 @@
     },
     "copies": {
       "default": [],
-      "description": "Qualified fields (`<collection>.<field>`) whose values this permission's route serves as stored copies. A profile with any of them HIDDEN loses the permission (kn-dev spec p2/24 → Copies). Refused on a permission a collection names in readPermission or writePermission.",
+      "description": "Qualified fields (`<collection>.<field>`) whose values this permission's route serves as stored copies. A profile with any of them HIDDEN loses the permission. Refused on a permission a collection names in readPermission or writePermission.",
       "title": "copies",
       "x-kn-field-type": "JSON",
       "x-kn-order": 8
@@ -28,7 +28,7 @@
     },
     "delegationGrantable": {
       "default": true,
-      "description": "False: a module never uses it for a caller, so a version's permissions.delegated cannot ask for it (kn-dev spec p5/01 C2). False on every platformOnly permission and on each one that lets its holder create a credential or a standing authority that outlives the delegated token. Code reads the flag from the embedded catalog, never from this row.",
+      "description": "False: a module never uses it for a caller, so a version's permissions.delegated cannot ask for it. False on every platformOnly permission and on each one that lets its holder create a credential or a standing authority that outlives the delegated token. Code reads the flag from the embedded catalog, never from this row.",
       "title": "delegationGrantable",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
@@ -36,7 +36,7 @@
     },
     "delegationReadable": {
       "default": false,
-      "description": "True: a module may use it for a caller on reads only (permissions.delegated.readOnlySystem), never a write (kn-dev spec p8/06 R3). True on the permissions that are not delegationGrantable because their writes mint a credential or a standing authority, while reading what they guard mints nothing. Every decision filters read-only grants by this column, so turning it off withholds the grant at the next decision.",
+      "description": "True: a module may use it for a caller on reads only (permissions.delegated.readOnlySystem), never a write. True on the permissions that are not delegationGrantable because their writes mint a credential or a standing authority, while reading what they guard mints nothing. Every decision filters read-only grants by this column, so turning it off withholds the grant at the next decision.",
       "title": "delegationReadable",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
@@ -79,7 +79,7 @@
     },
     "serviceGrantable": {
       "default": true,
-      "description": "False: a module's service principal is never granted it, so a module's consent cannot ask for it (kn-dev spec p4/02 C15a). False on the permissions that would let a principal create a credential or an identity, change another user, or act as one. Code reads the flag from the embedded catalog, never from this row.",
+      "description": "False: a module's service principal is never granted it, so a module's consent cannot ask for it. False on the permissions that would let a principal create a credential or an identity, change another user, or act as one. Code reads the flag from the embedded catalog, never from this row.",
       "title": "serviceGrantable",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
@@ -87,7 +87,7 @@
     },
     "setupGrade": {
       "default": false,
-      "description": "True: a setup route may list it, and holding it can open setup (kn-dev spec p2/41 → Setup-grade permissions). False on the permissions ordinary users hold. Code reads the flag from the embedded catalog, never from this row.",
+      "description": "True: a setup route may list it, and holding it can open setup. False on the permissions ordinary users hold. Code reads the flag from the embedded catalog, never from this row.",
       "title": "setupGrade",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",

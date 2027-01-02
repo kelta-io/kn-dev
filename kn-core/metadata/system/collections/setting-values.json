@@ -1,7 +1,7 @@
 {
   "name": "setting-values",
   "displayName": "Setting values",
-  "description": "A value of one setting at the tenant, an org node, a profile or one user (spec p1/04, p2/23; kn-dev spec p9/08). A user value is a personal row: `/api/me/setting-values` is the one way to it. An org-node value is the node's data, never in a config tree (`nodeField`).",
+  "description": "A value of one setting at the tenant, an org node, a profile or one user. A user value is a personal row: `/api/me/setting-values` is the one way to it. An org-node value is the node's data, never in a config tree (`nodeField`).",
   "table": "setting_value",
   "idPrefix": "sva",
   "fieldGrants": false,
@@ -28,7 +28,7 @@
   "agent": {
     "read": true,
     "write": "plan",
-    "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A)."
+    "detail": "A security-administration area: an agent drafts plans a person approves."
   },
   "fields": [
     {
@@ -59,7 +59,7 @@
         "collection": "org-nodes",
         "onDelete": "restrict"
       },
-      "description": "The org node of an `org-node` value, never the root; empty otherwise (kn-dev spec p9/08 R3)."
+      "description": "The org node of an `org-node` value, never the root; empty otherwise."
     },
     {
       "name": "userId",

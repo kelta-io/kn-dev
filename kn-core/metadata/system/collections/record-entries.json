@@ -1,7 +1,7 @@
 {
   "name": "record-entries",
   "displayName": "Record entries",
-  "description": "A note or a task on one record (kn-dev spec p8/25): created, changed and deleted through the generic record API by a caller who may update that record, and read through it: one record's entries by filter[recordCollection] and filter[record], or the caller's own tasks by filter[assignee].",
+  "description": "A note or a task on one record: created, changed and deleted through the generic record API by a caller who may update that record, and read through it: one record's entries by filter[recordCollection] and filter[record], or the caller's own tasks by filter[assignee].",
   "table": "record_entry",
   "naturalKey": [
     "record",

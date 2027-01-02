@@ -1,7 +1,7 @@
 {
   "name": "analytics-schema-changes",
   "displayName": "Analytics schema changes",
-  "description": "The schema-change notices published to analytics readers (p10/17 R33 and R43).",
+  "description": "The schema-change notices published to analytics readers.",
   "table": "analytics_schema_change",
   "idPrefix": "ach",
   "kind": "log",
@@ -15,7 +15,7 @@
     "read": false,
     "write": "never",
     "reason": "refused",
-    "detail": "This catalog serves the tenant analytics setup views (p10/17 R43)."
+    "detail": "This catalog serves the tenant analytics setup views."
   },
   "fields": [
     {

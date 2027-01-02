@@ -1,7 +1,7 @@
 {
   "name": "ui-setup-categories",
   "displayName": "UI setup categories",
-  "description": "The setup hub's categories (spec p1/11 → Setup hub; spec p2/41 C8): the core package seeds them and a tenant edits them, adds its own, and reverts them. A category a route names cannot be deleted, and its name never changes.",
+  "description": "The setup hub's categories: the core package seeds them and a tenant edits them, adds its own, and reverts them. A category a route names cannot be deleted, and its name never changes.",
   "table": "ui_setup_category",
   "idPrefix": "usc",
   "fieldGrants": false,
@@ -16,7 +16,7 @@
   "agent": {
     "read": true,
     "write": "direct",
-    "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    "detail": "Through the config tools, as the delegated setup grant allows."
   },
   "fields": [
     {
@@ -54,7 +54,7 @@
         "maxLength": 50
       },
       "icon": true,
-      "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write."
+      "description": "A name of the icon set, checked on write."
     },
     {
       "name": "group",
