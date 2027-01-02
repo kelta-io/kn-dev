@@ -10,6 +10,8 @@ use super::apply_prereqs::with_amr;
 use super::*;
 use crate::form_documents::render;
 
+mod layouts;
+
 pub(crate) const TEMPLATES: &str = "form-templates";
 pub(crate) const FORMS: &str = "form-documents";
 const REVIEWS: &str = "form-reviews";
@@ -1081,4 +1083,84 @@ async fn a_key_is_taken_once(pool: PgPoolOptions, connect: PgConnectOptions) {
             "{collection}: {body}"
         );
     }
+}
+
+impl Fixture {
+    /// The owner's connection: a change no route makes.
+    async fn admin(&self) -> sqlx::PgConnection {
+        self.h.tdb.admin().await
+    }
+
+    /// Review `review` as another renderer drew it, or, with `None`, as one stored before a review
+    /// said by which.
+    async fn drawn_by(&self, review: &str, renderer: Option<&str>) {
+        use crate::form_documents::seal::{REVIEW_CONTENT, Sealer};
+        let mut admin = self.admin().await;
+        let id = crate::testing::parse_any(review).unwrap();
+        let sealer = Sealer::with_keys(self.h.running.field_keys.clone(), self.h.b.uuid());
+        let sealed: Vec<u8> = sqlx::query_scalar("SELECT content FROM form_review WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        let plain = sealer.open(REVIEW_CONTENT, id, &sealed).await.unwrap();
+        let mut held: Value = serde_json::from_slice(plain.expose()).unwrap();
+        match renderer {
+            Some(renderer) => held["drawn"]["renderer"] = json!(renderer),
+            None => drop(held.as_object_mut().unwrap().remove("drawn").unwrap()),
+        }
+        let sealed = sealer.seal(REVIEW_CONTENT, id, held.to_string().as_bytes()).unwrap();
+        sqlx::query("UPDATE form_review SET content = $2 WHERE id = $1")
+            .bind(id)
+            .bind(sealed)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+    }
+}
+
+/// Kn-dev spec p8/45 R20a: a person signs what they reviewed. The definition of a started form can
+/// change under an open review (the migrate step `document-value-formats` rewrites its formats):
+/// that review cannot be signed, and a new one can.
+#[sqlx::test(migrations = false)]
+async fn a_changed_definition_ends_a_review(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    f.template(template(json!({}))).await;
+    let form = f.started().await;
+    let (review, signature) = f.reviewed(&form).await;
+    sqlx::query(
+        "UPDATE form_template_revision SET definition = jsonb_set(definition, '{fields,0,label}', '\"Another\"') \
+         WHERE tenant_id = $1",
+    )
+    .bind(f.h.b.uuid())
+    .execute(&mut f.admin().await)
+    .await
+    .unwrap();
+    let (status, body) = f.sign_as(f.signer, &review, &signature).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(code(&body), "FORM_REVIEW_ENDED", "{body}");
+    assert_eq!((f.documents().await, f.elections().await), (0, 0));
+    let (review, signature) = f.reviewed(&form).await;
+    let (status, body) = f.sign_as(f.signer, &review, &signature).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}
+
+/// Kn-dev spec p8/45 R20a: a review drawn by another renderer, or one that does not say by which,
+/// is over; the form can be reviewed again.
+#[sqlx::test(migrations = false)]
+async fn another_renderer_ends_a_review(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    f.template(template(json!({}))).await;
+    let form = f.started().await;
+    for renderer in [Some("0.9.0"), None] {
+        let (review, signature) = f.reviewed(&form).await;
+        f.drawn_by(&review, renderer).await;
+        let (status, body) = f.sign_as(f.signer, &review, &signature).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(code(&body), "FORM_REVIEW_ENDED", "{body}");
+        assert_eq!(f.documents().await, 0);
+    }
+    let (review, signature) = f.reviewed(&form).await;
+    let (status, body) = f.sign_as(f.signer, &review, &signature).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
 }

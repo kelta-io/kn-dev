@@ -62,12 +62,27 @@ past the body area, which would lie over the footer, counts too. What does not f
 once per node in the warning `cellOverflow`, on the preview and on the document. Only grids are
 measured: a template without one pays nothing.
 
+## Value formats (kn-dev spec p8/45, part C)
+
+A `field` inline's and a form field's `format` is `value-format.v1`, the one format language of views, reports, templates, forms and
+mail. A member the value's type does not take is `documentFormatInvalid` at the member, and so is `age`: paper has no "now". Without
+a format a value prints as its type does.
+
+- **One server formatter**, `crates/kn-value-format`: report files and the renderer print the same text for the same value. Its
+  parts that need locale data are the feature `icu`. Which members a type takes is `core_views::value_format`'s.
+- **`time: true`** prints hours and minutes beside a `datetime`'s `dateForm`; without it only the medium form has them.
+- **Yes and no** have a `labels` pair beside the format; a form's answer and its review send the same words.
+- **The step `document-value-formats`** (`migrate::value_formats`) rewrote the formats stored before p8/45, in `document_template`,
+  `form_template` and every kept `form_template_revision`, and nothing else of a row: no source, place or digest.
+- **Rich text on paper** is one mapping, `kn-rich-text`'s `paper` (the renderer's `richBlocks`), for documents and reports: real lists
+  and headings, links kept, a quote with a rule at its side.
+
 ## The renderer
 
 | Part | Where |
 |---|---|
 | Source: Typst 0.15.1, the block-tree compiler, the ICU4X formatter, the `World` | `crates/documents-render/` (its own workspace, [`BUILD.md`](../crates/documents-render/BUILD.md)) |
-| The contract: four exports (`render`; `render-form` and `inspect` for official PDF forms, spec p6/17; `render-report`, kn-dev spec p11/05), no import | kn-protocol `wit/kn-render/render.wit` (`kn:render/renderer@1.3.0`) |
+| The contract: four exports (`render`; `render-form` and `inspect` for official PDF forms, spec p6/17; `render-report`, kn-dev spec p11/05), no import | kn-protocol `wit/kn-render/render.wit` (`kn:render/renderer@1.4.0`) |
 | The build, reproducible | `scripts/build-renderer.sh build` (CI: `Wasm renderer`, two builds, one digest) |
 | The vendored component and its digest | `crates/core-documents/engine/kn-render.wasm`, `.sha256` (CI: `Guards`) |
 | The committed digest the source builds | `crates/documents-render/kn-render.wasm.sha256` |
@@ -249,6 +264,31 @@ tenant's own app; core stores the signed PDF and writes the answers in one trans
   `records_it::form_documents`, `protection::it::documents_key_covers_every_form_column`; the drawn PDFs are the acceptance suite's
   (`acceptance/automation/tests/form-documents.spec.ts`).
 
+### Forms designed as a layout (spec p6/18, part B)
+
+A form template holds either `source`, an uploaded PDF, or `layout`, a block tree of `form-template.v1#/$defs/layout`; never both and
+never neither (`formSourceRequired`). The layout has a document's static blocks and the form's own: `answer` (a field's box, `border`
+`none`, `box` or `comb`), `answerMark` (a checkbox's or an option's square), `statement`, `signature` and `signedOn`. It holds
+no record value: two people sign one source.
+
+- **A layout becomes a source PDF; signing does not learn about layouts** (D1). The renderer draws the static page and answers where
+  each box stands (`boxes`). From there a layout is an uploaded PDF with places: `definition` and `source` of a revision have one
+  shape, and so has everything an app reads.
+- **The save draws it once.** `core_documents::forms::layout` is pure: `problems` (every box once, no place in the item, a comb's
+  length: `formLayoutInvalid` with `meta.reason`), `Request` (what the renderer is asked, in the template's fixed locale or
+  `en_US`, never a person's) with its `digest`, `draw` and `accept` (too many pages, `formLayoutOverflow` for every node that leaves
+  its cell, margin or page, `formLayoutGlyphs`, two answer boxes that meet, `formLayoutNotDrawable`). kn-core's effect hook
+  `form-template-drawing` (`form_documents/layouts.rs`) runs it in the save's transaction and keeps the PDF, the places, the page
+  sizes and the digest in `form_template_drawing`. A refusal rolls the save back; a busy renderer is `503 DOCUMENT_RENDER_BUSY`.
+- **Only a change of what is drawn draws:** `layout`, `fields`, `signature` or `locale`. Switching a template off needs no renderer.
+  An image or a theme edited later changes no form: people get the drawing of the last save. To take the new image, raise
+  `layout.redraw`; the preview of a saved template says so (`drawingCurrent: false`).
+- **A start copies the kept drawing**, read in the snapshot that read the template's version. A layout without one is
+  `422 FORM_TEMPLATE_UNAVAILABLE` and an error in the log, never a form without boxes.
+- **Only the save, the preview and the start's copy name a layout**: the scan `kn_core::scans::form_paths_do_not_read_layout`.
+- **A review binds what it was drawn with** (spec p8/45 R20a): a review made under another definition or renderer version is
+  `409 FORM_REVIEW_ENDED`, for both kinds.
+
 ### The flow tool `form.start` (R29)
 
 `record_tools/forms.rs`, a `flow-tools` core row. Input `{template, record, collection?}`, output `{id, status, signer, created}`. It starts a
@@ -296,7 +336,7 @@ names come from `POST /form-template-inspections`, never from the uploaded file 
 
 - **Unmapped fields** are listed for the page shown; a switch lists every page's.
 - **Pickers** (shared with the document editor) list `systemMaintained` fields last, under "System fields".
-- **What the editor sets for the admin to change:** a field made `money` gets `format` decimal with `minFractionDigits` 2 and `align` `end`;
+- **What the editor sets for the admin to change:** a field made `money` gets `format` `{kind: number, digits: 6, minDigits: 2}` and `align` `end`;
   the signature and the date go to the nearest spot clear of the PDF's boxes. None of it touches a stored field.
 - **An unfinished write** is still refused by core; the editor replaces that refusal's text with the record, the field and what is missing.
 - **Time zone.** With none set, Settings shows `users.timezone.default` from `/api/admin/settings`, or says only that the workspace's is
@@ -398,9 +438,8 @@ Leaving it out would need a Typst fork.
 | The guest | 38,581,549 bytes with the spike's code, 38,513,692 before |
 | Overflow | every case of the spec's list is reported, a header taller than its margin and a word off the page outside any cell included |
 
-The answer boxes are part B's and are not in the renderer yet. The cases that need only a grid stay as
-tests: `documents_render::tests::overflow_is_named_in_both_directions` and, in the component,
-`a_grid_reports_what_leaves_its_cell`.
+The cases stay as tests: `documents_render::tests::{overflow_is_named_in_both_directions, every_way_off_the_page_is_named,
+boxes_match_where_a_form_draws}` and, in the component, `a_grid_reports_what_leaves_its_cell`.
 
 ## Spike S1: official PDF pages in the renderer (spec p6/17)
 

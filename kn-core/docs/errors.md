@@ -644,6 +644,20 @@ No answer names a protected value, and causes a caller must not learn share one 
 A review and a signature also answer Generate's `DOCUMENT_RENDER_BUSY`, `DOCUMENT_RATE_LIMITED`, `DOCUMENT_GENERATION_TIMEOUT` and
 `DOCUMENTS_STORAGE_FULL`. A template save answers the `form…` field codes of `core_documents::forms`, each at its member.
 
+A designed form (kn-dev spec p6/18, part B) adds, on a save and under `definition/` on a preview:
+
+| Field code | `meta.reason` | When |
+|---|---|---|
+| `formSourceRequired` | | Both `source` and `layout`, or neither |
+| `formLayoutInvalid` | `notPlaced` | A field, an option, the statement or the signature has no box; at that member |
+| | `placedTwice`, `unknownField`, `unknownOption`, `wrongKind`, `repeated`, `combNeedsLength`, `overlaps` | At the node |
+| | `placeNotAllowed` | A `place` or `pdfField` in an item with a layout |
+| `formLayoutOverflow` | `cell`, `margin`, `page` | What is drawn leaves its cell, its margin or its page; at the node |
+| `formLayoutGlyphs` (`meta.count`) | | Characters the fonts cannot draw |
+| `formLayoutNotDrawable` | `limit`, `image`, `layout` | The renderer gave up, at the node when it names one |
+| `formSourceTooLarge` | `pages`, `bytes` | The laid-out form is over `documents.forms.*` |
+| `formPlaceInvalid` | `missing` | An uploaded form's field, option or signature without a place |
+
 ## Operation plans (kn-dev spec p8/06, `crates/kn-core/src/operation_plans.rs`)
 
 | Status | Code | When |

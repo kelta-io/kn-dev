@@ -346,7 +346,10 @@ async fn run(
     };
     let record = generate::resolve_record(state, &mut tx, &collection, &body.record).await?;
     generate::check_reads(&reader, &mut tx, &plan, record).await?;
-    let light = generate::light(state, &mut tx, &template.item, &view).await?;
+    let registry = state.records.engine().pipeline().registry();
+    let light = generate::light(registry, &mut Tx::Tenant(&mut tx), &template.item, &view)
+        .await
+        .map_err(ApiError::from)?;
     let generator_place = store::user_locale(&mut tx, user)
         .await
         .map_err(|e| ApiError::internal(&e))?;

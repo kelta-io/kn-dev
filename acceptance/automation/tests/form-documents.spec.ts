@@ -54,16 +54,22 @@ import { createFlow, deleteFlow, finishedRun, launched, outputOf } from '../supp
 import {
   FORM_DOCUMENTS,
   FORM_INSPECTIONS,
+  FORM_PREVIEWS,
   FORM_REVIEWS,
   FORM_TEMPLATES,
   at,
+  exactRow,
   formPdf,
+  oneColumn,
+  words,
 } from '../support/forms';
 import { forSlice } from '../support/slices';
 import { storedId } from '../../support/wire';
 
 const NUMBER = '912-44-7718';
 const MEMBER_PROFILE = 'Standard User';
+/** Another PNG than `PNG_1X1`: one grey pixel. */
+const PNG_OTHER = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR42mNoAAAAggCB2kUIOwAAAABJRU5ErkJggg==';
 const STATEMENT = 'I declare that every answer above is true.';
 
 type Item = Record<string, unknown>;
@@ -129,6 +135,35 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
       ...extra,
     };
   }
+
+  /** The same form, designed: no uploaded PDF and no place (spec p6/18, part B). */
+  function designed(extra: Item = {}): Item {
+    const { source: _, ...rest } = item();
+    const bare = (rest.fields as Item[]).map(({ place: _place, options, ...field }) => ({
+      ...field,
+      ...(options === undefined ? {} : { options: (options as Item[]).map(({ place: _box, ...option }) => option) }),
+    }));
+    return { ...rest, fields: bare, signature: { statement: STATEMENT }, layout: { body: layoutBody() }, ...extra };
+  }
+
+  /** Every field's box, both options' marks, the statement and the signature. */
+  const layoutBody = (...more: Item[]): Item[] => [
+    { type: 'heading', level: 1, content: [{ type: 'text', text: 'Acceptance election' }] },
+    { type: 'answer', field: 'fullName', height: 7, border: 'box' },
+    { type: 'answer', field: 'taxNumber', height: 7, border: 'comb' },
+    words({ type: 'answerMark', field: 'status', option: 'single' }, ' Single ', { type: 'answerMark', field: 'status', option: 'joint' }, ' Joint'),
+    { type: 'answer', field: 'extra', height: 7, border: 'box' },
+    words({ type: 'answerMark', field: 'exempt' }, ' Exempt'),
+    words({ type: 'statement' }),
+    { type: 'signature', height: 14 },
+    { type: 'signedOn', height: 6 },
+    ...more,
+  ];
+
+  const preview = (request: APIRequestContext, attributes: Item): Promise<ApiResult> =>
+    create(request, admin, FORM_PREVIEWS, 'form-template-previews', attributes);
+
+  const firstPage = (result: ApiResult): string => String((resourceOf(result).attributes.pages as Item[])[0].image);
 
   const post = (request: APIRequestContext, attributes: Item): Promise<ApiResult> =>
     create(request, admin, FORM_TEMPLATES, 'form-templates', attributes);
@@ -315,6 +350,213 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
       const open = { fields: [{ name: 'claim', label: 'Claim', type: 'text', sensitive: true, place: at(100) }], rules: [], writes: null, runAs: null };
       expectError(await post(request, item(open)), 400, 'formSensitiveUnguarded', '/data/attributes/fields/0/sensitive');
       await template(request, { ...open, readPermission: 'DELETE_DOCUMENTS' });
+    });
+  });
+
+  test.describe('layouts', forSlice('p6/18'), () => {
+    let drawn: Resource;
+
+    const save = async (request: APIRequestContext, attributes: Item): Promise<Resource> => {
+      const made = await post(request, attributes);
+      expect(made.status, show(made)).toBe(201);
+      templates.push(resourceOf(made).id);
+      return resourceOf(made);
+    };
+    /** The refusal of a layout with `blocks` after every box. */
+    const refused = async (request: APIRequestContext, ...blocks: Item[]): Promise<ReturnType<typeof errorsOf>> => {
+      const answered = await post(request, designed({ layout: { body: layoutBody(...blocks) } }));
+      expect(answered.status, show(answered)).toBe(400);
+      return errorsOf(answered);
+    };
+    const IMAGES = '/api/document-assets';
+
+    test.beforeAll(async ({ request }) => {
+      if (member !== null) drawn = await save(request, designed());
+    });
+
+    test('exactly one of a PDF and a layout', async ({ request }) => {
+      signer();
+      expectError(await post(request, designed({ source: formPdf() })), 400, 'formSourceRequired');
+      const { layout: _, ...neither } = designed();
+      expectError(await post(request, neither), 400, 'formSourceRequired');
+      const both = await update(request, admin, `${FORM_TEMPLATES}/${drawn.id}`, 'form-templates', drawn.id, { source: formPdf() });
+      expectError(both, 400, 'formSourceRequired');
+    });
+
+    test('changing a template from a PDF to a layout leaves a started form as it was', async ({ request }) => {
+      const on = await template(request);
+      const [form] = await started(request, on);
+      const before = await file(request, `${FORM_DOCUMENTS}/${form}/blank`);
+      const { layout, fields, signature } = designed();
+      const turned = await update(request, admin, `${FORM_TEMPLATES}/${on.id}`, 'form-templates', on.id, { source: null, layout, fields, signature });
+      expect(turned.status, show(turned)).toBe(200);
+      expect((await file(request, `${FORM_DOCUMENTS}/${form}/blank`)).equals(before)).toBe(true);
+      const [next] = await started(request, on);
+      expect((await file(request, `${FORM_DOCUMENTS}/${next}/blank`)).equals(before)).toBe(false);
+    });
+
+    test('a record value in the text is refused', async ({ request }) => {
+      signer();
+      const errors = await refused(request, words('I, ', { type: 'field', path: 'title' }, ', agree'));
+      expect(errors[0].source?.pointer).toMatch(/^\/data\/attributes\/layout\/body\/9/);
+    });
+
+    test('an unplaced field is refused at the field', async ({ request }) => {
+      signer();
+      const body = layoutBody().filter((block) => block.field !== 'extra');
+      const error = expectError(await post(request, designed({ layout: { body } })), 400, 'formLayoutInvalid', '/data/attributes/fields/3');
+      expect(error.meta).toMatchObject({ reason: 'notPlaced' });
+    });
+
+    test('too many pages, an overflowing row and an unknown character are refused', async ({ request }) => {
+      const operator = need(platformAdmin, 'PLATFORM_TOKEN is not set');
+      signer();
+      const row = await refused(request, oneColumn(exactRow(6, words('One line'), words('and another that does not fit'))));
+      expect(row.map((e) => e.code)).toContain('formLayoutOverflow');
+      expect(row.find((e) => e.code === 'formLayoutOverflow')?.source?.pointer).toMatch(/^\/data\/attributes\/layout\/body\/9\/rows\/0\/cells\/0/);
+      const glyph = await refused(request, words('\u{1F9FE}'));
+      expect(glyph.map((e) => e.code)).toEqual(['formLayoutGlyphs']);
+      const back = await snapshotTenantSetting(request, operator, 'documents.forms.max-pages');
+      try {
+        await writeProtectedTenantSetting(request, operator, 'documents.forms.max-pages', 1);
+        const long = designed({ layout: { body: layoutBody({ type: 'pageBreak' }, words('Page two')) } });
+        const pages = await until(() => post(request, long), (r) => r.status === 400, 15_000);
+        expect(expectError(pages, 400, 'formSourceTooLarge', '/data/attributes/layout').meta).toMatchObject({ reason: 'pages', limit: 1 });
+      } finally {
+        await back();
+      }
+    });
+
+    test('a statement off the page is refused', async ({ request }) => {
+      signer();
+      const body = layoutBody().map((block) =>
+        JSON.stringify(block).includes('"statement"')
+          ? oneColumn({ height: { exact: 400 }, cells: [{ verticalAlign: 'bottom', blocks: [block] }] })
+          : block,
+      );
+      const answered = await post(request, designed({ layout: { body } }));
+      expect(answered.status, show(answered)).toBe(400);
+      const off = errorsOf(answered).filter((e) => e.code === 'formLayoutOverflow');
+      expect(off.some((e) => /\/layout\/body\/6\//.test(e.source?.pointer ?? '')), show(answered)).toBe(true);
+    });
+
+    test('overlapping answer boxes are refused', async ({ request }) => {
+      signer();
+      const body = layoutBody().filter((block) => block.type !== 'answer');
+      const box = (field: string): Item => ({ type: 'answer', field, height: 20 });
+      body.push(oneColumn(exactRow(8, box('fullName')), exactRow(8, box('taxNumber')), exactRow(22, box('extra'))));
+      const answered = await post(request, designed({ layout: { body } }));
+      expect(answered.status, show(answered)).toBe(400);
+      const met = errorsOf(answered).filter((e) => e.code === 'formLayoutInvalid');
+      expect(met.map((e) => e.meta?.reason), show(answered)).toContain('overlaps');
+    });
+
+    test('an encrypted prefill is a hint in the form and dots in the preview', async ({ request }) => {
+      const [form] = await started(request, drawn);
+      const shown = await read(request, form);
+      expect(JSON.stringify(shown.body)).not.toContain(NUMBER);
+      expect(valuesOf(shown).taxNumber).toMatchObject({ hint: NUMBER.slice(-4) });
+      // Two numbers of one length draw one page: nothing of the value is in the image.
+      const [one, two] = [await person(request), await person(request, { taxNumber: '111-22-3333' })];
+      const pages = await Promise.all([one, two].map((who) => preview(request, { template: keyOf(drawn), record: who.id })));
+      for (const page of pages) expect(page.status, show(page)).toBe(201);
+      expect(firstPage(pages[0]) === firstPage(pages[1])).toBe(true);
+      const other = await preview(request, { template: keyOf(drawn), record: (await person(request, { title: 'Bo' })).id });
+      expect(firstPage(other) === firstPage(pages[0]), 'a plain value is drawn').toBe(false);
+    });
+
+    test('a form with a layout is prefilled, answered, reviewed, signed, written and downloaded', async ({ request }) => {
+      const [form, record] = await started(request, drawn);
+      expect(valuesOf(await read(request, form)).fullName).toMatchObject({ value: 'Ada Example' });
+      const live = await reviewed(request, form, { status: 'joint', extra: '12.5' });
+      const pdf = await file(request, `${FORM_REVIEWS}/${live.id}/file`);
+      const done = await sign(request, live);
+      expect(done.status, show(done)).toBe(201);
+      const [row] = await written(request, record.id);
+      expect(row.attributes).toMatchObject({ status: 'joint', taxNumber: NUMBER, form });
+      const [document] = await documentIds(request, admin, collectionOf(people), record.id);
+      const signedPdf = await file(request, `/api/documents/${document}/file`);
+      const found = await inspected(request, signedPdf);
+      expect(found.pages).toBe(1);
+      expect((await inspected(request, pdf)).image === found.image, 'the signature is drawn').toBe(false);
+    });
+
+    test('the form definition is the same shape for both sources', async ({ request }) => {
+      const shapes = await Promise.all([base, drawn].map(async (on) => {
+        const [form] = await started(request, on);
+        const answered = await call(request, signer(), 'GET', `${FORM_DOCUMENTS}/${form}?include=form`);
+        expect(answered.status, show(answered)).toBe(200);
+        const [definition] = (answered.body as { included: Resource[] }).included;
+        expect(JSON.stringify(definition)).not.toContain('layout');
+        const { fields, ...rest } = definition.attributes as { fields: Item[] } & Item;
+        return { members: Object.keys(rest).sort(), fields: fields.map((field) => Object.keys(field).sort()) };
+      }));
+      expect(shapes[1]).toEqual(shapes[0]);
+    });
+
+    test("the New page's first layout saves as it is", async ({ request }) => {
+      signer();
+      const made = await save(request, {
+        key: templateKey('acc-form'), label: 'New form', collection: collectionOf(people).name, signer: 'user', active: false,
+        fields: [{ name: 'field1', label: 'Field 1', type: 'text' }],
+        signature: { statement: STATEMENT },
+        layout: {
+          body: [
+            { type: 'heading', level: 1, content: [{ type: 'text', text: 'New form' }] },
+            words('Field 1'),
+            { type: 'answer', field: 'field1', height: 7 },
+            words({ type: 'statement' }),
+            { type: 'signature', height: 14 },
+          ],
+        },
+      });
+      expect(made.attributes).toMatchObject({ active: false });
+    });
+
+    test('a preview says when an image changed since the drawing', async ({ request }) => {
+      signer();
+      const key = templateKey('acc-logo');
+      const image = await create(request, admin, IMAGES, 'document-assets', { key, label: 'Logo', mediaType: 'image/png', content: PNG_1X1 });
+      expect(image.status, show(image)).toBe(201);
+      const layout = { body: layoutBody({ type: 'image', asset: key, width: { mm: 20 } }) };
+      const on = await save(request, designed({ layout }));
+      try {
+        const record = (await person(request)).id;
+        const current = async (): Promise<unknown> => {
+          const answered = await preview(request, { template: keyOf(on), record });
+          expect(answered.status, show(answered)).toBe(201);
+          return resourceOf(answered).attributes.drawingCurrent;
+        };
+        expect(await current()).toBe(true);
+        expectError(await call(request, admin, 'DELETE', `${IMAGES}/${resourceOf(image).id}`), 409, 'IN_USE');
+        const edited = await update(request, admin, `${IMAGES}/${resourceOf(image).id}`, 'document-assets', resourceOf(image).id, { content: PNG_OTHER });
+        expect(edited.status, show(edited)).toBe(200);
+        expect(await current()).toBe(false);
+        const redrawn = await update(request, admin, `${FORM_TEMPLATES}/${on.id}`, 'form-templates', on.id, { layout: { ...layout, redraw: 1 } });
+        expect(redrawn.status, show(redrawn)).toBe(200);
+        expect(await current()).toBe(true);
+      } finally {
+        await deleted(request, admin, `${FORM_TEMPLATES}/${on.id}`);
+        await deleted(request, admin, `${IMAGES}/${resourceOf(image).id}`);
+      }
+    });
+
+    test('a preview of an unsaved layout stores nothing and hides protected values', async ({ request }) => {
+      signer();
+      const definition = designed();
+      const [one, two] = [await person(request), await person(request, { taxNumber: '111-22-3333' })];
+      const pages = await Promise.all([one, two].map((who) => preview(request, { definition, record: who.id })));
+      for (const page of pages) {
+        expect(page.status, show(page)).toBe(201);
+        expect(JSON.stringify(page.body)).not.toContain(NUMBER);
+        expect(resourceOf(page).attributes).not.toHaveProperty('drawingCurrent');
+      }
+      expect(firstPage(pages[0]) === firstPage(pages[1])).toBe(true);
+      const listed = await call(request, admin, 'GET', `${FORM_TEMPLATES}?filter[key][eq]=${String(definition.key)}`);
+      expect(resourcesOf(listed)).toHaveLength(0);
+      const broken = designed({ layout: { body: layoutBody().slice(0, -2) } });
+      const problem = expectError(await preview(request, { definition: broken, record: one.id }), 400, 'formLayoutInvalid');
+      expect(problem.source?.pointer).toBe('/data/attributes/definition/signature');
     });
   });
 
@@ -631,13 +873,18 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
     });
 
     test('the signed PDF has no form fields, scripts or links', async ({ request }) => {
-      const { document } = await signed(request);
-      const pdf = await file(request, `/api/documents/${document}/file`);
-      const found = await inspected(request, pdf);
-      expect(found.fields).toEqual([]);
-      const plain = pdf.toString('latin1');
-      for (const name of ['/AcroForm', '/JavaScript', '/OpenAction', '/Launch', '/EmbeddedFile', '/URI']) {
-        expect(plain.includes(name), name).toBe(false);
+      const layout = await post(request, designed());
+      expect(layout.status, show(layout)).toBe(201);
+      templates.push(resourceOf(layout).id);
+      for (const on of [base, resourceOf(layout)]) {
+        const { document } = await signed(request, on);
+        const pdf = await file(request, `/api/documents/${document}/file`);
+        const found = await inspected(request, pdf);
+        expect(found.fields).toEqual([]);
+        const plain = pdf.toString('latin1');
+        for (const name of ['/AcroForm', '/JavaScript', '/OpenAction', '/Launch', '/EmbeddedFile', '/URI']) {
+          expect(plain.includes(name), name).toBe(false);
+        }
       }
       const [form] = await started(request);
       const drawn = await sign(request, await reviewed(request, form), { method: 'drawn', image: PNG_1X1 });

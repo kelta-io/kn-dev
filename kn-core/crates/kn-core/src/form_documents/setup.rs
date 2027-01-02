@@ -9,7 +9,7 @@ use bytes::Bytes;
 use core_api::Gate as _;
 use core_api::error::ApiError;
 use core_documents::forms::hook::{self, SourceProblem, Sources as _};
-use core_documents::forms::{self, Form, content};
+use core_documents::forms::{self, Form, content, layout};
 use core_documents::templates::Model;
 use core_metadata::WriteError;
 use core_metadata::store::Tx;
@@ -19,7 +19,7 @@ use kn_service::RequestId;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use super::{Forms, INSPECTIONS, PREVIEWS, Request, Who, not_found, render, resolve, start};
+use super::{Forms, INSPECTIONS, PREVIEWS, Request, Who, layouts, not_found, render, resolve, start};
 use crate::documents::CUSTOMIZE_APPLICATION;
 use crate::documents::generate::{self, invalid};
 
@@ -236,13 +236,20 @@ pub(crate) async fn preview(
     })
 }
 
+/// What a preview draws.
+struct Sample {
+    /// The template, with a place for every box.
+    item: Map<String, Value>,
+    model: Model,
+    source: Vec<u8>,
+    /// Of a saved layout: whether its kept drawing is what would be drawn now (kn-dev spec p6/18
+    /// R20).
+    current: Option<bool>,
+}
+
 /// The body's template: a saved one, or a definition with every problem a save would name, under
 /// `definition/…`.
-async fn sample(
-    request: &Request<'_>,
-    who: &Who,
-    attributes: &Map<String, Value>,
-) -> Result<(Map<String, Value>, Model), ApiError> {
+async fn sample(request: &Request<'_>, who: &Who, attributes: &Map<String, Value>) -> Result<Sample, ApiError> {
     let state = request.state;
     let given = |name: &str| attributes.get(name).filter(|value| !value.is_null());
     let mut tx = request.tx(false).await?;
@@ -250,13 +257,48 @@ async fn sample(
         (Some(_), None) => {
             let key = super::text(attributes, "template")?;
             let (template, model) = start::template(state, &who.caller, &mut tx, &key, None, false).await?;
-            Ok((template.item, model))
+            if layout::of(&template.item).is_none() {
+                let source = template.item.get("source").and_then(Value::as_str).unwrap_or_default();
+                let source = hook::decode(source, &forms::Limits::of(&request.view)).map_err(|e| refused(vec![*e]))?;
+                return Ok(Sample {
+                    item: template.item,
+                    model,
+                    source,
+                    current: None,
+                });
+            }
+            let drawn = layouts::preview(request, tx, &model, &template.item)
+                .await?
+                .map_err(refused)?;
+            let kept = template.drawing.map(|drawing| drawing.request_sha256);
+            Ok(Sample {
+                current: Some(kept.as_ref() == Some(&drawn.request_sha256)),
+                item: drawn.item,
+                model,
+                source: drawn.source,
+            })
         }
         (None, Some(Value::Object(item))) => {
             let registry = state.documents.records.engine().pipeline().registry();
             let model = Model::load(registry, &mut Tx::Tenant(&mut tx))
                 .await
                 .map_err(ApiError::from)?;
+            let refused_under =
+                |errors: Vec<core_metadata::FieldError>| refused(errors.into_iter().map(under).collect());
+            if let Some(problem) = layout::one_source(item) {
+                return Err(refused_under(vec![problem]));
+            }
+            if layout::of(item).is_some() {
+                let drawn = layouts::preview(request, tx, &model, item)
+                    .await?
+                    .map_err(refused_under)?;
+                return Ok(Sample {
+                    item: drawn.item,
+                    model,
+                    source: drawn.source,
+                    current: None,
+                });
+            }
             drop(tx);
             let limits = forms::Limits::of(&request.view);
             let source = item.get("source").and_then(Value::as_str).unwrap_or_default();
@@ -271,11 +313,15 @@ async fn sample(
                 return Err(refused(vec![under(hook::too_large("pages", limits.max_pages))]));
             }
             let problems = forms::check(&model, item, &limits, Some(&pages));
-            if problems.is_empty() {
-                Ok((item.clone(), model))
-            } else {
-                Err(refused(problems.into_iter().map(under).collect()))
+            if !problems.is_empty() {
+                return Err(refused_under(problems));
             }
+            Ok(Sample {
+                item: item.clone(),
+                model,
+                source,
+                current: None,
+            })
         }
         (None, Some(_)) => Err(invalid("definition", "type", "definition is a form template")),
         _ => Err(invalid(
@@ -303,10 +349,13 @@ async fn previewed(request: &Request<'_>, who: &Who, bytes: &[u8]) -> Result<Val
     let attributes = super::attributes(&mut data, &["template", "definition", "record", "pages", "dpi"])?;
     let (pages, dpi) = asked(&attributes)?;
     let record = generate::record_text(&super::text(&attributes, "record")?)?;
-    let (item, model) = sample(request, who, &attributes).await?;
-    let source = item.get("source").and_then(Value::as_str).unwrap_or_default();
-    let source = hook::decode(source, &forms::Limits::of(&request.view)).map_err(|e| refused(vec![*e]))?;
-    let definition = forms::pin(&model, &item);
+    let Sample {
+        item,
+        model,
+        source,
+        current,
+    } = sample(request, who, &attributes).await?;
+    let definition = forms::pin(&model, &item).map_err(|_| super::template_unavailable())?;
     let form = Form::of(&definition).map_err(|_| super::template_unavailable())?;
     let mut tx = request.tx(false).await?;
     let record = generate::resolve_record(&state.documents, &mut tx, &form.collection, &record).await?;
@@ -335,13 +384,17 @@ async fn previewed(request: &Request<'_>, who: &Who, bytes: &[u8]) -> Result<Val
     )
     .await
     .map_err(|(failure, limits)| generate::render_error(&failure, &limits))?;
+    let mut attributes = json!({
+        "pageCount": output.page_count,
+        "pages": images(&output.pages),
+        "overflow": output.overflow,
+    });
+    if let Some(current) = current {
+        attributes["drawingCurrent"] = json!(current);
+    }
     Ok(json!({"data": {
         "type": PREVIEWS,
         "id": super::wire(PREVIEWS, Uuid::now_v7()),
-        "attributes": {
-            "pageCount": output.page_count,
-            "pages": images(&output.pages),
-            "overflow": output.overflow,
-        },
+        "attributes": attributes,
     }}))
 }

@@ -79,7 +79,7 @@ fn with(mut base: Value, more: Value) -> Value {
 fn template(fields: Value) -> Map<String, Value> {
     json!({
         "key": "election", "label": "Election", "collection": "employment", "signer": "person.user",
-        "fields": fields,
+        "source": "AAAA", "fields": fields,
         "signature": {"statement": "I declare that this is true.", "place": place()}
     })
     .as_object()
@@ -259,12 +259,16 @@ fn prefill_types() {
         [at("fields/0/prefill", templates::FORMAT_INVALID)]
     );
     assert_eq!(
-        filled(
-            "text",
-            "remote",
-            json!({"format": {"style": "boolean", "true": "Yes", "false": "No"}})
-        ),
+        filled("text", "remote", json!({"labels": {"true": "Yes", "false": "No"}})),
         []
+    );
+    assert_eq!(
+        filled("text", "title", json!({"labels": {"true": "Yes", "false": "No"}})),
+        [at("fields/0/labels", templates::FORMAT_INVALID)]
+    );
+    assert_eq!(
+        filled("checkbox", "remote", json!({"labels": {"true": "Yes", "false": "No"}})),
+        [at("fields/0/labels", templates::FORMAT_INVALID)]
     );
     assert_eq!(
         filled("text", "person.nope", json!({})),
@@ -394,7 +398,7 @@ fn the_file_name_never_holds_a_protected_value() {
 
 #[test]
 fn a_pin_knows_what_is_protected_and_the_currency() {
-    let pinned = pin(&model(), &set(example(), "source", json!("AAAA")));
+    let pinned = pin(&model(), &example()).unwrap();
     assert!(!pinned.contains_key("source"));
     let form = Form::of(&pinned).unwrap();
     assert!(form.field("taxNumber").unwrap().protected);
@@ -412,6 +416,34 @@ fn a_pin_knows_what_is_protected_and_the_currency() {
             "{collection}.{field}"
         );
     }
+}
+
+/// Kn-dev spec p6/18 R27: without its marks a protected value would be served and drawn in full.
+#[test]
+fn an_item_that_does_not_parse_is_not_pinned() {
+    let mut item = example();
+    item["fields"][0]["type"] = json!("barcode");
+    assert!(pin(&model(), &item).is_err());
+}
+
+/// Kn-dev spec p6/18 R15: the schema cannot ask for a place since a layout has none, and an answer
+/// without one would never be drawn.
+#[test]
+fn a_place_belongs_to_a_source() {
+    let mut item = template(json!([text("a"), choice("b")]));
+    item["fields"][0].as_object_mut().unwrap().remove("place");
+    item["fields"][1]["options"][1].as_object_mut().unwrap().remove("place");
+    item["signature"].as_object_mut().unwrap().remove("place");
+    let found = check(&model(), &item, &Limits::default(), Some(&PAGES));
+    assert!(found.iter().all(|e| e.meta["reason"] == "missing"), "{found:?}");
+    assert_eq!(
+        run(&item),
+        [
+            at("fields/0/place", PLACE_INVALID),
+            at("fields/1/options/1/place", PLACE_INVALID),
+            at("signature/place", PLACE_INVALID)
+        ]
+    );
 }
 
 // ---- Patterns --------------------------------------------------------------------------------
@@ -459,7 +491,7 @@ fn patterns_are_rfc_9485() {
 // ---- Values ----------------------------------------------------------------------------------
 
 fn form() -> Form {
-    Form::of(&pin(&model(), &example())).unwrap()
+    Form::of(&pin(&model(), &example()).unwrap()).unwrap()
 }
 
 #[test]

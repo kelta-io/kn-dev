@@ -6,7 +6,8 @@
 
 use std::time::Duration;
 
-use kn_db::TenantTx;
+use core_documents::forms::layout::Drawing;
+use kn_db::{PlatformTx, TenantId, TenantTx};
 use serde_json::{Map, Value};
 use sqlx::Row as _;
 use uuid::Uuid;
@@ -460,6 +461,56 @@ pub(crate) async fn insert_revision(tx: &mut TenantTx<'_>, new: &NewRevision) ->
     .await
 }
 
+// ---- What a layout's save keeps (kn-dev spec p6/18 R17) ----------------------------------------
+
+/// Replaces the drawing of template `id`.
+pub(crate) async fn put_drawing(tx: &mut TenantTx<'_>, id: Uuid, drawing: &Drawing) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO form_template_drawing (template_id, tenant_id, source, places, pages, request_sha256) \
+         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (template_id) DO UPDATE SET source = EXCLUDED.source, \
+         places = EXCLUDED.places, pages = EXCLUDED.pages, request_sha256 = EXCLUDED.request_sha256, created_at = now()",
+    )
+    .bind(id)
+    .bind(tx.tenant().as_uuid())
+    .bind(&drawing.source)
+    .bind(serde_json::json!(drawing.places))
+    .bind(serde_json::json!(drawing.pages))
+    .bind(&drawing.request_sha256)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// The drawing of template `id`; one that does not read as this version writes it is none.
+pub(crate) async fn drawing(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<Drawing>, sqlx::Error> {
+    let row: Option<(Vec<u8>, Value, Value, String)> = sqlx::query_as(
+        "SELECT source, places, pages, request_sha256 FROM form_template_drawing \
+         WHERE tenant_id = $1 AND template_id = $2",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(id)
+    .fetch_optional(tx.conn())
+    .await?;
+    Ok(row.and_then(|(source, places, pages, request_sha256)| {
+        Some(Drawing {
+            source,
+            places: serde_json::from_value(places).ok()?,
+            pages: serde_json::from_value(pages).ok()?,
+            request_sha256,
+        })
+    }))
+}
+
+/// Drops the drawing of a template that is an uploaded PDF now.
+pub(crate) async fn delete_drawing(tx: &mut TenantTx<'_>, id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM form_template_drawing WHERE tenant_id = $1 AND template_id = $2")
+        .bind(tx.tenant().as_uuid())
+        .bind(id)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
 /// Whether the template a form was started from is there and active, with its window (R7, R15).
 pub(crate) async fn template_now(
     tx: &mut TenantTx<'_>,
@@ -785,4 +836,35 @@ pub(crate) async fn signed_records(tx: &mut TenantTx<'_>, collection: &str) -> R
     .bind(collection)
     .fetch_all(tx.conn())
     .await
+}
+
+/// Every revision's definition of `tenant`, for the migrate step `document-value-formats` (kn-dev
+/// spec p8/45 R20).
+pub(crate) async fn revision_definitions(
+    tx: &mut PlatformTx<'_>,
+    tenant: TenantId,
+) -> Result<Vec<(Uuid, Value)>, sqlx::Error> {
+    sqlx::query_as("SELECT id, definition FROM form_template_revision WHERE tenant_id = $1 ORDER BY id")
+        .bind(tenant.as_uuid())
+        .fetch_all(tx.conn())
+        .await
+}
+
+/// Stores the rewritten `definition` of revision `id`: its formats only, never its source or blank
+/// form (kn-dev spec p8/45 R20).
+pub(crate) async fn set_revision_definition(
+    tx: &mut PlatformTx<'_>,
+    tenant: TenantId,
+    id: Uuid,
+    definition: &Value,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE form_template_revision SET definition = $3, updated_at = now() WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant.as_uuid())
+    .bind(id)
+    .bind(definition)
+    .execute(tx.conn())
+    .await
+    .map(drop)
 }

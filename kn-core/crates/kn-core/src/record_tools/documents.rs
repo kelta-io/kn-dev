@@ -360,9 +360,10 @@ async fn steps(
         .await
         .map_err(|e| refusal(&e))?;
     // Step 5 has no key; step 6.
-    let light = generate::light(state, &mut tx, &template.item, view)
+    let registry = state.records.engine().pipeline().registry();
+    let light = generate::light(registry, &mut Tx::Tenant(&mut tx), &template.item, view)
         .await
-        .map_err(|e| refusal(&e))?;
+        .map_err(|e| refusal(&ApiError::from(e)))?;
     let generator_place = store::user_locale(&mut tx, user)
         .await
         .map_err(|_| FlowError::new(BUSY, "the database is busy"))?;

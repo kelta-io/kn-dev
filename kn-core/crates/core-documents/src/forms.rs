@@ -22,12 +22,13 @@ use serde_json::{Map, Value, json};
 
 use crate::templates::plan::{ReadPlan, plan_of};
 use crate::templates::{
-    self, End, Model, PathUse, Start, Use, ValueKind, encrypted, error, format_problem, kind_of, not_mergeable,
-    protected, reaches, resolve, secret, too_complex,
+    self, End, Model, PathUse, Shown, Start, Use, ValueKind, encrypted, error, kind_of, not_mergeable, protected,
+    reaches, resolve, secret, shown_problems, too_complex,
 };
 
 pub mod content;
 pub mod hook;
+pub mod layout;
 pub mod pattern;
 pub mod values;
 
@@ -179,8 +180,9 @@ pub struct FormOption {
     pub value: String,
     /// What the signer reads.
     pub label: String,
-    /// Marked when it is chosen.
-    pub place: Place,
+    /// Marked when it is chosen; none in a template with a layout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Place>,
 }
 
 /// One field of the form.
@@ -236,6 +238,9 @@ pub struct FormField {
     /// How the PDF shows a value that is not text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<Value>,
+    /// The two words of a boolean that fills a text field: `{"true": …, "false": …}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub labels: Option<Value>,
     /// `start`, `center` or `end`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub align: Option<String>,
@@ -248,6 +253,16 @@ pub struct FormField {
     /// Set when a form is started: the currency an answer is in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub currency: Option<String>,
+}
+
+impl FormField {
+    /// How its value is shown.
+    fn shown(&self) -> Shown {
+        Shown {
+            format: self.format.clone(),
+            labels: self.labels.clone(),
+        }
+    }
 }
 
 /// One refusal (R6).
@@ -269,8 +284,9 @@ pub struct Rule {
 pub struct Signature {
     /// Shown directly before the signature, recorded word for word.
     pub statement: String,
-    /// Where the signature goes.
-    pub place: Place,
+    /// Where the signature goes; none in a template with a layout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Place>,
     /// Where the date of signing goes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub date_place: Option<Place>,
@@ -390,20 +406,12 @@ fn paths(item: &Map<String, Value>) -> Vec<PathUse> {
     };
     for (index, field) in list("fields") {
         if let Some(path) = field.get("prefill").and_then(Value::as_str) {
-            add(
-                format!("fields/{index}/prefill"),
-                path,
-                Use::Field(field.get("format").cloned()),
-            );
+            add(format!("fields/{index}/prefill"), path, Use::Field(Shown::of(field)));
         }
     }
     for (index, inline) in list("fileName") {
         if let Some(path) = inline.get("path").and_then(Value::as_str) {
-            add(
-                format!("fileName/{index}/path"),
-                path,
-                Use::Field(inline.get("format").cloned()),
-            );
+            add(format!("fileName/{index}/path"), path, Use::Field(Shown::of(inline)));
         }
     }
     for setting in ["locale", "timeZone"] {
@@ -570,15 +578,17 @@ pub fn reduce(model: &Model, item: &Map<String, Value>, hidden: &BTreeSet<(Strin
 
 /// The definition a form is started with (R7): `item` without `source`, and on each field what
 /// only the metadata of now can tell, `protected` (R13) and `currency`.
-pub fn pin(model: &Model, item: &Map<String, Value>) -> Map<String, Value> {
+///
+/// # Errors
+/// An item that is no form: without its marks a protected value would be served and drawn in full
+/// (spec p6/18 R27).
+pub fn pin(model: &Model, item: &Map<String, Value>) -> Result<Map<String, Value>, serde_json::Error> {
     let mut definition: Map<String, Value> = item
         .iter()
         .filter(|(name, _)| PINNED.contains(&name.as_str()))
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect();
-    let Ok(form) = Form::of(item) else {
-        return definition;
-    };
+    let form = Form::of(item)?;
     let root = model.get(&form.collection);
     if let Some(fields) = definition.get_mut("fields").and_then(Value::as_array_mut) {
         for (value, field) in fields.iter_mut().zip(&form.fields) {
@@ -591,11 +601,12 @@ pub fn pin(model: &Model, item: &Map<String, Value>) -> Map<String, Value> {
             }
         }
     }
-    definition
+    Ok(definition)
 }
 
-/// The members a revision keeps: kn-protocol's, without the source (its own column).
-const PINNED: [&str; 20] = [
+/// The members a revision keeps: kn-protocol's, without the source (its own column). `layout` is for
+/// history only: nothing reads it there (spec p6/18 R17).
+const PINNED: [&str; 21] = [
     "key",
     "label",
     "description",
@@ -610,6 +621,7 @@ const PINNED: [&str; 20] = [
     "fileName",
     "locale",
     "timeZone",
+    "layout",
     "fields",
     "rules",
     "signature",
@@ -668,12 +680,13 @@ fn currency_of(model: &Model, root: Option<&Collection>, form: &Form, field: &Fo
 // ---- The save check --------------------------------------------------------------------------
 
 /// The `JSON` and path attributes and where kn-protocol's schema defines each.
-const SHAPES: [(&str, &str); 8] = [
+const SHAPES: [(&str, &str); 9] = [
     ("signer", "#/$defs/path"),
     ("fields", "#/$defs/fields"),
     ("rules", "#/$defs/rules"),
     ("signature", "#/$defs/signature"),
     ("writes", "#/$defs/writes"),
+    ("layout", "#/$defs/layout"),
     ("fileName", "document-template"),
     ("locale", "document-template"),
     ("timeZone", "document-template"),
@@ -703,7 +716,8 @@ pub fn check(
     limits: &Limits,
     pages: Option<&[(f64, f64)]>,
 ) -> Vec<FieldError> {
-    let errors = shapes(item);
+    let mut errors = shapes(item);
+    errors.extend(layout::one_source(item));
     if !errors.is_empty() {
         return errors;
     }
@@ -727,6 +741,9 @@ pub fn check(
         return errors;
     };
     fields(&form, limits, &mut errors);
+    if layout::of(item).is_none() {
+        layout::missing_places(&form, &mut errors);
+    }
     if let Some(pages) = pages {
         places(&form, pages, &mut errors);
     }
@@ -817,19 +834,34 @@ fn fields(form: &Form, limits: &Limits, errors: &mut Vec<FieldError>) {
                 "The maximum is below the minimum",
             ));
         }
-        // A prefilled field's format is checked against the record's field ([`prefills`]).
-        if field.prefill.is_none()
-            && let Some(format) = &field.format
-            && let Some(problem) = match field.kind {
-                FieldKind::Number => format_problem(ValueKind::Number, Some(format)),
-                FieldKind::Money => format_problem(ValueKind::Currency, Some(format)),
-                FieldKind::Date => format_problem(ValueKind::Date, Some(format)),
-                _ => Some("Only a number, an amount, a date or a prefilled text takes a format"),
-            }
-        {
-            errors.push(error(&format!("{at}/format"), templates::FORMAT_INVALID, problem));
+        // What a prefilled field shows is checked against the record's field ([`prefills`]).
+        if field.prefill.is_none() {
+            let kind = match field.kind {
+                FieldKind::Number => Some(ValueKind::Number),
+                FieldKind::Money => Some(ValueKind::Currency),
+                FieldKind::Date => Some(ValueKind::Date),
+                _ => None,
+            };
+            let problems = match kind {
+                Some(kind) => shown_problems(kind, &field.shown()),
+                None => marked_problems(field, "Only a number, an amount, a date or a prefilled text takes one"),
+            };
+            errors.extend(
+                problems
+                    .iter()
+                    .map(|(member, problem)| error(&format!("{at}/{member}"), templates::FORMAT_INVALID, *problem)),
+            );
         }
     }
+}
+
+/// Every one of `format` and `labels` on a field that takes neither.
+fn marked_problems(field: &FormField, problem: &'static str) -> Vec<(String, &'static str)> {
+    [("format", &field.format), ("labels", &field.labels)]
+        .into_iter()
+        .filter(|(_, given)| given.is_some())
+        .map(|(member, _)| (member.to_owned(), problem))
+        .collect()
 }
 
 /// How far outside its page a box may reach, in points: a page size is a rounded number.
@@ -860,10 +892,14 @@ fn places(form: &Form, pages: &[(f64, f64)], errors: &mut Vec<FieldError>) {
             check(format!("fields/{index}/place"), place, field.max_length);
         }
         for (n, option) in field.options.iter().enumerate() {
-            check(format!("fields/{index}/options/{n}/place"), &option.place, None);
+            if let Some(place) = &option.place {
+                check(format!("fields/{index}/options/{n}/place"), place, None);
+            }
         }
     }
-    check("signature/place".to_owned(), &form.signature.place, None);
+    if let Some(place) = &form.signature.place {
+        check("signature/place".to_owned(), place, None);
+    }
     if let Some(place) = &form.signature.date_place {
         check("signature/datePlace".to_owned(), place, None);
     }
@@ -986,39 +1022,47 @@ fn prefills(
                 errors.push(not_mergeable(&used.pointer, field, true));
             } else if templates::NOT_MERGEABLE.contains(&field.spec.type_key.as_str()) {
                 errors.push(not_mergeable(&used.pointer, field, false));
-            } else if let Use::Field(format) = &used.used
-                && let Some(format) = format
-                && format.get("style").and_then(Value::as_str) != Some("boolean")
-            {
-                errors.push(error(
-                    &used.pointer.replace("/path", "/format"),
-                    templates::FORMAT_INVALID,
-                    "A form's file name shows a value plainly: only a boolean takes a format",
-                ));
+            } else if let Use::Field(shown) = &used.used {
+                let node = used.pointer.trim_end_matches("path");
+                if shown.format.is_some() {
+                    errors.push(error(
+                        &format!("{node}format"),
+                        templates::FORMAT_INVALID,
+                        "A form's file name shows a value plainly",
+                    ));
+                }
+                if shown.labels.is_some() && kind_of(field) != ValueKind::Boolean {
+                    errors.push(error(
+                        &format!("{node}labels"),
+                        templates::FORMAT_INVALID,
+                        "Only a BOOLEAN field takes labels",
+                    ));
+                }
             }
             continue;
         };
         if templates::NOT_MERGEABLE.contains(&field.spec.type_key.as_str()) {
             errors.push(not_mergeable(&used.pointer, field, false));
-        } else if !prefill_fits(form_field.kind, field) {
+            continue;
+        }
+        if !prefill_fits(form_field.kind, field) {
             errors.push(error(
                 &used.pointer,
                 PREFILL_TYPE,
                 format!("A {} field does not fill this form field", field.spec.type_key),
             ));
-        } else if matches!(form_field.kind, FieldKind::Checkbox | FieldKind::Choice) {
-            if form_field.format.is_some() {
-                errors.push(error(
-                    &used.pointer.replace("/prefill", "/format"),
-                    templates::FORMAT_INVALID,
-                    "A box that is marked takes no format",
-                ));
-            }
-        } else if let Some(problem) = format_problem(kind_of(field), form_field.format.as_ref()) {
-            let at = if form_field.format.is_some() {
-                used.pointer.replace("/prefill", "/format")
-            } else {
+            continue;
+        }
+        let problems = if matches!(form_field.kind, FieldKind::Checkbox | FieldKind::Choice) {
+            marked_problems(form_field, "A box that is marked takes neither")
+        } else {
+            shown_problems(kind_of(field), &form_field.shown())
+        };
+        for (member, problem) in problems {
+            let at = if member.is_empty() {
                 used.pointer.clone()
+            } else {
+                used.pointer.trim_end_matches("prefill").to_owned() + &member
             };
             errors.push(error(&at, templates::FORMAT_INVALID, problem));
         }

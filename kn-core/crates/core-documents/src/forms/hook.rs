@@ -14,15 +14,17 @@ use core_metadata::guards::references::REFERENCE;
 use core_metadata::hooks::{HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
 use core_metadata::store::{self, Record, Tx};
 use core_metadata::{FieldError, WriteError};
-use core_model::Collection;
+use core_model::{Collection, SystemCollectionRegistry};
+use core_wasm::render::{Output, RenderFailure};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use kn_db::TenantId;
 use kn_settings::{Settings, View};
 use serde_json::{Map, Value, json};
 
-use super::{FORM_TEMPLATES, Form, Limits, SOURCE_TOO_LARGE, SOURCE_UNREADABLE, check, content, fields_used};
-use crate::templates::{FieldGuard, Model, error};
+use super::{FORM_TEMPLATES, Form, Limits, SOURCE_TOO_LARGE, SOURCE_UNREADABLE, check, content, fields_used, layout};
+use crate::assets;
+use crate::templates::{self, FieldGuard, Model, error};
 
 /// The validator binding name.
 pub const NAME: &str = "form-template";
@@ -58,6 +60,15 @@ pub trait Sources: Send + Sync {
         source: &'a [u8],
         items: String,
     ) -> BoxFuture<'a, Result<Vec<u8>, SourceProblem>>;
+
+    /// A layout laid out (kn-dev spec p6/18 R16): its PDF, its answer boxes and what leaves its
+    /// place.
+    fn lay_out<'a>(
+        &'a self,
+        tenant: TenantId,
+        view: &'a View,
+        request: &'a layout::Request,
+    ) -> BoxFuture<'a, Result<Output, RenderFailure>>;
 }
 
 /// The PDF of a `source` attribute within `limits`.
@@ -78,11 +89,16 @@ pub fn decode(source: &str, limits: &Limits) -> Result<Vec<u8>, Box<FieldError>>
 
 /// `400 formSourceTooLarge` at `source`.
 pub fn too_large(reason: &str, limit: u64) -> FieldError {
+    too_large_at("source", reason, limit)
+}
+
+/// `400 formSourceTooLarge` at `pointer`.
+pub(super) fn too_large_at(pointer: &str, reason: &str, limit: u64) -> FieldError {
     let mut meta = Map::new();
     meta.insert("reason".into(), json!(reason));
     meta.insert("limit".into(), json!(limit));
     error(
-        "source",
+        pointer,
         SOURCE_TOO_LARGE,
         format!("The PDF is past the limit of {limit} {reason}"),
     )
@@ -153,6 +169,12 @@ impl Rules {
             .map_err(|e| WriteError::Internal(e.to_string()))?;
         let limits = Limits::of(&view);
         let model = Model::load(context.pipeline.registry(), tx).await?;
+        if layout::one_source(after).is_some() {
+            return Ok(check(&model, after, &limits, None));
+        }
+        if layout::of(after).is_some() {
+            return self.validate_layout(context, tx, &model, after, &view).await;
+        }
         let drawn = before.is_some_and(|before| DRAWN.iter().all(|name| before.get(*name) == after.get(*name)));
         if drawn {
             // The stored source was read and drawn with these boxes when it was saved.
@@ -186,6 +208,50 @@ impl Rules {
             Err(problem) => Ok(vec![answer(problem)?]),
         }
     }
+
+    /// A layout's checks that need no drawing (kn-dev spec p6/18 R12 to R15). kn-core's effect hook
+    /// draws it, once it is stored.
+    async fn validate_layout(
+        &self,
+        context: HookContext<'_>,
+        tx: &mut Tx<'_, '_>,
+        model: &Model,
+        after: &Record,
+        view: &View,
+    ) -> Result<Vec<FieldError>, WriteError> {
+        let problems = layout_problems(context.registry, tx, model, after, view).await?;
+        // A missing asset is the reference guard's `reference` (the schema's `x-kn-ref`), once.
+        Ok(problems
+            .into_iter()
+            .filter(|e| {
+                !(e.code() == templates::REFERENCE && e.field.as_deref().is_some_and(|f| f.starts_with("layout/")))
+            })
+            .collect())
+    }
+}
+
+/// Every problem of an item with a layout that needs no drawing, for the save and for the preview
+/// of a working copy.
+///
+/// # Errors
+/// A read that failed.
+pub async fn layout_problems(
+    registry: &SystemCollectionRegistry,
+    tx: &mut Tx<'_, '_>,
+    model: &Model,
+    item: &Map<String, Value>,
+    view: &View,
+) -> Result<Vec<FieldError>, WriteError> {
+    let mut errors = check(model, item, &Limits::of(view), None);
+    let Ok(form) = Form::of(item) else {
+        return Ok(errors);
+    };
+    if errors.iter().any(|e| e.code() == "schema") {
+        return Ok(errors);
+    }
+    let sizes = assets::sizes(registry, tx, &layout::asset_keys(item)).await?;
+    errors.extend(layout::problems(&form, item, &templates::Limits::of(view), &sizes));
+    Ok(errors)
 }
 
 /// R23: `runAs` names an active user of the tenant. A template that is switched off with its
@@ -230,11 +296,16 @@ fn with(first: FieldError, mut rest: Vec<FieldError>) -> Vec<FieldError> {
 fn answer(problem: SourceProblem) -> Result<FieldError, WriteError> {
     match problem {
         SourceProblem::Unreadable => Ok(unreadable()),
-        SourceProblem::Busy => Err(WriteError::Unavailable {
-            code: "DOCUMENT_RENDER_BUSY",
-            detail: "The document renderer is busy: try again".to_owned(),
-            retry_after_secs: 2,
-        }),
+        SourceProblem::Busy => Err(busy()),
+    }
+}
+
+/// `503 DOCUMENT_RENDER_BUSY`.
+pub(super) fn busy() -> WriteError {
+    WriteError::Unavailable {
+        code: "DOCUMENT_RENDER_BUSY",
+        detail: "The document renderer is busy: try again".to_owned(),
+        retry_after_secs: 2,
     }
 }
 
