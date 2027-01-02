@@ -6,7 +6,7 @@ import { useQueries } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useBlocks } from '../context.tsx';
 import { isRecordId, objectPermission } from '../fields.ts';
-import { type Definitions, type FieldSet, fieldSet, resolvePath } from './model.ts';
+import { type Definitions, type FieldSet, fieldSet, resolvePath, targetOf } from './model.ts';
 import type { FieldSample, SampleWords } from './sample.ts';
 
 /** The definitions of `names`: absent while read, null when the caller cannot read one (R14). */
@@ -32,6 +32,12 @@ export function useDefinitions(
       if (answer?.data !== undefined) found.set(name, fieldSet(answer.data, permissions));
       else if (answer?.isError) found.set(name, null);
     });
+    // A reference to a collection the caller cannot read is known not to open before anyone tries (R14).
+    for (const field of [...found.values()].flatMap((set) => set?.fields ?? [])) {
+      const target = targetOf(field);
+      if (target !== undefined && !found.has(target) && !objectPermission(permissions, target).canRead)
+        found.set(target, null);
+    }
     return found;
   }, [stamp, wanted.join('|'), readable.join('|'), own, permissions]);
 }

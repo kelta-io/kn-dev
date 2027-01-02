@@ -8,7 +8,7 @@
  *         │     └─ A2        (sharedCol, a tenant collection, holds only the root's record)
  *         └─ B
  *
- * Every record's `happenedAt` is the time it was made (metrics need a time field for drivers).
+ * Every record's `happenedAt` is the time it was made (metrics need a time field for a comparison).
  * Record names are `<word> <node>`, where `<word>` is one alphanumeric search term unique to
  * the run, so `GET /api/_search?filter[text]=<word>` matches every record of this fixture and
  * nothing else.

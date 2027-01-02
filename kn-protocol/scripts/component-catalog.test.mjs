@@ -25,20 +25,17 @@ test('malformed descriptors and record files are refused', () => {
   assert.match(catalogProblems({collection: 'other', records: []}, validate).join('\n'), /record file/)
 })
 
-test('metadata package examples embed the complete canonical catalog and resolve packaged component action references', () => {
-  const examples = read('../schemas/metadata/package.v1.schema.json').examples
-  const embedded = examples.filter(example => example.collection === 'components')
-  assert.equal(embedded.length, 1)
-  assert.deepEqual(embedded[0], catalog)
+const corePackage = (path) => read(`../../kn-core/metadata/system/records/${path}`)
+
+test('the core package holds the canonical catalog, and its routes name packaged component actions', () => {
+  assert.deepEqual(corePackage('components.json'), catalog)
   const actions = new Set(catalog.records.filter(record => record.placements.includes('record-action')).map(record => record.key))
-  for (const example of examples.filter(example => example.collection === 'ui-routes')) {
-    for (const route of example.records) {
-      for (const property of ['actions', 'rowActions']) {
-        for (const action of route.target.params?.[property] ?? []) {
-          // Bare names are the block's built-in actions; component references use catalog keys.
-          if (typeof action === 'string' && action.includes('.')) {
-            assert.equal(actions.has(action), true, `${route.name}/${property}/${action}`)
-          }
+  for (const route of corePackage('ui-routes.json').records) {
+    for (const property of ['actions', 'rowActions']) {
+      for (const action of route.target.params?.[property] ?? []) {
+        // Bare names are the block's built-in actions; component references use catalog keys.
+        if (typeof action === 'string' && action.includes('.')) {
+          assert.equal(actions.has(action), true, `${route.name}/${property}/${action}`)
         }
       }
     }
@@ -46,7 +43,7 @@ test('metadata package examples embed the complete canonical catalog and resolve
 })
 
 test('fixed-collection Setup lists expose editable columns, including lists inside tabs', () => {
-  const example = read('../schemas/metadata/package.v1.schema.json').examples.find(e => e.collection === 'ui-views')
+  const views = corePackage('ui-views.json').records
   const descriptor = catalog.records.find(entry => entry.key === 'kn.record-list')
   function check(nodes, viewName) {
     for (const node of nodes) {
@@ -59,7 +56,7 @@ test('fixed-collection Setup lists expose editable columns, including lists insi
       for (const children of Object.values(node.slots ?? {})) check(children, viewName)
     }
   }
-  for (const view of example.records.filter(view => view.area === 'setup')) {
+  for (const view of views.filter(view => view.area === 'setup')) {
     check(view.definition.nodes, view.name)
   }
 })

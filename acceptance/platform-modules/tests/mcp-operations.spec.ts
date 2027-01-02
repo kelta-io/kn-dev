@@ -611,7 +611,7 @@ test.describe("P8.05 kn-mcp operation tools", forSlice("p8/05"), () => {
 // Spec p8/09 R1, R7, R12, R16, R17: the `metrics` toolset, generated from tags alone, always as the
 // caller through the delegated token. Its own describe: every case skips until the stack has built
 // p8/09. One case changes the install's settings and restores them.
-const METRIC_TOOLS = ["list_metric_definitions", "get_metric_definition", "get_metric_results", "list_metric_drivers"];
+const METRIC_TOOLS = ["list_metric_definitions", "get_metric_definition", "get_metric_results"];
 /** kn-mcp's `operation-toolsets` default before p8/09: a stored value an install keeps. */
 const BEFORE_METRICS = ["records", "config", "approvals", "flows", "documents", "checks", "me", "files"];
 
@@ -722,7 +722,6 @@ test.describe("P8.09 kn-mcp metrics toolset", forSlice("p8/09"), () => {
     const reader = need(member, "MEMBER_TOKEN is required");
     expect(totalValue(documentOf(await callTool(request, admin, "get_metric_results", { name: keys.unreadable })))).toBe("1");
     expectToolError(await callTool(request, reader, "get_metric_results", { name: keys.unreadable }), 404, "METRIC_NOT_FOUND");
-    expectToolError(await callTool(request, reader, "list_metric_drivers", { name: keys.unreadable }), 404, "METRIC_NOT_FOUND");
     expect(totalValue(documentOf(await callTool(request, reader, "get_metric_results", { name: keys.readable })))).toBe("3");
   });
 
@@ -766,7 +765,7 @@ test.describe("P8.09 kn-mcp metrics toolset", forSlice("p8/09"), () => {
     const uris = (Array.isArray(listed.resources) ? listed.resources.filter(isRecord) : []).map((resource) => String(resource.uri));
     expect(uris).toContain("kn://docs/metrics");
     const read = JSON.stringify(resultOf(await rpc(request, admin, "resources/read", { uri: "kn://docs/metrics" })));
-    for (const word of ["list_metric_definitions", "aggregate_records", "displayName", "drivers"]) expect(read, word).toContain(word);
+    for (const word of ["list_metric_definitions", "aggregate_records", "displayName", "compareTo"]) expect(read, word).toContain(word);
     const configuration = JSON.stringify(resultOf(await rpc(request, onAdmin(admin), "resources/read", { uri: "kn://docs/configuration" })));
     expect(configuration).toContain("metrics");
   });

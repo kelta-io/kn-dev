@@ -136,8 +136,8 @@ export interface BuilderState {
   readonly published: boolean;
   readonly previewing: boolean;
   readonly panel: Panel;
-  /** The upgrade under review (R18): nothing changes until the author applies it. */
-  readonly upgrade: ViewUpgradePreview | null;
+  /** The upgrade under review (R18): nothing changes until the author applies it. Its diagnostics are the server's; null until it answers. */
+  readonly upgrade: (ViewUpgradePreview & { readonly diagnostics: readonly Diagnostic[] | null }) | null;
   readonly announcement: string;
   /** The message key of the last refused write, for a toast. */
   readonly refusal: string | null;
@@ -459,8 +459,19 @@ export class BuilderStore {
     this.set({ panel });
   }
 
-  reviewUpgrade(upgrade: ViewUpgradePreview | null): void {
+  /** Shows an upgrade for review, or closes it with null. */
+  async reviewUpgrade(preview: ViewUpgradePreview | null): Promise<void> {
+    if (preview === null) {
+      this.set({ upgrade: null });
+      return;
+    }
+    const upgrade = { ...preview, diagnostics: null };
     this.set({ upgrade });
+    // Without an answer the review shows the definition alone: an applied upgrade is checked again as an edit.
+    const diagnostics = await this.judged(preview.definition).catch(() => null);
+    if (this.value.upgrade === upgrade) {
+      this.set({ upgrade: { ...upgrade, diagnostics } });
+    }
   }
 
   setPreviewing(previewing: boolean): void {
@@ -490,18 +501,24 @@ export class BuilderStore {
     this.timer = this.timers.setTimeout(() => void this.ask(ticket), VALIDATION_DEBOUNCE_MS);
   }
 
+  /** What the server finds in `definition`, as this view published. */
+  private async judged(definition: ViewDefinition): Promise<readonly Diagnostic[]> {
+    const reply = await this.api.post<{
+      readonly data: { readonly attributes: { readonly diagnostics: readonly Diagnostic[] } };
+    }>('/api/ui-view-validations', {
+      data: {
+        type: 'view-validations',
+        attributes: { definition, published: true, area: this.value.row?.area ?? 'app' },
+      },
+    });
+    return reply.data.data.attributes.diagnostics;
+  }
+
   private async ask(ticket: number): Promise<void> {
     try {
-      const reply = await this.api.post<{
-        readonly data: { readonly attributes: { readonly diagnostics: readonly Diagnostic[] } };
-      }>('/api/ui-view-validations', {
-        data: {
-          type: 'view-validations',
-          attributes: { definition: this.definition, published: true, area: this.value.row?.area ?? 'app' },
-        },
-      });
+      const diagnostics = await this.judged(this.definition);
       if (ticket === this.asked) {
-        this.set({ check: 'checked', diagnostics: reply.data.data.attributes.diagnostics });
+        this.set({ check: 'checked', diagnostics });
       }
     } catch {
       if (ticket === this.asked) {

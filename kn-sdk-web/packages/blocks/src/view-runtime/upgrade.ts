@@ -1,11 +1,9 @@
 /**
  * Explicit component upgrades (spec p2/29 R16, Q3): a packaged pure function rewrites a node of a
- * retired major into its replacement. `previewViewUpgrade` touches nothing; `applyViewUpgrade` is
- * one ordinary `ui-views` PATCH with `If-Match`. Nothing here runs in the background, and a
- * refused write is the caller's to resolve: there is no retry.
+ * retired major into its replacement. `previewViewUpgrade` touches nothing and checks nothing: the
+ * server judges the result, and the builder saves it as an ordinary edit.
  */
-import { type ApiClient, records, type ViewDefinition, type ViewDefinitionComponentNode } from '@kn/sdk';
-import { structureProblems, type ViewProblem } from './check.ts';
+import type { ViewDefinition, ViewDefinitionComponentNode } from '@kn/sdk';
 import { deepFreeze, isRecord, jsonCopy } from './values.ts';
 
 export interface ViewUpgrader {
@@ -19,7 +17,6 @@ export interface ViewUpgradePreview {
   readonly definition: ViewDefinition;
   /** Ids of the rewritten nodes. */
   readonly upgraded: readonly string[];
-  readonly diagnostics: readonly ViewProblem[];
 }
 
 function majorOf(version: string): number {
@@ -53,24 +50,14 @@ function rewrite(value: unknown, upgraders: readonly ViewUpgrader[], upgraded: s
   };
 }
 
-/** The upgraded definition and its diagnostics. `definition` is left exactly as it was. */
+/** The upgraded definition. `definition` is left exactly as it was. */
 export function previewViewUpgrade(definition: ViewDefinition, upgraders: readonly ViewUpgrader[]): ViewUpgradePreview {
   const upgraded: string[] = [];
   const next = {
     ...jsonCopy(definition),
     nodes: rewrite(jsonCopy(definition.nodes), upgraders, upgraded),
   } as ViewDefinition;
-  return { definition: next, upgraded, diagnostics: structureProblems(next) };
-}
-
-/** Saves a reviewed preview. A concurrent edit answers an error: the caller shows it, and retries nothing. */
-export async function applyViewUpgrade(
-  client: ApiClient,
-  id: string,
-  definition: ViewDefinition,
-  ifMatch: string,
-): Promise<void> {
-  await records(client, 'ui-views').update(id, { attributes: { definition } } as never, { ifMatch });
+  return { definition: next, upgraded };
 }
 
 /**

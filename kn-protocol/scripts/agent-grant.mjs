@@ -3,7 +3,7 @@
 //
 //   generated/agent-surface.json            every operation's tag (scripts/agent-surface.mjs)
 //   generated/system-collection-agents.json every system collection's `agent` and `readPermission`
-//   the permission catalog                  core's (the examples of schemas/metadata/package.v1)
+//   the permission catalog                  core's (kn-core's metadata/system/records/permissions.json)
 //                                           then each modules/*/package/records/permissions.json
 //
 // and writes into modules/kn-mcp/kn-module.json:
@@ -45,7 +45,7 @@ export const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const SURFACE = join(root, 'generated/agent-surface.json')
 export const COLLECTIONS = join(root, 'generated/system-collection-agents.json')
 export const MANIFEST = join(root, 'modules/kn-mcp/kn-module.json')
-const CORE_PACKAGE = join(root, 'schemas/metadata/package.v1.schema.json')
+const CORE_PERMISSIONS = join(root, '../kn-core/metadata/system/records/permissions.json')
 
 /**
  * The system grants kn-mcp's hand-written tools need, which no tag names: the config tools
@@ -73,11 +73,7 @@ const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
  * false, as the catalog's fields do).
  */
 export function catalog() {
-  const rows = []
-  const core = read(CORE_PACKAGE)
-  for (const example of core.examples ?? []) {
-    if (example?.collection === 'permissions') rows.push(...(example.records ?? []))
-  }
+  const rows = [...read(CORE_PERMISSIONS).records]
   const modules = join(root, 'modules')
   for (const id of existsSync(modules) ? readdirSync(modules).sort() : []) {
     const file = join(modules, id, 'package/records/permissions.json')

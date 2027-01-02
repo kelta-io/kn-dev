@@ -4,7 +4,7 @@
  *
  * Kelta Next suite, written from the spec before the slice is built. Metrics are config rows of the
  * system collection `metrics` (`POST /api/metrics`, JSON:API, as the admin); members read only
- * `GET /api/metric-definitions` and its `/{name}`, `/{name}/results` and `/{name}/drivers`. Where the
+ * `GET /api/metric-definitions` and its `/{name}` and `/{name}/results`. Where the
  * spec leaves an answer's shape open, a case asserts only what the spec states.
  *
  * Every describe takes `forSlice('p8/09')` (../support/slices.ts): tagged `@p8-09`, skipped until the
@@ -647,7 +647,6 @@ test.describe('P8.09 metrics', forSlice('p8/09'), () => {
     metrics.set(name, resourceOf(created).id);
     expect(decimal(totalOf(await ok(request, name)).value)).toBe(1);
     expectError(await results(request, name, {}, reader), 404, 'METRIC_NOT_FOUND');
-    expectError(await call(request, reader, 'GET', `/api/metric-definitions/${name}/drivers`), 404, 'METRIC_NOT_FOUND');
   });
 
   // -------------------------------------------------------------------------------------------
@@ -693,9 +692,6 @@ test.describe('P8.09 metrics', forSlice('p8/09'), () => {
     const reordered = await ok(request, name, { groupBy: 'priority', rangeTo: WEEK.rangeTo, rangeFrom: WEEK.rangeFrom });
     expect(dataOf(reordered).id).toBe(data.id);
     expect(dataOf(await ok(request, name, WEEK)).id).not.toBe(data.id);
-    const drivers = await call(request, tenantA, 'GET', `/api/metric-definitions/${name}/drivers?${query(WEEK)}`);
-    expect(drivers.status, show(drivers)).toBe(200);
-    expect(drivers.headers['cache-control']).toBe(NOT_STORED);
   });
 
   test('no range uses defaultRange', async ({ request }) => {
@@ -947,74 +943,6 @@ test.describe('P8.09 metrics', forSlice('p8/09'), () => {
       expect(isRecord(group.label) ? Object.keys(group.label) : []).not.toContain('happenedAt');
       expect(String(keyOf(group, 'happenedAt'))).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     }
-  });
-
-  // -------------------------------------------------------------------------------------------
-  // Drivers (R15)
-  // -------------------------------------------------------------------------------------------
-
-  function driverDimensions(result: ApiResult): Json[] {
-    const dimensions = attributesOf(result).dimensions;
-    expect(Array.isArray(dimensions), show(result)).toBe(true);
-    return (dimensions as unknown[]).filter(isRecord);
-  }
-
-  function valuesOf(dimension: Json): Json[] {
-    return Array.isArray(dimension.values) ? dimension.values.filter(isRecord) : [];
-  }
-
-  /** A driver value's key for `field`: the key object's member, or the key itself. */
-  function driverKey(value: Json, field: string): unknown {
-    return isRecord(value.key) ? value.key[field] : value.key;
-  }
-
-  function drivers(request: APIRequestContext, name: string, parameters: Record<string, string>): Promise<ApiResult> {
-    return call(request, tenantA, 'GET', `/api/metric-definitions/${name}/drivers?${query(parameters)}`);
-  }
-
-  test('drivers rank values by abs(delta) and keep drivers-top', async ({ request }) => {
-    const name = await metric(request, { dimensions: [{ field: 'priority' }, { field: 'status' }] });
-    // compareTo defaults to previous. WEEK against the week before: high 2 vs 1, low 1 vs 1.
-    const reply = await drivers(request, name, WEEK);
-    expect(reply.status, show(reply)).toBe(200);
-    expect(dataOf(reply).type).toBe('metric-drivers');
-    expect([decimal(totalOf(reply).value), decimal(totalOf(reply).previous), decimal(totalOf(reply).delta)]).toEqual([3, 2, 1]);
-    const dimensions = driverDimensions(reply);
-    expect(dimensions.map((dimension) => dimension.field)).toEqual(['priority', 'status']);
-    const priority = valuesOf(dimensions[0]);
-    expect(priority.map((value) => driverKey(value, 'priority'))).toEqual(['high', 'low']);
-    expect(priority.map((value) => decimal(value.delta))).toEqual([1, 0]);
-    expect(priority.map((value) => Number(value.share))).toEqual([1, 0]);
-    // Status: open 2 vs 1, closed 1 vs 1; its values are labelled.
-    const status = valuesOf(dimensions[1]);
-    expect(driverKey(status[0], 'status')).toBe('open');
-    expect(JSON.stringify(status[0].label)).toContain('Open');
-    await withLimit(request, 'query.metrics.drivers-top', 1,
-      async () => valuesOf(driverDimensions(await drivers(request, name, WEEK))[0] ?? {}).length === 1,
-      async () => {
-        for (const dimension of driverDimensions(await drivers(request, name, WEEK))) expect(valuesOf(dimension)).toHaveLength(1);
-      });
-  });
-
-  test('drivers of an avg metric are INVALID_QUERY', async ({ request }) => {
-    const name = await metric(request, { measure: { kind: 'avg', field: 'points' }, dimensions: [{ field: 'priority' }] });
-    const error = expectError(await drivers(request, name, WEEK), 400, 'INVALID_QUERY');
-    expect(error.detail).toContain('drivers need a count or sum measure');
-    // groupBy and timeBucket are not drivers' parameters.
-    const counted = await metric(request, { dimensions: [{ field: 'priority' }] });
-    expectInvalidQuery(await drivers(request, counted, { ...WEEK, groupBy: 'priority' }), 'groupBy');
-    expectInvalidQuery(await drivers(request, counted, { ...WEEK, timeBucket: 'day' }), 'timeBucket');
-  });
-
-  test('share is null when the total delta is 0', async ({ request }) => {
-    const name = await metric(request, { dimensions: [{ field: 'priority' }] });
-    // [Mar 2, Mar 4) 2026 holds k1 and k2; the same days of 2025 hold k6 and k7.
-    const reply = await drivers(request, name, { rangeFrom: '2026-03-02T00:00:00Z', rangeTo: '2026-03-04T00:00:00Z', compareTo: 'previous-year' });
-    expect(reply.status, show(reply)).toBe(200);
-    expect(decimal(totalOf(reply).delta)).toBe(0);
-    const values = valuesOf(driverDimensions(reply)[0]);
-    expect(values.length).toBeGreaterThan(0);
-    for (const value of values) expect(value.share).toBeNull();
   });
 
   // -------------------------------------------------------------------------------------------

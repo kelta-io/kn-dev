@@ -558,7 +558,11 @@ async fn spent_links_are_deleted_after_retention(pool: PgPoolOptions, connect: P
     let (_, token) = mailed(&s, user.user_id, RESET).await;
     assert_eq!(s.claim(&token, NEW_PASSWORD).await.status, 200);
     forgot(&s, &Jar::default(), user.login()).await;
-    assert_eq!(crate::recovery::cleanup(&s.h.state).await, 0, "inside the retention");
+    assert_eq!(
+        crate::link_cleanup::run_once(&s.h.state).await,
+        0,
+        "inside the retention"
+    );
     let mut admin = s.tdb.admin().await;
     sqlx::query("UPDATE identity.claim_link SET created_at = now() - interval '40 days', expires_at = now() - interval '39 days', updated_at = now() - interval '39 days', redeemed_at = now() - interval '39 days' WHERE user_id = $1 AND redeemed_at IS NOT NULL")
         .bind(user.user_id)
@@ -566,8 +570,56 @@ async fn spent_links_are_deleted_after_retention(pool: PgPoolOptions, connect: P
         .await
         .unwrap();
     drop(admin);
-    assert_eq!(crate::recovery::cleanup(&s.h.state).await, 1);
+    assert_eq!(crate::link_cleanup::run_once(&s.h.state).await, 1);
     assert_eq!(links(&s, user.user_id, RESET).await, 1, "the open link stays");
+}
+
+/// A redeemed or revoked first-password or admin-reset link goes after the retention, as the other
+/// kinds do. An expired one that nobody used stays: it still holds back the automatic invite.
+#[sqlx::test(migrations = false)]
+async fn ended_password_links_are_deleted_after_retention(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let admin_user = s.admin_caller().await;
+    let (redeemed, revoked, unused, open) = (
+        s.user("redeemed@example.test").await,
+        s.user("revoked@example.test").await,
+        s.user("unused@example.test").await,
+        s.user("open@example.test").await,
+    );
+    for user in [&redeemed, &revoked, &unused, &open] {
+        let answer = s.mint(admin_user.user_id, user.user_id).await;
+        assert_eq!(answer.status, 201, "{}", answer.body);
+    }
+    let mut admin = s.tdb.admin().await;
+    for (user, purpose, ended) in [
+        (&redeemed, "FIRST_PASSWORD", "redeemed_at = now() - interval '39 days'"),
+        (
+            &revoked,
+            "ADMIN_RESET",
+            "revoked_at = now() - interval '39 days', revoke_reason = 'superseded'",
+        ),
+        (&unused, "FIRST_PASSWORD", "redeemed_at = NULL"),
+    ] {
+        let update = format!(
+            "UPDATE identity.claim_link SET purpose = $2, created_at = now() - interval '40 days', \
+             expires_at = now() - interval '39 days', updated_at = now() - interval '39 days', {ended} WHERE user_id = $1"
+        );
+        sqlx::query(sqlx::AssertSqlSafe(update))
+            .bind(user.user_id)
+            .bind(purpose)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+    }
+    assert_eq!(crate::link_cleanup::run_once(&s.h.state).await, 2);
+    let mut left: Vec<Uuid> = sqlx::query_scalar("SELECT user_id FROM identity.claim_link")
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+    left.sort();
+    let mut kept = vec![unused.user_id, open.user_id];
+    kept.sort();
+    assert_eq!(left, kept);
 }
 
 /// C9, review finding 8: only a link whose intent Notify accepted stamps the address.

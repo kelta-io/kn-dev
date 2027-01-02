@@ -233,8 +233,8 @@ State, sources, bindings, actions and the `flow` and `module` adapters are the c
 drawn with Retry and Cancel. A setup block's draft goes through `ViewDraftContext`
 (`useNodeDraft`, `memoryDrafts`); the core keeps the drafts of the blocks it models (kn-dev spec p2/46 R40a).
 
-`previewViewUpgrade` runs pure component upgraders over a definition; `applyViewUpgrade` saves the
-result with `If-Match`, and a concurrent edit reaches the caller as `412`.
+`previewViewUpgrade` runs pure component upgraders over a definition. The caller checks the result with
+`POST /api/ui-view-validations` and saves it with `If-Match`.
 
 ### The `metric` source (kn-dev spec p8/09 R18, R19)
 
@@ -272,8 +272,8 @@ bucket's start in the view's zone and locale. No block changes:
 
 `kn.stat`'s `format` and `goodDirection` are not bindable: write the metric's own (from
 `GET /api/metric-definitions/<metric>`) as literals. The save check resolves the metric and its
-dimensions against the tenant (`VIEW_SOURCE_UNRESOLVED`, `VIEW_SOURCE_INVALID`); `check.ts` and
-the core check only the shape. A metric the reader may not read, or an inactive one, is the
+dimensions against the tenant (`VIEW_SOURCE_UNRESOLVED`, `VIEW_SOURCE_INVALID`); the
+core checks only the shape. A metric the reader may not read, or an inactive one, is the
 route's `404`, drawn as the node's error.
 
 ## `kn.module-route-button`

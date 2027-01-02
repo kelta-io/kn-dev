@@ -1,7 +1,7 @@
 //! Metrics (kn-dev spec p8/09 R7–R15, R21): a `metrics` row read as a [`Metric`], a query of it
 //! compiled into `_aggregate` reads ([`Read`]), and the answers paired, compared and ranked.
 //!
-//! Nothing here reads a database. [`results`] and [`drivers`] run a query through a [`Reads`]
+//! Nothing here reads a database. [`results`] runs a query through a [`Reads`]
 //! implementation, which kn-core gives one `REPEATABLE READ READ ONLY` `TenantTx`: the
 //! functions ask it for **one** access-stage decision of the metric's collection, then every
 //! aggregate under that decision, then the labels, so every number and label of an answer comes
@@ -35,9 +35,9 @@ use range::Window;
 
 /// `query.metrics.max-dimensions` (R20).
 pub const MAX_DIMENSIONS: &str = "query.metrics.max-dimensions";
-/// `query.metrics.max-driver-dimensions` (R20).
+/// `query.metrics.max-driver-dimensions` (R20), which a report's drivers read (kn-dev spec p11/03 R38).
 pub const MAX_DRIVER_DIMENSIONS: &str = "query.metrics.max-driver-dimensions";
-/// `query.metrics.drivers-top` (R20).
+/// `query.metrics.drivers-top` (R20), which a report's drivers read.
 pub const DRIVERS_TOP: &str = "query.metrics.drivers-top";
 
 /// The implementation parameters of `…/results` (R9), beside `filter[…]`.
@@ -50,9 +50,6 @@ pub const RESULTS_PARAMETERS: [&str; 7] = [
     "groupBy",
     "compareTo",
 ];
-
-/// The implementation parameters of `…/drivers` (R15): R9's but `groupBy` and `timeBucket`.
-pub const DRIVERS_PARAMETERS: [&str; 5] = ["rangePreset", "rangeFrom", "rangeTo", "timeZone", "compareTo"];
 
 /// The `ui-messages` key of a `true` key's label (R14).
 pub const TRUE_KEY: &str = "kn.value.true";
@@ -499,7 +496,7 @@ pub struct Asked {
     pub filters: Vec<(String, String)>,
     /// `compareTo`.
     pub compare: Option<Compare>,
-    /// The canonical parameters: sorted, defaults written (`timeZone`, a drivers' `compareTo`).
+    /// The canonical parameters: sorted, defaults written (`timeZone`).
     pub canonical: Vec<(String, String)>,
 }
 
@@ -510,20 +507,13 @@ fn filter_field(key: &str) -> Option<&str> {
     (!field.is_empty() && (rest.is_empty() || (rest.starts_with('[') && rest.ends_with(']')))).then_some(field)
 }
 
-/// R9, R10, R15: the parameters of a `results` (`drivers: false`) or `drivers` query of
-/// `metric`, whose time field has type `time` (`None` without one).
+/// R9, R10: the parameters of a `results` query of `metric`, whose time field has type `time` (`None` without one).
 pub fn ask(
     metric: &Metric,
     time: Option<TimeKind>,
     params: &[(String, String)],
     clock: &Clock,
-    drivers: bool,
 ) -> Result<Asked, Refusal> {
-    let allowed: &[&str] = if drivers {
-        &DRIVERS_PARAMETERS
-    } else {
-        &RESULTS_PARAMETERS
-    };
     let mut last: BTreeMap<&str, &str> = BTreeMap::new();
     let mut filters = Vec::new();
     for (key, value) in params {
@@ -543,7 +533,7 @@ pub fn ask(
             filters.push((key.clone(), value.clone()));
             continue;
         }
-        match allowed.iter().find(|name| **name == key) {
+        match RESULTS_PARAMETERS.iter().find(|name| **name == key) {
             Some(name) => {
                 last.insert(name, value.as_str());
             }
@@ -559,12 +549,6 @@ pub fn ask(
                     return Err(no_time(name));
                 }
             }
-            if drivers {
-                return Err(Refusal::Invalid {
-                    parameter: None,
-                    detail: format!("metric {} has no time field", metric.name),
-                });
-            }
             TimeKind::Datetime
         }
     };
@@ -577,7 +561,6 @@ pub fn ask(
             .map_err(|_| invalid("timeZone", format!("timeZone '{time_zone}' is not a known time zone")))?
     };
     let compare = match last.get("compareTo").copied() {
-        None if drivers => Some(Compare::Previous),
         None => None,
         Some("previous") => Some(Compare::Previous),
         Some("previous-year") => Some(Compare::PreviousYear),
@@ -662,9 +645,6 @@ pub fn ask(
     if !last.contains_key("timeZone") {
         canonical.push(("timeZone".into(), time_zone.clone()));
     }
-    if drivers && !last.contains_key("compareTo") {
-        canonical.push(("compareTo".into(), "previous".into()));
-    }
     canonical.sort();
     Ok(Asked {
         range,
@@ -739,10 +719,6 @@ pub struct Limits {
     pub max_groups: u64,
     /// `query.aggregate.avg-scale`.
     pub avg_scale: u32,
-    /// `query.metrics.max-driver-dimensions`.
-    pub max_driver_dimensions: usize,
-    /// `query.metrics.drivers-top`.
-    pub drivers_top: usize,
 }
 
 /// A value as an answer holds it: a decimal string, any other text as is (a date's `min`), or
@@ -1177,7 +1153,7 @@ pub async fn results<R: Reads>(
 ) -> Result<(Map<String, Value>, Vec<(String, String)>), R::Error> {
     let decision = decided(reads, metric).await?;
     let time = time_kind(reads.subject(&decision).0, metric);
-    let asked = ask(metric, time, params, clock, false)?;
+    let asked = ask(metric, time, params, clock)?;
     let scale = limits.avg_scale;
     let current = asked.range.as_ref().map(|r| &r.current);
     let previous = asked.range.as_ref().and_then(|r| r.previous.as_ref());
@@ -1280,140 +1256,6 @@ pub async fn results<R: Reads>(
     attributes.insert("groupBy".into(), json!(group_by));
     attributes.insert("total".into(), Value::Object(total));
     attributes.insert("groups".into(), Value::Array(groups));
-    Ok((attributes, asked.canonical))
-}
-
-/// The sum of the values of `cells` (an additive measure's total, R15); `None` when every
-/// value is `null` or there is none.
-fn sum_of(cells: &[Cell]) -> Val {
-    let mut total: Option<Decimal> = None;
-    for value in cells.iter().filter_map(|c| decimal(&c.value)) {
-        total = Some(total.map_or(Some(value), |t| t.checked_add(value))?);
-    }
-    total.map(|t| t.to_string())
-}
-
-/// `GET /api/metric-definitions/{name}/drivers` (R15): the `metric-drivers` attributes and the
-/// canonical parameters. For each of the first `max-driver-dimensions` dimensions, one grouped
-/// read per range, so at most `2 × max-driver-dimensions` aggregates (R21): the total is the
-/// sum of the first dimension's groups (only `count` and `sum` have drivers, and they add up),
-/// or, with no dimension, two ungrouped reads.
-pub async fn drivers<R: Reads>(
-    reads: &mut R,
-    metric: &Metric,
-    params: &[(String, String)],
-    clock: &Clock,
-    limits: &Limits,
-) -> Result<(Map<String, Value>, Vec<(String, String)>), R::Error> {
-    let decision = decided(reads, metric).await?;
-    let time = time_kind(reads.subject(&decision).0, metric);
-    let asked = ask(metric, time, params, clock, true)?;
-    let additive = matches!(&metric.measure, MeasureDef::Simple(s) if matches!(s.kind, Kind::Count | Kind::Sum));
-    if !additive {
-        return Err(Refusal::Invalid {
-            parameter: None,
-            detail: "drivers need a count or sum measure".into(),
-        }
-        .into());
-    }
-    let scale = limits.avg_scale;
-    let range = asked.range.clone().ok_or_else(|| Refusal::Invalid {
-        parameter: None,
-        detail: format!("metric {} has no time field", metric.name),
-    })?;
-    let previous = range.previous.clone().unwrap_or_else(|| range.current.clone());
-    let chosen: Vec<&Dimension> = metric.dimensions.iter().take(limits.max_driver_dimensions).collect();
-    let mut total: Option<(Val, Val)> = None;
-    let mut by_dimension = Vec::new();
-    for dimension in &chosen {
-        let dims = std::slice::from_ref(&dimension.field);
-        let (now, _) = side_cells(
-            reads,
-            &decision,
-            metric,
-            Some(&range.current),
-            None,
-            dims,
-            &asked,
-            scale,
-        )
-        .await?;
-        let (then, _) = side_cells(reads, &decision, metric, Some(&previous), None, dims, &asked, scale).await?;
-        if total.is_none() {
-            total = Some((sum_of(&now), sum_of(&then)));
-        }
-        by_dimension.push((dimension, pair(now, Some(then), None)));
-    }
-    let (value, before) = match total {
-        Some(total) => total,
-        None => {
-            let (now, _) = side_cells(reads, &decision, metric, Some(&range.current), None, &[], &asked, scale).await?;
-            let (then, _) = side_cells(reads, &decision, metric, Some(&previous), None, &[], &asked, scale).await?;
-            (total_of(now, metric), total_of(then, metric))
-        }
-    };
-    let total_delta = delta(&value, &before);
-    let total_object = value_object(&value, &Some(before), scale);
-    let keys: Vec<String> = metric.message_keys();
-    let messages = if keys.is_empty() {
-        BTreeMap::new()
-    } else {
-        reads.messages(&keys).await?
-    };
-    let mut dimensions = Vec::new();
-    for (dimension, mut paired) in by_dimension {
-        let magnitude = |p: &Paired| {
-            let previous = p.previous.clone().flatten();
-            decimal(&delta(&p.value, &previous)).map(|d| d.abs())
-        };
-        // Largest |delta| first; a null delta last; ties keep `_aggregate`'s order.
-        paired.sort_by(|a, b| match (magnitude(a), magnitude(b)) {
-            (Some(a), Some(b)) => b.cmp(&a),
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            (None, None) => std::cmp::Ordering::Equal,
-        });
-        paired.truncate(limits.drivers_top);
-        let keys: Vec<Map<String, Value>> = paired.iter().map(|p| p.key.clone()).collect();
-        let labels = label_groups(reads, &decision, std::slice::from_ref(&dimension.field), &keys).await?;
-        let values: Vec<Value> = paired
-            .iter()
-            .zip(labels)
-            .map(|(p, label)| {
-                let previous = p.previous.clone().flatten();
-                let d = delta(&p.value, &previous);
-                let share = match decimal(&total_delta) {
-                    Some(t) if !t.is_zero() => decimal(&d).and_then(|d| d.checked_div(t)).map(|s| rounded(s, scale)),
-                    _ => None,
-                };
-                json!({
-                    "key": p.key.get(&dimension.field).cloned().unwrap_or(Value::Null),
-                    "label": label.get(&dimension.field).cloned().unwrap_or_else(|| json!("")),
-                    "value": p.value,
-                    "previous": previous,
-                    "delta": d,
-                    "deltaRatio": delta_ratio(&p.value, &previous, scale),
-                    "share": share,
-                })
-            })
-            .collect();
-        let collection = reads.subject(&decision).0;
-        dimensions.push(json!({
-            "field": dimension.field,
-            "label": dimension_label(dimension, collection, &messages),
-            "values": values,
-        }));
-    }
-    let mut attributes = Map::new();
-    attributes.insert("metric".into(), json!(metric.name));
-    attributes.insert("displayName".into(), json!(metric.display_name));
-    attributes.insert("format".into(), metric.format());
-    attributes.insert("goodDirection".into(), json!(metric.good_direction));
-    attributes.insert("range".into(), range_object(&range.current, range.preset.as_deref()));
-    attributes.insert("previousRange".into(), range_object(&previous, None));
-    attributes.insert("timeZone".into(), json!(asked.time_zone));
-    attributes.insert("total".into(), Value::Object(total_object));
-    attributes.insert("dimensions".into(), Value::Array(dimensions));
     Ok((attributes, asked.canonical))
 }
 

@@ -114,7 +114,7 @@ const OPEN = [
 const OPEN_P905 = [
   'GET /api/_search', 'GET /api/{collection}/_aggregate',
   'GET /api/{collection}/{id}/_history', 'GET /api/{collection}/{id}/_history/{version}', 'GET /api/{collection}/{id}/_diff',
-  'GET /api/metric-definitions', 'GET /api/metric-definitions/{name}', 'GET /api/metric-definitions/{name}/results', 'GET /api/metric-definitions/{name}/drivers',
+  'GET /api/metric-definitions', 'GET /api/metric-definitions/{name}', 'GET /api/metric-definitions/{name}/results',
   'GET /api/collection-definitions', 'GET /api/collection-definitions/{name}', 'GET /api/ui-views/{name}/render', 'GET /ws/realtime',
 ].map((op) => `${CORE} ${op}`);
 

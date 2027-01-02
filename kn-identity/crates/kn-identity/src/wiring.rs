@@ -483,20 +483,6 @@ pub fn service_token_cleanup(state: AppState) -> BackgroundTask {
     })
 }
 
-/// The background task `recovery link cleanup` (kn-dev spec p5/03 C16): at start, then hourly.
-pub const RECOVERY_CLEANUP: &str = "recovery link cleanup";
-
-/// The `recovery link cleanup` (restartable: it holds no state).
-pub fn recovery_cleanup(state: AppState) -> BackgroundTask {
-    BackgroundTask::restartable(RECOVERY_CLEANUP, move |cancel| {
-        let state = state.clone();
-        async move {
-            crate::recovery::run_cleanup(state, cancel).await;
-            Ok(())
-        }
-    })
-}
-
 /// The task `impersonation sweep` (kn-dev spec p10/14 R44, R53).
 pub const IMPERSONATION_SWEEP: &str = "impersonation sweep";
 
@@ -512,20 +498,19 @@ pub fn impersonation_sweep(state: AppState) -> BackgroundTask {
     })
 }
 
-/// The `sign-in link cleanup`, hourly (kn-dev spec p5/10 → Retention; restartable: it holds no
-/// state).
-pub fn sign_in_link_cleanup(state: AppState) -> BackgroundTask {
-    BackgroundTask::restartable(SIGN_IN_LINK_CLEANUP, move |cancel| {
+/// The `link cleanup`, hourly ([`crate::link_cleanup`]; restartable: it holds no state).
+pub fn link_cleanup(state: AppState) -> BackgroundTask {
+    BackgroundTask::restartable(LINK_CLEANUP, move |cancel| {
         let state = state.clone();
         async move {
-            crate::magic_link::cleanup::run(state, cancel).await;
+            crate::link_cleanup::run(state, cancel).await;
             Ok(())
         }
     })
 }
 
-/// The name of [`sign_in_link_cleanup`].
-pub const SIGN_IN_LINK_CLEANUP: &str = "sign-in link cleanup";
+/// The name of [`link_cleanup`].
+pub const LINK_CLEANUP: &str = "link cleanup";
 
 /// The task `history prune` (kn-dev spec p5/04 C5): the tenant prunes a lowered history depth
 /// enqueued from the settings handlers ([`history_prune_handler`]).

@@ -11,7 +11,7 @@ info:
 
     **The secret** is a tenant credential of type `webhook-secret` the connector names; it never leaves core's vault: the verify-only capability `connectors.inbound` answers verified or refused, and only a verified delivery sets the credential's `lastUsedAt`.
 
-    **Checks, in order**: the assertion's tenant; a body over `connectors.inbound.max-body-bytes` is `413`, a media type other than `application/json` or `application/*+json` is `415`; the connector is enabled with an inbound config (an unknown name is `401`, never `404`); the signature under the connector's scheme and tolerance (`401`); the body is an I-JSON object (`400`); the connector's inbound rate (`429`, `Retry-After`); then the result is matched to the request by its reference and applied, deduplicated by event id (`202` also for a duplicate, an unknown reference or a result for a finished request). No answer names the connector, the secret, the request or why a delivery was not authenticated; the receiver logs and traces the outcome, never the body, the signature or the key.
+    **Checks, in order**: the assertion's tenant; a body over `connectors.inbound.max-body-bytes` is `413`, a media type other than `application/json` or `application/*+json` is `415`; a free slot among the deliveries this replica verifies for the tenant (`503`, `Retry-After`); the connector is enabled with an inbound config (an unknown name is `401`, never `404`); the signature under the connector's scheme and tolerance (`401`); the body is an I-JSON object (`400`); the connector's inbound rate (`429`, `Retry-After`); then the result is matched to the request by its reference and applied, deduplicated by event id (`202` also for a duplicate, an unknown reference or a result for a finished request). No answer names the connector, the secret, the request or why a delivery was not authenticated; the receiver logs and traces the outcome, never the body, the signature or the key.
 servers:
 - url: /{tenantSlug}
   variables:
@@ -78,7 +78,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '503':
-          description: Try again later; nothing was written.
+          description: >-
+            Try again later; nothing was written. The tenant has `connectors.inbound.max-concurrent-verifications`
+            deliveries in flight on this replica (`Retry-After: 1`), or a dependency is not available.
+          headers:
+            Retry-After:
+              schema: { type: string, pattern: '^[1-9][0-9]*$' }
           content:
             application/problem+json:
               schema:

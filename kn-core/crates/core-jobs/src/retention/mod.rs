@@ -109,6 +109,40 @@ pub enum Extra {
     Texts(Vec<String>),
 }
 
+/// A [`Table`] whose rows `t` go by `$age` alone: those older than the cutoff, or, with `expired`,
+/// those whose `$age` is over, whatever the window. `$and` adds conditions on `t`.
+#[macro_export]
+macro_rules! aged_table {
+    ($name:literal, older $age:literal, $and:literal) => {
+        $crate::aged_table!(
+            @ $name,
+            $age,
+            concat!("t.", $age, " < timestamptz 'epoch' + $2::bigint * interval '1 microsecond'", $and)
+        )
+    };
+    ($name:literal, expired $age:literal) => {
+        // `$2`, which every select takes, is the window's cutoff: an expiry does not read it.
+        $crate::aged_table!(@ $name, $age, concat!("t.", $age, " <= now() AND $2::bigint IS NOT NULL"))
+    };
+    (@ $name:literal, $age:literal, $gone:expr) => {
+        $crate::retention::Table {
+            name: $name,
+            select: $crate::aged_table!(@select $name, $age, $gone, ""),
+            select_locked: $crate::aged_table!(@select $name, $age, $gone, " FOR UPDATE OF t SKIP LOCKED"),
+            delete: concat!("DELETE FROM ", $name, " WHERE tenant_id = $1 AND id = ANY($2) RETURNING id"),
+            extra: false,
+        }
+    };
+    (@select $name:literal, $age:literal, $gone:expr, $lock:literal) => {
+        concat!(
+            "SELECT (extract(epoch FROM t.", $age, ") * 1000000)::bigint, t.id FROM ", $name, " t \
+             WHERE t.tenant_id = $1 AND ", $gone, " \
+             AND (t.", $age, ", t.id) > (timestamptz 'epoch' + $3::bigint * interval '1 microsecond', $4) \
+             ORDER BY t.", $age, ", t.id LIMIT $5", $lock
+        )
+    };
+}
+
 /// The rows legal holds keep from a sweep (kn-dev spec p10/08 R33): `$7` the record ids, `$8` the
 /// collection ids of the tables that take them.
 #[derive(Clone, Debug, Default)]
@@ -135,8 +169,8 @@ pub struct Keys {
     pub max_age_default: u64,
     /// Its schema's minimum: a value below it is never used.
     pub max_age_min: u64,
-    /// Dry-run.
-    pub dry_run: &'static str,
+    /// Dry-run; `None` for a type that always deletes.
+    pub dry_run: Option<&'static str>,
 }
 
 /// What one run decided at its start.
@@ -290,7 +324,7 @@ impl<L: Log> Retention<L> {
             .unwrap_or_else(|_| platform.clone());
         let bounds = Bounds {
             max_age_days: view.u64_or(keys.max_age, keys.max_age_default).max(keys.max_age_min),
-            dry_run: view.get_or(keys.dry_run, true),
+            dry_run: keys.dry_run.is_some_and(|key| view.get_or(key, true)),
             batch_size: platform.u64_or(BATCH_SIZE_KEY, 1000).max(1),
             max_batches: platform.u64_or(MAX_BATCHES_KEY, 20).max(1),
         };

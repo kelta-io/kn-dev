@@ -357,7 +357,7 @@ fn table(
     // Kn-dev spec p8/06 R9, R10, R12: the plans and kn-identity's and kn-notify's reservations.
     let routes = crate::operation_plans::add(routes);
     let routes = crate::flow_runs::add(routes);
-    // Kn-dev spec p8/09 R7, R9, R15: the metric catalog, results and drivers.
+    // Kn-dev spec p8/09 R7, R9: the metric catalog and results.
     let routes = crate::metric_definitions::add::<CoreState, RecordGate>(routes);
     // Kn-dev spec p11/01 R19, R24: a report's check and its run.
     let routes = crate::reports::add::<CoreState, RecordGate>(routes, report_runs.clone());

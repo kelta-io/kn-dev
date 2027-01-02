@@ -1554,17 +1554,6 @@
       "area": "core/metrics",
       "server": "/{tenantSlug}",
       "method": "GET",
-      "path": "/api/metric-definitions/{name}/drivers",
-      "operationId": "listMetricDrivers",
-      "expose": "tool",
-      "tier": "read",
-      "gate": "none",
-      "toolset": "metrics"
-    },
-    {
-      "area": "core/metrics",
-      "server": "/{tenantSlug}",
-      "method": "GET",
       "path": "/api/metric-definitions/{name}/results",
       "operationId": "getMetricResults",
       "expose": "tool",

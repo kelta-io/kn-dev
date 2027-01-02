@@ -1,9 +1,7 @@
-// Spec p2/29 → Upgrades: a component upgrade is previewed purely and applied as one PATCH with
-// If-Match; a concurrent edit is the caller's to show, with no retry.
+// Spec p2/29 → Upgrades: a component upgrade is previewed purely; the builder applies it.
 import type { ViewDefinition, ViewDefinitionComponentNode, ViewDefinitionNode } from '@kn/sdk';
 import { describe, expect, it } from 'vitest';
-import { createFakeServer, errorResponse } from '../testing/fakeServer.ts';
-import { applyViewUpgrade, PACKAGED_UPGRADERS, previewViewUpgrade, type ViewUpgrader } from './upgrade.ts';
+import { PACKAGED_UPGRADERS, previewViewUpgrade, type ViewUpgrader } from './upgrade.ts';
 import { deepFreeze } from './values.ts';
 
 const upgrader: ViewUpgrader = {
@@ -32,7 +30,7 @@ function section(
 const text = (id: string, value: string): ViewDefinitionNode => ({ kind: 'text', id, value }) as ViewDefinitionNode;
 
 describe('upgrades', () => {
-  it('view_upgrader_pure_concurrent_etag', async () => {
+  it('view_upgrader_is_pure', () => {
     const definition: ViewDefinition = deepFreeze({
       schemaVersion: 1,
       state: {},
@@ -51,24 +49,8 @@ describe('upgrades', () => {
     expect(JSON.stringify(definition)).toBe(snapshot);
     expect(second).toEqual(first);
     expect(first.upgraded).toEqual(['inner', 'outer']);
-    expect(first.diagnostics).toEqual([]);
     const outer = first.definition.nodes[0] as ViewDefinitionComponentNode;
     expect(outer).toMatchObject({ type: 'kn.section.v2', componentVersion: '2.0.0', props: { heading: 'Outer' } });
-
-    // Applying is one PATCH with If-Match; a concurrent edit is the caller's, with no retry.
-    const server = createFakeServer({
-      collections: [],
-      fieldTypes: [],
-      intercept: (request) =>
-        request.path === '/api/ui-views/row-1'
-          ? errorResponse(412, 'PRECONDITION_FAILED', 'The view changed since it was read')
-          : undefined,
-    });
-    await expect(applyViewUpgrade(server.client, 'row-1', first.definition, '"v1"')).rejects.toMatchObject({
-      status: 412,
-    });
-    expect(server.requests.map((request) => request.method)).toEqual(['PATCH']);
-    expect(server.requests[0]?.headers.get('If-Match')).toBe('"v1"');
   });
 
   it('an unrelated major is left alone', () => {

@@ -4,7 +4,6 @@
 //!   `filter[q]`, paged, sorted by `displayName`.
 //! - `GET /{slug}/api/metric-definitions/{name}`: one, or `404 METRIC_NOT_FOUND`.
 //! - `GET /{slug}/api/metric-definitions/{name}/results`: one metric over a range (R9–R14).
-//! - `GET /{slug}/api/metric-definitions/{name}/drivers`: what moved it (R15).
 //!
 //! Every request runs in one `REPEATABLE READ READ ONLY` `TenantTx` (R12): the `metrics` rows are
 //! read in it (no cache, so rule 3 has no registry to broadcast), the metric's collection gets one
@@ -30,8 +29,7 @@ use core_model::picklists::{OptionValue, Picklist};
 use core_model::search::labelable_storage;
 use core_query::aggregate::{self, WEEK_START};
 use core_query::metrics::{
-    self, Aggregated, Clock, DRIVERS_PARAMETERS, DRIVERS_TOP, EMPTY_KEY, FALSE_KEY, Limits, MAX_DRIVER_DIMENSIONS,
-    Metric, RESULTS_PARAMETERS, Read, Reads, Refusal, TRUE_KEY,
+    self, Aggregated, Clock, EMPTY_KEY, FALSE_KEY, Limits, Metric, RESULTS_PARAMETERS, Read, Reads, Refusal, TRUE_KEY,
 };
 use core_query::{Engine, EngineError, Page, PageLimits, ReadScope};
 use core_settings::api::RequestHead;
@@ -49,8 +47,6 @@ pub const LIST_PATH: &str = "/{slug}/api/metric-definitions";
 pub const ONE_PATH: &str = "/{slug}/api/metric-definitions/{name}";
 /// One metric's results (R9).
 pub const RESULTS_PATH: &str = "/{slug}/api/metric-definitions/{name}/results";
-/// One metric's drivers (R15).
-pub const DRIVERS_PATH: &str = "/{slug}/api/metric-definitions/{name}/drivers";
 
 /// The list: `filter[q]` and pages (R7).
 pub const LIST: Policy = Policy::new().filter().page();
@@ -58,8 +54,6 @@ pub const LIST: Policy = Policy::new().filter().page();
 pub const ONE: Policy = Policy::NONE;
 /// The results: R9's parameters and `filter[<dimension>]`.
 pub const RESULTS: Policy = Policy::new().filter().params(&RESULTS_PARAMETERS);
-/// The drivers: R15's parameters and `filter[<dimension>]`.
-pub const DRIVERS: Policy = Policy::new().filter().params(&DRIVERS_PARAMETERS);
 
 /// The `metrics` system collection (R1).
 pub const METRICS: &str = "metrics";
@@ -92,7 +86,6 @@ where
         .get_api(LIST_PATH, &LIST, list::<G>)
         .get_api(ONE_PATH, &ONE, one::<G>)
         .get_api(RESULTS_PATH, &RESULTS, results::<G>)
-        .get_api(DRIVERS_PATH, &DRIVERS, drivers::<G>)
 }
 
 fn db_error(error: DbError) -> ApiError {
@@ -265,12 +258,9 @@ impl<'s, G: Gate> Session<'s, G> {
     }
 
     fn limits(&self) -> Limits {
-        let size = |key: &str, default: u64| usize::try_from(self.view.u64_or(key, default)).unwrap_or(usize::MAX);
         Limits {
             max_groups: self.view.u64_or(aggregate::MAX_GROUPS, 1000),
             avg_scale: u32::try_from(self.view.u64_or(aggregate::AVG_SCALE, 6)).unwrap_or(6),
-            max_driver_dimensions: size(MAX_DRIVER_DIMENSIONS, 5),
-            drivers_top: size(DRIVERS_TOP, 5),
         }
     }
 }
@@ -726,55 +716,12 @@ async fn run_one<G: Gate>(session: &mut Session<'_, G>, ctx: &Context, name: &st
     Ok(ctx.document(StatusCode::OK, &document))
 }
 
-/// Which query a route runs.
-#[derive(Clone, Copy)]
-enum Query {
-    Results,
-    Drivers,
-}
-
-impl Query {
-    fn segment(self) -> &'static str {
-        match self {
-            Self::Results => "results",
-            Self::Drivers => "drivers",
-        }
-    }
-
-    fn resource_type(self) -> &'static str {
-        match self {
-            Self::Results => "metric-results",
-            Self::Drivers => "metric-drivers",
-        }
-    }
-}
-
 /// `GET /{slug}/api/metric-definitions/{name}/results` (R9–R14).
 async fn results<G: Gate>(
     State(state): State<RecordsState<G>>,
     request_id: RequestId,
     head: RequestHead,
     Path((_, name)): Path<(String, String)>,
-) -> Response {
-    query(state, request_id, head, name, Query::Results).await
-}
-
-/// `GET /{slug}/api/metric-definitions/{name}/drivers` (R15).
-async fn drivers<G: Gate>(
-    State(state): State<RecordsState<G>>,
-    request_id: RequestId,
-    head: RequestHead,
-    Path((_, name)): Path<(String, String)>,
-) -> Response {
-    query(state, request_id, head, name, Query::Drivers).await
-}
-
-async fn query<G: Gate>(
-    state: RecordsState<G>,
-    request_id: RequestId,
-    head: RequestHead,
-    name: String,
-    kind: Query,
 ) -> Response {
     let ctx = context(request_id, &head, state.settings());
     match open(&state, &head).await {
@@ -785,34 +732,30 @@ async fn query<G: Gate>(
                 Some(&view),
                 &ctx,
                 QUERY_CACHE,
-                run_query(&mut session, &ctx, &head, &name, kind),
+                run_results(&mut session, &ctx, &head, &name),
             )
             .await
         }
     }
 }
 
-async fn run_query<G: Gate>(
+async fn run_results<G: Gate>(
     session: &mut Session<'_, G>,
     ctx: &Context,
     head: &RequestHead,
     name: &str,
-    kind: Query,
 ) -> Result<Response, ApiError> {
     let params = query_params(head);
     let metric = found(session, name).await?;
     let clock = session.clock();
     let limits = session.limits();
-    let answer = match kind {
-        Query::Results => metrics::results(session, &metric, &params, &clock, &limits).await,
-        Query::Drivers => metrics::drivers(session, &metric, &params, &clock, &limits).await,
-    };
+    let answer = metrics::results(session, &metric, &params, &clock, &limits).await;
     let (attributes, canonical) = answer.map_err(|Failure(error)| error)?;
-    let path = ctx.links.path(&[DEFINITIONS, name, kind.segment()]);
+    let path = ctx.links.path(&[DEFINITIONS, name, "results"]);
     let self_link = LinkBuilder::with_query(&path, &canonical);
     let document = json!({
         "data": {
-            "type": kind.resource_type(),
+            "type": "metric-results",
             "id": aggregate::id_of(&self_link),
             "attributes": Value::Object(attributes),
             "links": { "self": self_link },

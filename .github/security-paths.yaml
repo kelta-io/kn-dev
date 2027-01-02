@@ -995,7 +995,7 @@ paths:
     reason: "the metric routes bind the caller's node: their decision and every number are the binding's (kn-dev spec p9/05 R10, R11)."
   - path: /kn-core/crates/core-query/src/metrics.rs
     spec: p9/05
-    reason: "a metric's results, drivers and dimension labels read through the caller's scope (kn-dev spec p9/05 R10)."
+    reason: "a metric's results and dimension labels read through the caller's scope (kn-dev spec p9/05 R10)."
   - path: /kn-core/crates/core-query/src/aggregate.rs
     spec: p9/05
     reason: "the _aggregate statement and its time buckets read through the scope that holds the reach (kn-dev spec p9/05 R9)."

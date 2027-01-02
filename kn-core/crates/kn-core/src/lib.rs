@@ -49,6 +49,7 @@ pub mod flow_records;
 pub mod flow_runs;
 pub mod form_documents;
 pub mod host_data;
+mod inbound_slots;
 pub mod internal;
 mod lifecycle;
 pub mod llm;
@@ -1089,7 +1090,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                     // Kn-dev spec p11/02 R28, R32: old report runs, and results past their time.
                     (
                         reports::retention::RETENTION_TYPE,
-                        reports::retention::ReportsRetention::new(records.db().clone(), records.settings().clone()),
+                        Arc::new(core_jobs::retention::Retention::new(
+                            records.db().clone(),
+                            records.settings().clone(),
+                            reports::retention::Reports,
+                        )),
                     ),
                     // Kn-dev spec p10/06 R29: final runs past their retention, and expired inputs.
                     (
@@ -1102,7 +1107,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                     // Kn-dev spec p10/12 R26: call rows and recordings past llm.calls.keep-days.
                     (
                         llm::retention::RETENTION_TYPE,
-                        llm::retention::Retention::new(records.db().clone(), records.settings().clone()),
+                        Arc::new(core_jobs::retention::Retention::new(
+                            records.db().clone(),
+                            records.settings().clone(),
+                            llm::retention::LlmCalls,
+                        )),
                     ),
                     // Kn-dev spec p10/16 R19: finished requests past their retention.
                     (

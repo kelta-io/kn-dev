@@ -72,7 +72,7 @@ impl Log for QuotaUsage {
             max_age: MAX_AGE_KEY,
             max_age_default: 400,
             max_age_min: 35,
-            dry_run: DRY_RUN_KEY,
+            dry_run: Some(DRY_RUN_KEY),
         }
     }
 

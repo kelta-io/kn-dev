@@ -53,6 +53,5 @@ no session, so `client.moduleRoute` refuses every call: a module call goes throu
 `compiled.json`, and the `*.node.test.tsx` and `*.core.test.tsx` files the record keys. The render
 fixtures (kn-protocol `ui/conformance/render/`) run on the Rust core and on the WASM
 (`@kn/ui-core`'s `conformance.test.ts`); the TS stand-in core of p2/46 §7 PR 1 is gone.
-`corpus.test.ts` runs kn-protocol's `view-corpus.v1.json` (a symlink in `packages/sdk/src/schemas/`)
-on the client's structural checks. Formula tests load the shipped WASM through
+kn-protocol's `view-corpus.v1.json` runs on core-views and on the core's admission, in Rust. Formula tests load the shipped WASM through
 `formula/src/transport.ts`, since `@kn/formula`'s Node entry cannot read its file URL under jsdom.

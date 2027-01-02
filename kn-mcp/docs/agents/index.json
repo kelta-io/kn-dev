@@ -115,7 +115,7 @@
   {
     "topic": "metrics",
     "title": "Metrics",
-    "description": "The tenant's named metrics: prefer one to aggregate_records, find it with filter[q], read it over a range with a breakdown and a comparison, quote its displayName and range, and ask list_metric_drivers why it moved.",
+    "description": "The tenant's named metrics: prefer one to aggregate_records, find it with filter[q], read it over a range with a breakdown and a comparison, quote its displayName and range, and break down the change to say why it moved.",
     "file": "metrics.md",
     "addresses": [
       "user"

@@ -52,6 +52,7 @@ use opentelemetry::KeyValue;
 use opentelemetry::metrics::Counter;
 use serde_json::{Value, json};
 
+use crate::inbound_slots::Slots;
 use crate::vault::webhook::{Capability, Verdict};
 
 #[cfg(test)]
@@ -396,7 +397,7 @@ struct Inner {
     registry: WebhookRegistry,
     capability: Capability,
     start: WebhookStart,
-    in_flight: Mutex<HashMap<TenantId, u64>>,
+    in_flight: Slots,
     warned: Mutex<HashMap<(TenantId, String), Instant>>,
     deliveries: Deliveries,
 }
@@ -407,35 +408,7 @@ impl std::fmt::Debug for WebhookState {
     }
 }
 
-/// A slot of the tenant's verifications in flight, freed on drop.
-struct Permit<'a> {
-    inner: &'a Inner,
-    tenant: TenantId,
-}
-
-impl Drop for Permit<'_> {
-    fn drop(&mut self) {
-        let mut counts = self.inner.in_flight.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(count) = counts.get_mut(&self.tenant) {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
-                counts.remove(&self.tenant);
-            }
-        }
-    }
-}
-
 impl Inner {
-    fn permit(&self, tenant: TenantId, cap: u64) -> Option<Permit<'_>> {
-        let mut counts = self.in_flight.lock().unwrap_or_else(PoisonError::into_inner);
-        let count = counts.entry(tenant).or_insert(0);
-        if *count >= cap {
-            return None;
-        }
-        *count += 1;
-        Some(Permit { inner: self, tenant })
-    }
-
     /// Whether `secret_unavailable` may log `flow` now: once a minute per flow.
     fn may_warn(&self, tenant: TenantId, flow: &str) -> bool {
         let now = Instant::now();
@@ -466,7 +439,7 @@ impl WebhookState {
                 registry,
                 capability,
                 start,
-                in_flight: Mutex::new(HashMap::new()),
+                in_flight: Slots::default(),
                 warned: Mutex::new(HashMap::new()),
                 deliveries: Deliveries::global(),
             }),
@@ -569,7 +542,7 @@ async fn deliver(inner: &Inner, head: &RequestHead, flow: &str, body: Body) -> (
     // 3. C8 (b): the tenant's verifications in flight on this replica, before the body is read
     // (a slow upload holds its slot) and before any lookup.
     let slots = view.u64_or(MAX_CONCURRENT_VERIFICATIONS, 16).clamp(1, 256);
-    let Some(_permit) = inner.permit(tenant.id, slots) else {
+    let Some(_permit) = inner.in_flight.take(tenant.id, slots) else {
         return (
             Some(Outcome::Busy),
             retry_after(problem(StatusCode::SERVICE_UNAVAILABLE, None), 1),

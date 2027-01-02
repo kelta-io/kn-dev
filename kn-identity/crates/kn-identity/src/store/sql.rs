@@ -742,23 +742,41 @@ pub async fn has_open_link(tx: &mut TenantTx<'_>, user: Uuid, purposes: &[&str])
     .await
 }
 
-/// Deletes up to `limit` of the tenant's `PASSWORD_RESET` and `EMAIL_VERIFICATION` links that
-/// ended (redeemed, revoked or expired) before `retention`, with their final intents (kn-dev spec
-/// p5/03 → Retention). Answers how many links it deleted.
-pub async fn delete_ended_recovery_links(
+/// A class of links the clean-up deletes together ([`delete_ended_links`]).
+#[derive(Debug, Clone, Copy)]
+pub struct LinkClass {
+    /// Its purposes.
+    pub purposes: &'static [&'static str],
+    /// An expired link that was never redeemed or revoked goes too. Off where that link still
+    /// decides something: it is at most one per user.
+    pub expired: bool,
+}
+
+/// Deletes up to `limit` of the tenant's links of `class` that ended more than `retention` ago,
+/// with their final mail intents; answers how many links it deleted. It is the only delete of a
+/// link besides a user's erasure. Two kinds of link stay: one whose mail is not settled yet, and
+/// one whose intent a delivery work row names (the automatic invite, spec p2/17 R7: the work row
+/// is the kept decision, and its foreign key restricts the delete).
+pub async fn delete_ended_links(
     tx: &mut TenantTx<'_>,
+    class: LinkClass,
     retention: std::time::Duration,
     limit: i64,
 ) -> Result<u64, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
     let ids: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM identity.claim_link WHERE tenant_id = $1 \
-         AND purpose IN ('PASSWORD_RESET', 'EMAIL_VERIFICATION') \
-         AND (redeemed_at IS NOT NULL OR revoked_at IS NOT NULL OR expires_at < clock_timestamp()) \
-         AND greatest(updated_at, expires_at) < clock_timestamp() - make_interval(secs => $2::double precision) \
-         ORDER BY updated_at LIMIT $3 FOR UPDATE SKIP LOCKED",
+        "SELECT l.id FROM identity.claim_link l WHERE l.tenant_id = $1 AND l.purpose = ANY($2) \
+         AND (l.redeemed_at IS NOT NULL OR l.revoked_at IS NOT NULL OR ($3 AND l.expires_at <= clock_timestamp())) \
+         AND greatest(coalesce(l.redeemed_at, l.revoked_at, l.expires_at), l.updated_at) \
+             < clock_timestamp() - make_interval(secs => $4::double precision) \
+         AND NOT EXISTS (SELECT 1 FROM identity.delivery_intent i WHERE i.tenant_id = l.tenant_id AND i.link_id = l.id \
+             AND (i.state IN ('PENDING', 'RETRYING') OR EXISTS (SELECT 1 FROM identity.delivery_work w \
+                 WHERE w.tenant_id = i.tenant_id AND w.intent_id = i.id))) \
+         ORDER BY l.updated_at LIMIT $5 FOR UPDATE OF l SKIP LOCKED",
     )
     .bind(tenant)
+    .bind(class.purposes)
+    .bind(class.expired)
     .bind(retention.as_secs_f64())
     .bind(limit)
     .fetch_all(tx.conn())
@@ -766,22 +784,16 @@ pub async fn delete_ended_recovery_links(
     if ids.is_empty() {
         return Ok(0);
     }
-    sqlx::query(
-        "DELETE FROM identity.delivery_intent WHERE tenant_id = $1 AND link_id = ANY($2) \
-         AND state IN ('ACCEPTED', 'CANCELED', 'EXPIRED')",
-    )
-    .bind(tenant)
-    .bind(&ids)
-    .execute(tx.conn())
-    .await?;
-    let deleted = sqlx::query(
-        "DELETE FROM identity.claim_link c WHERE c.tenant_id = $1 AND c.id = ANY($2) \
-         AND NOT EXISTS (SELECT 1 FROM identity.delivery_intent d WHERE d.tenant_id = c.tenant_id AND d.link_id = c.id)",
-    )
-    .bind(tenant)
-    .bind(&ids)
-    .execute(tx.conn())
-    .await?;
+    sqlx::query("DELETE FROM identity.delivery_intent WHERE tenant_id = $1 AND link_id = ANY($2)")
+        .bind(tenant)
+        .bind(&ids)
+        .execute(tx.conn())
+        .await?;
+    let deleted = sqlx::query("DELETE FROM identity.claim_link WHERE tenant_id = $1 AND id = ANY($2)")
+        .bind(tenant)
+        .bind(&ids)
+        .execute(tx.conn())
+        .await?;
     Ok(deleted.rows_affected())
 }
 

@@ -1,14 +1,15 @@
-//! The access model (spec p2/04 → Access model): the one function the platform decides
-//! collection and field access by. `/api/me/permissions` reports it ([`report`]); slice p2/14
-//! compiles the same inputs to Cedar and must give the same answer for every (profile,
-//! collection, action).
+//! The access model (spec p2/04 → Access model): the one rule the platform decides collection and
+//! field access by. `/api/me/permissions` reports it ([`report`]), and the compiler (slice p2/14)
+//! builds the Cedar entities from the same [`decides`], so the two cannot differ.
 //!
-//! `allowed(caller, C, a)`, for a record action `a`, in order:
+//! [`allowed`]`(caller, C, a)`, for a record action `a`, in order:
 //!
-//! 1. `C` read-only and `a` not `read`: no.
+//! 1. `C` read-only and `a` not `read`: no. `C` written by modules alone (kn-dev specs p4/12 C32,
+//!    p4/13 C2), `a` not `read` and the caller's profile not one of its writers: no.
 //! 2. The profile's object grant on `C` sets `a`: yes.
 //! 3. `C` a system collection: its `readPermission` (`read`) or `writePermission` (the writes);
-//!    absent: yes; present: yes when the caller holds one of its names.
+//!    absent: yes; present: yes when the caller holds one of its names. One that modules write
+//!    needs the object grant.
 //! 4. `C` a data collection: yes when the caller holds a permission whose catalog entry's
 //!    `dataActions` lists `a`.
 //! 5. Otherwise no.
@@ -19,10 +20,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use core_identity_data::me::{MANAGE_TENANTS, Principal};
-use core_model::SystemCollectionRegistry;
+use core_model::{SystemCollectionRegistry, WritableBy};
 use kn_db::TenantTx;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
+
+use crate::loader;
 
 /// A record action: today's vocabulary (spec p1/08 → the permission hook's `403` detail).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -140,6 +143,23 @@ pub struct CollectionAccess {
     /// `sharing.createPermission` (kn-dev spec p11/02 R8): it opens the collection's writes too, for
     /// the rows a person owns; [`crate::sharing::judge`] decides which row.
     pub create_permission: Option<String>,
+    /// `writableBy` (kn-dev specs p4/12 C32, p4/13 C2): the profiles that may create, edit or
+    /// delete its records, the service profiles of the owning module's installs (`module`) or of
+    /// every install (`modules`). Every other profile's grant is clamped to read, whatever it
+    /// holds. `None`: the grants decide.
+    pub writers: Option<BTreeSet<Uuid>>,
+}
+
+impl CollectionAccess {
+    /// Whether the collection lets `profile` hold `action` at all: a read always, a write unless
+    /// other profiles alone write it.
+    pub fn may_write(&self, profile: Option<&Uuid>, action: Action) -> bool {
+        action == Action::Read
+            || self
+                .writers
+                .as_ref()
+                .is_none_or(|writers| profile.is_some_and(|profile| writers.contains(profile)))
+    }
 }
 
 /// A field's visibility for a profile (spec p2/04 R10).
@@ -187,6 +207,8 @@ impl Visibility {
 /// What the model decides for one caller: the held permissions and the profile's grants.
 #[derive(Clone, Debug, Default)]
 pub struct Grants {
+    /// The caller's profile, which a collection's [`CollectionAccess::writers`] names.
+    pub profile: Option<Uuid>,
     /// The held permissions: the profile's system grants, plus `MANAGE_TENANTS` with an effective
     /// platform-admin grant.
     pub held: BTreeSet<String>,
@@ -199,45 +221,69 @@ pub struct Grants {
     pub read_only: BTreeSet<String>,
 }
 
-/// `allowed(caller, collection, action)`.
-pub fn allowed(grants: &Grants, catalog: &[CatalogEntry], collection: &CollectionAccess, action: Action) -> bool {
+/// What one profile holds, as [`decides`] reads it.
+pub(crate) struct Holder<'a> {
+    /// Its object grant on the collection.
+    pub object: Option<Crud>,
+    /// Its actions on every data collection (kn-dev spec p5/14 C5), the ones created later included.
+    pub user_collections: Crud,
+    /// Whether it holds the permission.
+    pub holds: &'a dyn Fn(&str) -> bool,
+    /// Whether it holds the permission for reads only (kn-dev spec p8/06 R4).
+    pub reads: &'a dyn Fn(&str) -> bool,
+}
+
+/// Whether the grants of `holder` give `action` on `collection`, the writers aside
+/// ([`CollectionAccess::may_write`]). The compiler and [`allowed`] both decide by it.
+pub(crate) fn decides(
+    catalog: &[CatalogEntry],
+    collection: &CollectionAccess,
+    holder: &Holder<'_>,
+    action: Action,
+) -> bool {
     // 1.
     if collection.read_only && action != Action::Read {
         return false;
     }
     // 2.
-    if grants
-        .objects
-        .get(&collection.name)
-        .is_some_and(|crud| crud.allows(action))
-    {
+    if holder.object.is_some_and(|crud| crud.allows(action)) {
         return true;
     }
-    if collection.system {
-        // 3.
-        let list = match action {
-            Action::Read => collection.read_permission.as_deref(),
-            _ => collection.write_permission.as_deref(),
-        };
-        if action != Action::Read
-            && collection
-                .create_permission
-                .as_ref()
-                .is_some_and(|p| grants.held.contains(p))
-        {
-            return true;
-        }
-        list.is_none_or(|names| {
-            names
-                .iter()
-                .any(|name| grants.held.contains(name) || (action == Action::Read && grants.read_only.contains(name)))
-        })
-    } else {
+    if !collection.system {
         // 4.
-        catalog
-            .iter()
-            .any(|entry| grants.held.contains(&entry.name) && entry.data_actions.contains(&action))
+        return holder.user_collections.allows(action)
+            || catalog
+                .iter()
+                .any(|entry| (holder.holds)(&entry.name) && entry.data_actions.contains(&action));
     }
+    // 3.
+    if action == Action::Read {
+        return collection
+            .read_permission
+            .as_ref()
+            .is_none_or(|names| names.iter().any(|name| (holder.holds)(name) || (holder.reads)(name)));
+    }
+    // Kn-dev spec p4/13 C2: no permission list opens a write the consent did not give.
+    if collection.writers.is_some() {
+        return false;
+    }
+    // Kn-dev spec p11/02 R8: the rows a person owns; `sharing::judge` decides which row.
+    collection.create_permission.as_deref().is_some_and(holder.holds)
+        || collection
+            .write_permission
+            .as_ref()
+            .is_none_or(|names| names.iter().any(|name| (holder.holds)(name)))
+}
+
+/// `allowed(caller, collection, action)`.
+pub fn allowed(grants: &Grants, catalog: &[CatalogEntry], collection: &CollectionAccess, action: Action) -> bool {
+    let holder = Holder {
+        object: grants.objects.get(&collection.name).copied(),
+        user_collections: Crud::default(),
+        holds: &|name| grants.held.contains(name),
+        reads: &|name| grants.read_only.contains(name),
+    };
+    collection.may_write(grants.profile.as_ref(), action) && decides(catalog, collection, &holder, action)
 }
 
 /// The caller's four actions on `collection`.
@@ -297,7 +343,7 @@ pub fn report(
 const CATALOG: &str = "SELECT name, platform_only, data_actions FROM permission WHERE tenant_id = $1 ORDER BY name";
 
 /// The tenant's data collections that are served.
-const DATA_COLLECTIONS: &str = "SELECT name FROM collection \
+const DATA_COLLECTIONS: &str = "SELECT id, name FROM collection \
      WHERE tenant_id = $1 AND system_collection IS NOT TRUE AND coalesce(active, true) ORDER BY name";
 
 /// A profile's object grants, by collection name.
@@ -347,6 +393,18 @@ pub async fn load(
                 .collect(),
         })
         .collect();
+    let module_profiles: Vec<(String, Uuid)> = sqlx::query_as(loader::MODULE_PROFILES)
+        .bind(tenant)
+        .fetch_all(tx.conn())
+        .await?;
+    let module_written: Vec<(Uuid, Option<String>)> = sqlx::query_as(loader::MODULE_WRITTEN)
+        .bind(tenant)
+        .fetch_all(tx.conn())
+        .await?;
+    let mut writers: BTreeMap<Uuid, BTreeSet<Uuid>> = module_written
+        .into_iter()
+        .map(|(id, package)| (id, loader::module_writers(package.as_deref(), &module_profiles)))
+        .collect();
     let mut collections: Vec<CollectionAccess> = registry
         .collections()
         .iter()
@@ -357,21 +415,25 @@ pub async fn load(
             read_permission: c.spec.read_permission.clone(),
             write_permission: c.spec.write_permission.clone(),
             create_permission: c.spec.sharing.as_ref().map(|s| s.create_permission.clone()),
+            writers: (c.spec.writable_by == Some(WritableBy::Modules))
+                .then(|| loader::all_module_writers(&module_profiles)),
         })
         .collect();
-    let data: Vec<String> = sqlx::query_scalar(DATA_COLLECTIONS)
+    let data: Vec<(Uuid, String)> = sqlx::query_as(DATA_COLLECTIONS)
         .bind(tenant)
         .fetch_all(tx.conn())
         .await?;
-    collections.extend(data.into_iter().map(|name| CollectionAccess {
+    collections.extend(data.into_iter().map(|(id, name)| CollectionAccess {
         name,
         system: false,
         read_only: false,
         read_permission: None,
         write_permission: None,
         create_permission: None,
+        writers: writers.remove(&id),
     }));
     let mut grants = Grants {
+        profile: principal.profile_id,
         held: principal.granted().map(str::to_owned).collect(),
         read_only: principal.read_only_system.clone(),
         ..Grants::default()
@@ -572,6 +634,7 @@ mod tests {
             read_permission: list(read),
             write_permission: list(write),
             create_permission: None,
+            writers: None,
         }
     }
 
@@ -583,6 +646,7 @@ mod tests {
             read_permission: None,
             write_permission: None,
             create_permission: None,
+            writers: None,
         }
     }
 
@@ -618,6 +682,30 @@ mod tests {
         let mut data_ro = data("archive");
         data_ro.read_only = true;
         assert_eq!(crud(&grants, &catalog(), &data_ro), Crud::default());
+    }
+
+    /// Step 1: a collection that modules write is read by whoever may read it and written by the
+    /// writers' profiles alone, whatever else a caller holds. A system one's writer needs the object
+    /// grant its consent gave; no permission list stands in for it.
+    #[test]
+    fn step1_what_modules_write_is_theirs_alone() {
+        let (module, person) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut mirror = data("mirror");
+        mirror.writers = Some([module].into());
+        let mut entitlements = system("user-entitlements", None, None);
+        entitlements.writers = Some([module].into());
+        for collection in [&mirror, &entitlements] {
+            let mut grants = holding(&["VIEW_ALL_DATA", "MODIFY_ALL_DATA", "MANAGE_TENANTS"]);
+            grants.objects.insert(collection.name.clone(), ALL);
+            assert_eq!(crud(&grants, &catalog(), collection), READ, "no profile");
+            grants.profile = Some(person);
+            assert_eq!(crud(&grants, &catalog(), collection), READ, "a person's");
+            grants.profile = Some(module);
+            assert_eq!(crud(&grants, &catalog(), collection), ALL, "the writer's");
+            grants.objects.clear();
+            let without = crud(&grants, &catalog(), collection);
+            assert_eq!(without.create, !collection.system, "{}", collection.name);
+        }
     }
 
     /// Step 2: an object grant admits what the permission lists and the data actions do not.

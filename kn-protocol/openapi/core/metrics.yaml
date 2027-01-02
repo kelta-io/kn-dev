@@ -170,51 +170,6 @@ paths:
         '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
-  /api/metric-definitions/{name}/drivers:
-    parameters:
-      - { $ref: '#/components/parameters/name' }
-    get:
-      operationId: listMetricDrivers
-      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: metrics, about: "What moved a metric between a range and an earlier one: for each of its dimensions, the values with the largest change, each with its share of the total change. Use it to answer why a number changed. Takes the range, timeZone, dimension filters and compareTo (default previous) of get_metric_results, and no groupBy or timeBucket. Only a count or a sum metric with a time field has drivers."}
-      x-kn-caller: member
-      x-kn-tree: {scope: reach}
-      summary: What moved a metric between a range and its comparison, per dimension.
-      description: |
-        One `metric-drivers` resource (R15): for each declared dimension, up to
-        `query.metrics.max-driver-dimensions` in declared order, the values ranked by
-        `abs(delta)`, the top `query.metrics.drivers-top` kept, each with its `share` of the
-        total's delta (`null` when the total's delta is 0). Use it to answer "why did it change?".
-        Takes the results' range, `timeZone`, dimension filters and `compareTo` (default
-        `previous`), not `groupBy` or `timeBucket`. Only a `count` or `sum` metric has drivers;
-        any other is `400` `INVALID_QUERY`, as is a metric with no `timeField`.
-
-        At an org node (kn-dev spec p9/05 R10) every driver counts only the records in the binding's reach; a dimension label out of reach is the referenced id.
-      parameters:
-        - { $ref: '#/components/parameters/rangePreset' }
-        - { $ref: '#/components/parameters/rangeFrom' }
-        - { $ref: '#/components/parameters/rangeTo' }
-        - { $ref: '#/components/parameters/timeZone' }
-        - { $ref: '#/components/parameters/dimensionFilter' }
-        - { $ref: '#/components/parameters/compareTo' }
-      responses:
-        '200':
-          description: One `metric-drivers` resource.
-          headers:
-            Cache-Control:
-              schema: { type: string, const: no-store }
-            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
-          content:
-            application/vnd.api+json:
-              schema:
-                allOf:
-                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
-                  - $ref: ../../schemas/core/metric-drivers.v1.schema.json#/$defs/document
-        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
-        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
-        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
-        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
-        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
-        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
 components:
   parameters:
     name:

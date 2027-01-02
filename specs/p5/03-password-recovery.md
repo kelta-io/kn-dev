@@ -319,7 +319,7 @@ or no email). Copy is `core.userDelivery.verify*` and its three refusals in kn-s
   redeemed_at IS NULL AND revoked_at IS NULL`. A new link supersedes the open link of its class
   only. A redeemed credential link revokes the open verification link too (it has just verified
   the address).
-- **Retention.** p5/10's `sign-in link cleanup` deletes ended `PASSWORD_RESET` and
+- **Retention.** The task `link cleanup` deletes ended `PASSWORD_RESET` and
   `EMAIL_VERIFICATION` links with their final intents, as it does sign-in links: these purposes can
   be asked for by anyone who knows an address, so their rows must not grow without end.
 - **Mail** (kn-notify's package, `transactional: true`, `tenant.brand` as p5/02 C17):
@@ -582,8 +582,9 @@ What the build changed in this spec, and why:
   `Pending.password_reset` and the login hint. Never from a query parameter (finding 20 holds).
 - **Retention setting.** `identity.recovery-link.retention-days` (platform scope, default 30,
   1–365) deletes spent and expired `PASSWORD_RESET` and `EMAIL_VERIFICATION` links and their
-  intents (task `recovery link cleanup`, hourly). p5/10's `identity.sign-in-link.retention-days` is
-  not on `main`; when p5/10 lands, the two may merge into one key.
+  intents, and since 2027-01-01 (ops/simplification stage 1) redeemed and revoked `FIRST_PASSWORD`
+  and `ADMIN_RESET` links, which no task deleted. One task, `link cleanup`, runs this and p5/10's
+  `identity.sign-in-link.retention-days`.
 - **Admission.** Core's `identity-security` admission gains the action `EMAIL_VERIFICATION`: the
   caller's own user in the same tenant is allowed without `MANAGE_USERS`; another tenant is always
   refused; otherwise `MANAGE_USERS` or the platform admin, as for the other commands.

@@ -1019,7 +1019,7 @@
     built: slice p2/43: kn-core `core_query::aggregate::buckets` (the calendar in jiff, bound thresholds grouped by `width_bucket`, the filled answer, `auto`), `docs/query.md` → Time buckets; unit tests `buckets::tests`.
 
 - id: core.query.metrics
-  name: "Metrics: named measures of a collection, queried by name with range, grain, breakdown, comparison and drivers"
+  name: "Metrics: named measures of a collection, queried by name with range, grain, breakdown and comparison"
   area: core.query
   decision: change
   decisionSource: reviewed
@@ -1634,7 +1634,7 @@
       core's tree gate read that one table (a non-root binding reaches only reach, self and
       subtree-admin operations); cases tagged @p9-04 in tagging and switch
     p9/05 built (2026-12-13): read surfaces (search with the reach inside its statement and no
-      node column, _aggregate, metric results and drivers, a record's history, version and diff
+      node column, _aggregate, metric results, a record's history, version and diff
       in reach; realtime at a node binding, decided per event and binding from one closure
       probe; collection definitions, metric definitions and view renders self; collection
       history and _revert root-only; list-views treeScope root-write with its DB policies);
@@ -3522,9 +3522,9 @@
   notes: |
     planned: slice p2/29
     Spec specs/p2/29-view-runtime.md; implemented in kn-core, kn-sdk-web and kn-shell (spec §8). Core's required cases pass and the 40 black-box cases pass on local all-in-one and split stacks; no gate run yet and the G01-G20 proof is partial, so the row stays partial.
-    slice p8/11 (spec specs/p8/11-view-check-gaps.md): the validator refuses a `$source` path that misses the result's shape (`VIEW_SOURCE_PATH_INVALID`), a record block outside `kn.record-detail` and an unbounded `timeBucket`; kn-core `core-views` (`binding::result_shape`, `record::placement`, `definition::bounded_range`), the corpus cases, `check.ts`. Black-box `view-check-gaps.spec.ts` written, not yet run against a stack.
+    slice p8/11 (spec specs/p8/11-view-check-gaps.md): the validator refuses a `$source` path that misses the result's shape (`VIEW_SOURCE_PATH_INVALID`), a record block outside `kn.record-detail` and an unbounded `timeBucket`; kn-core `core-views` (`binding::result_shape`, `record::placement`, `definition::bounded_range`), the corpus cases. Black-box `view-check-gaps.spec.ts` written, not yet run against a stack.
     slice p8/35 (spec specs/p8/35-view-composition-gaps.md): a view source's `collection` is a collection name, hyphens included, no longer a field name.
-    slice p8/20 (spec specs/p8/20-reference-id-bindings.md): a `$source` path may read a to-one reference's id; kn-core `core-views` (`binding::reference_id`), `check.ts`, the corpus cases `source-path-reference-*`.
+    slice p8/20 (spec specs/p8/20-reference-id-bindings.md): a `$source` path may read a to-one reference's id; kn-core `core-views` (`binding::reference_id`), the corpus cases `source-path-reference-*`.
 
 - id: core.ui-meta.custom-pages-app
   name: "Custom pages in the end-user app"

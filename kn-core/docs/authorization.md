@@ -334,12 +334,14 @@ package-only: core-metadata's `writable_by` validator refuses a write that sets,
 it outside a module's package apply (`400 WRITABLE_BY_IMMUTABLE` at `writableBy`), so a tenant can
 neither mark a collection nor open a marked one.
 
-The loader gives each marked collection its `writers` (`CollectionInput::writers`): the profiles of
+The loader gives each marked collection its `writers` (`CollectionAccess::writers`): the profiles of
 the service principals of the installs of the module whose package created it (its
 `package_resource` row, `module:<id>`). In the compile, a profile outside that set enters none of
 the collection's create, edit or delete sets, whatever object grant, data permission
 (`MODIFY_ALL_DATA`) or platform-admin grant it holds, so such a write is `403 FORBIDDEN`. Reads
-are untouched. The writers are in the bundle's input hash. A marked collection whose module is no
+are untouched. The writers are in the bundle's input hash. `access::CollectionAccess::may_write` is the one
+rule: the compile, `/api/me/permissions`, a config plan and a module's consent all ask it, so none
+tells a caller they may write what the gate refuses. A marked collection whose module is no
 longer installed (an uninstall that kept its data) has no writer: it stays readable and nobody
 writes it until the module is installed again.
 

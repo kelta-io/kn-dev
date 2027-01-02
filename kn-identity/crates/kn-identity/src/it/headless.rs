@@ -497,10 +497,10 @@ async fn the_cleanup_anonymizes_expired_signups(pool: PgPoolOptions, connect: Pg
         },
     ]
     .into();
-    let anonymized = crate::magic_link::cleanup::expire_signups(&s.h.state, s.tenant).await;
+    let anonymized = crate::link_cleanup::expire_signups(&s.h.state, s.tenant).await;
     assert_eq!(anonymized, 5);
     assert_eq!(s.h.core.signup.lock().unwrap().cleanups, [s.tenant, s.tenant]);
-    crate::magic_link::cleanup::run_once(&s.h.state).await;
+    crate::link_cleanup::run_once(&s.h.state).await;
     assert_eq!(
         s.h.core.signup.lock().unwrap().cleanups.len(),
         3,

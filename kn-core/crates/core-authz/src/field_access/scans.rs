@@ -775,7 +775,6 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/reports/extension.rs",
             "kn-core/src/reports/grantees.rs",
             "kn-core/src/reports/registrations.rs",
-            "kn-core/src/reports/retention.rs",
             "kn-core/src/reports/rules.rs",
             "kn-core/src/reports/runs.rs",
             "kn-core/src/reports/transfers.rs",
@@ -1150,9 +1149,6 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p10/12 R12: the model call reads the prompt and the model rows it runs
             // and counts the run tree's calls; its answer is a model's text, never a record field.
             "kn-core/src/llm/client.rs",
-            // Kn-dev spec p10/12: the retention sweep of the call and recording tables of a model
-            // run; it deletes by age and answers no record field.
-            "kn-core/src/llm/retention.rs",
             // Kn-dev spec p10/12 R27: the flow worker reads its admitted model result and the
             // attached approval decision for the pending step.
             "kn-core/src/llm/review.rs",

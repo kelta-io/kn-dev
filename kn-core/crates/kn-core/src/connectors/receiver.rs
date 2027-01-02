@@ -6,11 +6,15 @@
 //!
 //! 1. The request alone: a declared `Content-Length` over `connectors.inbound.max-body-bytes` is
 //!    `413`; a media type other than JSON, or any `Content-Encoding` but `identity`, is `415`.
-//! 2. The connector: [`Registry`], filled only by `ConfigChanged` on `connectors` (rule 3). An
+//! 2. A slot of the tenant's deliveries in flight on this replica: over
+//!    `connectors.inbound.max-concurrent-verifications` is `503` with `Retry-After: 1`. It is taken
+//!    before the body is read, so a slow upload holds it, and before any lookup, so the answer
+//!    tells nothing about the name.
+//! 3. The connector: [`Registry`], filled only by `ConfigChanged` on `connectors` (rule 3). An
 //!    unknown, disabled or foreign name reads no database and is the same `401` as a bad signature.
-//! 3. The headers and the signature: the verify-only capability `connectors.inbound` (R24), with
+//! 4. The headers and the signature: the verify-only capability `connectors.inbound` (R24), with
 //!    the credential the registry names; the header grammar and the tolerance are its checks.
-//! 4. The body: an I-JSON object (`400`), then the connector's `inboundPerMinute` (`429`, after
+//! 5. The body: an I-JSON object (`400`), then the connector's `inboundPerMinute` (`429`, after
 //!    authentication so it cannot probe), then [`Connectors::receive`] (R22, R23).
 //!
 //! Every failure to authenticate is one `401` of `application/problem+json`, identical in status,
@@ -34,6 +38,7 @@ use serde_json::Value;
 use super::inbound::Outcome as Applied;
 use super::registry::Registry;
 use super::runtime::Connectors;
+use crate::inbound_slots::Slots;
 use crate::vault::connector_inbound::{Capability, Material, Verdict};
 use crate::webhooks::problem;
 
@@ -44,6 +49,8 @@ pub const PATH: &str = "/{slug}/connector-events/{*connector}";
 pub const SEGMENT: &str = "connector-events";
 /// `connectors.inbound.max-body-bytes`.
 pub const MAX_BODY_BYTES: &str = "connectors.inbound.max-body-bytes";
+/// `connectors.inbound.max-concurrent-verifications`.
+const MAX_CONCURRENT: &str = "connectors.inbound.max-concurrent-verifications";
 /// `connectors.inbound.max-tolerance-seconds`.
 const MAX_TOLERANCE: &str = "connectors.inbound.max-tolerance-seconds";
 
@@ -87,6 +94,7 @@ pub struct ConnectorsState {
     registry: Registry,
     capability: Capability,
     runtime: Connectors,
+    in_flight: Slots,
     counters: Counters,
 }
 
@@ -111,6 +119,7 @@ impl ConnectorsState {
             registry,
             capability,
             runtime,
+            in_flight: Slots::default(),
             counters: Counters::global(),
         }
     }
@@ -214,6 +223,11 @@ async fn deliver(state: &ConnectorsState, head: &RequestHead, connector: &str, b
     if !core_flows::webhooks::media_type(&content_types, &encodings) {
         return ("unsupported_type", problem(StatusCode::UNSUPPORTED_MEDIA_TYPE, None));
     }
+    // The slot, before the body and before the name is looked up.
+    let slots = view.u64_or(MAX_CONCURRENT, 16).clamp(1, 256);
+    let Some(_slot) = state.in_flight.take(tenant.id, slots) else {
+        return ("busy", retry_after(problem(StatusCode::SERVICE_UNAVAILABLE, None), 1));
+    };
     let Ok(body): Result<Bytes, _> = axum::body::to_bytes(body, usize::try_from(cap).unwrap_or(usize::MAX)).await
     else {
         return too_big();

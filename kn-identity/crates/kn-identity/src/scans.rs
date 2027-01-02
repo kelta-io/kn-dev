@@ -150,7 +150,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-identity:impersonation-notice", BACKGROUND),
     ("kn-identity:impersonation/sweep", BACKGROUND),
     ("kn-identity:magic_link", FLOW),
-    ("kn-identity:magic_link/cleanup", BACKGROUND),
+    ("kn-identity:link_cleanup", BACKGROUND),
     ("kn-identity:method_removal", BACKGROUND),
     ("kn-identity:mfa/api", ROUTE),
     ("kn-identity:mfa/flow", FLOW),

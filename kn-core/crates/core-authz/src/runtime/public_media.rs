@@ -701,11 +701,11 @@ mod tests {
                     read_permission: None,
                     write_permission: None,
                     create_permission: None,
+                    writers: None,
                 },
                 owner: None,
                 config: false,
                 closed: false,
-                writers: None,
             })
             .collect();
         let mut input = Input {
