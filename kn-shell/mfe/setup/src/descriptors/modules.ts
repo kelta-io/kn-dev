@@ -59,7 +59,7 @@ const bound = (title: string, order: number, description: string): ComponentDesc
 const DIALOG_A11Y: SetupDescriptor['a11y'] = {
   pattern: 'alertdialog',
   keyboard: [{ keys: 'Escape', action: 'Closes the dialog without a change.' }],
-  notes: 'A WAI-ARIA alert dialog naming its target as the server returned it (R19); focus returns to the menu.',
+  notes: 'A WAI-ARIA alert dialog naming its target as the server returned it; focus returns to the menu.',
 };
 
 /** `kn.module-versions`: the module versions of one store, with fetch or register by URL (C8). */

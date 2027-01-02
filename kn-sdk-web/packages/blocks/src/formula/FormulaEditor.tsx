@@ -73,6 +73,8 @@ export interface FormulaEditorProps {
   readonly layout?: 'stacked' | 'side' | undefined;
   /** The last answer, or null while the text differs from what was checked (code only). */
   readonly onCheck?: ((check: FormulaCheck | null) => void) | undefined;
+  /** The host needs an expression: its label says so (kn-dev spec p8/43 R26). An optional one does not. */
+  readonly required?: boolean | undefined;
   readonly disabled?: boolean;
   readonly testId?: string;
 }
@@ -120,6 +122,7 @@ function ValueEditor({
   fieldSchema,
   fieldLabels,
   problems = [],
+  required = false,
   disabled = false,
   testId = 'formula-editor',
 }: Omit<FormulaEditorProps, 'usedBy'>): ReactNode {
@@ -132,7 +135,12 @@ function ValueEditor({
   const functions = useMemo(() => functionsFor('report-value'), []);
   return (
     <section data-testid={testId} className="flex min-w-0 flex-col gap-3">
-      <Field id={`${id}-expression`} label={t('blocks.formula.expression')} error={problems.join(' ')} required>
+      <Field
+        id={`${id}-expression`}
+        label={t('blocks.formula.expression')}
+        error={problems.join(' ')}
+        required={required}
+      >
         {(aria) => (
           <ExpressionInput
             id={id}
@@ -256,6 +264,7 @@ function Editor({
   sample,
   layout = 'stacked',
   onCheck,
+  required = false,
   disabled = false,
   testId = 'formula-editor',
 }: Omit<FormulaEditorProps, 'usedBy'> & { readonly usedBy?: FormulaUsedBy | undefined }): ReactNode {
@@ -527,7 +536,7 @@ function Editor({
 
   const body = (
     <section data-testid={testId} className="flex min-w-0 flex-col gap-3" aria-busy={busy !== null}>
-      <Field id={`${id}-expression`} label={t('blocks.formula.expression')} required>
+      <Field id={`${id}-expression`} label={t('blocks.formula.expression')} required={required}>
         {(aria) => (
           <ExpressionInput
             id={id}
@@ -586,7 +595,7 @@ function Editor({
         />
       </div>
       {returnTypeInferred ? null : (
-        <Field id={`${id}-return`} label={t('blocks.formula.returnType')} required>
+        <Field id={`${id}-return`} label={t('blocks.formula.returnType')} required={required && !returnTypeFixed}>
           {(aria) => (
             <NativeSelect
               {...aria}

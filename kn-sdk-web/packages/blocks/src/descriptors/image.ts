@@ -8,7 +8,7 @@ export const imageDescriptor: ComponentDescriptor = {
     'One image from exactly one of an https URL or a kn-files attachment id, with its alt text, fit, aspect and size. An unsafe URL, a type that is not an image or a failed load shows a fallback of the same size.',
   category: 'display',
   icon: 'image',
-  version: '1.0.0',
+  version: '1.0.1',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web'],
@@ -69,7 +69,7 @@ export const imageDescriptor: ComponentDescriptor = {
       radius: {
         type: 'string',
         title: 'Corner radius',
-        description: "A step of the theme's radius scale (ops/ui-portability R35).",
+        description: "A step of the theme's radius scale.",
         enum: ['none', 'sm', 'md', 'lg'],
         default: 'none',
         'x-kn-order': 7,

@@ -3,7 +3,7 @@
   "records": [
     {
       "name": "kn-files-sweep",
-      "description": "kn-files' sweep of gone parents, expired uploads and deleted objects (kn-dev spec p6/04 C12).",
+      "description": "kn-files' sweep of gone parents, expired uploads and deleted objects.",
       "jobType": "kn-files.sweep",
       "parameters": {},
       "cron": "*/15 * * * *",

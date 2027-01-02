@@ -1,7 +1,7 @@
 {
   "name": "retention-policies",
   "displayName": "Retention policies",
-  "description": "Per collection, which records expire, when, and whether they are anonymized or deleted (kn-dev spec p10/08 R5-R10). Inert until activated; the job core.retention.apply runs them, as a dry run first (retention.policies.dry-run). Changing one is a security-grade config change.",
+  "description": "Per collection, which records expire, when, and whether they are anonymized or deleted. Inert until activated; the job core.retention.apply runs them, as a dry run first (retention.policies.dry-run). Changing one is a security-grade config change.",
   "table": "retention_policy",
   "idPrefix": "rpo",
   "moduleWrite": "user",
@@ -23,7 +23,7 @@
   "agent": {
     "read": true,
     "write": "plan",
-    "detail": "A policy destroys data for good: an agent drafts plans a person approves (kn-dev spec p10/08 R10)."
+    "detail": "A policy destroys data for good: an agent drafts plans a person approves."
   },
   "fields": [
     {

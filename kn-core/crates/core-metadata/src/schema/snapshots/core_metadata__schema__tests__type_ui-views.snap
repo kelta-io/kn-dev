@@ -1142,40 +1142,40 @@ expression: to_canonical_pretty(schema)
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Declarative tenant views (spec p2/29): a versioned, permission-checked tree of catalog components, sources and actions. Members read one admitted view through GET /api/ui-views/{name}/render; this collection is the authors' surface.",
+  "description": "Declarative tenant views: a versioned, permission-checked tree of catalog components, sources and actions. Members read one admitted view through GET /api/ui-views/{name}/render; this collection is the authors' surface.",
   "properties": {
     "active": {
       "default": true,
       "description": "False hides the view without unpublishing it.",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 3
     },
     "area": {
       "default": "app",
-      "description": "Who the view is for. Any stored value but exactly app or portal reads as setup (spec p2/41). A PORTAL caller renders portal views only; an INTERNAL caller previews them with VIEW_SETUP (kn-dev spec p5/10).",
+      "description": "Who the view is for. Any stored value but exactly app or portal reads as setup. A PORTAL caller renders portal views only; an INTERNAL caller previews them with VIEW_SETUP.",
       "enum": [
         "app",
         "setup",
         "portal"
       ],
-      "title": "area",
+      "title": "Area",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 6
     },
     "definition": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/view.v1.schema.json",
-      "description": "The view: kn-protocol ui/view.v1, embedded here so a reader of this type reads the language (kn-dev spec p8/17 R1). Descriptive only: a hook validates it, so a diagnostic names the exact JSON pointer.",
-      "title": "definition",
+      "description": "The view: kn-protocol ui/view.v1, embedded here so a reader of this type reads the language. Descriptive only: a hook validates it, so a diagnostic names the exact JSON pointer.",
+      "title": "Definition",
       "x-kn-field-type": "JSON",
       "x-kn-order": 10
     },
     "description": {
       "description": "What the view is for.",
       "maxLength": 1000,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -1184,19 +1184,19 @@ expression: to_canonical_pretty(schema)
       "description": "The authors' label; never served before admission.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
     },
     "formFactor": {
       "default": "standard",
-      "description": "The screen the view is for (kn-dev spec p8/02 W3). standard: every renderer the required renderers name. watch: a view of area app for the Apple Watch companion, whose every node key must claim the watch renderer (VIEW_RENDERER_MISSING otherwise); the UI manifest lists it in watchViews.",
+      "description": "The screen the view is for. standard: every renderer the required renderers name. watch: a view of area app for the Apple Watch companion, whose every node key must claim the watch renderer (VIEW_RENDERER_MISSING otherwise); the UI manifest lists it in watchViews.",
       "enum": [
         "standard",
         "watch"
       ],
-      "title": "formFactor",
+      "title": "Form factor",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 7
@@ -1205,7 +1205,7 @@ expression: to_canonical_pretty(schema)
       "description": "The natural key a route's target and the generic route name. Immutable.",
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -1214,8 +1214,8 @@ expression: to_canonical_pretty(schema)
     },
     "offeredToAgents": {
       "default": false,
-      "description": "Agents may show this view (kn-dev spec p8/10 R1): kn-mcp's show_view lists it by name to a caller the view admits. Only a view of area app or portal and form factor standard may be offered (422 VIEW_NOT_OFFERABLE).",
-      "title": "offeredToAgents",
+      "description": "Agents may show this view: kn-mcp's show_view lists it by name to a caller the view admits. Only a view of area app or portal and form factor standard may be offered (422 VIEW_NOT_OFFERABLE).",
+      "title": "Offered to agents",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 8
@@ -1223,7 +1223,7 @@ expression: to_canonical_pretty(schema)
     "published": {
       "default": false,
       "description": "False keeps it a draft: only validation runs, and render answers 404.",
-      "title": "published",
+      "title": "Published",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 4
@@ -1232,7 +1232,7 @@ expression: to_canonical_pretty(schema)
       "description": "A system permission the caller must hold; absent means API access alone. A permission entry it names cannot be deleted.",
       "maxLength": 100,
       "pattern": "^[A-Z][A-Z0-9_]*$",
-      "title": "requiredPermission",
+      "title": "Required permission",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 5,
@@ -1247,7 +1247,7 @@ expression: to_canonical_pretty(schema)
       "default": false,
       "description": "True for a view the platform's package ships; false for a view a tenant or another package made. Setup's view list hides the true rows until its \"Show system views\" toggle is on. Only the package loader sets it.",
       "readOnly": true,
-      "title": "systemView",
+      "title": "System view",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 9

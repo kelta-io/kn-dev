@@ -1,7 +1,7 @@
 {
   "name": "validation-rules",
   "displayName": "Validation rules",
-  "description": "Rules a write of a user collection must pass (spec p2/26). A rule is a boolean formula that is true when the record is invalid. Rules belong to their collection's definition and go with it.",
+  "description": "Rules a write of a user collection must pass. A rule is a boolean formula that is true when the record is invalid. Rules belong to their collection's definition and go with it.",
   "table": "validation_rule",
   "idPrefix": "vru",
   "naturalKey": [
@@ -23,7 +23,7 @@
   "agent": {
     "read": true,
     "write": "direct",
-    "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    "detail": "Through the config tools, as the delegated setup grant allows."
   },
   "fields": [
     {

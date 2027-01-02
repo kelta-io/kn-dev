@@ -121,9 +121,18 @@ shell (`knShellHost` → `dist/ui/shell/`, the include, `.kn-build/shell.json`),
 - A setup surface that names a field uses `@kn/blocks`' `FieldBinder`; one that holds a formula uses
   `FormulaEditor` with its `usedBy`. Neither gets a select of its own.
 - `core/schemaFields.tsx`: `kn.config-editor` draws an attribute from the type's own JSON Schema
-  (`GET /api/admin/config/types/{type}`) when it holds a `x-kn-ref` to `fields` with `within`, or a
-  `formula.boolean` widget of a type listed in `api.ts` `FORMULA_SURFACES`. A new config type gets
-  this from its annotations; a view's `fieldEditors` still win.
+  (`GET /api/admin/config/types/{type}`) with `JsonSchemaForm` (kn-dev spec p8/43 R1–R6): a string
+  with an `enum` (a select) or an `x-kn-ref` by key (a picker that shows names and stores the key),
+  a `JSON` attribute whose property has a schema, a field name or a `formula.boolean` of a type
+  listed in `api.ts` `FORMULA_SURFACES`, and a `JSON` attribute with `x-kn-schema-from` (a job's
+  `parameters`), whose schema is read from the chosen item: until one is chosen the field says what
+  to choose, and a change of item keeps the members both schemas have. What has no schema, or one
+  that refers back to its own root (a schema for schemas), stays the record form's JSON text. A new
+  config type gets all this from its definition; a view's `fieldEditors` still win.
+- A member's JSON text that does not parse makes the whole attribute unsendable (`UNPARSED`): the
+  form refuses Save at that field. An untouched attribute is never sent.
+- `core/names.ts` derives an API name from a display name: a collection's in the wizard, a field's
+  in `FieldDialog` (kn-dev spec p8/43 R24), until the admin types one.
 - The view builder passes the enclosing record block's collection (`recordPage.ts` `recordAround`),
   the page's `sources` and the previewed record to the form, and edits `visibleWhen`.
 - The flow designer suggests `$.record.attributes.<field>` from a record trigger's literal collection.

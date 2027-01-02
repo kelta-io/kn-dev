@@ -1,7 +1,7 @@
 {
   "name": "report-shares",
   "displayName": "Report shares",
-  "description": "One person, profile or org node a report's owner lets open or edit it (kn-dev spec p11/02 R6). Only the owner reads and writes them. A share gives the report, never a record or a field.",
+  "description": "One person, profile or org node a report's owner lets open or edit it. Only the owner reads and writes them. A share gives the report, never a record or a field.",
   "table": "report_share",
   "idPrefix": "rps",
   "kind": "data",

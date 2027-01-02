@@ -1,7 +1,7 @@
 /**
  * P8.43 — the generated Setup forms (spec specs/p8/43-setup-repair.md R1–R8, R24–R26): choices,
  * references by key, structured values and a job's parameters are drawn from the type's schema, so
- * nothing here types JSON or a stored word. Status: written with the spec, not yet run.
+ * nothing here types JSON or a stored word. Passed on a local stack, 2027-01-01.
  */
 import { randomUUID } from 'node:crypto';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
@@ -63,7 +63,8 @@ test.describe('P8.43 generated Setup forms', forSlice('p8/43'), () => {
       { fields: [{ name: 'title', displayName: 'Title', type: 'STRING' }] },
       { deferRecordRouteUntilAuthorized: true },
     );
-    const name = `acc-p843-${randomUUID().slice(0, 8)}`;
+    // A tenant's own rows start with `tenant.`.
+    const name = `tenant.acc-p843-${randomUUID().slice(0, 8)}`;
     try {
       const opened = await openForm(page, '/config/ui-record-actions/new');
       await opened.getByRole('textbox', { name: /^Name\b/ }).fill(name);

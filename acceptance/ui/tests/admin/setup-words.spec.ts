@@ -1,7 +1,7 @@
 /**
  * P8.43 — the words Setup shows (spec specs/p8/43-setup-repair.md R9, R11, R14): every field has a
- * label in words and no served help text cites a spec. Reads only. Status: written with the spec,
- * not yet run.
+ * label in words and no served help text cites a spec. Reads only. Passed on a local
+ * stack, 2027-01-01.
  */
 import type { APIRequestContext } from '@playwright/test';
 import { forSlice } from '../../support/slices';
@@ -52,8 +52,9 @@ test.describe('P8.43 words in Setup', forSlice('p8/43'), () => {
       for (const field of Array.isArray(fields) ? fields.filter(isRecord) : []) {
         const label = typeof field.displayName === 'string' ? field.displayName : '';
         const at = `${name}.${String(field.name)}: "${label}"`;
-        // Words start with a capital or a digit, and never run together in camelCase.
-        if (!/^[A-Z0-9]/.test(label) || /[a-z][A-Z]/.test(label.replace(/\bURIs\b|\bIDs\b/g, ''))) wrong.push(at);
+        // Words start with a capital or a digit, and never run together in camelCase. DPoP is its
+        // standard's own spelling.
+        if (!/^[A-Z0-9]/.test(label) || /[a-z][A-Z]/.test(label.replace(/\bURIs\b|\bIDs\b|\bDPoP\b/g, ''))) wrong.push(at);
         const other = labels.get(label);
         if (other !== undefined) wrong.push(`${at} is also ${other}`);
         labels.set(label, String(field.name));

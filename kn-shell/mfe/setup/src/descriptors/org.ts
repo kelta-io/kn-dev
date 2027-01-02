@@ -71,7 +71,7 @@ export const orgNodeInviteDescriptor: SetupDescriptor = {
   key: 'core.org-node-invite',
   displayName: 'Invite a person to a node',
   description:
-    "Invites a person by email to a node in the caller's reach with a profile, in one POST /api/org-node-invitations (kn-dev spec p9/07 R20): the node is searched by name among the nodes the caller lists, the profile is one of GET /api/assignable-profiles. A 202 opens personRoute with the invited user's id; each refusal shows at its field; a lost answer is never sent again. Without MANAGE_USERS it reads nothing.",
+    "Invites a person by email to a node in the caller's reach with a profile, in one POST /api/org-node-invitations: the node is searched by name among the nodes the caller lists, the profile is one of GET /api/assignable-profiles. A 202 opens personRoute with the invited user's id; each refusal shows at its field; a lost answer is never sent again. Without MANAGE_USERS it reads nothing.",
   category: 'setup',
   icon: 'mail',
   version: '1.0.0',

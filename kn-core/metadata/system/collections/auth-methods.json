@@ -1,7 +1,7 @@
 {
   "name": "auth-methods",
   "displayName": "Sign-in methods",
-  "description": "How a tenant's users sign in: which methods the sign-in page offers, in what order, under what label, for which user types and profiles, and the MFA rule each applies (kn-dev spec p5/02, p5/06). Only served kinds, user types and MFA rules can be saved; at least one usable INTERNAL method that a MANAGE_USERS user can reach is kept at every commit.",
+  "description": "How a tenant's users sign in: which methods the sign-in page offers, in what order, under what label, for which user types and profiles, and the MFA rule each applies. Only served kinds, user types and MFA rules can be saved; at least one usable INTERNAL method that a MANAGE_USERS user can reach is kept at every commit.",
   "table": "auth_method",
   "idPrefix": "ame",
   "fieldGrants": false,
@@ -25,7 +25,7 @@
   "agent": {
     "read": true,
     "write": "plan",
-    "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A)."
+    "detail": "A security-administration area: an agent drafts plans a person approves."
   },
   "fields": [
     {
@@ -50,7 +50,7 @@
         "magic-link"
       ],
       "access": true,
-      "description": "What the method is. Only kinds kn-identity serves can be saved: password, oidc (INTERNAL only) and magic-link (PORTAL only, no provider, at most one row; kn-dev spec p5/10). Immutable."
+      "description": "What the method is. Only kinds kn-identity serves can be saved: password, oidc (INTERNAL only) and magic-link (PORTAL only, no provider, at most one row). Immutable."
     },
     {
       "name": "label",
@@ -130,7 +130,7 @@
         "onDelete": "restrict"
       },
       "access": true,
-      "description": "The org node this method is bound to (kn-dev spec p9/09 R12, R18): an oidc method of a node-bound provider names the provider's node; every other method names none. Never the root; empty for a tenant-wide method. Immutable. A node-bound method binds only assignments at its node or below, never counts toward the lockout guard (R13), and is the node's data, never in a config tree, an export, a plan or a sandbox copy. A node a method names cannot be deleted."
+      "description": "The org node this method is bound to: an oidc method of a node-bound provider names the provider's node; every other method names none. Never the root; empty for a tenant-wide method. Immutable. A node-bound method binds only assignments at its node or below, never counts toward the lockout guard, and is the node's data, never in a config tree, an export, a plan or a sandbox copy. A node a method names cannot be deleted."
     }
   ]
 }

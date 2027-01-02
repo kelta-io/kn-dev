@@ -4,7 +4,7 @@
     {
       "key": "identity.clients",
       "label": "OIDC clients",
-      "description": "The relying parties of the tenant issuers: ids, redirect rules, scopes, lifetimes and token audiences. The shell's client (kelta-platform) also signs in at the platform's own address, platform.ui-base-url or else platform.public-base-url, without listing it here. The native app's client (kelta-native, kn-dev spec p8/03) redirects to the app schemes of native.apple.app-ids and native.android.app-ids and binds its refresh tokens with DPoP. Secrets are set with `kn identity-client-secret`, never here.",
+      "description": "The relying parties of the tenant issuers: ids, redirect rules, scopes, lifetimes and token audiences. The shell's client (kelta-platform) also signs in at the platform's own address, platform.ui-base-url or else platform.public-base-url, without listing it here. The native app's client (kelta-native) redirects to the app schemes of native.apple.app-ids and native.android.app-ids and binds its refresh tokens with DPoP. Secrets are set with `kn identity-client-secret`, never here.",
       "category": "identity",
       "schema": {
         "type": "array",
@@ -397,7 +397,7 @@
     {
       "key": "identity.stream.kn-identity-challenges.max-bytes",
       "label": "Bot-challenge bucket size",
-      "description": "max_bytes of the KN_IDENTITY_CHALLENGES bucket, the solved bot challenges claimed once (kn-dev spec p5/11 → Bot challenge).",
+      "description": "max_bytes of the KN_IDENTITY_CHALLENGES bucket, the solved bot challenges claimed once.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -545,7 +545,7 @@
     {
       "key": "identity.dpop.proof-max-age-seconds",
       "label": "DPoP proof age",
-      "description": "How old a DPoP proof's iat may be at the token endpoint (kn-dev spec p8/03 R7); a proof's jti is remembered for twice this long.",
+      "description": "How old a DPoP proof's iat may be at the token endpoint; a proof's jti is remembered for twice this long.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -561,7 +561,7 @@
     {
       "key": "identity.refresh.retry-window-seconds",
       "label": "Refresh retry window",
-      "description": "How long after a rotation of a DPoP-bound refresh family the device that holds the key may present the spent token again, while its successor is unused (kn-dev spec p8/03 R9). 0 turns the retry off.",
+      "description": "How long after a rotation of a DPoP-bound refresh family the device that holds the key may present the spent token again, while its successor is unused. 0 turns the retry off.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -577,7 +577,7 @@
     {
       "key": "identity.device-code.ttl-seconds",
       "label": "Device code lifetime",
-      "description": "How long a device authorization (RFC 8628) waits for its approval (kn-dev spec p8/03 R16). A tenant value may only shorten it.",
+      "description": "How long a device authorization (RFC 8628) waits for its approval. A tenant value may only shorten it.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -597,7 +597,7 @@
     {
       "key": "identity.device-code.interval-seconds",
       "label": "Device code polling interval",
-      "description": "The least time between two polls of the token endpoint for one device code (kn-dev spec p8/03 R16, R18); polling sooner answers slow_down and adds 5 s.",
+      "description": "The least time between two polls of the token endpoint for one device code; polling sooner answers slow_down and adds 5 s.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -613,7 +613,7 @@
     {
       "key": "identity.device-code.max-failed-approvals",
       "label": "Device approval failures",
-      "description": "How many failed device approvals a user may make in the failure window before the next is refused with 429 (kn-dev spec p8/03 R17).",
+      "description": "How many failed device approvals a user may make in the failure window before the next is refused with 429.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -629,7 +629,7 @@
     {
       "key": "identity.device-code.failure-window-seconds",
       "label": "Device approval failure window",
-      "description": "The window of identity.device-code.max-failed-approvals (kn-dev spec p8/03 R17).",
+      "description": "The window of identity.device-code.max-failed-approvals.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -685,7 +685,7 @@
     {
       "key": "identity.password.history-depth",
       "label": "Password history",
-      "description": "Passwords a user may not reuse, the current one included. At an org node (kn-dev spec p9/09 R24, R29) a value only tightens: the person who works there must meet the strictest of the tenant's value and every node value on the path.",
+      "description": "Passwords a user may not reuse, the current one included. At an org node a value only tightens: the person who works there must meet the strictest of the tenant's value and every node value on the path.",
       "category": "password-policy",
       "schema": {
         "type": "integer",
@@ -727,7 +727,7 @@
     {
       "key": "identity.password.max-age-days",
       "label": "Maximum password age",
-      "description": "Days until a password must be changed; 0 never. NIST SP 800-63B and OWASP ASVS advise against this. At an org node (kn-dev spec p9/09 R24, R29) a value only tightens: the person who works there must meet the strictest of the tenant's value and every node value on the path.",
+      "description": "Days until a password must be changed; 0 never. NIST SP 800-63B and OWASP ASVS advise against this. At an org node a value only tightens: the person who works there must meet the strictest of the tenant's value and every node value on the path.",
       "category": "password-policy",
       "schema": {
         "type": "integer",
@@ -749,7 +749,7 @@
     {
       "key": "identity.password.required-character-classes",
       "label": "Required character classes",
-      "description": "Each new password needs one character of each class. NIST SP 800-63B and OWASP ASVS advise against this. Letters without case, such as CJK, count toward neither uppercase nor lowercase. At an org node (kn-dev spec p9/09 R24, R29) a value only tightens: the person who works there must meet the strictest of the tenant's value and every node value on the path.",
+      "description": "Each new password needs one character of each class. NIST SP 800-63B and OWASP ASVS advise against this. Letters without case, such as CJK, count toward neither uppercase nor lowercase. At an org node a value only tightens: the person who works there must meet the strictest of the tenant's value and every node value on the path.",
       "category": "password-policy",
       "schema": {
         "type": "array",
@@ -780,7 +780,7 @@
     {
       "key": "identity.password.min-length",
       "label": "Password minimum length",
-      "description": "The shortest new password, in characters. At an org node (kn-dev spec p9/09 R24, R29) a value only tightens: the person who works there must meet the strictest of the tenant's value and every node value on the path.",
+      "description": "The shortest new password, in characters. At an org node a value only tightens: the person who works there must meet the strictest of the tenant's value and every node value on the path.",
       "category": "password-policy",
       "schema": {
         "type": "integer",
@@ -822,7 +822,7 @@
     {
       "key": "identity.password.dictionary-check",
       "label": "Common-password check",
-      "description": "Refuse a new password that is a common password. At an org node (kn-dev spec p9/09 R24, R29) a value only tightens: the person who works there must meet the strictest of the tenant's value and every node value on the path.",
+      "description": "Refuse a new password that is a common password. At an org node a value only tightens: the person who works there must meet the strictest of the tenant's value and every node value on the path.",
       "category": "password-policy",
       "schema": {
         "type": "boolean"
@@ -842,7 +842,7 @@
     {
       "key": "identity.password.personal-data-check",
       "label": "Personal-data check",
-      "description": "Refuse a new password that contains part of the email or name. At an org node (kn-dev spec p9/09 R24, R29) a value only tightens: the person who works there must meet the strictest of the tenant's value and every node value on the path.",
+      "description": "Refuse a new password that contains part of the email or name. At an org node a value only tightens: the person who works there must meet the strictest of the tenant's value and every node value on the path.",
       "category": "password-policy",
       "schema": {
         "type": "boolean"
@@ -862,7 +862,7 @@
     {
       "key": "identity.sign-in.allowed-methods",
       "label": "Sign-in methods allowed at the node",
-      "description": "The sign-in methods (auth-methods names) that may bind a session to an assignment at this node and below (kn-dev spec p9/09 R24, R26). Null allows every method. Only at an org node: values along the path intersect, so a child node only narrows its parent's list.",
+      "description": "The sign-in methods (auth-methods names) that may bind a session to an assignment at this node and below. Null allows every method. Only at an org node: values along the path intersect, so a child node only narrows its parent's list.",
       "category": "sign-in-policy",
       "schema": {
         "type": [
@@ -896,7 +896,7 @@
     {
       "key": "identity.mfa.required",
       "label": "Second factor required at the node",
-      "description": "Whether binding a session to an assignment at this node and below needs a second factor, whatever the sign-in method's own MFA rule says (kn-dev spec p9/09 R24, R27). Only at an org node: true anywhere on the path holds for the whole subtree.",
+      "description": "Whether binding a session to an assignment at this node and below needs a second factor, whatever the sign-in method's own MFA rule says. Only at an org node: true anywhere on the path holds for the whole subtree.",
       "category": "sign-in-policy",
       "schema": {
         "type": "boolean"
@@ -1092,7 +1092,7 @@
     {
       "key": "identity.password-reset.enabled",
       "label": "Self-service password reset",
-      "description": "Show \"Forgot password?\" on the sign-in page and accept reset requests (kn-dev spec p5/03). Off: the link is absent, the page answers 404 and open reset links stop working.",
+      "description": "Show \"Forgot password?\" on the sign-in page and accept reset requests. Off: the link is absent, the page answers 404 and open reset links stop working.",
       "category": "identity",
       "schema": {
         "type": "boolean"
@@ -1404,7 +1404,7 @@
     {
       "key": "identity.audit.coalesce-seconds",
       "label": "Audit coalescing window",
-      "description": "How long kn-identity folds repeats of one coalesced failure (sign-in.failed except wrong-password, claim-link.redeem-failed; same tenant, reason, account or link, login and client address) into a first event; a closed event carries the count when the window ends (spec p2/11 → Coalescing). A changed value applies to windows opened after it.",
+      "description": "How long kn-identity folds repeats of one coalesced failure (sign-in.failed except wrong-password, claim-link.redeem-failed; same tenant, reason, account or link, login and client address) into a first event; a closed event carries the count when the window ends. A changed value applies to windows opened after it.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1420,7 +1420,7 @@
     {
       "key": "identity.audit.max-open-windows",
       "label": "Audit open windows",
-      "description": "A tenant's open identified coalescing windows; past it an attempt joins the aggregate window, which stores no login, account or address (spec p2/11 → Coalescing).",
+      "description": "A tenant's open identified coalescing windows; past it an attempt joins the aggregate window, which stores no login, account or address.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1436,7 +1436,7 @@
     {
       "key": "identity.audit.admission.tenant-in-flight",
       "label": "Password attempts in flight per tenant",
-      "description": "A tenant's password attempts in flight, per process. A permit is held through the failure floor, so this also bounds the failure rate (spec p2/11 → Pre-authentication admission). At or above identity.password.hash-queue it voids tenant isolation.",
+      "description": "A tenant's password attempts in flight, per process. A permit is held through the failure floor, so this also bounds the failure rate. At or above identity.password.hash-queue it voids tenant isolation.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1452,7 +1452,7 @@
     {
       "key": "identity.audit.admission.address-in-flight",
       "label": "Password attempts in flight per address",
-      "description": "One client address's password attempts in flight at a tenant, per process; an IPv6 address counts by its /64 (spec p2/11 → Pre-authentication admission).",
+      "description": "One client address's password attempts in flight at a tenant, per process; an IPv6 address counts by its /64.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1532,7 +1532,7 @@
     {
       "key": "identity.delivery.poll-ms",
       "label": "identity.delivery.poll-ms",
-      "description": "Bounded P2/17 identity delivery worker configuration.",
+      "description": "How often the worker that sends sign-in and account mail looks for waiting work, in milliseconds.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1548,7 +1548,7 @@
     {
       "key": "identity.delivery.batch-size",
       "label": "identity.delivery.batch-size",
-      "description": "Bounded P2/17 identity delivery worker configuration.",
+      "description": "The most messages that worker takes at once.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1564,7 +1564,7 @@
     {
       "key": "identity.delivery.retry-delay-ms",
       "label": "identity.delivery.retry-delay-ms",
-      "description": "Bounded P2/17 identity delivery worker configuration.",
+      "description": "How long the worker waits before it tries a failed sign-in or account message again, in milliseconds.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1580,7 +1580,7 @@
     {
       "key": "identity.delivery.call-timeout-ms",
       "label": "identity.delivery.call-timeout-ms",
-      "description": "Bounded P2/17 identity delivery worker configuration.",
+      "description": "How long one call that hands over a sign-in or account message may take, in milliseconds.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1596,7 +1596,7 @@
     {
       "key": "identity.delivery.work-retention-seconds",
       "label": "identity.delivery.work-retention-seconds",
-      "description": "Bounded P2/17 identity delivery worker configuration.",
+      "description": "How long the outcome of a sign-in or account message can be looked up, in seconds.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1612,7 +1612,7 @@
     {
       "key": "identity.delivery.max-request-bytes",
       "label": "identity.delivery.max-request-bytes",
-      "description": "Bounded P2/17 identity delivery worker configuration.",
+      "description": "The largest sign-in or account message request, in bytes.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1628,7 +1628,7 @@
     {
       "key": "identity.delivery.decision-deadline-ms",
       "label": "identity.delivery.decision-deadline-ms",
-      "description": "Bounded P2/17 identity delivery worker configuration.",
+      "description": "How long a request that may send a sign-in or account message may take to decide, in milliseconds.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1644,7 +1644,7 @@
     {
       "key": "identity.delivery.stream-max-bytes",
       "label": "identity.delivery.stream-max-bytes",
-      "description": "Bounded P2/17 identity delivery worker configuration.",
+      "description": "The most bytes the queue of sign-in and account mail may hold.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1676,7 +1676,7 @@
     {
       "key": "identity.rate-limit.login-page-per-minute",
       "label": "Sign-in page loads per address",
-      "description": "GET and HEAD of the sign-in page one address may make a minute, enforced by the edge (kn-dev spec p2/18). The form's POST is not counted. Empty (null) is no limit.",
+      "description": "GET and HEAD of the sign-in page one address may make a minute, enforced by the edge. The form's POST is not counted. Empty (null) is no limit.",
       "category": "identity",
       "schema": {
         "type": [
@@ -1695,7 +1695,7 @@
     {
       "key": "identity.service-tokens.ttl-seconds",
       "label": "Service token lifetime",
-      "description": "The lifetime of a module install's service principal token, minted by the internal JWT bearer grant (kn-dev spec p4/02 C21). Read at each mint.",
+      "description": "The lifetime of a module install's service principal token, minted by the internal JWT bearer grant. Read at each mint.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1712,7 +1712,7 @@
     {
       "key": "identity.service-tokens.audit-window-seconds",
       "label": "Service token audit window",
-      "description": "The window over which kn-identity coalesces the audit entry `service-token.issued` per principal, with `repeats` (kn-dev spec p4/02 C25).",
+      "description": "The window over which kn-identity coalesces the audit entry `service-token.issued` per principal, with `repeats`.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1729,7 +1729,7 @@
     {
       "key": "identity.service-tokens.retention-hours",
       "label": "Service token row retention",
-      "description": "How long after a service token's expiry the background task `service token cleanup` keeps its `grant_token` row (kn-dev spec p4/02 C21).",
+      "description": "How long after a service token's expiry the background task `service token cleanup` keeps its `grant_token` row.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1746,7 +1746,7 @@
     {
       "key": "identity.delegated-tokens.ttl-seconds",
       "label": "Delegated token lifetime",
-      "description": "The longest lifetime of a delegated token: an access token kn-identity mints for a signed-in caller and a module install's service principal together, on core's delegation grant request (kn-dev spec p5/01 C9). A token never outlives its source credential. The minimum covers the longest module route timeout (module-routes.v1 `timeoutMs`, 120 s), so a route call never outlives its token. Read at each mint.",
+      "description": "The longest lifetime of a delegated token: an access token kn-identity mints for a signed-in caller and a module install's service principal together, on core's delegation grant request. A token never outlives its source credential. The minimum covers the longest module route timeout (module-routes.v1 `timeoutMs`, 120 s), so a route call never outlives its token. Read at each mint.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1763,7 +1763,7 @@
     {
       "key": "identity.delegated-tokens.audit-window-seconds",
       "label": "Delegated token audit window",
-      "description": "The window over which kn-identity coalesces the audit entry `delegated-token.issued` per caller, principal and source type, with `repeats` (kn-dev spec p5/01 C18).",
+      "description": "The window over which kn-identity coalesces the audit entry `delegated-token.issued` per caller, principal and source type, with `repeats`.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1780,7 +1780,7 @@
     {
       "key": "identity.delegated-tokens.retention-hours",
       "label": "Delegated token row retention",
-      "description": "How long after a delegated token's expiry the background task `service token cleanup` keeps its `grant_token` row (kn-dev spec p5/01 C9).",
+      "description": "How long after a delegated token's expiry the background task `service token cleanup` keeps its `grant_token` row.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1797,7 +1797,7 @@
     {
       "key": "identity.core-keys.refresh-interval-seconds",
       "label": "Core grant key refresh",
-      "description": "The backstop interval at which kn-identity re-reads core's `principal-grant` keys; a `ConfigChanged` for `module-signing-keys` refetches at once (kn-dev spec p4/02 C20).",
+      "description": "The backstop interval at which kn-identity re-reads core's `principal-grant` keys; a `ConfigChanged` for `module-signing-keys` refetches at once.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1814,7 +1814,7 @@
     {
       "key": "identity.core-keys.min-refresh-interval-seconds",
       "label": "Core grant key refresh floor",
-      "description": "The least time between two refreshes of core's `principal-grant` keys that an unknown `kid` starts (kn-dev spec p4/02 C20).",
+      "description": "The least time between two refreshes of core's `principal-grant` keys that an unknown `kid` starts.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1831,7 +1831,7 @@
     {
       "key": "identity.connected-apps.secret-default-days",
       "label": "Connected app secret lifetime",
-      "description": "How long a connected app's new client secret lasts when the request names no expiresAt (kn-dev spec p5/08 C6).",
+      "description": "How long a connected app's new client secret lasts when the request names no expiresAt.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1851,7 +1851,7 @@
     {
       "key": "identity.connected-apps.secret-max-days",
       "label": "Connected app secret longest lifetime",
-      "description": "The latest expiresAt a connected app's new client secret may have, in days from now (kn-dev spec p5/08 C6). A tenant value may only lower the inherited one.",
+      "description": "The latest expiresAt a connected app's new client secret may have, in days from now. A tenant value may only lower the inherited one.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1872,7 +1872,7 @@
     {
       "key": "identity.connected-apps.max-live-machine-grants",
       "label": "Connected app live machine grants",
-      "description": "The most live client_credentials grants one connected app may hold; an issue past it revokes the app's oldest live one (grant-limit, kn-dev spec p5/08 C12). A tenant value may only lower the inherited one.",
+      "description": "The most live client_credentials grants one connected app may hold; an issue past it revokes the app's oldest live one (grant-limit). A tenant value may only lower the inherited one.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1893,7 +1893,7 @@
     {
       "key": "identity.connected-apps.audit-window-seconds",
       "label": "Connected app audit window",
-      "description": "The window over which kn-identity coalesces connected-app.token-issued per (app, subject) and connected-app.token-refused and connected-app.grants-revoked per (app, reason), with repeats (kn-dev spec p5/08 C22).",
+      "description": "The window over which kn-identity coalesces connected-app.token-issued per (app, subject) and connected-app.token-refused and connected-app.grants-revoked per (app, reason), with repeats.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1910,7 +1910,7 @@
     {
       "key": "identity.grant-retention.max-age-days",
       "label": "Authorization retention",
-      "description": "Grants whose expiry is longer ago than this are deleted by kn-identity.authorization.retention, revoked or not, with their tokens; a grant that has not expired is never deleted (kn-dev spec p5/08 C24).",
+      "description": "Grants whose expiry is longer ago than this are deleted by kn-identity.authorization.retention, revoked or not, with their tokens; a grant that has not expired is never deleted.",
       "category": "retention",
       "schema": {
         "type": "integer",
@@ -1930,7 +1930,7 @@
     {
       "key": "identity.grant-retention.dry-run",
       "label": "Authorization retention dry run",
-      "description": "kn-identity.authorization.retention counts what it would delete and deletes nothing (kn-dev spec p5/08 C24).",
+      "description": "kn-identity.authorization.retention counts what it would delete and deletes nothing.",
       "category": "retention",
       "schema": {
         "type": "boolean"
@@ -1947,7 +1947,7 @@
     {
       "key": "identity.federation.state-ttl-seconds",
       "label": "Federated sign-in lifetime",
-      "description": "How long a federated sign-in started at an external identity provider may take to come back; never past the sign-in request's own expiry (kn-dev spec p5/06).",
+      "description": "How long a federated sign-in started at an external identity provider may take to come back; never past the sign-in request's own expiry.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1967,7 +1967,7 @@
     {
       "key": "identity.federation.link-confirm-ttl-seconds",
       "label": "Account link confirmation lifetime",
-      "description": "How long the password confirmation that links an external identity to an existing account stays open (kn-dev spec p5/06 C12).",
+      "description": "How long the password confirmation that links an external identity to an existing account stays open.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1987,7 +1987,7 @@
     {
       "key": "identity.federation.token-timeout-ms",
       "label": "Identity provider call timeout",
-      "description": "The timeout of the token request and the JWKS fetch to an external identity provider (kn-dev spec p5/06).",
+      "description": "The timeout of the token request and the JWKS fetch to an external identity provider.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2003,7 +2003,7 @@
     {
       "key": "identity.federation.max-response-bytes",
       "label": "Identity provider answer cap",
-      "description": "The largest token or JWKS answer read from an external identity provider, in bytes (kn-dev spec p5/06).",
+      "description": "The largest token or JWKS answer read from an external identity provider, in bytes.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2019,7 +2019,7 @@
     {
       "key": "identity.federation.jwks-max-age-seconds",
       "label": "Identity provider key cache lifetime",
-      "description": "How long an external identity provider's JWKS is kept per tenant and JWKS URL (kn-dev spec p5/06 C9).",
+      "description": "How long an external identity provider's JWKS is kept per tenant and JWKS URL.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2035,7 +2035,7 @@
     {
       "key": "identity.federation.jwks-min-refetch-seconds",
       "label": "Identity provider key refetch interval",
-      "description": "The shortest time between two fetches of one JWKS for a key id it lacks (kn-dev spec p5/06 C9).",
+      "description": "The shortest time between two fetches of one JWKS for a key id it lacks.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2051,7 +2051,7 @@
     {
       "key": "identity.federation.clock-skew-seconds",
       "label": "ID token clock skew",
-      "description": "The clock difference allowed when checking an external ID token's exp, iat and auth_time (kn-dev spec p5/06 C9).",
+      "description": "The clock difference allowed when checking an external ID token's exp, iat and auth_time.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2067,7 +2067,7 @@
     {
       "key": "identity.federation.max-id-token-age-seconds",
       "label": "ID token maximum age",
-      "description": "The oldest iat an external ID token may have (kn-dev spec p5/06 C9).",
+      "description": "The oldest iat an external ID token may have.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2083,7 +2083,7 @@
     {
       "key": "identity.federation.backchannel.max-bytes",
       "label": "Back-channel logout body limit",
-      "description": "The most bytes a back-channel logout request body may have (kn-dev spec p10/14 R19).",
+      "description": "The most bytes a back-channel logout request body may have.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2099,7 +2099,7 @@
     {
       "key": "identity.federation.backchannel.max-age-seconds",
       "label": "Back-channel logout token age",
-      "description": "The oldest iat a back-channel logout token may have, and twice the time its jti is remembered (kn-dev spec p10/14 R20).",
+      "description": "The oldest iat a back-channel logout token may have, and twice the time its jti is remembered.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2115,7 +2115,7 @@
     {
       "key": "identity.impersonation.enabled",
       "label": "Staff impersonation",
-      "description": "Whether staff holding IMPERSONATE_USERS may open a short, audited session as another user of the tenant (kn-dev spec p10/14 R38). Off by default; turning it off ends every live one.",
+      "description": "Whether staff holding IMPERSONATE_USERS may open a short, audited session as another user of the tenant. Off by default; turning it off ends every live one.",
       "category": "identity",
       "schema": {
         "type": "boolean"
@@ -2132,7 +2132,7 @@
     {
       "key": "identity.impersonation.max-ttl-seconds",
       "label": "Impersonation lifetime",
-      "description": "The longest an impersonation token lives, in seconds (kn-dev spec p10/14 R38). A tenant value may only shorten it.",
+      "description": "The longest an impersonation token lives, in seconds. A tenant value may only shorten it.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2152,7 +2152,7 @@
     {
       "key": "identity.impersonation.max-auth-age-seconds",
       "label": "Impersonation re-authentication window",
-      "description": "How recently the staff user must have signed in to open an impersonation, in seconds; older asks for a fresh sign-in (kn-dev spec p10/14 R39).",
+      "description": "How recently the staff user must have signed in to open an impersonation, in seconds; older asks for a fresh sign-in.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2171,7 +2171,7 @@
     {
       "key": "identity.impersonation.allowed-modes",
       "label": "Impersonation modes",
-      "description": "Which modes an impersonation may open: read-only, read-write, or both (kn-dev spec p10/14 R38).",
+      "description": "Which modes an impersonation may open: read-only, read-write, or both.",
       "category": "identity",
       "schema": {
         "type": "array",
@@ -2199,7 +2199,7 @@
     {
       "key": "identity.impersonation.notify-user",
       "label": "Tell the impersonated user",
-      "description": "Whether the impersonated user is sent one notice per impersonation, without the reason or the staff user's name (kn-dev spec p10/14 R52).",
+      "description": "Whether the impersonated user is sent one notice per impersonation, without the reason or the staff user's name.",
       "category": "identity",
       "schema": {
         "type": "boolean"
@@ -2216,7 +2216,7 @@
     {
       "key": "identity.impersonation.max-concurrent-per-actor",
       "label": "Concurrent impersonations per staff user",
-      "description": "How many impersonations one staff user may hold at once; opening another ends the oldest (kn-dev spec p10/14 R43).",
+      "description": "How many impersonations one staff user may hold at once; opening another ends the oldest.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2235,7 +2235,7 @@
     {
       "key": "identity.impersonation.sweep-seconds",
       "label": "Impersonation expiry sweep",
-      "description": "How often kn-identity writes impersonation.ended for tokens past their expiry. The token is dead at exp whether or not the entry exists (kn-dev spec p10/14 R44).",
+      "description": "How often kn-identity writes impersonation.ended for tokens past their expiry. The token is dead at exp whether or not the entry exists.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2377,7 +2377,7 @@
     {
       "key": "identity.portal-signup.ttl-seconds",
       "label": "Portal signup link lifetime",
-      "description": "How long a self-signup's confirmation link, and the pending account it holds, lasts (kn-dev spec p5/11).",
+      "description": "How long a self-signup's confirmation link, and the pending account it holds, lasts.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2396,7 +2396,7 @@
     {
       "key": "identity.portal-signup.tenant-max-per-hour",
       "label": "Portal signups per hour",
-      "description": "The most self-signup links a tenant mints in one hour; a signup past it mails nothing (kn-dev spec p5/11). A tenant value may only lower the inherited one.",
+      "description": "The most self-signup links a tenant mints in one hour; a signup past it mails nothing. A tenant value may only lower the inherited one.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2416,7 +2416,7 @@
     {
       "key": "identity.portal-signup.max-pending",
       "label": "Pending portal signups",
-      "description": "The most unexpired self-signups a tenant may hold; core also caps it at the portal seat quota (kn-dev spec p5/11). A tenant value may only lower the inherited one.",
+      "description": "The most unexpired self-signups a tenant may hold; core also caps it at the portal seat quota. A tenant value may only lower the inherited one.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2436,7 +2436,7 @@
     {
       "key": "identity.portal-signup.max-pending-seconds",
       "label": "Longest pending signup",
-      "description": "No repeat signup keeps a pending account past its creation plus this many seconds (kn-dev spec p5/11).",
+      "description": "No repeat signup keeps a pending account past its creation plus this many seconds.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2453,7 +2453,7 @@
     {
       "key": "identity.portal-signup.cleanup-batch",
       "label": "Expired signup cleanup batch",
-      "description": "Expired self-signups core anonymizes per call of the hourly cleanup (kn-dev spec p5/11).",
+      "description": "Expired self-signups core anonymizes per call of the hourly cleanup.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2470,7 +2470,7 @@
     {
       "key": "identity.portal-signup.work-timeout-ms",
       "label": "Signup work deadline",
-      "description": "The deadline of a self-signup's detached work, after its answer has gone (kn-dev spec p5/11).",
+      "description": "The deadline of a self-signup's detached work, after its answer has gone.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2487,7 +2487,7 @@
     {
       "key": "identity.portal-signup.max-concurrent",
       "label": "Concurrent signup work",
-      "description": "Self-signups one replica works on at once; a signup past it is dropped (kn-dev spec p5/11).",
+      "description": "Self-signups one replica works on at once; a signup past it is dropped.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2504,7 +2504,7 @@
     {
       "key": "identity.sign-in-links.ttl-seconds",
       "label": "Headless sign-in link lifetime",
-      "description": "How long a sign-in link mailed for a tenant's own frontend lasts (kn-dev spec p5/11).",
+      "description": "How long a sign-in link mailed for a tenant's own frontend lasts.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2523,7 +2523,7 @@
     {
       "key": "identity.bot-challenge.max-number",
       "label": "Bot challenge difficulty",
-      "description": "The largest secret number of a proof-of-work challenge; a solve tries up to this many hashes (kn-dev spec p5/11).",
+      "description": "The largest secret number of a proof-of-work challenge; a solve tries up to this many hashes.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2542,7 +2542,7 @@
     {
       "key": "identity.bot-challenge.ttl-seconds",
       "label": "Bot challenge lifetime",
-      "description": "How long an issued proof-of-work challenge may be solved and used (kn-dev spec p5/11).",
+      "description": "How long an issued proof-of-work challenge may be solved and used.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2559,7 +2559,7 @@
     {
       "key": "identity.bot-challenge.sign-in-links",
       "label": "Bot challenge on sign-in links",
-      "description": "Whether a headless sign-in link request must carry a solved proof-of-work challenge; self-signup always must (kn-dev spec p5/11).",
+      "description": "Whether a headless sign-in link request must carry a solved proof-of-work challenge; self-signup always must.",
       "category": "identity",
       "schema": {
         "type": "boolean"
@@ -2576,7 +2576,7 @@
     {
       "key": "identity.portal.landing-app",
       "label": "Portal landing app",
-      "description": "The connected app (by name) whose initiate-login URI a portal user lands on after redeeming an invite; unset lands on the shell (kn-dev spec p5/11).",
+      "description": "The connected app (by name) whose initiate-login URI a portal user lands on after redeeming an invite; unset lands on the shell.",
       "category": "identity",
       "schema": {
         "type": [
@@ -2596,7 +2596,7 @@
     {
       "key": "identity.client-metadata-documents.enabled",
       "label": "URL clients",
-      "description": "Whether an OAuth client may sign users in with a client_id that is an https URL of its client ID metadata document (kn-dev spec p8/07 C7), as MCP clients do. Off: such a client is refused at authorize, the token endpoint answers invalid_client, and every refresh of an existing grant is refused (client-not-allowed). The issuer metadata's client_id_metadata_document_supported follows it.",
+      "description": "Whether an OAuth client may sign users in with a client_id that is an https URL of its client ID metadata document, as MCP clients do. Off: such a client is refused at authorize, the token endpoint answers invalid_client, and every refresh of an existing grant is refused (client-not-allowed). The issuer metadata's client_id_metadata_document_supported follows it.",
       "category": "identity",
       "schema": {
         "type": "boolean"
@@ -2614,7 +2614,7 @@
     {
       "key": "identity.client-metadata-documents.allowed-hosts",
       "label": "URL client hosts",
-      "description": "The hosts a URL client's client_id may name (kn-dev spec p8/07 C7, C17): an exact host (example.com) or a wildcard for its subdomains (*.example.com, not the host itself). Empty: any host. A tenant's list applies on top of the platform's: a host must pass both. A host that stops passing ends its grants at their next refresh.",
+      "description": "The hosts a URL client's client_id may name: an exact host (example.com) or a wildcard for its subdomains (*.example.com, not the host itself). Empty: any host. A tenant's list applies on top of the platform's: a host must pass both. A host that stops passing ends its grants at their next refresh.",
       "category": "identity",
       "schema": {
         "type": "array",
@@ -2639,7 +2639,7 @@
     {
       "key": "identity.client-metadata-documents.private-hosts",
       "label": "URL client private hosts",
-      "description": "Exact host:port destinations the client metadata document fetch may reach although they resolve to a private address (kn-dev spec p8/07 C8): only for a test stack whose document host is private. net.egress.allowed-hosts is never used for this fetch.",
+      "description": "Exact host:port destinations the client metadata document fetch may reach although they resolve to a private address: only for a test stack whose document host is private. net.egress.allowed-hosts is never used for this fetch.",
       "category": "identity",
       "schema": {
         "type": "array",
@@ -2661,7 +2661,7 @@
     {
       "key": "identity.client-metadata-documents.fetch-timeout-ms",
       "label": "URL client fetch timeout",
-      "description": "The deadline of one client metadata document fetch, connect to last byte (kn-dev spec p8/07 C8).",
+      "description": "The deadline of one client metadata document fetch, connect to last byte.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2678,7 +2678,7 @@
     {
       "key": "identity.client-metadata-documents.max-bytes",
       "label": "URL client document size",
-      "description": "The largest client metadata document kn-identity reads; a longer body fails the client (kn-dev spec p8/07 C8).",
+      "description": "The largest client metadata document kn-identity reads; a longer body fails the client.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2695,7 +2695,7 @@
     {
       "key": "identity.client-metadata-documents.cache-max-seconds",
       "label": "URL client cache ceiling",
-      "description": "The longest a fetched client metadata document is kept, whatever its Cache-Control max-age says (kn-dev spec p8/07 C8); at least 60 s.",
+      "description": "The longest a fetched client metadata document is kept, whatever its Cache-Control max-age says; at least 60 s.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2712,7 +2712,7 @@
     {
       "key": "identity.client-metadata-documents.negative-cache-seconds",
       "label": "URL client failure cache",
-      "description": "How long a failed client metadata document fetch or check is remembered per URL, so a broken client cannot make kn-identity fetch on every request (kn-dev spec p8/07 C8).",
+      "description": "How long a failed client metadata document fetch or check is remembered per URL, so a broken client cannot make kn-identity fetch on every request.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2729,7 +2729,7 @@
     {
       "key": "identity.client-metadata-documents.cache-entries",
       "label": "URL client cache size",
-      "description": "The most client metadata documents one replica keeps, least recently used out (kn-dev spec p8/07 C8).",
+      "description": "The most client metadata documents one replica keeps, least recently used out.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2746,7 +2746,7 @@
     {
       "key": "identity.client-metadata-documents.max-concurrent-fetches",
       "label": "URL client concurrent fetches",
-      "description": "The most client metadata document fetches one replica runs at once; an authorize request over it answers the error page (busy) and fetches nothing (kn-dev spec p8/07 C8).",
+      "description": "The most client metadata document fetches one replica runs at once; an authorize request over it answers the error page (busy) and fetches nothing.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2763,7 +2763,7 @@
     {
       "key": "identity.client-metadata-documents.max-concurrent-per-host",
       "label": "URL client fetches per host",
-      "description": "The most client metadata document fetches one replica runs at once to one host (kn-dev spec p8/07 C8).",
+      "description": "The most client metadata document fetches one replica runs at once to one host.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2780,7 +2780,7 @@
     {
       "key": "identity.client-metadata-documents.per-host-fetches-per-minute",
       "label": "URL client host fetch rate",
-      "description": "The most client metadata document fetches (cache misses) one replica makes to one host per minute (kn-dev spec p8/07 C8).",
+      "description": "The most client metadata document fetches (cache misses) one replica makes to one host per minute.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2797,7 +2797,7 @@
     {
       "key": "identity.oauth-resources.access-token-ttl-seconds",
       "label": "Resource token lifetime",
-      "description": "The lifetime of an access token a URL client gets for a module route (a resource token, kn-dev spec p8/07 C13). A tenant value may only lower the inherited one.",
+      "description": "The lifetime of an access token a URL client gets for a module route (a resource token). A tenant value may only lower the inherited one.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -2818,7 +2818,7 @@
     {
       "key": "identity.oauth-resources.max-live-grants-per-client",
       "label": "Resource grants per client",
-      "description": "The most live grants one user may hold for one URL client; a new sign-in past it revokes the oldest (grant-limit, kn-dev spec p8/07 C13). A tenant value may only lower the inherited one.",
+      "description": "The most live grants one user may hold for one URL client; a new sign-in past it revokes the oldest (grant-limit). A tenant value may only lower the inherited one.",
       "category": "identity",
       "schema": {
         "type": "integer",

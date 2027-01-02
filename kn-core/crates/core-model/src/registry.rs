@@ -1741,6 +1741,12 @@ fn resolve(
                 }
             })
             .collect();
+        // Kn-dev spec p8/43 R9, R13: every field of a system or packaged collection has a name in
+        // words; a tenant's collection is served as its author wrote it.
+        let mut labelled = field.clone();
+        if origin != Origin::User {
+            labelled.display_name = Some(crate::labels::label_of(field));
+        }
         fields.push(Field {
             id: None,
             required: field
@@ -1758,7 +1764,7 @@ fn resolve(
             derive: None,
             currencies: catalog.currencies(),
             entry: entry.clone(),
-            spec: field.clone(),
+            spec: labelled,
         });
         fields.extend(companions);
     }

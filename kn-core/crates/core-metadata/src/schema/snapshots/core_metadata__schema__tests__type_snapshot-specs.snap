@@ -6,12 +6,12 @@ expression: to_canonical_pretty(schema)
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/snapshot-specs.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A named recipe for a data snapshot (kn-dev spec p10/07 R1): the settings, config items and records a capture pins, with parameters in place of values. Config: a capture reads the spec and the caller's own access; the spec grants no read.",
+  "description": "A named recipe for a data snapshot: the settings, config items and records a capture pins, with parameters in place of values. Config: a capture reads the spec and the caller's own access; the spec grants no read.",
   "properties": {
     "active": {
       "default": true,
       "description": "An inactive spec is refused at capture.",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 8
@@ -19,14 +19,14 @@ expression: to_canonical_pretty(schema)
     "config": {
       "default": [],
       "description": "Config selectors: [{type, name}].",
-      "title": "config",
+      "title": "Config",
       "x-kn-field-type": "JSON",
       "x-kn-order": 4
     },
     "description": {
       "description": "What the spec pins and for whom.",
       "maxLength": 500,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -35,7 +35,7 @@ expression: to_canonical_pretty(schema)
       "description": "Unique per tenant. Immutable. Lowercase letters, digits, dots, dashes and underscores.",
       "maxLength": 100,
       "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -45,14 +45,14 @@ expression: to_canonical_pretty(schema)
     "params": {
       "default": [],
       "description": "The declared parameters: [{name, type (string|integer|boolean|date|uuid), required, default}]. A selector's value may be {\"param\": name}.",
-      "title": "params",
+      "title": "Parameters",
       "x-kn-field-type": "JSON",
       "x-kn-order": 2
     },
     "permission": {
       "description": "A permission the capturer must hold besides API_ACCESS; empty is none.",
       "maxLength": 100,
-      "title": "permission",
+      "title": "Permission",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 6
@@ -60,7 +60,7 @@ expression: to_canonical_pretty(schema)
     "records": {
       "default": [],
       "description": "Record selectors: [{collection, id | filter + limit, sort, fields}]. A filter selector needs a limit.",
-      "title": "records",
+      "title": "Records",
       "x-kn-field-type": "JSON",
       "x-kn-order": 5
     },
@@ -68,7 +68,7 @@ expression: to_canonical_pretty(schema)
       "description": "Days a snapshot of this spec is kept; empty uses snapshots.default-retain-days; 0 keeps it forever.",
       "maximum": 2147483647,
       "minimum": -2147483648,
-      "title": "retainDays",
+      "title": "Retain days",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 7
@@ -76,7 +76,7 @@ expression: to_canonical_pretty(schema)
     "settings": {
       "default": [],
       "description": "Setting selectors: [{key}] or [{prefix}].",
-      "title": "settings",
+      "title": "Settings",
       "x-kn-field-type": "JSON",
       "x-kn-order": 3
     }

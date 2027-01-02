@@ -14,7 +14,7 @@
   "properties": {
     "collectionId": {
       "description": "The collection the view lists. Immutable; deleting the collection deletes its views.",
-      "title": "collectionId",
+      "title": "Collection",
       "type": "string",
       "x-kn-field-type": "MASTER_DETAIL",
       "x-kn-immutable": true,
@@ -30,8 +30,8 @@
       "anyOf": [
         {
           "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/column-display.v1.schema.json",
-          "description": "Per column, a field display (kn-protocol column-display.v1, kn-dev spec p8/14 R24) that overrides the field's own member by member: at most 50, each key one of columns.",
-          "title": "columnDisplay",
+          "description": "Per column, a field display (kn-protocol column-display.v1) that overrides the field's own member by member: at most 50, each key one of columns.",
+          "title": "Column display",
           "x-kn-field-type": "JSON",
           "x-kn-order": 11
         },
@@ -43,7 +43,7 @@
     "columns": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-columns.v1.schema.json",
       "description": "1 to 50 unique field names, in order (kn-protocol list-view-columns.v1).",
-      "title": "columns",
+      "title": "Columns",
       "x-kn-field-type": "JSON",
       "x-kn-order": 4
     },
@@ -51,7 +51,7 @@
       "description": "The view selector's label.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -62,7 +62,7 @@
           "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-filters.v1.schema.json",
           "default": [],
           "description": "Conditions of the list grammar, all ANDed, at most 20 (kn-protocol list-view-filters.v1). A value is config text: never a place for a secret.",
-          "title": "filters",
+          "title": "Filters",
           "x-kn-field-type": "JSON",
           "x-kn-order": 5
         },
@@ -76,7 +76,7 @@
         {
           "description": "One sortable field the rows group by.",
           "maxLength": 100,
-          "title": "groupBy",
+          "title": "Group by",
           "type": "string",
           "x-kn-field-type": "STRING",
           "x-kn-order": 8,
@@ -100,7 +100,7 @@
         {
           "default": false,
           "description": "The view a clean URL opens: at most one per collection and owner. A personal default wins over the shared one.",
-          "title": "isDefault",
+          "title": "Is default",
           "type": "boolean",
           "x-kn-field-type": "BOOLEAN",
           "x-kn-order": 3
@@ -122,7 +122,7 @@
             "gallery",
             "split"
           ],
-          "title": "mode",
+          "title": "Mode",
           "type": "string",
           "x-kn-field-type": "STRING",
           "x-kn-order": 9
@@ -137,7 +137,7 @@
         {
           "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-modes.v1.schema.json",
           "description": "Per-mode fields (kn-protocol list-view-modes.v1); only the section for mode is read.",
-          "title": "modeConfig",
+          "title": "Mode config",
           "x-kn-field-type": "JSON",
           "x-kn-order": 10
         },
@@ -150,7 +150,7 @@
       "description": "Unique in the collection, per owner; what a page's `view` prop names.",
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9-]*$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -159,7 +159,7 @@
       "anyOf": [
         {
           "description": "The user of a personal view; null on a shared view. The server sets it.",
-          "title": "ownerId",
+          "title": "Owner",
           "type": "string",
           "x-kn-field-type": "LOOKUP",
           "x-kn-order": 12,
@@ -181,7 +181,7 @@
           "description": "Rows per page: 1 to the largest ui.list.page-sizes value. Null uses query.page-size.default.",
           "maximum": 2147483647,
           "minimum": 1,
-          "title": "pageSize",
+          "title": "Page size",
           "type": "integer",
           "x-kn-field-type": "INTEGER",
           "x-kn-order": 7
@@ -197,7 +197,7 @@
           "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-sort.v1.schema.json",
           "default": [],
           "description": "Sort levels, first level first, at most 5 (kn-protocol list-view-sort.v1).",
-          "title": "sort",
+          "title": "Sort",
           "x-kn-field-type": "JSON",
           "x-kn-order": 6
         },

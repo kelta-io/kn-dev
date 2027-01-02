@@ -34,7 +34,7 @@
           "type": "object",
           "x-kn-widget": "field-map",
           "x-kn-collection-from": "collection",
-          "description": "The attributes to change, as a `PATCH`'s `data.attributes`; the record's others stay as they are. A system-maintained field of a user collection may be written only when named literally here (spec p3/06 C5)."
+          "description": "The attributes to change, as a `PATCH`'s `data.attributes`; the record's others stay as they are. A system-maintained field of a user collection may be written only when named literally here."
         },
         "references": {
           "type": "object",
@@ -50,7 +50,7 @@
         "attributes"
       ],
       "additionalProperties": false,
-      "description": "A record as the actor reads it on the API: fields hidden from the actor are absent, and so are encrypted values and formulas or rollups over them (kn-dev spec p3/06 C8).",
+      "description": "A record as the actor reads it on the API: fields hidden from the actor are absent, and so are encrypted values and formulas or rollups over them.",
       "properties": {
         "type": {
           "type": "string",
@@ -68,7 +68,7 @@
         },
         "meta": {
           "type": "object",
-          "description": "`protectedFields`: the encrypted fields left out that the actor would be served on the API (spec p2/21 R3)."
+          "description": "`protectedFields`: the encrypted fields left out that the actor would be served on the API."
         }
       }
     }

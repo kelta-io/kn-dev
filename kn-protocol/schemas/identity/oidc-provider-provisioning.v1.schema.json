@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/oidc-provider-provisioning.v1.schema.json",
   "title": "OIDC provider provisioning v1.2 (oidc-providers.provisioning)",
-  "description": "Just-in-time provisioning of a provider's users (kn-dev spec p5/07): whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules with a default, the mapped attributes, and whether the rules run again at each sign-in. Core evaluates it; kn-identity only forwards the claims it names. emailDomains is required when create is true (OIDC_PROVIDER_PROVISIONING_DOMAINS); a profile a rule names must exist, cannot be a service, delegation or guest profile (OIDC_PROVIDER_PROFILE_NOT_ASSIGNABLE), and cannot be deleted while named (409 IN_USE). v1.1 (kn-dev spec p9/09 R14): `ceiling`, a profile name, is required on a provider bound to an org node (OIDC_PROVIDER_CEILING_REQUIRED) and refused on a tenant-wide one (notApplicable); every profile a rule or the default names must pass the node-admin ceiling check (kn-dev spec p9/07 R6) with the ceiling as the granting profile (OIDC_PROVIDER_PROFILE_ABOVE_CEILING), at every write and again at every create and reapply. On a node-bound provider `emailDomains` is refused (notApplicable): its ACTIVE email domains at or below its node are the one list. v1.2 (kn-dev spec p10/14 R5-R7): `placement`, and `ceiling` also on a tenant-wide provider whose placement is not root.",
+  "description": "Just-in-time provisioning of a provider's users: whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules with a default, the mapped attributes, and whether the rules run again at each sign-in. Core evaluates it; kn-identity only forwards the claims it names. emailDomains is required when create is true (OIDC_PROVIDER_PROVISIONING_DOMAINS); a profile a rule names must exist, cannot be a service, delegation or guest profile (OIDC_PROVIDER_PROFILE_NOT_ASSIGNABLE), and cannot be deleted while named (409 IN_USE). v1.1: `ceiling`, a profile name, is required on a provider bound to an org node (OIDC_PROVIDER_CEILING_REQUIRED) and refused on a tenant-wide one (notApplicable); every profile a rule or the default names must pass the node-admin ceiling check with the ceiling as the granting profile (OIDC_PROVIDER_PROFILE_ABOVE_CEILING), at every write and again at every create and reapply. On a node-bound provider `emailDomains` is refused (notApplicable): its ACTIVE email domains at or below its node are the one list. v1.2: `placement`, and `ceiling` also on a tenant-wide provider whose placement is not root.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -12,10 +12,14 @@
   ],
   "properties": {
     "create": {
+      "title": "Create users",
+      "x-kn-order": 0,
       "type": "boolean",
       "description": "Whether a verified first sign-in that matches no user creates one."
     },
     "status": {
+      "title": "Status of a new user",
+      "x-kn-order": 1,
       "enum": [
         "ACTIVE",
         "PENDING_ACTIVATION"
@@ -24,11 +28,13 @@
       "description": "The status of a created user. A user created without a profile is PENDING_ACTIVATION whatever this says."
     },
     "emailDomains": {
+      "title": "Email domains",
+      "x-kn-order": 2,
       "type": "array",
       "minItems": 1,
       "maxItems": 50,
       "uniqueItems": true,
-      "description": "The domains a created user's verified email may have: lower-case ASCII DNS names, matched exactly (no wildcard, no subdomain). Sorted on write. Required when create is true. Refused on a node-bound provider (kn-dev spec p9/09 R14).",
+      "description": "The domains a created user's verified email may have: lower-case ASCII DNS names, matched exactly (no wildcard, no subdomain). Sorted on write. Required when create is true. Refused on a node-bound provider.",
       "items": {
         "type": "string",
         "maxLength": 253,
@@ -36,6 +42,8 @@
       }
     },
     "require": {
+      "title": "Conditions",
+      "x-kn-order": 3,
       "type": "array",
       "maxItems": 10,
       "description": "Conditions every create and reapply must meet.",
@@ -44,6 +52,8 @@
       }
     },
     "profile": {
+      "title": "Profile",
+      "x-kn-order": 4,
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -51,6 +61,8 @@
       ],
       "properties": {
         "rules": {
+          "title": "Rules",
+          "x-kn-order": 0,
           "type": "array",
           "maxItems": 50,
           "description": "In order: the first rule whose condition holds names the profile.",
@@ -64,18 +76,26 @@
             ],
             "properties": {
               "claim": {
+                "title": "Claim",
+                "x-kn-order": 0,
                 "$ref": "#/$defs/pointer"
               },
               "oneOf": {
+                "title": "One of",
+                "x-kn-order": 1,
                 "$ref": "#/$defs/values"
               },
               "profile": {
+                "title": "Profile",
+                "x-kn-order": 2,
                 "$ref": "#/$defs/profile"
               }
             }
           }
         },
         "default": {
+          "title": "Default profile",
+          "x-kn-order": 1,
           "description": "The profile when no rule holds, or null: then a created user is PENDING_ACTIVATION without a profile, and a reapply is refused.",
           "oneOf": [
             {
@@ -89,6 +109,8 @@
       }
     },
     "attributes": {
+      "title": "Attributes",
+      "x-kn-order": 5,
       "type": "object",
       "additionalProperties": false,
       "default": {
@@ -98,28 +120,42 @@
       "description": "The users fields an ID token claim maps to, each a claim pointer. An absent or invalid claim leaves the field as it is.",
       "properties": {
         "firstName": {
+          "title": "First name",
+          "x-kn-order": 0,
           "$ref": "#/$defs/pointer"
         },
         "lastName": {
+          "title": "Last name",
+          "x-kn-order": 1,
           "$ref": "#/$defs/pointer"
         },
         "locale": {
+          "title": "Locale",
+          "x-kn-order": 2,
           "$ref": "#/$defs/pointer"
         },
         "timezone": {
+          "title": "Timezone",
+          "x-kn-order": 3,
           "$ref": "#/$defs/pointer"
         }
       }
     },
     "reapply": {
+      "title": "Apply again at each sign-in",
+      "x-kn-order": 6,
       "type": "boolean",
       "description": "Whether the profile and attribute rules run again at each sign-in of a user linked through this provider."
     },
     "ceiling": {
+      "title": "Highest profile",
+      "x-kn-order": 7,
       "$ref": "#/$defs/profile",
-      "description": "(v1.1, kn-dev spec p9/09 R14) Only on a provider bound to an org node, and required there: the profile whose `assignableProfiles` and permissions bound every profile the rules give, judged as a node admin's grant is (kn-dev spec p9/07 R6). Also required on a tenant-wide provider whose placement is emailDomain or claim (kn-dev spec p10/14 R7)."
+      "description": "(v1.1) Only on a provider bound to an org node, and required there: the profile whose `assignableProfiles` and permissions bound every profile the rules give, judged as a node admin's grant is. Also required on a tenant-wide provider whose placement is emailDomain or claim."
     },
     "placement": {
+      "title": "Placement",
+      "x-kn-order": 8,
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -127,6 +163,8 @@
       ],
       "properties": {
         "by": {
+          "title": "By",
+          "x-kn-order": 0,
           "enum": [
             "root",
             "emailDomain",
@@ -135,10 +173,12 @@
           "default": "root"
         },
         "claim": {
+          "title": "Claim",
+          "x-kn-order": 1,
           "$ref": "#/$defs/pointer"
         }
       },
-      "description": "(v1.2, kn-dev spec p10/14 R5) Where a tenant-wide provider places a user it creates or reapplies: at the root (absent or by root, spec p5/07), at the node of the user's ACTIVE email-domain row (emailDomain), or at the node whose externalKey equals the claim's string value (claim; `claim` is required with it and refused otherwise: notApplicable). Refused on a node-bound provider (notApplicable). With by other than root, `ceiling` is required (OIDC_PROVIDER_CEILING_REQUIRED) and judged as a node-bound provider's is (R7).",
+      "description": "(v1.2) Where a tenant-wide provider places a user it creates or reapplies: at the root (absent or by root), at the node of the user's ACTIVE email-domain row (emailDomain), or at the node whose externalKey equals the claim's string value (claim; `claim` is required with it and refused otherwise: notApplicable). Refused on a node-bound provider (notApplicable). With by other than root, `ceiling` is required (OIDC_PROVIDER_CEILING_REQUIRED) and judged as a node-bound provider's is.",
       "allOf": [
         {
           "if": {
@@ -192,9 +232,13 @@
       ],
       "properties": {
         "claim": {
+          "title": "Claim",
+          "x-kn-order": 0,
           "$ref": "#/$defs/pointer"
         },
         "oneOf": {
+          "title": "One of",
+          "x-kn-order": 1,
           "$ref": "#/$defs/values"
         }
       }

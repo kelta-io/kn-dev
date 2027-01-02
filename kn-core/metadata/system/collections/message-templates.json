@@ -20,7 +20,7 @@
   "agent": {
     "read": true,
     "write": "direct",
-    "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    "detail": "Through the config tools, as the delegated setup grant allows."
   },
   "fields": [
     {
@@ -101,12 +101,12 @@
       "type": "BOOLEAN",
       "required": true,
       "default": true,
-      "description": "False: the message is bulk mail, which a suppressed recipient declines (kn-dev spec p5/13 C2)."
+      "description": "False: the message is bulk mail, which a suppressed recipient declines."
     },
     {
       "name": "channels",
       "type": "JSON",
-      "description": "Per-channel template parts beyond email (kn-dev spec p10/13 R9): an object from a channel key other than email to its parts, sms {text}, push {title, body}, in-app {title, body, route}, chat {text}. Each part is a template source under the email rules (R10); no channel part may use a secret variable."
+      "description": "Per-channel template parts beyond email: an object from a channel key other than email to its parts, sms {text}, push {title, body}, in-app {title, body, route}, chat {text}. Each part is a template source under the email rules; no channel part may use a secret variable."
     },
     {
       "name": "category",
@@ -119,7 +119,7 @@
         "collection": "notification-categories",
         "onDelete": "restrict"
       },
-      "description": "The notification category a person opts in or out of (R13). Absent: account for a transactional template, activity for a bulk one. A transactional template needs a mandatory category (categoryNotMandatory)."
+      "description": "The notification category a person opts in or out of. Absent: account for a transactional template, activity for a bulk one. A transactional template needs a mandatory category (categoryNotMandatory)."
     }
   ]
 }

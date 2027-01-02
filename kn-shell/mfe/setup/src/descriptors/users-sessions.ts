@@ -4,7 +4,7 @@ export const usersSessionsDescriptor: SetupDescriptor = {
   key: 'core.users.sessions',
   displayName: 'Sessions',
   description:
-    "Lists a user's device sessions (the app, its user agent, when it signed in and was last active) and signs one out after confirmation (kn-dev spec p8/03 R50).",
+    "Lists a user's device sessions (the app, its user agent, when it signed in and was last active) and signs one out after confirmation.",
   category: 'actions',
   icon: 'key-round',
   version: '1.0.0',
@@ -37,7 +37,7 @@ export const usersSignOutEverywhereDescriptor: SetupDescriptor = {
   key: 'core.users.sign-out-everywhere',
   displayName: 'Sign out everywhere',
   description:
-    'Signs a user out of every app, browser and device after confirmation, and shows how many sessions ended (kn-dev spec p8/03 R50).',
+    'Signs a user out of every app, browser and device after confirmation, and shows how many sessions ended.',
   category: 'actions',
   icon: 'key-round',
   version: '1.0.0',

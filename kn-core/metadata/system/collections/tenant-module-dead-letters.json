@@ -1,7 +1,7 @@
 {
   "name": "tenant-module-dead-letters",
   "displayName": "Module dead letters",
-  "description": "A module delivery the module refused or never accepted (kn-dev spec p4/05 C16, C17): the install's rows of the platform's one dead-letter table, without the stored body or headers. Written by the delivery handler only; replayed through tenant-module-dead-letter-replays and discarded by DELETE.",
+  "description": "A module delivery the module refused or never accepted: the install's rows of the platform's one dead-letter table, without the stored body or headers. Written by the delivery handler only; replayed through tenant-module-dead-letter-replays and discarded by DELETE.",
   "table": "tenant_module_dead_letter",
   "idPrefix": "tmd",
   "readOnly": true,

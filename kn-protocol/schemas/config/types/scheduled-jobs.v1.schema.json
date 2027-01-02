@@ -2,21 +2,21 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A job type run on a cron schedule in an IANA time zone (spec p3/01). nextRunAt, lastRunAt and lastStatus are the scheduler's: not config, never in the tree.",
+  "description": "A job type run on a cron schedule in an IANA time zone. nextRunAt, lastRunAt and lastStatus are the scheduler's: not config, never in the tree.",
   "properties": {
     "active": {
       "default": true,
       "description": "An inactive job runs no slot; run now still runs it.",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 6
     },
     "calendar": {
-      "description": "The key of a calendar the schedule reads for working days (kn-dev spec p10/20 R21). Empty with `onNonWorkingDay` `run`. An unknown key is `reference`; deleting the calendar is 409 IN_USE.",
+      "description": "The key of a calendar the schedule reads for working days. Empty with `onNonWorkingDay` `run`. An unknown key is `reference`; deleting the calendar is 409 IN_USE.",
       "maxLength": 63,
       "pattern": "^[a-z][a-z0-9-]{0,62}$",
-      "title": "calendar",
+      "title": "Calendar",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 12
@@ -24,7 +24,7 @@
     "cron": {
       "description": "A 5-field cron expression or @hourly, @daily, @weekly, @monthly, @yearly.",
       "maxLength": 100,
-      "title": "cron",
+      "title": "Cron",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 4
@@ -32,21 +32,21 @@
     "description": {
       "description": "What the job is for.",
       "maxLength": 500,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
     },
     "fanOut": {
-      "description": "null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment (kn-dev spec p9/06 R22). The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot).",
-      "title": "fanOut",
+      "description": "null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment. The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot).",
+      "title": "Fan-out",
       "x-kn-field-type": "JSON",
       "x-kn-order": 11
     },
     "jobType": {
       "description": "The job type it runs: a job-types key.",
       "maxLength": 100,
-      "title": "jobType",
+      "title": "Job type",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2,
@@ -61,7 +61,7 @@
       "description": "When the last run ended.",
       "format": "date-time",
       "readOnly": true,
-      "title": "lastRunAt",
+      "title": "Last run at",
       "type": "string",
       "x-kn-field-type": "DATETIME",
       "x-kn-order": 15
@@ -70,7 +70,7 @@
       "description": "The last final run's status.",
       "maxLength": 20,
       "readOnly": true,
-      "title": "lastStatus",
+      "title": "Last status",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 16
@@ -78,9 +78,11 @@
     "missedRuns": {
       "default": "once",
       "description": "once: missed slots collapse into one run; skip: one SKIPPED (MISSED) run records them.",
-      "maxLength": 10,
-      "pattern": "^(once|skip)$",
-      "title": "missedRuns",
+      "enum": [
+        "once",
+        "skip"
+      ],
+      "title": "Missed runs",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 8
@@ -89,7 +91,7 @@
       "description": "The job's key.",
       "maxLength": 63,
       "pattern": "^[a-z][a-z0-9-]{0,62}$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 0,
@@ -99,7 +101,7 @@
       "description": "The next slot; empty when inactive.",
       "format": "date-time",
       "readOnly": true,
-      "title": "nextRunAt",
+      "title": "Next run at",
       "type": "string",
       "x-kn-field-type": "DATETIME",
       "x-kn-order": 14
@@ -107,9 +109,13 @@
     "onNonWorkingDay": {
       "default": "run",
       "description": "What a slot on a non-working day of `calendar` does: run, skip (SKIPPED NON_WORKING_DAY), next or previous (the same local time on the next or previous working day). Not `run` needs `calendar` (`calendarRequired`).",
-      "maxLength": 8,
-      "pattern": "^(run|skip|next|previous)$",
-      "title": "onNonWorkingDay",
+      "enum": [
+        "run",
+        "skip",
+        "next",
+        "previous"
+      ],
+      "title": "On a non-working day",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 13
@@ -117,9 +123,11 @@
     "overlap": {
       "default": "skip",
       "description": "skip: a slot due while a run is in progress is SKIPPED (OVERLAP); allow: it is queued.",
-      "maxLength": 10,
-      "pattern": "^(skip|allow)$",
-      "title": "overlap",
+      "enum": [
+        "skip",
+        "allow"
+      ],
+      "title": "Overlap",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 7
@@ -127,7 +135,7 @@
     "parameters": {
       "default": {},
       "description": "The parameters, checked against the type's parametersSchema.",
-      "title": "parameters",
+      "title": "Parameters",
       "x-kn-field-type": "JSON",
       "x-kn-order": 3,
       "x-kn-schema-from": {
@@ -138,7 +146,7 @@
     "runAs": {
       "description": "The user a user type runs as: an active user's email. Refused on a system type.",
       "maxLength": 320,
-      "title": "runAs",
+      "title": "Run as",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -149,7 +157,7 @@
       "default": "UTC",
       "description": "The IANA time zone the cron is read in.",
       "maxLength": 64,
-      "title": "timeZone",
+      "title": "Time zone",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 5
@@ -158,7 +166,7 @@
       "description": "Lowers the type's timeout; never above it.",
       "maximum": 86400,
       "minimum": 1,
-      "title": "timeoutSeconds",
+      "title": "Timeout seconds",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 9

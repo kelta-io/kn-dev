@@ -1,7 +1,7 @@
 {
   "name": "analytics-schemas",
   "displayName": "Analytics schemas",
-  "description": "A named, versioned declaration of the views a replication tool may read (kn-dev spec p10/17 R1): per view one collection, named typed classified columns, an optional row filter and a redaction per column. Saving one publishes a Postgres schema of views for the granted read-only logins; a version's contract is frozen (R28).",
+  "description": "A named, versioned declaration of the views a replication tool may read: per view one collection, named typed classified columns, an optional row filter and a redaction per column. Saving one publishes a Postgres schema of views for the granted read-only logins; a version's contract is frozen.",
   "table": "analytics_schema",
   "idPrefix": "asc",
   "moduleWrite": "user",
@@ -27,7 +27,7 @@
   "agent": {
     "read": true,
     "write": "plan",
-    "detail": "A declaration decides which columns leave the platform: an agent drafts plans a person approves (kn-dev spec p10/17 R26)."
+    "detail": "A declaration decides which columns leave the platform: an agent drafts plans a person approves."
   },
   "fields": [
     {
@@ -43,7 +43,7 @@
     {
       "name": "version",
       "type": "INTEGER",
-      "description": "The version, 1 or more. Immutable; a breaking change is the next version (R28).",
+      "description": "The version, 1 or more. Immutable; a breaking change is the next version.",
       "required": true,
       "validation": {
         "minValue": 1.0
@@ -68,7 +68,7 @@
     {
       "name": "status",
       "type": "STRING",
-      "description": "active, deprecated or retired (R30), or applying or blocked (set by the platform).",
+      "description": "active, deprecated or retired, or applying or blocked (set by the platform).",
       "required": true,
       "default": "active",
       "validation": {
@@ -86,25 +86,25 @@
     {
       "name": "sunsetAt",
       "type": "DATE",
-      "description": "When a deprecated version retires: at least analytics.deprecation.min-days ahead (R30)."
+      "description": "When a deprecated version retires: at least analytics.deprecation.min-days ahead."
     },
     {
       "name": "views",
       "type": "JSON",
-      "description": "[{name, collection, description, columns: [{name, field, type, description, classification, redaction}], filter, changeTracking}] (R2, R3).",
+      "description": "[{name, collection, description, columns: [{name, field, type, description, classification, redaction}], filter, changeTracking}].",
       "required": true,
       "default": []
     },
     {
       "name": "policy",
       "type": "JSON",
-      "description": "{pii: exclude|allow, sensitive: exclude|allow, allowJson, filterExitMarkers} (R9).",
+      "description": "{pii: exclude|allow, sensitive: exclude|allow, allowJson, filterExitMarkers}.",
       "default": {}
     },
     {
       "name": "drift",
       "type": "STRING",
-      "description": "NONE, MISSING_VIEW, DEFINITION_CHANGED, ORPHAN_OBJECT or BLOCKED_COLUMN (R36). Set by the platform.",
+      "description": "NONE, MISSING_VIEW, DEFINITION_CHANGED, ORPHAN_OBJECT or BLOCKED_COLUMN. Set by the platform.",
       "required": true,
       "default": "NONE",
       "validation": {
@@ -114,7 +114,7 @@
     {
       "name": "lastChangeAt",
       "type": "DATETIME",
-      "description": "When the newest change of the declaration's tables was written: the freshness of its views (R35). Set by the health job; empty before its first run or while the tables are empty."
+      "description": "When the newest change of the declaration's tables was written: the freshness of its views. Set by the health job; empty before its first run or while the tables are empty."
     }
   ]
 }

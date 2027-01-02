@@ -17,7 +17,6 @@
         "KN_OBSERVABILITY__READ",
         "VIEW_SETUP"
       ],
-      "setupCategory": "monitoring",
       "sortOrder": 16,
       "enabled": true
     },
@@ -117,7 +116,6 @@
         "KN_OBSERVABILITY__READ",
         "VIEW_SETUP"
       ],
-      "setupCategory": "monitoring",
       "sortOrder": 15,
       "enabled": true
     },

@@ -1,7 +1,7 @@
 {
   "name": "ui-view-templates",
   "displayName": "View templates",
-  "description": "A composed screen to start a view or a record page from, as data (kn-dev spec p8/33): a view definition that names no collection and no field, filled against one collection into an ordinary view. A filled view keeps no link to its template.",
+  "description": "A composed screen to start a view or a record page from, as data: a view definition that names no collection and no field, filled against one collection into an ordinary view. A filled view keeps no link to its template.",
   "table": "ui_view_template",
   "idPrefix": "uvt",
   "fieldGrants": false,
@@ -22,7 +22,7 @@
   "agent": {
     "read": true,
     "write": "direct",
-    "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    "detail": "Through the config tools, as the delegated setup grant allows."
   },
   "fields": [
     {

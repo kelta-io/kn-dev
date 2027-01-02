@@ -320,7 +320,11 @@ links open the URL directly, in a new tab with `noopener` when `newTab`. The rou
 `kn.config-editor` over `ui-routes` (kn-dev spec p2/33 R32, R33): its one custom block,
 `kn.route-target` (`mfe/setup/src/blocks/routes/RouteTarget.tsx`, model `target.ts`), edits a
 route's `target` (kind, then a picker or a URL) as the editor's `fieldEditors` entry, and
-`kn.setup-tabs` gives a setup view tabs, one slot each.
+`kn.setup-tabs` gives a setup view up to five tabs, one slot each; the open tab is `?tab=<value>`
+(kn-dev spec p8/43 R22). A setup entry is a route row with a `setupCategory` and no path parameter: a
+config type with no screen of its own gets one by a row that targets `core.config-editor` with
+`collection` in its `params` (`core.message-templates`). A `kn.record-form`'s `routes` are literals
+(only `collection` and `id` bind), so each calendar type has a form view of its own (`core.calendar-rules.form`).
 
 ## Declarative views (Phase 2 slice 29, p2/46)
 

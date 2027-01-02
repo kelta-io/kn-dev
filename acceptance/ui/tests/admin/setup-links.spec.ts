@@ -1,7 +1,7 @@
 /**
  * P8.43 — Setup's links (spec specs/p8/43-setup-repair.md R16–R23): calendars can be edited, every
- * list and entry leads somewhere, and a tab is in the address. Status: written with the spec, not
- * yet run.
+ * list and entry leads somewhere, and a tab is in the address. Passed on a local
+ * stack, 2027-01-01.
  */
 import { randomUUID } from 'node:crypto';
 import type { APIRequestContext } from '@playwright/test';

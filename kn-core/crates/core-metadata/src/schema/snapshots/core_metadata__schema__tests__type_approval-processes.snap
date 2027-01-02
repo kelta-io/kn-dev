@@ -7,15 +7,17 @@ expression: to_canonical_pretty(schema)
     "approval-process.v1": {
       "$defs": {
         "approver": {
-          "description": "One approver entry: exactly one of `user`, `field`, `submitterManager` and `reach` with its `subject` (C2; kn-dev spec p10/10 R3).",
+          "description": "One approver entry: exactly one of `user`, `field`, `submitterManager` and `reach` with its `subject`.",
           "oneOf": [
             {
               "additionalProperties": false,
               "properties": {
                 "user": {
-                  "description": "A user of the tenant by email; the user cannot be deleted while a process names them. A sandbox's copy rebinds one that names no active user of the sandbox (`x-kn-principal-email`, kn-dev spec p6/03 C11).",
+                  "description": "A user of the tenant by email; the user cannot be deleted while a process names them. A sandbox's copy rebinds one that names no active user of the sandbox (`x-kn-principal-email`).",
                   "maxLength": 320,
+                  "title": "User",
                   "type": "string",
+                  "x-kn-order": 0,
                   "x-kn-principal-email": true,
                   "x-kn-ref": {
                     "by": "key",
@@ -28,15 +30,18 @@ expression: to_canonical_pretty(schema)
               "required": [
                 "user"
               ],
+              "title": "A user",
               "type": "object"
             },
             {
               "additionalProperties": false,
               "properties": {
                 "field": {
-                  "description": "A single-valued `LOOKUP` to `users` on the collection: the record's value when the step starts (D6).",
+                  "description": "A single-valued `LOOKUP` to `users` on the collection: the record's value when the step starts.",
                   "maxLength": 63,
+                  "title": "User field",
                   "type": "string",
+                  "x-kn-order": 0,
                   "x-kn-ref": {
                     "by": "key",
                     "onDelete": "restrict",
@@ -51,6 +56,7 @@ expression: to_canonical_pretty(schema)
               "required": [
                 "field"
               ],
+              "title": "A user field of the record",
               "type": "object"
             },
             {
@@ -58,21 +64,26 @@ expression: to_canonical_pretty(schema)
               "properties": {
                 "submitterManager": {
                   "const": true,
-                  "description": "The submitter's `users.managerId` (R15), which only user admins write."
+                  "description": "The submitter's `users.managerId`, which only user admins write.",
+                  "title": "Submitter's manager",
+                  "x-kn-order": 0
                 }
               },
               "required": [
                 "submitterManager"
               ],
+              "title": "The submitter's manager",
               "type": "object"
             },
             {
               "additionalProperties": false,
               "properties": {
                 "reach": {
-                  "description": "A `reach-relations` item by name (kn-dev spec p10/10 R3): the users the relation relates to the record's subject when the step starts, as the platform. The relation cannot be deleted while a process names it.",
+                  "description": "A `reach-relations` item by name: the users the relation relates to the record's subject when the step starts, as the platform. The relation cannot be deleted while a process names it.",
                   "maxLength": 100,
+                  "title": "Reach relation",
                   "type": "string",
+                  "x-kn-order": 0,
                   "x-kn-ref": {
                     "by": "key",
                     "onDelete": "restrict",
@@ -83,7 +94,9 @@ expression: to_canonical_pretty(schema)
                 "subject": {
                   "description": "A single-valued field of the process's collection whose target is the relation's `subjectField` target (`400 reachSubjectMismatch` otherwise): the record's value when the step starts.",
                   "maxLength": 63,
+                  "title": "Subject field",
                   "type": "string",
+                  "x-kn-order": 1,
                   "x-kn-ref": {
                     "by": "key",
                     "onDelete": "restrict",
@@ -99,25 +112,34 @@ expression: to_canonical_pretty(schema)
                 "reach",
                 "subject"
               ],
+              "title": "People within reach",
               "type": "object"
             }
           ]
         },
         "fieldUpdates": {
           "additionalProperties": false,
-          "description": "What each outcome writes on the record, through the write pipeline as `PlatformWriter::APPROVALS` with the acting user's attribution (C9, C10).",
+          "description": "What each outcome writes on the record, through the write pipeline as `PlatformWriter::APPROVALS` with the acting user's attribution.",
           "properties": {
             "approve": {
-              "$ref": "#/$defs/updates"
+              "$ref": "#/$defs/updates",
+              "title": "On approve",
+              "x-kn-order": 1
             },
             "recall": {
-              "$ref": "#/$defs/updates"
+              "$ref": "#/$defs/updates",
+              "title": "On recall",
+              "x-kn-order": 3
             },
             "reject": {
-              "$ref": "#/$defs/updates"
+              "$ref": "#/$defs/updates",
+              "title": "On reject",
+              "x-kn-order": 2
             },
             "submit": {
-              "$ref": "#/$defs/updates"
+              "$ref": "#/$defs/updates",
+              "title": "On submit",
+              "x-kn-order": 0
             }
           },
           "type": "object",
@@ -125,19 +147,27 @@ expression: to_canonical_pretty(schema)
         },
         "outcomeTransitions": {
           "additionalProperties": false,
-          "description": "The lifecycle transition each outcome fires on the record (kn-dev spec p10/01 R22): the counterpart of `fieldUpdates` for a field a lifecycle binds. Fired as the approval's own write (its permission is not required, its `from` state and guard are), in the outcome's transaction; a failing check fails the decision and the request stays pending.",
+          "description": "The lifecycle transition each outcome fires on the record: the counterpart of `fieldUpdates` for a field a lifecycle binds. Fired as the approval's own write (its permission is not required, its `from` state and guard are), in the outcome's transaction; a failing check fails the decision and the request stays pending.",
           "properties": {
             "approve": {
-              "$ref": "#/$defs/transitionRef"
+              "$ref": "#/$defs/transitionRef",
+              "title": "On approve",
+              "x-kn-order": 1
             },
             "recall": {
-              "$ref": "#/$defs/transitionRef"
+              "$ref": "#/$defs/transitionRef",
+              "title": "On recall",
+              "x-kn-order": 3
             },
             "reject": {
-              "$ref": "#/$defs/transitionRef"
+              "$ref": "#/$defs/transitionRef",
+              "title": "On reject",
+              "x-kn-order": 2
             },
             "submit": {
-              "$ref": "#/$defs/transitionRef"
+              "$ref": "#/$defs/transitionRef",
+              "title": "On submit",
+              "x-kn-order": 0
             }
           },
           "type": "object",
@@ -151,29 +181,39 @@ expression: to_canonical_pretty(schema)
                 "$ref": "#/$defs/approver"
               },
               "minItems": 1,
-              "type": "array"
+              "title": "Approvers",
+              "type": "array",
+              "x-kn-order": 2
             },
             "condition": {
               "description": "A BOOLEAN formula over the collection; a step whose condition is false is skipped. Absent: always.",
               "maxLength": 4000,
+              "title": "Condition",
               "type": "string",
+              "x-kn-order": 1,
               "x-kn-widget": "formula.boolean"
             },
             "name": {
               "description": "Unique in the process: what `currentStep` and an assignment's `step` name.",
               "maxLength": 100,
               "minLength": 1,
-              "type": "string"
+              "title": "Name",
+              "type": "string",
+              "x-kn-order": 0
             },
             "requireAll": {
               "default": false,
-              "description": "True: every entry must resolve to a distinct available approver, and every one must approve. False: the first approval completes the step (R3, C5, C7).",
-              "type": "boolean"
+              "description": "True: every entry must resolve to a distinct available approver, and every one must approve. False: the first approval completes the step.",
+              "title": "All must approve",
+              "type": "boolean",
+              "x-kn-order": 3
             },
             "touch": {
               "default": false,
-              "description": "True: a decision on this step is always one `touch.flow-step` audit entry, whatever the approver's profile (kn-dev spec p10/19 R13).",
-              "type": "boolean"
+              "description": "True: a decision on this step is always one `touch.flow-step` audit entry, whatever the approver's profile.",
+              "title": "Always audited",
+              "type": "boolean",
+              "x-kn-order": 4
             }
           },
           "required": [
@@ -188,12 +228,16 @@ expression: to_canonical_pretty(schema)
             "lifecycle": {
               "description": "A lifecycle of the process's collection, by name.",
               "maxLength": 100,
-              "type": "string"
+              "title": "Lifecycle",
+              "type": "string",
+              "x-kn-order": 0
             },
             "transition": {
               "description": "One of the lifecycle's transitions, by name.",
               "maxLength": 100,
-              "type": "string"
+              "title": "Transition",
+              "type": "string",
+              "x-kn-order": 1
             }
           },
           "required": [
@@ -207,9 +251,11 @@ expression: to_canonical_pretty(schema)
             "additionalProperties": false,
             "properties": {
               "field": {
-                "description": "A field of the collection that the writer could update (C12).",
+                "description": "A field of the collection that the writer could update.",
                 "maxLength": 63,
+                "title": "Field",
                 "type": "string",
+                "x-kn-order": 0,
                 "x-kn-ref": {
                   "by": "key",
                   "onDelete": "restrict",
@@ -221,7 +267,9 @@ expression: to_canonical_pretty(schema)
                 }
               },
               "value": {
-                "description": "A fixed JSON value the field's type accepts, checked on save with the field's own codes; null clears it."
+                "description": "A fixed JSON value the field's type accepts, checked on save with the field's own codes; null clears it.",
+                "title": "Value",
+                "x-kn-order": 1
               }
             },
             "required": [
@@ -235,21 +283,21 @@ expression: to_canonical_pretty(schema)
       },
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/approvals/approval-process.v1.schema.json",
       "additionalProperties": false,
-      "description": "The attributes of an `approval-processes` row (kn-dev spec p3/11 C1, C2, C9, C12): a config type with natural key `name`, saved and versioned as one document, in the config tree with history, diff and revert. Read and written with `MANAGE_APPROVALS`. `steps`, `fieldUpdates`, `submitterField`, `recordEditability` and `allowSelfApproval` are access attributes (`x-kn-access`, spec p2/31 R21, R49): a plan that changes one lists it in its `access` section, and a PAT needs consent. Every write path checks each `fieldUpdates` entry as the current writer (C12): `400 unknownAttribute`, `computed`, `fieldUpdateNotAllowed`, the field's own codes for `value`, `fieldUpdateNotPermitted`; `collection` must be a user collection (`userCollectionRequired`); a `{field}` approver and `submitterField` must be a single-valued `LOOKUP` to `users` (`userFieldRequired`); both formulas compile against the collection (`FORMULA_INVALID` with `meta.diagnostics`). The limits are settings (`approvals.max-steps`, `approvals.max-approvers-per-step`, `approvals.max-field-updates`): past one, `400 maxItems` at its pointer. A package ships no process. `$defs/step`, `$defs/approver` and `$defs/fieldUpdates` are the JSON attributes' own schemas.",
+      "description": "The attributes of an `approval-processes` row: a config type with natural key `name`, saved and versioned as one document, in the config tree with history, diff and revert. Read and written with `MANAGE_APPROVALS`. `steps`, `fieldUpdates`, `submitterField`, `recordEditability` and `allowSelfApproval` are access attributes (`x-kn-access`): a plan that changes one lists it in its `access` section, and a PAT needs consent. Every write path checks each `fieldUpdates` entry as the current writer: `400 unknownAttribute`, `computed`, `fieldUpdateNotAllowed`, the field's own codes for `value`, `fieldUpdateNotPermitted`; `collection` must be a user collection (`userCollectionRequired`); a `{field}` approver and `submitterField` must be a single-valued `LOOKUP` to `users` (`userFieldRequired`); both formulas compile against the collection (`FORMULA_INVALID` with `meta.diagnostics`). The limits are settings (`approvals.max-steps`, `approvals.max-approvers-per-step`, `approvals.max-field-updates`): past one, `400 maxItems` at its pointer. A package ships no process. `$defs/step`, `$defs/approver` and `$defs/fieldUpdates` are the JSON attributes' own schemas.",
       "properties": {
         "active": {
           "default": true,
-          "description": "An inactive process never applies. Deactivating changes no pending request (C4).",
+          "description": "An inactive process never applies. Deactivating changes no pending request.",
           "type": "boolean"
         },
         "allowRecall": {
           "default": true,
-          "description": "The submitter may recall a pending request. An approvals admin may whatever it says (C8).",
+          "description": "The submitter may recall a pending request. An approvals admin may whatever it says.",
           "type": "boolean"
         },
         "allowSelfApproval": {
           "default": false,
-          "description": "False: the submitter is never one of their request's approvers (C5, D4).",
+          "description": "False: the submitter is never one of their request's approvers.",
           "type": "boolean",
           "x-kn-access": true
         },
@@ -265,7 +313,7 @@ expression: to_canonical_pretty(schema)
           }
         },
         "condition": {
-          "description": "A BOOLEAN formula over the collection (spec p2/16): the process applies only to a record for which it is true. Absent: every record.",
+          "description": "A BOOLEAN formula over the collection: the process applies only to a record for which it is true. Absent: every record.",
           "maxLength": 4000,
           "type": "string",
           "x-kn-widget": "formula.boolean"
@@ -290,7 +338,7 @@ expression: to_canonical_pretty(schema)
         },
         "order": {
           "default": 0,
-          "description": "Without a named process, submit takes the collection's first active process that applies, by `order`, then `name` (C3).",
+          "description": "Without a named process, submit takes the collection's first active process that applies, by `order`, then `name`.",
           "type": "integer"
         },
         "outcomeTransitions": {
@@ -298,7 +346,7 @@ expression: to_canonical_pretty(schema)
         },
         "recordEditability": {
           "default": "LOCKED",
-          "description": "While a request is pending: `LOCKED`, nobody but a platform writer updates or deletes the record (`409 RECORD_LOCKED`); `ADMIN_ONLY`, a writer whose profile is owner-exempt for the action may (C11, D2).",
+          "description": "While a request is pending: `LOCKED`, nobody but a platform writer updates or deletes the record (`409 RECORD_LOCKED`); `ADMIN_ONLY`, a writer whose profile is owner-exempt for the action may.",
           "enum": [
             "LOCKED",
             "ADMIN_ONLY"
@@ -306,7 +354,7 @@ expression: to_canonical_pretty(schema)
           "x-kn-access": true
         },
         "steps": {
-          "description": "The ordered steps; the position is the step's number. Approving a step starts the next whose condition holds; rejecting any step rejects the request (R4, C7).",
+          "description": "The ordered steps; the position is the step's number. Approving a step starts the next whose condition holds; rejecting any step rejects the request.",
           "items": {
             "$ref": "#/$defs/step"
           },
@@ -315,7 +363,7 @@ expression: to_canonical_pretty(schema)
           "x-kn-access": true
         },
         "submitterField": {
-          "description": "A single-valued `LOOKUP` to `users` on the collection: when set, only the user it names may submit (R10).",
+          "description": "A single-valued `LOOKUP` to `users` on the collection: when set, only the user it names may submit.",
           "maxLength": 63,
           "type": "string",
           "x-kn-access": true,
@@ -343,28 +391,28 @@ expression: to_canonical_pretty(schema)
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "How a user collection's records are approved (kn-dev spec p3/11 C1, C2, C9): which records a process applies to, its ordered steps and their approvers, and the field updates each outcome writes. One document, saved and versioned at once. A save checks every field update as its writer (C12). Written with MANAGE_APPROVALS; read by approvals admins and by every definer of collections (CUSTOMIZE_APPLICATION, MODIFY_ALL_DATA), whose definitions a process names (B15).",
+  "description": "How a user collection's records are approved: which records a process applies to, its ordered steps and their approvers, and the field updates each outcome writes. One document, saved and versioned at once. A save checks every field update as its writer. Written with MANAGE_APPROVALS; read by approvals admins and by every definer of collections (CUSTOMIZE_APPLICATION, MODIFY_ALL_DATA), whose definitions a process names (B15).",
   "properties": {
     "active": {
       "default": true,
-      "description": "An inactive process never applies. Deactivating changes no pending request (C4).",
-      "title": "active",
+      "description": "An inactive process never applies. Deactivating changes no pending request.",
+      "title": "Active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 4
     },
     "allowRecall": {
       "default": true,
-      "description": "The submitter may recall a pending request. An approvals admin may whatever it says (C8).",
-      "title": "allowRecall",
+      "description": "The submitter may recall a pending request. An approvals admin may whatever it says.",
+      "title": "Allow recall",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 9
     },
     "allowSelfApproval": {
       "default": false,
-      "description": "False: the submitter is never one of their request's approvers (C5, D4).",
-      "title": "allowSelfApproval",
+      "description": "False: the submitter is never one of their request's approvers.",
+      "title": "Allow self-approval",
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
@@ -373,7 +421,7 @@ expression: to_canonical_pretty(schema)
     "collection": {
       "description": "The user collection whose records it routes, by name. Immutable after create; the collection cannot be deleted while a process names it.",
       "maxLength": 63,
-      "title": "collection",
+      "title": "Collection",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -388,7 +436,7 @@ expression: to_canonical_pretty(schema)
     "condition": {
       "description": "A BOOLEAN formula over the collection: the process applies only to a record for which it is true. Absent: every record.",
       "maxLength": 4000,
-      "title": "condition",
+      "title": "Condition",
       "type": "string",
       "x-kn-field-type": "TEXT",
       "x-kn-order": 6,
@@ -396,7 +444,7 @@ expression: to_canonical_pretty(schema)
     },
     "description": {
       "maxLength": 1000,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -404,15 +452,15 @@ expression: to_canonical_pretty(schema)
     "displayName": {
       "maxLength": 100,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
     },
     "fieldUpdates": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/approvals/approval-process.v1.schema.json#/$defs/fieldUpdates",
-      "description": "What each outcome (submit, approve, reject, recall) writes on the record, through the write pipeline with the acting user's attribution (C9, C10).",
-      "title": "fieldUpdates",
+      "description": "What each outcome (submit, approve, reject, recall) writes on the record, through the write pipeline with the acting user's attribution.",
+      "title": "Field updates",
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
       "x-kn-order": 11
@@ -421,7 +469,7 @@ expression: to_canonical_pretty(schema)
       "description": "The natural key, unique per tenant; what a flow's approval.submit names. Immutable.",
       "maxLength": 100,
       "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -430,30 +478,30 @@ expression: to_canonical_pretty(schema)
     },
     "order": {
       "default": 0,
-      "description": "Without a named process, submit takes the collection's first active process that applies, by order, then name (C3).",
+      "description": "Without a named process, submit takes the collection's first active process that applies, by order, then name.",
       "maximum": 2147483647,
       "minimum": -2147483648,
-      "title": "order",
+      "title": "Order",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 5
     },
     "outcomeTransitions": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/approvals/approval-process.v1.schema.json#/$defs/outcomeTransitions",
-      "description": "The lifecycle transition each outcome (submit, approve, reject, recall) fires on the record, as the approval's own write (kn-dev spec p10/01 R22).",
-      "title": "outcomeTransitions",
+      "description": "The lifecycle transition each outcome (submit, approve, reject, recall) fires on the record, as the approval's own write.",
+      "title": "Outcome transitions",
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
       "x-kn-order": 12
     },
     "recordEditability": {
       "default": "LOCKED",
-      "description": "While a request is pending: LOCKED, nobody but a platform writer updates or deletes the record; ADMIN_ONLY, a writer whose profile is owner-exempt for the action may (C11, D2).",
+      "description": "While a request is pending: LOCKED, nobody but a platform writer updates or deletes the record; ADMIN_ONLY, a writer whose profile is owner-exempt for the action may.",
       "enum": [
         "LOCKED",
         "ADMIN_ONLY"
       ],
-      "title": "recordEditability",
+      "title": "Record editability",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -461,8 +509,8 @@ expression: to_canonical_pretty(schema)
     },
     "steps": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/approvals/approval-process.v1.schema.json#/properties/steps",
-      "description": "The ordered steps: a name, an optional BOOLEAN condition, the approvers (a user by email, a LOOKUP field to users, or the submitter's manager) and requireAll (C2).",
-      "title": "steps",
+      "description": "The ordered steps: a name, an optional BOOLEAN condition, the approvers (a user by email, a LOOKUP field to users, or the submitter's manager) and requireAll.",
+      "title": "Steps",
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
       "x-kn-order": 13
@@ -470,7 +518,7 @@ expression: to_canonical_pretty(schema)
     "submitterField": {
       "description": "A single-valued LOOKUP to users on the collection: when set, only the user it names may submit.",
       "maxLength": 63,
-      "title": "submitterField",
+      "title": "Submitter field",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",

@@ -53,4 +53,7 @@ notes: 'finding: CLAUDE.md lists `kelta.config.field.changed`, but field changes
   1). kn-acceptance `kn/api/tests/fields.spec.ts` runs when slices 06, 08, 09a and
   10 land, so the row stays open until it passes.
 
+  Slice p8/43 (2027-01-01): every field of a system collection is served with a name
+  in words; the field panel asks for the display name first and derives the API name.
+
   '

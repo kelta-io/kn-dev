@@ -4,7 +4,7 @@
     {
       "key": "export.max-items",
       "label": "Export max items",
-      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "description": "The most bytes of platform definitions one export may read. Past it the export is refused whole.",
       "category": "export",
       "schema": {
         "type": "integer",
@@ -20,7 +20,7 @@
     {
       "key": "export.max-files",
       "label": "Export max files",
-      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "description": "The most bytes of platform definitions one export may read. Past it the export is refused whole.",
       "category": "export",
       "schema": {
         "type": "integer",
@@ -36,7 +36,7 @@
     {
       "key": "export.max-content-bytes",
       "label": "Export max content bytes",
-      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "description": "The most bytes of platform definitions one export may read. Past it the export is refused whole.",
       "category": "export",
       "schema": {
         "type": "integer",
@@ -52,7 +52,7 @@
     {
       "key": "export.max-response-bytes",
       "label": "Export max response bytes",
-      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "description": "The most bytes of platform definitions one export may read. Past it the export is refused whole.",
       "category": "export",
       "schema": {
         "type": "integer",
@@ -68,7 +68,7 @@
     {
       "key": "export.max-graph-edges",
       "label": "Export max graph edges",
-      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "description": "The most bytes of platform definitions one export may read. Past it the export is refused whole.",
       "category": "export",
       "schema": {
         "type": "integer",
@@ -84,7 +84,7 @@
     {
       "key": "export.max-schema-nodes",
       "label": "Export max schema nodes",
-      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "description": "The most bytes of platform definitions one export may read. Past it the export is refused whole.",
       "category": "export",
       "schema": {
         "type": "integer",
@@ -100,7 +100,7 @@
     {
       "key": "export.max-schema-depth",
       "label": "Export max schema depth",
-      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "description": "The most bytes of platform definitions one export may read. Past it the export is refused whole.",
       "category": "export",
       "schema": {
         "type": "integer",
@@ -116,7 +116,7 @@
     {
       "key": "export.max-platform-definition-bytes",
       "label": "Export max platform definition bytes",
-      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "description": "The most bytes of platform definitions one export may read. Past it the export is refused whole.",
       "category": "export",
       "schema": {
         "type": "integer",
@@ -132,7 +132,7 @@
     {
       "key": "config.apply.max-request-bytes",
       "label": "Apply request bytes",
-      "description": "P2/31 body cap of plan, apply and approval requests; over it answers 413.",
+      "description": "Body cap of plan, apply and approval requests; over it answers 413.",
       "category": "config",
       "schema": {
         "type": "integer",
@@ -148,7 +148,7 @@
     {
       "key": "config.apply.lock-timeout-ms",
       "label": "Apply lock budget",
-      "description": "P2/31 wait for the apply's guards, apart from its deadline; past it answers 503 SCHEMA_BUSY.",
+      "description": "Wait for the apply's guards, apart from its deadline; past it answers 503 SCHEMA_BUSY.",
       "category": "config",
       "schema": {
         "type": "integer",
@@ -164,7 +164,7 @@
     {
       "key": "config.apply.deadline-seconds",
       "label": "Apply deadline",
-      "description": "P2/31 deadline of a plan or an apply.",
+      "description": "Deadline of a plan or an apply.",
       "category": "config",
       "schema": {
         "type": "integer",
@@ -180,7 +180,7 @@
     {
       "key": "config.apply.admin-deadline-seconds",
       "label": "Apply deadline on the administrator lock",
-      "description": "P2/31 deadline of an apply that holds the platform-wide administrator lock.",
+      "description": "Deadline of an apply that holds the platform-wide administrator lock.",
       "category": "config",
       "schema": {
         "type": "integer",
@@ -196,7 +196,7 @@
     {
       "key": "config.apply.public-ddl-lock-timeout-ms",
       "label": "Apply public DDL lock timeout",
-      "description": "P2/31 wait for DDL that touches a shared public table; past it the apply rolls back with 503 SCHEMA_BUSY.",
+      "description": "Wait for DDL that touches a shared public table; past it the apply rolls back with 503 SCHEMA_BUSY.",
       "category": "config",
       "schema": {
         "type": "integer",
@@ -212,7 +212,7 @@
     {
       "key": "config.apply.max-files",
       "label": "Apply max files",
-      "description": "P2/31 file count of a tree; over it answers 422 APPLY_LIMIT_EXCEEDED.",
+      "description": "File count of a tree; over it answers 422 APPLY_LIMIT_EXCEEDED.",
       "category": "config",
       "schema": {
         "type": "integer",
@@ -228,7 +228,7 @@
     {
       "key": "config.apply.max-steps",
       "label": "Apply max steps",
-      "description": "P2/31 step count of a plan; over it answers 422 APPLY_LIMIT_EXCEEDED.",
+      "description": "Step count of a plan; over it answers 422 APPLY_LIMIT_EXCEEDED.",
       "category": "config",
       "schema": {
         "type": "integer",
@@ -244,7 +244,7 @@
     {
       "key": "config.apply.approval-ttl-seconds",
       "label": "Approval lifetime",
-      "description": "P2/31 how long a person's approval of one plan digest lasts.",
+      "description": "How long a person's approval of one plan digest lasts.",
       "category": "config",
       "schema": {
         "type": "integer",
@@ -260,7 +260,7 @@
     {
       "key": "config.apply.destructive-by-pat",
       "label": "Destructive apply by PAT",
-      "description": "P2/31 R32: whether a personal access token may run a destructive config change. A step on a guard setting still needs a session or an approval.",
+      "description": "Whether a personal access token may run a destructive config change. A step on a guard setting still needs a session or an approval.",
       "category": "config",
       "schema": {
         "type": "boolean"
@@ -275,7 +275,7 @@
     {
       "key": "config.managed-by-git",
       "label": "Configuration managed by git",
-      "description": "P2/37: off, warn or block direct configuration writes. Under block a user's config write and any bundle are 403 CONFIG_MANAGED_BY_GIT; apply and platform administrators pass. A guard setting: a PAT writes it only through an approved plan.",
+      "description": "off, warn or block direct configuration writes. Under block a user's config write and any bundle are 403 CONFIG_MANAGED_BY_GIT; apply and platform administrators pass. A guard setting: a PAT writes it only through an approved plan.",
       "category": "config",
       "schema": {
         "type": "string",
@@ -296,7 +296,7 @@
     {
       "key": "config.git.credential",
       "label": "Git credential",
-      "description": "P3/15 C1: the name of the tenant's `github-token` credential (`/api/credentials`) that saves to git and drift use; its binding properties `apiBaseUrl` and `repository` are the destination. Null: not connected. Choosing it is a vault decision (`MANAGE_CREDENTIALS`), and the credential cannot be deleted while this names it (`409 IN_USE`). Local and a guard setting: never in a tree, and a personal access token cannot change it.",
+      "description": "The name of the tenant's `github-token` credential (`/api/credentials`) that saves to git and drift use; its binding properties `apiBaseUrl` and `repository` are the destination. Null: not connected. Choosing it is a vault decision (`MANAGE_CREDENTIALS`), and the credential cannot be deleted while this names it (`409 IN_USE`). Local and a guard setting: never in a tree, and a personal access token cannot change it.",
       "category": "config.git",
       "schema": {
         "type": [
@@ -326,7 +326,7 @@
     {
       "key": "config.git.branch",
       "label": "Git base branch",
-      "description": "P3/15 C1: the branch pull requests target and drift compares with; empty for the repository's default branch. 1 to 10 parts joined by `/`; a part is letters, digits, `_`, `-` and inner single dots, and never ends in `.lock`. Local and a guard setting.",
+      "description": "The branch pull requests target and drift compares with; empty for the repository's default branch. 1 to 10 parts joined by `/`; a part is letters, digits, `_`, `-` and inner single dots, and never ends in `.lock`. Local and a guard setting.",
       "category": "config.git",
       "schema": {
         "type": "string",
@@ -346,7 +346,7 @@
     {
       "key": "config.git.path",
       "label": "Git tree path",
-      "description": "P3/15 C1: the directory in the repository that holds the tree, the value `kn config pull --path` takes: `.` for the repository's root, else a relative path by the tree's path rules (spec p2/20). Local and a guard setting.",
+      "description": "The directory in the repository that holds the tree, the value `kn config pull --path` takes: `.` for the repository's root, else a relative path by the tree's path rules. Local and a guard setting.",
       "category": "config.git",
       "schema": {
         "type": "string",
@@ -366,7 +366,7 @@
     {
       "key": "config.git.environment",
       "label": "Git environment",
-      "description": "P3/15 C1: this environment's overlay label: a save writes `environments/e~<label>.json` and keeps every other overlay; the save branch ends in it. Local and a guard setting.",
+      "description": "This environment's overlay label: a save writes `environments/e~<label>.json` and keeps every other overlay; the save branch ends in it. Local and a guard setting.",
       "category": "config.git",
       "schema": {
         "type": "string",
@@ -385,7 +385,7 @@
     {
       "key": "config.git.branch-prefix",
       "label": "Git save branch prefix",
-      "description": "P3/15 C1, C7: the save branch is this prefix and the environment label. 1 to 5 parts, each followed by `/`; a part never ends in `.lock`. Local and a guard setting.",
+      "description": "The save branch is this prefix and the environment label. 1 to 5 parts, each followed by `/`; a part never ends in `.lock`. Local and a guard setting.",
       "category": "config.git",
       "schema": {
         "type": "string",
@@ -405,7 +405,7 @@
     {
       "key": "config.git.allow-public-repository",
       "label": "Allow a public git repository",
-      "description": "P3/15 C5: a save to a repository GitHub reports as public fails `GIT_REPOSITORY_PUBLIC` unless this is true, since it would publish the tenant's whole configuration. A vault decision (`MANAGE_CREDENTIALS`). Local and a guard setting.",
+      "description": "A save to a repository GitHub reports as public fails `GIT_REPOSITORY_PUBLIC` unless this is true, since it would publish the tenant's whole configuration. A vault decision (`MANAGE_CREDENTIALS`). Local and a guard setting.",
       "category": "config.git",
       "schema": {
         "type": "boolean"
@@ -422,7 +422,7 @@
     {
       "key": "config.git.call-timeout-ms",
       "label": "Git call timeout",
-      "description": "P3/15 C13: the bound on one GitHub call (connect and answer); past it the call is `TIMEOUT`.",
+      "description": "The bound on one GitHub call (connect and answer); past it the call is `TIMEOUT`.",
       "category": "config.git",
       "schema": {
         "type": "integer",
@@ -438,7 +438,7 @@
     {
       "key": "config.git.deadline-seconds",
       "label": "Git attempt deadline",
-      "description": "P3/15 C8, C9: the bound on one push attempt (`DEADLINE_EXCEEDED`) and on a drift run, with the run's own timeout.",
+      "description": "The bound on one push attempt (`DEADLINE_EXCEEDED`) and on a drift run, with the run's own timeout.",
       "category": "config.git",
       "schema": {
         "type": "integer",
@@ -454,7 +454,7 @@
     {
       "key": "config.git.max-response-bytes",
       "label": "Git answer size limit",
-      "description": "P3/15 C5, C13: the most bytes one GitHub answer may have; a larger tree listing is `GIT_TREE_TOO_LARGE`, any other answer `UNEXPECTED_ANSWER`.",
+      "description": "The most bytes one GitHub answer may have; a larger tree listing is `GIT_TREE_TOO_LARGE`, any other answer `UNEXPECTED_ANSWER`.",
       "category": "config.git",
       "schema": {
         "type": "integer",
@@ -470,7 +470,7 @@
     {
       "key": "config.git.max-request-bytes",
       "label": "Git request size limit",
-      "description": "P3/15 C6: the most bytes one tree call carries; a larger change set is sent as several tree calls, each based on the previous tree.",
+      "description": "The most bytes one tree call carries; a larger change set is sent as several tree calls, each based on the previous tree.",
       "category": "config.git",
       "schema": {
         "type": "integer",
@@ -486,7 +486,7 @@
     {
       "key": "config.git.max-tree-entries",
       "label": "Git tree entry limit",
-      "description": "P3/15 C5: the most entries the listing under the tree path may have; more is `GIT_TREE_TOO_LARGE`.",
+      "description": "The most entries the listing under the tree path may have; more is `GIT_TREE_TOO_LARGE`.",
       "category": "config.git",
       "schema": {
         "type": "integer",
@@ -502,7 +502,7 @@
     {
       "key": "config.git.push.max-attempts",
       "label": "Git push attempts",
-      "description": "P3/15 C8: the attempts of one push's queue job; only `UNREACHABLE`, `TIMEOUT` and `GIT_SERVER_ERROR` are retried.",
+      "description": "The attempts of one push's queue job; only `UNREACHABLE`, `TIMEOUT` and `GIT_SERVER_ERROR` are retried.",
       "category": "config.git",
       "schema": {
         "type": "integer",
@@ -518,7 +518,7 @@
     {
       "key": "config.git.push.backoff-seconds",
       "label": "Git push backoff",
-      "description": "P3/15 C8: the wait before a push's second attempt, doubled for each later one.",
+      "description": "The wait before a push's second attempt, doubled for each later one.",
       "category": "config.git",
       "schema": {
         "type": "integer",
@@ -534,7 +534,7 @@
     {
       "key": "config.git.pushes.keep",
       "label": "Git pushes kept",
-      "description": "P3/15 C3: the newest `config-git-pushes` rows a tenant keeps; older ones are deleted when a push is requested.",
+      "description": "The newest `config-git-pushes` rows a tenant keeps; older ones are deleted when a push is requested.",
       "category": "config.git",
       "schema": {
         "type": "integer",
@@ -550,7 +550,7 @@
     {
       "key": "bundle.max-unpacked-bytes",
       "label": "Bundle unpacked size limit",
-      "description": "P2/36 R4: the most bytes a client unpacks from one bundle before it stops. The server bounds the request again with config.apply.max-request-bytes.",
+      "description": "The most bytes a client unpacks from one bundle before it stops. The server bounds the request again with config.apply.max-request-bytes.",
       "category": "config",
       "schema": {
         "type": "integer",
@@ -565,7 +565,7 @@
     {
       "key": "bundle.max-files",
       "label": "Bundle file limit",
-      "description": "P2/36 R4: the most entries a client unpacks from one bundle before it stops.",
+      "description": "The most entries a client unpacks from one bundle before it stops.",
       "category": "config",
       "schema": {
         "type": "integer",
@@ -580,7 +580,7 @@
     {
       "key": "ui.menus.max-counts",
       "label": "Count badges per menu",
-      "description": "The most count badges (a link's `count`) one menu may hold, and the most the shell renders across the menus on screen (spec p3/12 C10). A lowered value refuses no saved menu.",
+      "description": "The most count badges (a link's `count`) one menu may hold, and the most the shell renders across the menus on screen. A lowered value refuses no saved menu.",
       "category": "ui",
       "schema": {
         "type": "integer",
@@ -598,7 +598,7 @@
     {
       "key": "ui.realtime.min-refetch-ms",
       "label": "Least time between event refetches",
-      "description": "How long, in milliseconds, the shell waits between two reads it makes because a realtime frame that names no changed row arrived: a menu count, a record page with nothing pending (spec p3/12 C4, C10). The first frame reads at once when the last read is older; later ones fold into one at the interval's end.",
+      "description": "How long, in milliseconds, the shell waits between two reads it makes because a realtime frame that names no changed row arrived: a menu count, a record page with nothing pending. The first frame reads at once when the last read is older; later ones fold into one at the interval's end.",
       "category": "ui",
       "schema": {
         "type": "integer",
@@ -616,7 +616,7 @@
     {
       "key": "modules.fetch.connect-timeout-ms",
       "label": "Module fetch connect timeout",
-      "description": "P4/01 C12: the connect timeout of one module file request through kn-egress; past it the fetch fails MODULE_FETCH_FAILED TIMEOUT.",
+      "description": "The connect timeout of one module file request through kn-egress; past it the fetch fails MODULE_FETCH_FAILED TIMEOUT.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -632,7 +632,7 @@
     {
       "key": "modules.fetch.timeout-ms",
       "label": "Module fetch request timeout",
-      "description": "P4/01 C12: the total timeout of one module file request, the whole answer included; past it the fetch fails MODULE_FETCH_FAILED TIMEOUT.",
+      "description": "The total timeout of one module file request, the whole answer included; past it the fetch fails MODULE_FETCH_FAILED TIMEOUT.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -648,7 +648,7 @@
     {
       "key": "modules.fetch.deadline-ms",
       "label": "Module fetch deadline",
-      "description": "P4/01 C12: the deadline over all files of one module version; past it the fetch fails MODULE_FETCH_FAILED DEADLINE and nothing is stored.",
+      "description": "The deadline over all files of one module version; past it the fetch fails MODULE_FETCH_FAILED DEADLINE and nothing is stored.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -664,7 +664,7 @@
     {
       "key": "modules.fetch.max-concurrent",
       "label": "Module fetch slots",
-      "description": "P4/01 C12: concurrent module version fetches per process; a fetch while every slot is busy is 503 SERVICE_UNAVAILABLE with Retry-After.",
+      "description": "Concurrent module version fetches per process; a fetch while every slot is busy is 503 SERVICE_UNAVAILABLE with Retry-After.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -680,7 +680,7 @@
     {
       "key": "modules.fetch.max-per-minute",
       "label": "Module fetches per minute",
-      "description": "P4/01 C12: a tenant's module version fetches per minute; every admitted fetch counts, failed ones too. Past it: 429 MODULE_FETCH_TOO_SOON with Retry-After. Only the platform admin sets a tenant's value.",
+      "description": "A tenant's module version fetches per minute; every admitted fetch counts, failed ones too. Past it: 429 MODULE_FETCH_TOO_SOON with Retry-After. Only the platform admin sets a tenant's value.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -699,7 +699,7 @@
     {
       "key": "modules.manifest.max-bytes",
       "label": "Module manifest max bytes",
-      "description": "P4/01 C12: the byte cap of a module manifest (kn-module.json); past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE.",
+      "description": "The byte cap of a module manifest (kn-module.json); past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -715,7 +715,7 @@
     {
       "key": "modules.package.max-bytes",
       "label": "Module package max bytes",
-      "description": "P4/01 C12: the byte cap of a module's package document; past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE.",
+      "description": "The byte cap of a module's package document; past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -731,7 +731,7 @@
     {
       "key": "modules.package.max-files",
       "label": "Module package max files",
-      "description": "P4/01 C8: the most files a module's package document may hold; past it INVALID_PACKAGE TOO_MANY_FILES.",
+      "description": "The most files a module's package document may hold; past it INVALID_PACKAGE TOO_MANY_FILES.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -747,7 +747,7 @@
     {
       "key": "modules.wasm.max-component-bytes",
       "label": "Module wasm component max bytes",
-      "description": "P4/01 C12, P4/11 install checks: the byte cap of one wasm component a module version pins; past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE. Only the platform admin sets a tenant's value.",
+      "description": "The byte cap of one wasm component a module version pins; past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE. Only the platform admin sets a tenant's value.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -766,7 +766,7 @@
     {
       "key": "modules.version.max-bytes",
       "label": "Module version max bytes",
-      "description": "P4/01 C12: the byte cap of all files of one module version together; past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE.",
+      "description": "The byte cap of all files of one module version together; past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -782,7 +782,7 @@
     {
       "key": "modules.registry.max-versions",
       "label": "Module registry max versions",
-      "description": "P4/01 C16: the most versions the platform registry holds; a registration past it is 409 QUOTA_EXCEEDED.",
+      "description": "The most versions the platform registry holds; a registration past it is 409 QUOTA_EXCEEDED.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -798,7 +798,7 @@
     {
       "key": "modules.tenant.max-stored-bytes",
       "label": "Tenant module storage max bytes",
-      "description": "P4/01 C12: the bytes a tenant's own module versions may store; a fetch at or past it is 409 MODULE_STORAGE_FULL. Only the platform admin sets a tenant's value.",
+      "description": "The bytes a tenant's own module versions may store; a fetch at or past it is 409 MODULE_STORAGE_FULL. Only the platform admin sets a tenant's value.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -817,7 +817,7 @@
     {
       "key": "quota.module-versions",
       "label": "Module versions",
-      "description": "P4/01 C16, P2/06: the most module versions a tenant keeps in its own store (registry versions do not count). Past it a fetch is 409 QUOTA_EXCEEDED. Empty (null) is unlimited. Counted by core-modules, not by the write engine: module versions are not a collection.",
+      "description": "The most module versions a tenant keeps in its own store (registry versions do not count). Past it a fetch is 409 QUOTA_EXCEEDED. Empty (null) is unlimited. Counted by core-modules, not by the write engine: module versions are not a collection.",
       "category": "quota",
       "schema": {
         "type": [
@@ -861,7 +861,7 @@
     {
       "key": "modules.signing.rotation-days",
       "label": "Module signing rotation period",
-      "description": "P4/02 C3: the background task rotates a module signing ring whose current key became current more than this many days ago.",
+      "description": "The background task rotates a module signing ring whose current key became current more than this many days ago.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -878,7 +878,7 @@
     {
       "key": "modules.signing.min-rotation-interval-seconds",
       "label": "Module signing minimum rotation interval",
-      "description": "P4/02 C3: a non-emergency rotation less than this many seconds after the ring's last rotation answers 409 ROTATION_TOO_SOON.",
+      "description": "A non-emergency rotation less than this many seconds after the ring's last rotation answers 409 ROTATION_TOO_SOON.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -895,7 +895,7 @@
     {
       "key": "modules.assertion.lifetime-seconds",
       "label": "Module call assertion lifetime",
-      "description": "P4/02 C12: exp minus iat of a module call's signed assertion.",
+      "description": "exp minus iat of a module call's signed assertion.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -912,7 +912,7 @@
     {
       "key": "modules.jwks.max-age-seconds",
       "label": "Module JWKS max age",
-      "description": "P4/02 C6: the Cache-Control max-age of GET /api/modules/.well-known/jwks.json.",
+      "description": "The Cache-Control max-age of GET /api/modules/.well-known/jwks.json.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -929,7 +929,7 @@
     {
       "key": "modules.principal-token.timeout-ms",
       "label": "Module principal token timeout",
-      "description": "P4/02 C22: the deadline of core's grant request to kn-identity for an install's service token.",
+      "description": "The deadline of core's grant request to kn-identity for an install's service token.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -980,7 +980,7 @@
     {
       "key": "modules.notices.backoff-seconds",
       "label": "Module notice backoff",
-      "description": "P4/03 C22: the wait before a lifecycle notice's second attempt, doubling per attempt.",
+      "description": "The wait before a lifecycle notice's second attempt, doubling per attempt.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -997,7 +997,7 @@
     {
       "key": "modules.calls.connect-timeout-ms",
       "label": "Module call connect timeout",
-      "description": "P4/04 C4: the connection deadline of a call to a module (an action, a job, a health check).",
+      "description": "The connection deadline of a call to a module (an action, a job, a health check).",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1014,7 +1014,7 @@
     {
       "key": "modules.actions.max-response-bytes",
       "label": "Module action answer size",
-      "description": "P4/04 C4, C12: the most bytes of an action's answer and of a task completion's output.",
+      "description": "The most bytes of an action's answer and of a task completion's output.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1031,7 +1031,7 @@
     {
       "key": "modules.tasks.max-duration-seconds",
       "label": "Module task duration",
-      "description": "P4/04 C10: the longest a module task may wait, whatever its action declares.",
+      "description": "The longest a module task may wait, whatever its action declares.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1048,7 +1048,7 @@
     {
       "key": "modules.tasks.max-pending-per-install",
       "label": "Pending module tasks per install",
-      "description": "P4/04 C10: the most pending tasks one install may hold; past it an async action raises Module.Unavailable.",
+      "description": "The most pending tasks one install may hold; past it an async action raises Module.Unavailable.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1065,7 +1065,7 @@
     {
       "key": "modules.settings.max-bytes",
       "label": "Module settings size",
-      "description": "P4/04 C19: the most bytes of a module's serialized setting defaults.",
+      "description": "The most bytes of a module's serialized setting defaults.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1082,7 +1082,7 @@
     {
       "key": "modules.credential-reads.max-per-minute",
       "label": "Module credential reads per minute",
-      "description": "P4/04 C24: the most credential reads one install may make in a minute.",
+      "description": "The most credential reads one install may make in a minute.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1099,7 +1099,7 @@
     {
       "key": "modules.ports.max-calls-per-minute",
       "label": "Port calls per minute",
-      "description": "P4/07 C8, C13: how many port calls one install may make in a minute through POST /api/port-calls; past it the call answers 429 RATE_LIMIT_EXCEEDED with Retry-After.",
+      "description": "How many port calls one install may make in a minute through POST /api/port-calls; past it the call answers 429 RATE_LIMIT_EXCEEDED with Retry-After.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1116,7 +1116,7 @@
     {
       "key": "modules.ports.max-payload-bytes",
       "label": "Port call payload limit",
-      "description": "P4/07 C8, C12, C13: the most bytes a port call's input and its provider's answer may each have; a larger input is 400 maxBytes, a larger answer 502 PORT_ANSWER_INVALID.",
+      "description": "The most bytes a port call's input and its provider's answer may each have; a larger input is 400 maxBytes, a larger answer 502 PORT_ANSWER_INVALID.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1133,7 +1133,7 @@
     {
       "key": "modules.health.timeout-ms",
       "label": "Module health check timeout",
-      "description": "P4/04 C30: the deadline of one health check (GET {baseUrl}/health).",
+      "description": "The deadline of one health check (GET {baseUrl}/health).",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1150,7 +1150,7 @@
     {
       "key": "modules.health.checks-per-minute",
       "label": "Module health checks per minute",
-      "description": "P4/04 C32: the most health checks on demand for one install in a minute.",
+      "description": "The most health checks on demand for one install in a minute.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1167,7 +1167,7 @@
     {
       "key": "modules.breaker.failure-threshold",
       "label": "Module breaker threshold",
-      "description": "P4/04 C28: the consecutive counted failures that open an install's breaker.",
+      "description": "The consecutive counted failures that open an install's breaker.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1184,7 +1184,7 @@
     {
       "key": "modules.breaker.open-seconds",
       "label": "Module breaker first wait",
-      "description": "P4/04 C28, C30: how long an opened breaker waits before its first health probe; each failed probe doubles the wait, up to modules.breaker.max-open-seconds.",
+      "description": "How long an opened breaker waits before its first health probe; each failed probe doubles the wait, up to modules.breaker.max-open-seconds.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1206,7 +1206,7 @@
     {
       "key": "modules.breaker.max-open-seconds",
       "label": "Module breaker longest wait",
-      "description": "P4/04 C30: the longest wait between an open breaker's health probes.",
+      "description": "The longest wait between an open breaker's health probes.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1223,7 +1223,7 @@
     {
       "key": "modules.routes.max-body-bytes",
       "label": "Module route body cap",
-      "description": "P4/06 C13: the largest request body of a module route call; a route's own maxBodyBytes applies when smaller. A declared Content-Length over the cap is 413 before a byte is read.",
+      "description": "The largest request body of a module route call; a route's own maxBodyBytes applies when smaller. A declared Content-Length over the cap is 413 before a byte is read.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1240,7 +1240,7 @@
     {
       "key": "modules.routes.max-response-bytes",
       "label": "Module route answer cap",
-      "description": "P4/06 C16: the largest body of an http module route's answer. A Content-Length over it is 502 MODULE_RESPONSE_INVALID (TOO_LARGE); a body that passes it while streaming is cut.",
+      "description": "The largest body of an http module route's answer. A Content-Length over it is 502 MODULE_RESPONSE_INVALID (TOO_LARGE); a body that passes it while streaming is cut.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1257,7 +1257,7 @@
     {
       "key": "modules.routes.max-stream-bytes",
       "label": "Module stream answer cap",
-      "description": "P4/16: the largest Content-Length of a module route's answer under `responseMode: stream` (a GET download core and the edge pass through unbuffered). A stream answer without Content-Length, or with one over this cap, is 502 MODULE_RESPONSE_INVALID (CONTENT_LENGTH, or TOO_LARGE with meta.limit) before any byte goes.",
+      "description": "The largest Content-Length of a module route's answer under `responseMode: stream` (a GET download core and the edge pass through unbuffered). A stream answer without Content-Length, or with one over this cap, is 502 MODULE_RESPONSE_INVALID (CONTENT_LENGTH, or TOO_LARGE with meta.limit) before any byte goes.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1274,7 +1274,7 @@
     {
       "key": "modules.routes.response-media-types",
       "label": "Module route answer media types",
-      "description": "P4/06 C16: the media type essences (type/subtype, lower case, no parameters) a module route's answer may have; `type/*+suffix` allows a structured suffix. A body of any other type is 502 MODULE_RESPONSE_INVALID (CONTENT_TYPE). Types a browser runs or renders as a document are refused here (the check `passive-media-types`): text/html, application/xhtml+xml, image/svg+xml, every xml type, every javascript type and text/css. text/event-stream is used only by sse routes.",
+      "description": "The media type essences (type/subtype, lower case, no parameters) a module route's answer may have; `type/*+suffix` allows a structured suffix. A body of any other type is 502 MODULE_RESPONSE_INVALID (CONTENT_TYPE). Types a browser runs or renders as a document are refused here (the check `passive-media-types`): text/html, application/xhtml+xml, image/svg+xml, every xml type, every javascript type and text/css. text/event-stream is used only by sse routes.",
       "category": "modules",
       "schema": {
         "type": "array",
@@ -1309,7 +1309,7 @@
     {
       "key": "modules.routes.stream-idle-timeout-ms",
       "label": "Module stream idle timeout",
-      "description": "P4/06 C18, C19: an sse stream without a byte from the module, or a socket without a message either way, ends after this long. (P4/16) A stream answer (`responseMode: stream`) without a byte from the module for this long aborts the connection.",
+      "description": "An sse stream without a byte from the module, or a socket without a message either way, ends after this long. (P4/16) A stream answer (`responseMode: stream`) without a byte from the module for this long aborts the connection.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1326,7 +1326,7 @@
     {
       "key": "modules.routes.stream-max-seconds",
       "label": "Module stream lifetime",
-      "description": "P4/06 C18, C19: an sse stream or a socket ends this long after it opened. (P4/16) A stream answer (`responseMode: stream`) still sending this long after its status line aborts the connection.",
+      "description": "An sse stream or a socket ends this long after it opened. (P4/16) A stream answer (`responseMode: stream`) still sending this long after its status line aborts the connection.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1343,7 +1343,7 @@
     {
       "key": "modules.routes.ws-max-message-bytes",
       "label": "Module socket message cap",
-      "description": "P4/06 C19: a WebSocket message over this size closes both legs with 1009.",
+      "description": "A WebSocket message over this size closes both legs with 1009.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1360,7 +1360,7 @@
     {
       "key": "modules.routes.max-in-flight",
       "label": "Module route calls per replica",
-      "description": "P4/06 C17: the route calls one core replica holds open at once; one more is 503 MODULE_BUSY with Retry-After: 1.",
+      "description": "The route calls one core replica holds open at once; one more is 503 MODULE_BUSY with Retry-After: 1.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1377,7 +1377,7 @@
     {
       "key": "modules.routes.max-in-flight-per-tenant",
       "label": "Module route calls per tenant",
-      "description": "P4/06 C17: the route calls one core replica holds open for one tenant.",
+      "description": "The route calls one core replica holds open for one tenant.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1394,7 +1394,7 @@
     {
       "key": "modules.routes.max-in-flight-public-per-tenant",
       "label": "Public module route calls per tenant",
-      "description": "P4/06 C17: the public route calls one core replica holds open for one tenant, inside the tenant's cap, so anonymous traffic cannot take its other route calls.",
+      "description": "The public route calls one core replica holds open for one tenant, inside the tenant's cap, so anonymous traffic cannot take its other route calls.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1411,7 +1411,7 @@
     {
       "key": "modules.routes.max-streams",
       "label": "Module streams per replica",
-      "description": "P4/06 C17: the open sse streams and sockets of module routes on one core replica.",
+      "description": "The open sse streams and sockets of module routes on one core replica.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1428,7 +1428,7 @@
     {
       "key": "modules.routes.max-streams-per-tenant",
       "label": "Module streams per tenant",
-      "description": "P4/06 C17: the open sse streams and sockets of one tenant's module routes on one core replica.",
+      "description": "The open sse streams and sockets of one tenant's module routes on one core replica.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1445,7 +1445,7 @@
     {
       "key": "modules.routes.max-buffered-bytes",
       "label": "Module route body buffer",
-      "description": "P4/06 C13, C17: the bytes one core replica reserves for the request bodies of route calls being read and held; a call whose cap does not fit is 503 MODULE_BUSY.",
+      "description": "The bytes one core replica reserves for the request bodies of route calls being read and held; a call whose cap does not fit is 503 MODULE_BUSY.",
       "category": "modules",
       "schema": {
         "type": "integer",
@@ -1462,7 +1462,7 @@
     {
       "key": "federation.discovery.timeout-ms",
       "label": "OIDC discovery timeout",
-      "description": "How long one OIDC Discovery fetch of a provider's issuer may take, connection included, before it fails TIMEOUT (kn-dev spec p5/06 C4).",
+      "description": "How long one OIDC Discovery fetch of a provider's issuer may take, connection included, before it fails TIMEOUT.",
       "category": "federation",
       "schema": {
         "type": "integer",
@@ -1478,7 +1478,7 @@
     {
       "key": "federation.discovery.max-bytes",
       "label": "OIDC discovery document size",
-      "description": "The largest discovery document read, in bytes; a larger one fails UNEXPECTED_ANSWER (kn-dev spec p5/06 C4).",
+      "description": "The largest discovery document read, in bytes; a larger one fails UNEXPECTED_ANSWER.",
       "category": "federation",
       "schema": {
         "type": "integer",
@@ -1494,7 +1494,7 @@
     {
       "key": "federation.discovery.min-interval-seconds",
       "label": "OIDC rediscovery cooldown",
-      "description": "How long after a requested discovery of a provider another POST /api/oidc-provider-discoveries for it answers 429 OIDC_DISCOVERY_TOO_SOON (kn-dev spec p5/06 C4).",
+      "description": "How long after a requested discovery of a provider another POST /api/oidc-provider-discoveries for it answers 429 OIDC_DISCOVERY_TOO_SOON.",
       "category": "federation",
       "schema": {
         "type": "integer",
@@ -1510,7 +1510,7 @@
     {
       "key": "federation.provisioning.max-request-bytes",
       "label": "Federated provisioning request limit",
-      "description": "The largest body POST /internal/tenants/{tenantId}/federated-users reads; a larger one answers 413 (kn-dev spec p5/07).",
+      "description": "The largest body POST /internal/tenants/{tenantId}/federated-users reads; a larger one answers 413.",
       "category": "federation",
       "schema": {
         "type": "integer",
@@ -1526,7 +1526,7 @@
     {
       "key": "apis.call.default-timeout-seconds",
       "label": "API call default timeout",
-      "description": "The timeout of an API call whose task, operation and API set none (kn-dev spec p6/10 C8).",
+      "description": "The timeout of an API call whose task, operation and API set none.",
       "category": "apis",
       "schema": {
         "type": "integer",
@@ -1542,7 +1542,7 @@
     {
       "key": "apis.call.max-timeout-seconds",
       "label": "API call largest timeout",
-      "description": "The largest timeout an API call may have: a larger task, operation or API timeout is refused on save, and a call clamps to the current value (kn-dev spec p6/10 C8).",
+      "description": "The largest timeout an API call may have: a larger task, operation or API timeout is refused on save, and a call clamps to the current value.",
       "category": "apis",
       "schema": {
         "type": "integer",
@@ -1558,7 +1558,7 @@
     {
       "key": "apis.call.connect-timeout-ms",
       "label": "API call connect timeout",
-      "description": "How long an API call may take to connect, the TLS handshake included (kn-dev spec p6/10 C8).",
+      "description": "How long an API call may take to connect, the TLS handshake included.",
       "category": "apis",
       "schema": {
         "type": "integer",
@@ -1574,7 +1574,7 @@
     {
       "key": "apis.call.max-request-bytes",
       "label": "API call request size",
-      "description": "The largest JSON body an API call sends; a larger one fails the step States.ParametersInvalid (kn-dev spec p6/10 C5).",
+      "description": "The largest JSON body an API call sends; a larger one fails the step States.ParametersInvalid.",
       "category": "apis",
       "schema": {
         "type": "integer",
@@ -1590,7 +1590,7 @@
     {
       "key": "apis.call.max-response-bytes",
       "label": "API call answer size",
-      "description": "The largest answer body an API call reads; a larger one fails the step Api.ResponseTooLarge (kn-dev spec p6/10 C10).",
+      "description": "The largest answer body an API call reads; a larger one fails the step Api.ResponseTooLarge.",
       "category": "apis",
       "schema": {
         "type": "integer",
@@ -1606,7 +1606,7 @@
     {
       "key": "apis.max-operations",
       "label": "Operations per API",
-      "description": "The most operations one apis item holds (kn-dev spec p6/10 C1).",
+      "description": "The most operations one apis item holds.",
       "category": "apis",
       "schema": {
         "type": "integer",
@@ -1622,7 +1622,7 @@
     {
       "key": "apis.call.private-hosts",
       "label": "API call private hosts",
-      "description": "Exact host:port destinations an API call may reach although their addresses are private, such as a test stack's echo API (kn-dev spec p6/10 C2). API calls never read net.egress.allowed-hosts. A guard setting: a personal access token cannot change it.",
+      "description": "Exact host:port destinations an API call may reach although their addresses are private, such as a test stack's echo API. API calls never read net.egress.allowed-hosts. A guard setting: a personal access token cannot change it.",
       "category": "apis",
       "schema": {
         "type": "array",
@@ -1645,7 +1645,7 @@
     {
       "key": "apis.call.max-per-minute",
       "label": "API calls per minute",
-      "description": "The most API calls one tenant's flows make per minute; a call past it waits for the next minute (kn-dev spec p6/10 C13).",
+      "description": "The most API calls one tenant's flows make per minute; a call past it waits for the next minute.",
       "category": "apis",
       "schema": {
         "type": "integer",
@@ -1662,7 +1662,7 @@
     {
       "key": "apis.call.max-deferrals",
       "label": "API call deferrals",
-      "description": "How many times one API call step waits for the tenant's call budget before it fails Api.BudgetExceeded (kn-dev spec p6/10 C13).",
+      "description": "How many times one API call step waits for the tenant's call budget before it fails Api.BudgetExceeded.",
       "category": "apis",
       "schema": {
         "type": "integer",
@@ -1679,7 +1679,7 @@
     {
       "key": "quota.apis",
       "label": "APIs",
-      "description": "APIs the tenant keeps (kn-dev spec p6/10 C1). Empty (null) is no limit.",
+      "description": "APIs the tenant keeps. Empty (null) is no limit.",
       "category": "quota",
       "schema": {
         "type": [
@@ -1704,7 +1704,7 @@
     {
       "key": "quota.egress-hosts",
       "label": "Approved hosts",
-      "description": "Approved outside hosts the tenant keeps (kn-dev spec p6/10 C2). Empty (null) is no limit.",
+      "description": "Approved outside hosts the tenant keeps. Empty (null) is no limit.",
       "category": "quota",
       "schema": {
         "type": [

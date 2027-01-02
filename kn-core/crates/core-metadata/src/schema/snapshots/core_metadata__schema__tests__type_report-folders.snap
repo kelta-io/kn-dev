@@ -6,13 +6,13 @@ expression: to_canonical_pretty(schema)
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/report-folders.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A folder reports are sorted into (kn-dev spec p11/02 R5), at most three levels deep. It gives and takes no access.",
+  "description": "A folder reports are sorted into, at most three levels deep. It gives and takes no access.",
   "properties": {
     "displayName": {
       "description": "The folder's name on screen.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -22,7 +22,7 @@ expression: to_canonical_pretty(schema)
       "maxLength": 100,
       "minLength": 1,
       "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)?$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -31,7 +31,7 @@ expression: to_canonical_pretty(schema)
     },
     "parent": {
       "description": "The folder it is in. A folder with folders in it cannot be deleted.",
-      "title": "parent",
+      "title": "Parent",
       "type": "string",
       "x-kn-field-type": "LOOKUP",
       "x-kn-order": 2,
@@ -47,7 +47,7 @@ expression: to_canonical_pretty(schema)
       "description": "Its place among its siblings.",
       "maximum": 2147483647,
       "minimum": -2147483648,
-      "title": "sortOrder",
+      "title": "Sort order",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 3

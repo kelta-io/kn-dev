@@ -50,7 +50,7 @@
     {
       "key": "files.core.check-timeout-ms",
       "label": "Record-access check timeout",
-      "description": "The deadline, in milliseconds, of kn-files' record-access check against core (kn-dev spec p6/04 C6). A timeout answers 424 FILES_ACCESS_UNAVAILABLE, never allowed.",
+      "description": "The deadline, in milliseconds, of kn-files' record-access check against core. A timeout answers 424 FILES_ACCESS_UNAVAILABLE, never allowed.",
       "category": "files",
       "schema": {
         "type": "integer",

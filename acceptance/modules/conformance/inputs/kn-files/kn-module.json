@@ -1,13 +1,13 @@
 {
   "protocolVersion": 2,
   "id": "kn-files",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "name": "Kelta files",
   "description": "Record attachments with presigned uploads and private downloads, bounded native public image intake and publication, moderation, and the kn-files.attachments port.",
   "tier": "platform",
   "package": {
     "path": "kn-package.json",
-    "sha256": "d38f7d6271e85b7ffaed366d27e964d5b422e6072faa7d5159cde6dab9aa5ebf"
+    "sha256": "86acaca4c6d2fe32a81689312cfd398407735913880a4a97de37d4d8b7c23c58"
   },
   "jobs": [
     {

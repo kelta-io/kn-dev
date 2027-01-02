@@ -25,7 +25,7 @@
         },
         "filter": {
           "type": "object",
-          "description": "AND-ed field conditions in the API's grammar: `{\"<field>\": {\"<op>\": value}}` with the operators `eq`, `neq`, `in`, `isnull`, `gt`, `gte`, `lt`, `lte`, `contains`, `starts`, `ends`, `icontains`, `istarts`, `iends`, `ieq`, `containsAny`, `containsAll` (spec p2/03); `in`, `containsAny` and `containsAll` take an array. An unknown operator is refused, never read as `eq`.",
+          "description": "AND-ed field conditions in the API's grammar: `{\"<field>\": {\"<op>\": value}}` with the operators `eq`, `neq`, `in`, `isnull`, `gt`, `gte`, `lt`, `lte`, `contains`, `starts`, `ends`, `icontains`, `istarts`, `iends`, `ieq`, `containsAny`, `containsAll`; `in`, `containsAny` and `containsAll` take an array. An unknown operator is refused, never read as `eq`.",
           "additionalProperties": {
             "type": "object"
           }
@@ -62,7 +62,7 @@
         "pageSize": {
           "type": "integer",
           "minimum": 1,
-          "description": "Records per page: default `flows.record-query.page-size`, at most `query.page-size.max-internal`; a larger one is served at that maximum, as on the API (spec p1/08 R10), and `page.size` names the size served."
+          "description": "Records per page: default `flows.record-query.page-size`, at most `query.page-size.max-internal`; a larger one is served at that maximum, as on the API, and `page.size` names the size served."
         },
         "page": {
           "type": "integer",
@@ -90,7 +90,7 @@
               "attributes"
             ],
             "additionalProperties": false,
-            "description": "A record as the actor reads it on the API: fields hidden from the actor are absent, and so are encrypted values and formulas or rollups over them (kn-dev spec p3/06 C8).",
+            "description": "A record as the actor reads it on the API: fields hidden from the actor are absent, and so are encrypted values and formulas or rollups over them.",
             "properties": {
               "type": {
                 "type": "string",
@@ -108,7 +108,7 @@
               },
               "meta": {
                 "type": "object",
-                "description": "`protectedFields`: the encrypted fields left out that the actor would be served on the API (spec p2/21 R3)."
+                "description": "`protectedFields`: the encrypted fields left out that the actor would be served on the API."
               }
             }
           }

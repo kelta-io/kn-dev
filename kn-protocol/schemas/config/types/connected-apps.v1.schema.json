@@ -2,7 +2,7 @@
   "$defs": {
     "connected-app-grant-types.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-grant-types.v1.schema.json",
-      "description": "The OAuth 2.0 grants a connected app may use (kn-dev spec p5/08 C1). Core checks the combinations (C3): `public` forbids `client_credentials`, `refresh_token` needs `authorization_code`.",
+      "description": "The OAuth 2.0 grants a connected app may use. Core checks the combinations: `public` forbids `client_credentials`, `refresh_token` needs `authorization_code`.",
       "items": {
         "enum": [
           "authorization_code",
@@ -19,7 +19,7 @@
     "connected-app-permissions.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-permissions.v1.schema.json",
       "additionalProperties": false,
-      "description": "The grants a machine app's service principal holds (kn-dev spec p5/08 C13): the shape of a module manifest's `permissions` (spec p4/02 C15a), closed, with the same bounds and no wildcards. `API_ACCESS` is implied and never listed (`API_ACCESS_IMPLIED`). Core resolves each name and bounds the writer (`CONSENT_EXCEEDS_CALLER`).",
+      "description": "The grants a machine app's service principal holds: the shape of a module manifest's `permissions`, closed, with the same bounds and no wildcards. `API_ACCESS` is implied and never listed (`API_ACCESS_IMPLIED`). Core resolves each name and bounds the writer (`CONSENT_EXCEEDS_CALLER`).",
       "properties": {
         "fields": {
           "items": {
@@ -28,18 +28,24 @@
               "collection": {
                 "maxLength": 63,
                 "pattern": "^[a-z][a-z0-9_-]*$",
-                "type": "string"
+                "title": "Collection",
+                "type": "string",
+                "x-kn-order": 0
               },
               "field": {
                 "maxLength": 63,
                 "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
-                "type": "string"
+                "title": "Field",
+                "type": "string",
+                "x-kn-order": 1
               },
               "visibility": {
                 "enum": [
                   "READ_ONLY",
                   "HIDDEN"
-                ]
+                ],
+                "title": "Visibility",
+                "x-kn-order": 2
               }
             },
             "required": [
@@ -50,7 +56,9 @@
             "type": "object"
           },
           "maxItems": 500,
-          "type": "array"
+          "title": "Fields",
+          "type": "array",
+          "x-kn-order": 2
         },
         "objects": {
           "items": {
@@ -67,13 +75,17 @@
                 },
                 "maxItems": 4,
                 "minItems": 1,
+                "title": "Actions",
                 "type": "array",
-                "uniqueItems": true
+                "uniqueItems": true,
+                "x-kn-order": 1
               },
               "collection": {
                 "maxLength": 63,
                 "pattern": "^[a-z][a-z0-9_-]*$",
-                "type": "string"
+                "title": "Collection",
+                "type": "string",
+                "x-kn-order": 0
               }
             },
             "required": [
@@ -83,7 +95,9 @@
             "type": "object"
           },
           "maxItems": 200,
-          "type": "array"
+          "title": "Collections",
+          "type": "array",
+          "x-kn-order": 1
         },
         "system": {
           "items": {
@@ -92,8 +106,10 @@
             "type": "string"
           },
           "maxItems": 50,
+          "title": "System permissions",
           "type": "array",
-          "uniqueItems": true
+          "uniqueItems": true,
+          "x-kn-order": 0
         }
       },
       "title": "Connected app permissions v1 (connected-apps.permissions)",
@@ -101,7 +117,7 @@
     },
     "connected-app-redirect-uris.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-redirect-uris.v1.schema.json",
-      "description": "The exact redirect URIs of a connected app's code flow (kn-dev spec p5/08 C3, C9): 0-10, unique, each at most 2000 characters. Core also checks each URI's form (no fragment, no userinfo; `https`, `http` on a literal loopback IP, or a reverse-domain private-use scheme for a `public` app) against `connected-app-redirect-uri-vectors.json`, which kn-identity's client rules share.",
+      "description": "The exact redirect URIs of a connected app's code flow: 0-10, unique, each at most 2000 characters. Core also checks each URI's form (no fragment, no userinfo; `https`, `http` on a literal loopback IP, or a reverse-domain private-use scheme for a `public` app) against `connected-app-redirect-uri-vectors.json`, which kn-identity's client rules share.",
       "items": {
         "maxLength": 2000,
         "minLength": 1,
@@ -114,7 +130,7 @@
     },
     "connected-app-scopes.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-scopes.v1.schema.json",
-      "description": "The scopes a connected app may ask for (kn-dev spec p5/08 C1, C15): a closed set. `api` is the one scope that reaches the API (a token's `aud` is `I/api` exactly when its scope holds it); `openid`, `profile` and `email` are the ID token's and userinfo's, and need `authorization_code`.",
+      "description": "The scopes a connected app may ask for: a closed set. `api` is the one scope that reaches the API (a token's `aud` is `I/api` exactly when its scope holds it); `openid`, `profile` and `email` are the ID token's and userinfo's, and need `authorization_code`.",
       "items": {
         "enum": [
           "openid",
@@ -133,14 +149,14 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "OAuth 2.0 clients a tenant registers (kn-dev spec p5/08): machine apps that call the API with client_credentials as their own service principal, and code-flow apps that act for a signed-in user. clientId and principalId are core's; a secret is minted in kn-identity and never stored here.",
+  "description": "OAuth 2.0 clients a tenant registers: machine apps that call the API with client_credentials as their own service principal, and code-flow apps that act for a signed-in user. clientId and principalId are core's; a secret is minted in kn-identity and never stored here.",
   "properties": {
     "accessTokenTtlSeconds": {
       "default": 900,
       "description": "The lifetime of the app's access and ID tokens, in seconds.",
       "maximum": 3600,
       "minimum": 300,
-      "title": "accessTokenTtlSeconds",
+      "title": "Access token TTL seconds",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 7
@@ -148,7 +164,7 @@
     "active": {
       "default": true,
       "description": "An inactive app is unknown to kn-identity: its tokens and refresh families end, and its principal is suspended. Activating it again revives no token.",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
@@ -156,8 +172,8 @@
     },
     "browserSessionBound": {
       "default": true,
-      "description": "The app's grant records the browser session it came from (kn-dev spec p10/15 R3, p8/03 R11). false needs requireDpop: signing out of the browser then does not end the app.",
-      "title": "browserSessionBound",
+      "description": "The app's grant records the browser session it came from. false needs requireDpop: signing out of the browser then does not end the app.",
+      "title": "Browser session bound",
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
@@ -167,7 +183,7 @@
       "description": "The OAuth client_id: kca_ and 26 Crockford base32 characters, set by core at create. Per environment: never in the config tree.",
       "maxLength": 30,
       "readOnly": true,
-      "title": "clientId",
+      "title": "Client ID",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 23,
@@ -179,7 +195,7 @@
         "confidential",
         "public"
       ],
-      "title": "clientType",
+      "title": "Client type",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -189,7 +205,7 @@
     "description": {
       "description": "What the app is for.",
       "maxLength": 1000,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -197,15 +213,15 @@
     "displayName": {
       "description": "The name people see; also the app principal's displayName. Null: the name.",
       "maxLength": 200,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
     },
     "firstParty": {
       "default": false,
-      "description": "The tenant builds and runs this app (kn-dev spec p10/15 R1): its code flow asks no consent and its refresh families list in the user's device sessions. Needs a public app with authorization_code. Its grants stay amr app. Turning it on needs a signed-in session.",
-      "title": "firstParty",
+      "description": "The tenant builds and runs this app: its code flow asks no consent and its refresh families list in the user's device sessions. Needs a public app with authorization_code. Its grants stay amr app. Turning it on needs a signed-in session.",
+      "title": "First party",
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
@@ -214,7 +230,7 @@
     "grantTypes": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-grant-types.v1.schema.json",
       "description": "The OAuth 2.0 grants the app may use: authorization_code, refresh_token (needs authorization_code), client_credentials.",
-      "title": "grantTypes",
+      "title": "Grant types",
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
       "x-kn-order": 4
@@ -222,7 +238,7 @@
     "initiateLoginUri": {
       "description": "OIDC third-party initiated login: where an invite lands to start the app's own code flow. https (or http on 127.0.0.1 or [::1]), no fragment or userinfo, the origin of one of the redirect URIs.",
       "maxLength": 2000,
-      "title": "initiateLoginUri",
+      "title": "Initiate login URI",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -233,7 +249,7 @@
       "maxLength": 100,
       "minLength": 1,
       "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 0,
@@ -243,7 +259,7 @@
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-permissions.v1.schema.json",
       "default": {},
       "description": "The grants of a machine app's service principal (system, objects, fields), beside API_ACCESS. Needs client_credentials; the writer must hold each grant.",
-      "title": "permissions",
+      "title": "Permissions",
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
       "x-kn-order": 10
@@ -252,16 +268,16 @@
       "description": "The app's SERVICE user, created when the app first gets client_credentials; managed only by the app.",
       "maxLength": 36,
       "readOnly": true,
-      "title": "principalId",
+      "title": "Principal ID",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 24
     },
     "rateLimitPerMinute": {
-      "description": "Requests per minute this app may make across all its users (kn-dev spec p10/15 R16). Null: the platform setting edge.rate-limit.app-per-minute, which is unlimited by default.",
+      "description": "Requests per minute this app may make across all its users. Null: the platform setting edge.rate-limit.app-per-minute, which is unlimited by default.",
       "maximum": 1000000,
       "minimum": 1,
-      "title": "rateLimitPerMinute",
+      "title": "Rate limit per minute",
       "type": "integer",
       "x-kn-access": true,
       "x-kn-field-type": "INTEGER",
@@ -269,8 +285,8 @@
     },
     "realtime": {
       "default": false,
-      "description": "The app's token may open the realtime socket (kn-dev spec p10/15 R11). Needs firstParty. Turning it on needs a signed-in session.",
-      "title": "realtime",
+      "description": "The app's token may open the realtime socket. Needs firstParty. Turning it on needs a signed-in session.",
+      "title": "Realtime",
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
@@ -280,26 +296,26 @@
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-redirect-uris.v1.schema.json",
       "default": [],
       "description": "The exact redirect URIs of the code flow: 1-10 with authorization_code, none without. https, http on 127.0.0.1 or [::1], or a reverse-domain scheme for a public app.",
-      "title": "redirectUris",
+      "title": "Redirect URIs",
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
       "x-kn-order": 5
     },
     "refreshIdleTimeoutSeconds": {
-      "description": "The app's refresh token idle limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.idle-timeout-seconds, never lengthens it. Null: the tenant's.",
+      "description": "The app's refresh token idle limit in seconds: shortens the tenant's identity.refresh.idle-timeout-seconds, never lengthens it. Null: the tenant's.",
       "maximum": 31536000,
       "minimum": 300,
-      "title": "refreshIdleTimeoutSeconds",
+      "title": "Refresh idle timeout seconds",
       "type": "integer",
       "x-kn-access": true,
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 18
     },
     "refreshMaxAgeSeconds": {
-      "description": "The app's refresh family age limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.max-age-seconds, never lengthens it. Null: the tenant's.",
+      "description": "The app's refresh family age limit in seconds: shortens the tenant's identity.refresh.max-age-seconds, never lengthens it. Null: the tenant's.",
       "maximum": 31536000,
       "minimum": 300,
-      "title": "refreshMaxAgeSeconds",
+      "title": "Refresh max age seconds",
       "type": "integer",
       "x-kn-access": true,
       "x-kn-field-type": "INTEGER",
@@ -307,8 +323,8 @@
     },
     "requireConsent": {
       "default": true,
-      "description": "The code flow asks each user to approve the app's scopes before its first code, and again for a wider scope (kn-dev spec p5/09). Turning it off needs a signed-in session.",
-      "title": "requireConsent",
+      "description": "The code flow asks each user to approve the app's scopes before its first code, and again for a wider scope. Turning it off needs a signed-in session.",
+      "title": "Require consent",
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
@@ -316,8 +332,8 @@
     },
     "requireDpop": {
       "default": false,
-      "description": "The app's code is redeemed and its refresh token used with a DPoP proof of one device key (kn-dev spec p10/15 R2, p8/03 R4-R9). Needs a public app with authorization_code and refresh_token.",
-      "title": "requireDpop",
+      "description": "The app's code is redeemed and its refresh token used with a DPoP proof of one device key. Needs a public app with authorization_code and refresh_token.",
+      "title": "Require DPoP",
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
@@ -326,7 +342,7 @@
     "scopes": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-scopes.v1.schema.json",
       "description": "The scopes the app may ask for: api reaches the API; openid, profile and email need authorization_code.",
-      "title": "scopes",
+      "title": "Scopes",
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
       "x-kn-order": 6
@@ -334,7 +350,7 @@
     "selfSignup": {
       "default": false,
       "description": "Visitors may sign up through the app: a PORTAL user is created pending and activated when its mailed link is redeemed. Needs signInLinks.",
-      "title": "selfSignup",
+      "title": "Self-signup",
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
@@ -342,8 +358,8 @@
     },
     "signInLinks": {
       "default": false,
-      "description": "The app's frontend asks kn-identity to mail a sign-in link (kn-dev spec p5/11): needs authorization_code and an https or literal-loopback redirect URI. Turning it on needs a signed-in session.",
-      "title": "signInLinks",
+      "description": "The app's frontend asks kn-identity to mail a sign-in link: needs authorization_code and an https or literal-loopback redirect URI. Turning it on needs a signed-in session.",
+      "title": "Sign-in links",
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
@@ -351,8 +367,8 @@
     },
     "signsDocuments": {
       "default": false,
-      "description": "A person signed in through this app may review and sign their own forms (kn-dev spec p6/17 R18). Needs firstParty. Turning it on needs a signed-in session.",
-      "title": "signsDocuments",
+      "description": "A person signed in through this app may review and sign their own forms. Needs firstParty. Turning it on needs a signed-in session.",
+      "title": "Signs documents",
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
@@ -361,7 +377,7 @@
     "signupProfile": {
       "description": "The profile a signup user gets, by name: not a service profile and holding no setup-grade permission. Set only with selfSignup; null is the built-in Portal User.",
       "maxLength": 100,
-      "title": "signupProfile",
+      "title": "Signup profile",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",

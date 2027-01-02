@@ -1,7 +1,7 @@
 {
   "name": "profile-field-permissions",
   "displayName": "Profile field permissions",
-  "description": "One field's visibility for a profile (spec p2/04 → Grants): VISIBLE (read and write), READ_ONLY or HIDDEN. At most one row per profile and field.",
+  "description": "One field's visibility for a profile: VISIBLE (read and write), READ_ONLY or HIDDEN. At most one row per profile and field.",
   "grants": true,
   "table": "profile_field_permission",
   "idPrefix": "pfp",
@@ -26,7 +26,7 @@
   "agent": {
     "read": true,
     "write": "plan",
-    "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A)."
+    "detail": "A security-administration area: an agent drafts plans a person approves."
   },
   "fields": [
     {

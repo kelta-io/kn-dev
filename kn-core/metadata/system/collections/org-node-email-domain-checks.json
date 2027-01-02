@@ -1,7 +1,7 @@
 {
   "name": "org-node-email-domain-checks",
   "displayName": "Org node email domain checks",
-  "description": "One DNS check of an email domain's proof (kn-dev spec p9/09 R9): written by the check route and the scheduled job, never edited; deleted with its domain, and only the last domains.check.history-size per domain are kept.",
+  "description": "One DNS check of an email domain's proof: written by the check route and the scheduled job, never edited; deleted with its domain, and only the last domains.check.history-size per domain are kept.",
   "table": "org_node_email_domain_check",
   "idPrefix": "one",
   "fieldGrants": false,
@@ -39,7 +39,7 @@
         "RECORD_MISSING",
         "DNS_ERROR"
       ],
-      "description": "The check's result (R9)."
+      "description": "The check's result."
     },
     {
       "name": "checkedAt",

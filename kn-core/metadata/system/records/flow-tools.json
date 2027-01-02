@@ -5,7 +5,7 @@
       "key": "flow.invoke",
       "displayName": "Run a flow",
       "category": "flows",
-      "description": "Runs the current version of the flow named by flow with input as a child run of the same actor, waits for it without holding a worker, and returns its final run state. Its uncaught failure is Flow.Failed (its error's name in the cause); a child past flows.run.max-depth is Flow.DepthExceeded (spec p3/03 C11).",
+      "description": "Runs the current version of the flow named by flow with input as a child run of the same actor, waits for it without holding a worker, and returns its final run state. Its uncaught failure is Flow.Failed (its error's name in the cause); a child past flows.run.max-depth is Flow.DepthExceeded.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -40,7 +40,7 @@
       "key": "record.create",
       "displayName": "Create a record",
       "category": "records",
-      "description": "Creates one record as the run's actor through the record route POST /api/{collection}: authorization, field security, validation rules, quotas, history and the record event. Answers the record as the actor reads it (spec p3/06 C1).",
+      "description": "Creates one record as the run's actor through the record route POST /api/{collection}: authorization, field security, validation rules, quotas, history and the record event. Answers the record as the actor reads it.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -67,7 +67,7 @@
             "type": "object",
             "x-kn-widget": "field-map",
             "x-kn-collection-from": "collection",
-            "description": "The record's attributes, as a `POST`'s `data.attributes`. A system-maintained field of a user collection may be written only when named literally here (spec p3/06 C5)."
+            "description": "The record's attributes, as a `POST`'s `data.attributes`. A system-maintained field of a user collection may be written only when named literally here."
           },
           "references": {
             "type": "object",
@@ -83,7 +83,7 @@
           "attributes"
         ],
         "additionalProperties": false,
-        "description": "A record as the actor reads it on the API: fields hidden from the actor are absent, and so are encrypted values and formulas or rollups over them (kn-dev spec p3/06 C8).",
+        "description": "A record as the actor reads it on the API: fields hidden from the actor are absent, and so are encrypted values and formulas or rollups over them.",
         "properties": {
           "type": {
             "type": "string",
@@ -101,7 +101,7 @@
           },
           "meta": {
             "type": "object",
-            "description": "`protectedFields`: the encrypted fields left out that the actor would be served on the API (spec p2/21 R3)."
+            "description": "`protectedFields`: the encrypted fields left out that the actor would be served on the API."
           }
         }
       },
@@ -132,7 +132,7 @@
       "key": "record.update",
       "displayName": "Update a record",
       "category": "records",
-      "description": "Changes the named attributes and references of one record as the run's actor through PATCH /api/{collection}/{id}; the record's other fields stay. Answers the record as the actor reads it (spec p3/06 C1).",
+      "description": "Changes the named attributes and references of one record as the run's actor through PATCH /api/{collection}/{id}; the record's other fields stay. Answers the record as the actor reads it.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -165,7 +165,7 @@
             "type": "object",
             "x-kn-widget": "field-map",
             "x-kn-collection-from": "collection",
-            "description": "The attributes to change, as a `PATCH`'s `data.attributes`; the record's others stay as they are. A system-maintained field of a user collection may be written only when named literally here (spec p3/06 C5)."
+            "description": "The attributes to change, as a `PATCH`'s `data.attributes`; the record's others stay as they are. A system-maintained field of a user collection may be written only when named literally here."
           },
           "references": {
             "type": "object",
@@ -181,7 +181,7 @@
           "attributes"
         ],
         "additionalProperties": false,
-        "description": "A record as the actor reads it on the API: fields hidden from the actor are absent, and so are encrypted values and formulas or rollups over them (kn-dev spec p3/06 C8).",
+        "description": "A record as the actor reads it on the API: fields hidden from the actor are absent, and so are encrypted values and formulas or rollups over them.",
         "properties": {
           "type": {
             "type": "string",
@@ -199,7 +199,7 @@
           },
           "meta": {
             "type": "object",
-            "description": "`protectedFields`: the encrypted fields left out that the actor would be served on the API (spec p2/21 R3)."
+            "description": "`protectedFields`: the encrypted fields left out that the actor would be served on the API."
           }
         }
       },
@@ -230,7 +230,7 @@
       "key": "record.transition",
       "displayName": "Fire a lifecycle transition",
       "category": "records",
-      "description": "Moves one record to another state of its collection's lifecycle as the run's actor through POST /api/record-transitions, in the step's transaction (kn-dev spec p10/01 R21). Answers the transition record. The transition's guard, permission and inputs are judged as for any caller.",
+      "description": "Moves one record to another state of its collection's lifecycle as the run's actor through POST /api/record-transitions, in the step's transaction. Answers the transition record. The transition's guard, permission and inputs are judged as for any caller.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -343,7 +343,7 @@
       "key": "record.delete",
       "displayName": "Delete a record",
       "category": "records",
-      "description": "Deletes one record as the run's actor through DELETE /api/{collection}/{id}: delete guards, cascades, history and the record event (spec p3/06 C4).",
+      "description": "Deletes one record as the run's actor through DELETE /api/{collection}/{id}: delete guards, cascades, history and the record event.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -418,7 +418,7 @@
       "key": "record.query",
       "displayName": "Query records",
       "category": "records",
-      "description": "Reads one page of records as the run's actor with the list API's filter, sort and sparse fieldset; hasMore says whether a later page has any, and no count runs (spec p3/06 C9).",
+      "description": "Reads one page of records as the run's actor with the list API's filter, sort and sparse fieldset; hasMore says whether a later page has any, and no count runs.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -442,7 +442,7 @@
           },
           "filter": {
             "type": "object",
-            "description": "AND-ed field conditions in the API's grammar: `{\"<field>\": {\"<op>\": value}}` with the operators `eq`, `neq`, `in`, `isnull`, `gt`, `gte`, `lt`, `lte`, `contains`, `starts`, `ends`, `icontains`, `istarts`, `iends`, `ieq`, `containsAny`, `containsAll` (spec p2/03); `in`, `containsAny` and `containsAll` take an array. An unknown operator is refused, never read as `eq`.",
+            "description": "AND-ed field conditions in the API's grammar: `{\"<field>\": {\"<op>\": value}}` with the operators `eq`, `neq`, `in`, `isnull`, `gt`, `gte`, `lt`, `lte`, `contains`, `starts`, `ends`, `icontains`, `istarts`, `iends`, `ieq`, `containsAny`, `containsAll`; `in`, `containsAny` and `containsAll` take an array. An unknown operator is refused, never read as `eq`.",
             "additionalProperties": {
               "type": "object"
             }
@@ -479,7 +479,7 @@
           "pageSize": {
             "type": "integer",
             "minimum": 1,
-            "description": "Records per page: default `flows.record-query.page-size`, at most `query.page-size.max-internal`; a larger one is served at that maximum, as on the API (spec p1/08 R10), and `page.size` names the size served."
+            "description": "Records per page: default `flows.record-query.page-size`, at most `query.page-size.max-internal`; a larger one is served at that maximum, as on the API, and `page.size` names the size served."
           },
           "page": {
             "type": "integer",
@@ -507,7 +507,7 @@
                 "attributes"
               ],
               "additionalProperties": false,
-              "description": "A record as the actor reads it on the API: fields hidden from the actor are absent, and so are encrypted values and formulas or rollups over them (kn-dev spec p3/06 C8).",
+              "description": "A record as the actor reads it on the API: fields hidden from the actor are absent, and so are encrypted values and formulas or rollups over them.",
               "properties": {
                 "type": {
                   "type": "string",
@@ -525,7 +525,7 @@
                 },
                 "meta": {
                   "type": "object",
-                  "description": "`protectedFields`: the encrypted fields left out that the actor would be served on the API (spec p2/21 R3)."
+                  "description": "`protectedFields`: the encrypted fields left out that the actor would be served on the API."
                 }
               }
             }
@@ -578,7 +578,7 @@
       "key": "record.aggregate",
       "displayName": "Aggregate records",
       "category": "records",
-      "description": "Counts, sums, averages and takes the minimum and maximum over the filtered records, optionally by group, as the run's actor with the aggregate API's parameters (spec p3/06 C10).",
+      "description": "Counts, sums, averages and takes the minimum and maximum over the filtered records, optionally by group, as the run's actor with the aggregate API's parameters.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -602,7 +602,7 @@
           },
           "filter": {
             "type": "object",
-            "description": "AND-ed field conditions in the API's grammar: `{\"<field>\": {\"<op>\": value}}` with the operators `eq`, `neq`, `in`, `isnull`, `gt`, `gte`, `lt`, `lte`, `contains`, `starts`, `ends`, `icontains`, `istarts`, `iends`, `ieq`, `containsAny`, `containsAll` (spec p2/03); `in`, `containsAny` and `containsAll` take an array. An unknown operator is refused, never read as `eq`.",
+            "description": "AND-ed field conditions in the API's grammar: `{\"<field>\": {\"<op>\": value}}` with the operators `eq`, `neq`, `in`, `isnull`, `gt`, `gte`, `lt`, `lte`, `contains`, `starts`, `ends`, `icontains`, `istarts`, `iends`, `ieq`, `containsAny`, `containsAll`; `in`, `containsAny` and `containsAll` take an array. An unknown operator is refused, never read as `eq`.",
             "additionalProperties": {
               "type": "object"
             }
@@ -758,7 +758,7 @@
       "key": "record.transaction",
       "displayName": "Write records together",
       "category": "records",
-      "description": "Writes several records as the run's actor in one all-or-nothing step: each operation (add, update, remove) runs the whole record entry as record.create, record.update and record.delete do, in order, each seeing the earlier writes, with local ids (lid). Any failure rolls the step back and reports every error with its pointer; the step's writes, events and the run's state commit together (spec p10/02 R25).",
+      "description": "Writes several records as the run's actor in one all-or-nothing step: each operation (add, update, remove) runs the whole record entry as record.create, record.update and record.delete do, in order, each seeing the earlier writes, with local ids (lid). Any failure rolls the step back and reports every error with its pointer; the step's writes, events and the run's state commit together.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -815,7 +815,7 @@
                   "type": "object",
                   "x-kn-widget": "field-map",
                   "x-kn-collection-from": "collection",
-                  "description": "The attributes to set, as `record.create`'s and `record.update`'s `attributes`. A system-maintained field of a user collection may be written only when named literally here (spec p3/06 C5)."
+                  "description": "The attributes to set, as `record.create`'s and `record.update`'s `attributes`. A system-maintained field of a user collection may be written only when named literally here."
                 },
                 "references": {
                   "type": "object",
@@ -894,7 +894,7 @@
       "key": "ledger.post",
       "displayName": "Post a ledger group",
       "category": "records",
-      "description": "Posts a balanced group of ledger entries as the run's actor in the step's own transaction: every entry goes through the whole record entry as `record.create` does, stamped as `POST /api/{ledger}/_postings` stamps it, and the group's checks (each currency sums to zero) run once after the last. Idempotent by `postingKey`: a replay answers the group and writes nothing. Any failure rolls the step back; `details` pointers are into `entries` (spec p10/04 R10, R14, R19).",
+      "description": "Posts a balanced group of ledger entries as the run's actor in the step's own transaction: every entry goes through the whole record entry as `record.create` does, stamped as `POST /api/{ledger}/_postings` stamps it, and the group's checks (each currency sums to zero) run once after the last. Idempotent by `postingKey`: a replay answers the group and writes nothing. Any failure rolls the step back; `details` pointers are into `entries`.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -922,7 +922,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 100,
-            "description": "The posting key (R14): a replay of the same key with the same content answers the group already posted and writes nothing; the same key with other content is `Ledger.KeyConflict`."
+            "description": "The posting key: a replay of the same key with the same content answers the group already posted and writes nothing; the same key with other content is `Ledger.KeyConflict`."
           },
           "entries": {
             "type": "array",
@@ -964,7 +964,7 @@
           },
           "replayed": {
             "type": "boolean",
-            "description": "`true` when the key had been posted with this content and nothing was written (R14)."
+            "description": "`true` when the key had been posted with this content and nothing was written."
           }
         }
       },
@@ -997,7 +997,7 @@
       "key": "ledger.reverse",
       "displayName": "Reverse a ledger group",
       "category": "records",
-      "description": "Reverses a posted group once, as the run's actor, by contra entries in the step's own transaction: the same fields with each amount negated, each `reverses` its entry (spec p10/04 R16-R18). A group with a reversal is `Ledger.AlreadyReversed`; the same `postingKey` replays.",
+      "description": "Reverses a posted group once, as the run's actor, by contra entries in the step's own transaction: the same fields with each amount negated, each `reverses` its entry. A group with a reversal is `Ledger.AlreadyReversed`; the same `postingKey` replays.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -1030,7 +1030,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 100,
-            "description": "The posting key (R14): a replay of the same key with the same content answers the group already posted and writes nothing; the same key with other content is `Ledger.KeyConflict`."
+            "description": "The posting key: a replay of the same key with the same content answers the group already posted and writes nothing; the same key with other content is `Ledger.KeyConflict`."
           },
           "effectiveDate": {
             "type": "string",
@@ -1070,7 +1070,7 @@
           },
           "replayed": {
             "type": "boolean",
-            "description": "`true` when the key had been posted with this content and nothing was written (R14)."
+            "description": "`true` when the key had been posted with this content and nothing was written."
           },
           "reversed": {
             "type": "string",
@@ -1108,7 +1108,7 @@
       "key": "audit.record",
       "displayName": "Record an audit entry",
       "category": "records",
-      "description": "Records one audit row of the tenant's own custom.* type as the run's actor, with the checks of POST /api/audit-records (kn-dev spec p10/19 R17): the actor needs WRITE_AUDIT, the details fit the type's schema. The row commits with the step, so a retried or resumed step never records a second one.",
+      "description": "Records one audit row of the tenant's own custom.* type as the run's actor, with the checks of POST /api/audit-records: the actor needs WRITE_AUDIT, the details fit the type's schema. The row commits with the step, so a retried or resumed step never records a second one.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -1195,7 +1195,7 @@
       "key": "approval.submit",
       "displayName": "Submit for approval",
       "category": "approvals",
-      "description": "Submits one record for approval as the run's actor through POST /api/approval-requests: the record's gate, one pending request, the process that applies (or the one named by `process`), the first step's approvers. Answers the created request as the actor reads it (kn-dev spec p3/11 C15).",
+      "description": "Submits one record for approval as the run's actor through POST /api/approval-requests: the record's gate, one pending request, the process that applies (or the one named by `process`), the first step's approvers. Answers the created request as the actor reads it.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -1294,7 +1294,7 @@
       "key": "form.start",
       "displayName": "Start a form",
       "category": "documents",
-      "description": "Starts a form document for a record from an active form template, as the run's identity, with the checks of POST /api/form-documents (kn-dev spec p6/17 R29). An open form of the same template, record and signer is returned with created false, so a retried step is safe. Needs flow access on the template's collection.",
+      "description": "Starts a form document for a record from an active form template, as the run's identity, with the checks of POST /api/form-documents. An open form of the same template, record and signer is returned with created false, so a retried step is safe. Needs flow access on the template's collection.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -1391,7 +1391,7 @@
       "key": "document.generate",
       "displayName": "Generate a document",
       "category": "documents",
-      "description": "Generates one PDF document of a record from an active document template, as the run's identity, with the checks of POST /api/documents (kn-dev spec p6/12 C29). The document commits with the step, so a retried or resumed step never makes a second one. Needs flow access on every collection the template reads.",
+      "description": "Generates one PDF document of a record from an active document template, as the run's identity, with the checks of POST /api/documents. The document commits with the step, so a retried or resumed step never makes a second one. Needs flow access on every collection the template reads.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -1500,7 +1500,7 @@
       "key": "report.run",
       "displayName": "Run a report",
       "category": "reports",
-      "description": "Runs a report of the workspace as the run's user, in their time zone, and answers its figures (kn-dev spec p11/07 R15). The figures are what that user may see, and they stay in this flow's run, for whoever may read its steps. Needs flow access on every collection whose fields the report reads.",
+      "description": "Runs a report of the workspace as the run's user, in their time zone, and answers its figures. The figures are what that user may see, and they stay in this flow's run, for whoever may read its steps. Needs flow access on every collection whose fields the report reads.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -1653,7 +1653,7 @@
       "key": "report.send",
       "displayName": "Send a report",
       "category": "reports",
-      "description": "Sends a report of the workspace to people of the workspace in one run of the report deliveries (kn-dev spec p11/07 R17), which begins when the step commits, so a retried or resumed step sends once. The report runs afterwards, however long it takes. The flow never learns who got it or how it ended; the run's user can read that with the run's id. Needs Share Reports for others than that user.",
+      "description": "Sends a report of the workspace to people of the workspace in one run of the report deliveries, which begins when the step commits, so a retried or resumed step sends once. The report runs afterwards, however long it takes. The flow never learns who got it or how it ended; the run's user can read that with the run's id. Needs Share Reports for others than that user.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -1794,7 +1794,7 @@
       "key": "org-node.provision",
       "displayName": "Provision an org node",
       "category": "org-tree",
-      "description": "Provisions a node from a template, as the run's identity at the run's node, with the checks of POST /api/org-node-provisions (kn-dev spec p9/12 R7-R15, R20). The node, its values and its seeds commit with the step, so a retried or resumed step never makes a second one.",
+      "description": "Provisions a node from a template, as the run's identity at the run's node, with the checks of POST /api/org-node-provisions. The node, its values and its seeds commit with the step, so a retried or resumed step never makes a second one.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -1840,7 +1840,7 @@
           },
           "admin": {
             "type": "object",
-            "description": "The first admin to invite (R12). A run has no signed-in session, so a step that names one fails with `OrgNode.Forbidden` (`details.pointer` `/admin`)."
+            "description": "The first admin to invite. A run has no signed-in session, so a step that names one fails with `OrgNode.Forbidden` (`details.pointer` `/admin`)."
           }
         }
       },
@@ -1904,7 +1904,7 @@
       "key": "org-node.suspend",
       "displayName": "Suspend an org node",
       "category": "org-tree",
-      "description": "Suspends a node within the run's reach, as the run's identity, with the checks of a status PATCH of /api/org-nodes (kn-dev spec p9/12 R20). Commits with the step.",
+      "description": "Suspends a node within the run's reach, as the run's identity, with the checks of a status PATCH of /api/org-nodes. Commits with the step.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -1972,7 +1972,7 @@
       "key": "org-node.resume",
       "displayName": "Resume an org node",
       "category": "org-tree",
-      "description": "Resumes a suspended node within the run's reach, as the run's identity, with the checks of a status PATCH of /api/org-nodes; a node suspended above the run's node stays suspended (kn-dev spec p9/12 R20). Commits with the step.",
+      "description": "Resumes a suspended node within the run's reach, as the run's identity, with the checks of a status PATCH of /api/org-nodes; a node suspended above the run's node stays suspended. Commits with the step.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -2040,7 +2040,7 @@
       "key": "org-node.offboard",
       "displayName": "Offboard an org node",
       "category": "org-tree",
-      "description": "Starts the offboarding of a suspended node, as the run's identity, with the checks of POST /api/org-node-offboardings (kn-dev spec p9/12 R20, R23). Only a run at the root binding that a person started (not under runAs) may; the export's hand-out and the purge stay a signed-in person's steps (R58). Commits with the step.",
+      "description": "Starts the offboarding of a suspended node, as the run's identity, with the checks of POST /api/org-node-offboardings. Only a run at the root binding that a person started (not under runAs) may; the export's hand-out and the purge stay a signed-in person's steps. Commits with the step.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -2100,7 +2100,7 @@
       "key": "calendar.is-working-day",
       "displayName": "Is a working day",
       "category": "calendars",
-      "description": "Whether a date is a working day of a calendar (kn-dev spec p10/20 R10). Reads as the run's identity at the run's node and writes nothing.",
+      "description": "Whether a date is a working day of a calendar. Reads as the run's identity at the run's node and writes nothing.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -2140,7 +2140,7 @@
       "key": "calendar.roll",
       "displayName": "Roll a date",
       "category": "calendars",
-      "description": "Rolls a date to a working day by a convention; a working day is returned as it is (R10). Reads as the run's identity at the run's node and writes nothing.",
+      "description": "Rolls a date to a working day by a convention; a working day is returned as it is. Reads as the run's identity at the run's node and writes nothing.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -2189,7 +2189,7 @@
       "key": "calendar.add-working-days",
       "displayName": "Add working days",
       "category": "calendars",
-      "description": "The n-th working day after (or before, for a negative n) a date (R10). Reads as the run's identity at the run's node and writes nothing.",
+      "description": "The n-th working day after (or before, for a negative n) a date. Reads as the run's identity at the run's node and writes nothing.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -2242,7 +2242,7 @@
       "key": "calendar.working-days-between",
       "displayName": "Working days between",
       "category": "calendars",
-      "description": "The count of working days d with from < d <= to (R10). Reads as the run's identity at the run's node and writes nothing.",
+      "description": "The count of working days d with from < d <= to. Reads as the run's identity at the run's node and writes nothing.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -2287,7 +2287,7 @@
       "key": "calendar.period",
       "displayName": "Period of a date",
       "category": "calendars",
-      "description": "The period of a schedule that contains a date (R10). Reads as the run's identity at the run's node and writes nothing.",
+      "description": "The period of a schedule that contains a date. Reads as the run's identity at the run's node and writes nothing.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -2348,7 +2348,7 @@
       "key": "calendar.cutoff",
       "displayName": "Cutoff of a period",
       "category": "calendars",
-      "description": "The cutoff instant of a rule for a reference date, whether it is reached at `at` (the step's start by default) and its period (R10, R19). `utc` is an RFC 3339 instant a `wait` state's `timestampPath` takes (R20). Reads as the run's identity at the run's node and writes nothing.",
+      "description": "The cutoff instant of a rule for a reference date, whether it is reached at `at` (the step's start by default) and its period. `utc` is an RFC 3339 instant a `wait` state's `timestampPath` takes. Reads as the run's identity at the run's node and writes nothing.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -2422,7 +2422,7 @@
       "key": "decision.evaluate",
       "displayName": "Evaluate a decision table",
       "category": "decisions",
-      "description": "Evaluates a decision table of the tenant on the given inputs and returns the result (kn-dev spec p10/05 R28): `{matched, row, outputs}` for a `first` or `unique` table, `{matched, results}` for a `collect` table, with `meta.table` and `meta.version` so a flow can keep which definition decided. Reads no record and writes nothing; the same evaluator as `DECIDE` and `POST /api/decision-table-evaluations`.",
+      "description": "Evaluates a decision table of the tenant on the given inputs and returns the result: `{matched, row, outputs}` for a `first` or `unique` table, `{matched, results}` for a `collect` table, with `meta.table` and `meta.version` so a flow can keep which definition decided. Reads no record and writes nothing; the same evaluator as `DECIDE` and `POST /api/decision-table-evaluations`.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -2496,7 +2496,7 @@
       "key": "lookup.evaluate",
       "displayName": "Look up reference data",
       "category": "decisions",
-      "description": "Reads one field of a dated reference collection of the tenant (kn-dev spec p10/05 R28): the row valid on `asOf` for the key values, or, without `asOf`, the row the key values name under a unique constraint. Returns `{found, value, record}`; no row is `found: false`. The collection needs a range key or unique constraint matching the key names and a tenant or root-write scope. Reads under the run's own access and writes nothing; the same reader as `LOOKUP`.",
+      "description": "Reads one field of a dated reference collection of the tenant: the row valid on `asOf` for the key values, or, without `asOf`, the row the key values name under a unique constraint. Returns `{found, value, record}`; no row is `found: false`. The collection needs a range key or unique constraint matching the key names and a tenant or root-write scope. Reads under the run's own access and writes nothing; the same reader as `LOOKUP`.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -2568,7 +2568,7 @@
       "key": "money.convert",
       "displayName": "Convert money",
       "category": "decisions",
-      "description": "Converts a money value at the stored exchange rate of a day and answers the whole evidence a record must keep: the converted amount, the rate as stored, whether the pair was reversed, the source and the matched row's date. The formula function CONVERT's arithmetic and rate resolution (exact, rounded once by the given mode); nothing is written (spec p10/03 R22).",
+      "description": "Converts a money value at the stored exchange rate of a day and answers the whole evidence a record must keep: the converted amount, the rate as stored, whether the pair was reversed, the source and the matched row's date. The formula function CONVERT's arithmetic and rate resolution (exact, rounded once by the given mode); nothing is written.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -2692,7 +2692,7 @@
       "key": "calculation.run",
       "displayName": "Start a calculation run",
       "category": "calculations",
-      "description": "Creates a calculation run of a kind as the run's identity, with the checks of POST /api/calculation-runs (kn-dev spec p10/06 R33). The run and its plan job commit with the step, so a resumed step never makes a second run. The step waits durably for the calculation to finish and raises a catchable error when it fails or is cancelled. Use calculation.close as a separate step.",
+      "description": "Creates a calculation run of a kind as the run's identity, with the checks of POST /api/calculation-runs. The run and its plan job commit with the step, so a resumed step never makes a second run. The step waits durably for the calculation to finish and raises a catchable error when it fails or is cancelled. Use calculation.close as a separate step.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -2760,7 +2760,7 @@
       "key": "calculation.close",
       "displayName": "Close a calculation run",
       "category": "calculations",
-      "description": "Closes a CALCULATED calculation run whose failure policy is met, as the run's identity (kn-dev spec p10/06 R33). A separate step, so an approval can sit between the run and its close.",
+      "description": "Closes a CALCULATED calculation run whose failure policy is met, as the run's identity. A separate step, so an approval can sit between the run and its close.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -2800,7 +2800,7 @@
       "key": "snapshot.capture",
       "displayName": "Capture a data snapshot",
       "category": "snapshots",
-      "description": "Captures a data snapshot of a spec as the run's identity, with the checks of POST /api/data-snapshots (kn-dev spec p10/07 R22). The snapshot commits with the step, so a retried or resumed step never makes a second one. As the first step of a flow it pins the run's inputs: later steps read them with snapshot.read.",
+      "description": "Captures a data snapshot of a spec as the run's identity, with the checks of POST /api/data-snapshots. The snapshot commits with the step, so a retried or resumed step never makes a second one. As the first step of a flow it pins the run's inputs: later steps read them with snapshot.read.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -2895,7 +2895,7 @@
       "key": "snapshot.read",
       "displayName": "Read a data snapshot",
       "category": "snapshots",
-      "description": "Reads the items of a data snapshot as the run's identity, under the visibility rules of the snapshot routes (kn-dev spec p10/07 R23). It is how a later step, or a replay, reads the pinned values instead of the live ones.",
+      "description": "Reads the items of a data snapshot as the run's identity, under the visibility rules of the snapshot routes. It is how a later step, or a replay, reads the pinned values instead of the live ones.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -2959,7 +2959,7 @@
       "key": "llm.complete",
       "displayName": "Complete with a model",
       "category": "ai",
-      "description": "Sends a prompt version's rendered messages to the model its `llm-models` item names and answers the output validated against the prompt's `outputSchema` (kn-dev spec p10/12 R10-R16). Writes no record and calls no tool. At-least-once: a crash after the provider answered repeats the call and records both (R15).",
+      "description": "Sends a prompt version's rendered messages to the model its `llm-models` item names and answers the output validated against the prompt's `outputSchema`. Writes no record and calls no tool. At-least-once: a crash after the provider answered repeats the call and records both.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -3016,7 +3016,7 @@
           },
           "replay": {
             "type": "boolean",
-            "description": "`false` forces a live call in record mode only. Tenant replay mode always refuses live egress (R30)."
+            "description": "`false` forces a live call in record mode only. Tenant replay mode always refuses live egress."
           }
         }
       },

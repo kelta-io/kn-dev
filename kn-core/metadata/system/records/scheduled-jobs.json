@@ -3,7 +3,7 @@
   "records": [
     {
       "name": "job-runs-retention",
-      "description": "Bounds the job run log (spec p3/04 C8).",
+      "description": "Bounds the job run log.",
       "jobType": "core.job-runs.retention",
       "parameters": {},
       "cron": "17 3 * * *",
@@ -14,7 +14,7 @@
     },
     {
       "name": "flow-runs-retention",
-      "description": "Bounds the flow run log (spec p3/04 C9).",
+      "description": "Bounds the flow run log.",
       "jobType": "core.flow-runs.retention",
       "parameters": {},
       "cron": "23 3 * * *",
@@ -25,7 +25,7 @@
     },
     {
       "name": "config-git-drift",
-      "description": "Daily drift between this environment and its git base branch (spec p3/15 C9).",
+      "description": "Daily drift between this environment and its git base branch.",
       "jobType": "core.config-git.drift",
       "parameters": {},
       "cron": "41 4 * * *",
@@ -36,7 +36,7 @@
     },
     {
       "name": "history-retention",
-      "description": "Bounds config and record history (spec p3/04 C11).",
+      "description": "Bounds config and record history.",
       "jobType": "core.history.retention",
       "parameters": {},
       "cron": "29 3 * * *",
@@ -47,7 +47,7 @@
     },
     {
       "name": "audit-retention",
-      "description": "Bounds the tenant's audit log (spec p3/04 C10).",
+      "description": "Bounds the tenant's audit log.",
       "jobType": "core.audit.retention",
       "parameters": {},
       "cron": "41 3 * * *",
@@ -58,7 +58,7 @@
     },
     {
       "name": "pats-retention",
-      "description": "Removes ended personal access tokens (spec p3/04 C12).",
+      "description": "Removes ended personal access tokens.",
       "jobType": "core.pats.retention",
       "parameters": {},
       "cron": "47 3 * * *",
@@ -69,7 +69,7 @@
     },
     {
       "name": "atomic-idempotency-retention",
-      "description": "Removes expired atomic-request idempotency keys (kn-dev spec p10/02 R19).",
+      "description": "Removes expired atomic-request idempotency keys.",
       "jobType": "core.atomic.idempotency.retention",
       "parameters": {},
       "cron": "23 * * * *",
@@ -80,7 +80,7 @@
     },
     {
       "name": "lifecycle-transitions-retention",
-      "description": "Removes old stage-history rows when lifecycles.transition-retention-days is set (kn-dev spec p10/01 R27).",
+      "description": "Removes old stage-history rows when lifecycles.transition-retention-days is set.",
       "jobType": "core.lifecycles.retention",
       "parameters": {},
       "cron": "37 3 * * *",
@@ -91,7 +91,7 @@
     },
     {
       "name": "org-node-export-expiry",
-      "description": "Cancels unconfirmed offboarding exports and erases expired ones (kn-dev spec p9/12 R37).",
+      "description": "Cancels unconfirmed offboarding exports and erases expired ones.",
       "jobType": "core.org-node.export-expiry",
       "parameters": {},
       "cron": "41 * * * *",
@@ -102,7 +102,7 @@
     },
     {
       "name": "org-node-invitations-retention",
-      "description": "Removes org node invitations older than the window (kn-dev spec p9/07 R23).",
+      "description": "Removes org node invitations older than the window.",
       "jobType": "core.org-node-invitations.retention",
       "parameters": {},
       "cron": "49 3 * * *",
@@ -113,7 +113,7 @@
     },
     {
       "name": "quota-usage-retention",
-      "description": "Removes ended quota usage periods (spec p3/04 C13).",
+      "description": "Removes ended quota usage periods.",
       "jobType": "core.quota-usage.retention",
       "parameters": {},
       "cron": "53 3 * * *",
@@ -124,7 +124,7 @@
     },
     {
       "name": "bulk-jobs-retention",
-      "description": "Ends orphaned bulk jobs and bounds final bulk jobs and their results (kn-dev spec p6/09 C15).",
+      "description": "Ends orphaned bulk jobs and bounds final bulk jobs and their results.",
       "jobType": "core.bulk-jobs.retention",
       "parameters": {},
       "cron": "57 3 * * *",
@@ -135,7 +135,7 @@
     },
     {
       "name": "documents-retention",
-      "description": "Bounds generated documents by age and prunes generation attempts (kn-dev spec p6/12 C28).",
+      "description": "Bounds generated documents by age and prunes generation attempts.",
       "jobType": "core.documents.retention",
       "parameters": {},
       "cron": "13 4 * * *",
@@ -146,7 +146,7 @@
     },
     {
       "name": "analytics-maintain",
-      "description": "Retires analytics declarations at their sunset, expires grants and prunes tombstones; the prune is a dry run until armed (kn-dev spec p10/17 R16, R24, R30).",
+      "description": "Retires analytics declarations at their sunset, expires grants and prunes tombstones; the prune is a dry run until armed.",
       "jobType": "core.analytics.maintain",
       "parameters": {
         "armed": false
@@ -159,7 +159,7 @@
     },
     {
       "name": "analytics-index",
-      "description": "Builds the extraction cursor index of a large table concurrently and finishes the declaration that waited for it (kn-dev spec p10/17 R20).",
+      "description": "Builds the extraction cursor index of a large table concurrently and finishes the declaration that waited for it.",
       "jobType": "core.analytics.index",
       "parameters": {},
       "cron": "*/5 * * * *",
@@ -170,7 +170,7 @@
     },
     {
       "name": "analytics-health",
-      "description": "Checks the published analytics schemas: catalog self-check, drift, freshness, replica lag (kn-dev spec p10/17 R34-R38).",
+      "description": "Checks the published analytics schemas: catalog self-check, drift, freshness, replica lag.",
       "jobType": "core.analytics.health",
       "parameters": {},
       "cron": "* * * * *",
@@ -181,7 +181,7 @@
     },
     {
       "name": "snapshots-retention",
-      "description": "Deletes data snapshots past their retainUntil that nothing references (kn-dev spec p10/07 R20).",
+      "description": "Deletes data snapshots past their retainUntil that nothing references.",
       "jobType": "core.snapshots.retention",
       "parameters": {},
       "cron": "31 4 * * *",
@@ -192,7 +192,7 @@
     },
     {
       "name": "record-entries-sweep",
-      "description": "Removes notes and tasks whose record is gone, the backstop of the cleanup on delete (kn-dev spec p8/25 R6).",
+      "description": "Removes notes and tasks whose record is gone, the backstop of the cleanup on delete.",
       "jobType": "core.record-entries.sweep",
       "parameters": {},
       "cron": "41 4 * * *",
@@ -203,7 +203,7 @@
     },
     {
       "name": "connectors-retention",
-      "description": "Deletes finished connector requests past their retention; a dry run until armed (kn-dev spec p10/16 R19).",
+      "description": "Deletes finished connector requests past their retention; a dry run until armed.",
       "jobType": "core.connectors.retention",
       "parameters": {
         "armed": false
@@ -216,7 +216,7 @@
     },
     {
       "name": "calculations-retention",
-      "description": "Deletes final calculation runs and stored inputs past their retention (kn-dev spec p10/06 R29).",
+      "description": "Deletes final calculation runs and stored inputs past their retention.",
       "jobType": "core.calculations.retention",
       "parameters": {},
       "cron": "41 4 * * *",
@@ -227,7 +227,7 @@
     },
     {
       "name": "reports-retention",
-      "description": "Deletes report runs past reports.runs.retention-days and results past their time (kn-dev spec p11/02 R28, R32).",
+      "description": "Deletes report runs past reports.runs.retention-days and results past their time.",
       "jobType": "core.reports.retention",
       "parameters": {},
       "cron": "51 * * * *",
@@ -238,7 +238,7 @@
     },
     {
       "name": "llm-calls-retention",
-      "description": "Deletes LLM call rows and recordings past llm.calls.keep-days (kn-dev spec p10/12 R26).",
+      "description": "Deletes LLM call rows and recordings past llm.calls.keep-days.",
       "jobType": "core.llm-calls.retention",
       "parameters": {},
       "cron": "46 4 * * *",
@@ -249,7 +249,7 @@
     },
     {
       "name": "operation-plans-sweep",
-      "description": "Ends lapsed operation plans: expired and unknown (kn-dev spec p8/06 R14).",
+      "description": "Ends lapsed operation plans: expired and unknown.",
       "jobType": "core.operation-plans.sweep",
       "parameters": {},
       "cron": "* * * * *",
@@ -260,7 +260,7 @@
     },
     {
       "name": "domain-checks",
-      "description": "Checks due custom domains, expires old ones and reconciles the registry (kn-dev spec p9/10 R13).",
+      "description": "Checks due custom domains, expires old ones and reconciles the registry.",
       "jobType": "core.domain-checks",
       "parameters": {},
       "cron": "*/5 * * * *",
@@ -271,7 +271,7 @@
     },
     {
       "name": "domain-certificates",
-      "description": "Orders and renews the custom hosts' certificates (kn-dev spec p9/10 R15, R16).",
+      "description": "Orders and renews the custom hosts' certificates.",
       "jobType": "core.domain-certificates",
       "parameters": {},
       "cron": "*/5 * * * *",
@@ -282,7 +282,7 @@
     },
     {
       "name": "domain-certificate-revocation",
-      "description": "Revokes released custom-host certificates (kn-dev spec p9/10 R6).",
+      "description": "Revokes released custom-host certificates.",
       "jobType": "core.domain-certificate-revocation",
       "parameters": {},
       "cron": "*/10 * * * *",
@@ -293,7 +293,7 @@
     },
     {
       "name": "audit-seal",
-      "description": "Seals the tenant's audit chains (spec p10/19 R26).",
+      "description": "Seals the tenant's audit chains.",
       "jobType": "core.audit.seal",
       "parameters": {},
       "cron": "* * * * *",
@@ -304,7 +304,7 @@
     },
     {
       "name": "audit-rotate-signing-key",
-      "description": "Rotates an aged audit signing key (spec p10/19 R27).",
+      "description": "Rotates an aged audit signing key.",
       "jobType": "core.audit.rotate-signing-key",
       "parameters": {},
       "cron": "29 4 * * *",
@@ -315,7 +315,7 @@
     },
     {
       "name": "data-key-rewrap",
-      "description": "Moves data key rows onto the configured key-encryption key (spec p10/18 R25).",
+      "description": "Moves data key rows onto the configured key-encryption key.",
       "jobType": "core.protection.rewrap-keys",
       "parameters": {},
       "cron": "11 4 * * *",
@@ -326,7 +326,7 @@
     },
     {
       "name": "data-key-rotate",
-      "description": "Rotates aged or heavily used data keys (spec p10/18 R22).",
+      "description": "Rotates aged or heavily used data keys.",
       "jobType": "core.protection.rotate-keys",
       "parameters": {},
       "cron": "17 4 * * *",
@@ -337,7 +337,7 @@
     },
     {
       "name": "data-key-rewrap-values",
-      "description": "Seals protected values under the active data key (spec p10/18 R24).",
+      "description": "Seals protected values under the active data key.",
       "jobType": "core.protection.rewrap-values",
       "parameters": {},
       "cron": "23 4 * * *",
@@ -348,7 +348,7 @@
     },
     {
       "name": "retention-apply",
-      "description": "Applies the active retention policies (kn-dev spec p10/08 R8).",
+      "description": "Applies the active retention policies.",
       "jobType": "core.retention.apply",
       "parameters": {},
       "cron": "35 3 * * *",
@@ -359,7 +359,7 @@
     },
     {
       "name": "erasure-plan",
-      "description": "Plans the erasure requests awaiting a plan (kn-dev spec p10/08 R20).",
+      "description": "Plans the erasure requests awaiting a plan.",
       "jobType": "core.erasure.plan",
       "parameters": {},
       "cron": "* * * * *",
@@ -370,7 +370,7 @@
     },
     {
       "name": "erasure-execute",
-      "description": "Runs the erasure requests that are confirmed and due (kn-dev spec p10/08 R25).",
+      "description": "Runs the erasure requests that are confirmed and due.",
       "jobType": "core.erasure.execute",
       "parameters": {},
       "cron": "* * * * *",

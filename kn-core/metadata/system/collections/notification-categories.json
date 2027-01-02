@@ -1,7 +1,7 @@
 {
   "name": "notification-categories",
   "displayName": "Notification categories",
-  "description": "What kind of message it is (kn-dev spec p10/13 R18): the unit a person opts in or out of, with the tenant's default per channel and whether it is mandatory or urgent.",
+  "description": "What kind of message it is: the unit a person opts in or out of, with the tenant's default per channel and whether it is mandatory or urgent.",
   "table": "notification_category",
   "idPrefix": "nca",
   "fieldGrants": false,
@@ -23,7 +23,7 @@
   "agent": {
     "read": true,
     "write": "direct",
-    "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    "detail": "Through the config tools, as the delegated setup grant allows."
   },
   "fields": [
     {
@@ -61,19 +61,19 @@
       "type": "BOOLEAN",
       "required": true,
       "default": false,
-      "description": "A user cannot switch it off on any channel (R18, R20)."
+      "description": "A user cannot switch it off on any channel."
     },
     {
       "name": "defaults",
       "type": "JSON",
-      "description": "An object from channel key to bool: the tenant's default per channel (R20 step 4)."
+      "description": "An object from channel key to bool: the tenant's default per channel."
     },
     {
       "name": "urgent",
       "type": "BOOLEAN",
       "required": true,
       "default": false,
-      "description": "Ignores quiet hours (R22)."
+      "description": "Ignores quiet hours."
     }
   ]
 }

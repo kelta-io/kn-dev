@@ -2,6 +2,7 @@
 //!
 //! - [`spec`]: collection and field definitions, the package format's collection document.
 //! - [`kernel`]: the six collections declared in Rust.
+//! - [`labels`]: a system field's display name in words (kn-dev spec p8/43).
 //! - [`package`]: the package format and the core package embedded in the binary.
 //! - [`platform`]: platform resources, declared by the slice that owns each platform table.
 //! - [`registry`]: the kernel and a package resolved against the `field-types` catalog and
@@ -16,6 +17,7 @@ pub mod activity_sources;
 pub mod canonical;
 pub mod components;
 pub mod kernel;
+pub mod labels;
 pub mod ledger;
 pub mod prefixes;
 pub use prefixes::{IdProblem, Prefixes};

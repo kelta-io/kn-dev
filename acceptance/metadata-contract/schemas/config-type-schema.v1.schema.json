@@ -682,13 +682,13 @@
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
-      "description": "A system permission a profile holds (spec p2/04 → Grants): the row is the grant; a revoke deletes it. A built-in profile's rows are its package's.",
+      "description": "A system permission a profile holds: the row is the grant; a revoke deletes it. A built-in profile's rows are its package's.",
       "properties": {
         "permissionName": {
-          "description": "A permissions entry that is not platformOnly, e.g. API_ACCESS. A reference by name (spec p2/08 x-kn-ref): an entry a grant names cannot be deleted.",
+          "description": "A permissions entry that is not platformOnly, e.g. API_ACCESS. A reference by name: an entry a grant names cannot be deleted.",
           "maxLength": 100,
           "pattern": "^[A-Z][A-Z0-9_]*$",
-          "title": "permissionName",
+          "title": "Permission name",
           "type": "string",
           "x-kn-field-type": "STRING",
           "x-kn-immutable": true,
@@ -702,7 +702,7 @@
         },
         "profileId": {
           "description": "The profile that holds the permission.",
-          "title": "profileId",
+          "title": "Profile",
           "type": "string",
           "x-kn-field-type": "MASTER_DETAIL",
           "x-kn-immutable": true,
@@ -734,12 +734,12 @@
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
-      "description": "A value of one setting at the tenant, an org node, a profile or one user (spec p1/04, p2/23; kn-dev spec p9/08). A user value is a personal row: `/api/me/setting-values` is the one way to it. An org-node value is the node's data, never in a config tree (`nodeField`).",
+      "description": "A value of one setting at the tenant, an org node, a profile or one user. A user value is a personal row: `/api/me/setting-values` is the one way to it. An org-node value is the node's data, never in a config tree (`nodeField`).",
       "properties": {
         "key": {
           "description": "The setting key: a defined key whose allowedScopes holds scope.",
           "maxLength": 128,
-          "title": "key",
+          "title": "Key",
           "type": "string",
           "x-kn-field-type": "STRING",
           "x-kn-immutable": true,
@@ -752,8 +752,8 @@
           }
         },
         "orgNodeId": {
-          "description": "The org node of an `org-node` value, never the root; empty otherwise (kn-dev spec p9/08 R3).",
-          "title": "orgNodeId",
+          "description": "The org node of an `org-node` value, never the root; empty otherwise.",
+          "title": "Org node",
           "type": "string",
           "x-kn-field-type": "LOOKUP",
           "x-kn-immutable": true,
@@ -767,7 +767,7 @@
         },
         "profileId": {
           "description": "The profile of a `profile` value; empty otherwise.",
-          "title": "profileId",
+          "title": "Profile",
           "type": "string",
           "x-kn-field-type": "LOOKUP",
           "x-kn-immutable": true,
@@ -787,7 +787,7 @@
             "profile",
             "user"
           ],
-          "title": "scope",
+          "title": "Scope",
           "type": "string",
           "x-kn-field-type": "STRING",
           "x-kn-immutable": true,
@@ -795,7 +795,7 @@
         },
         "userId": {
           "description": "The user of a `user` value; empty otherwise. The server sets it.",
-          "title": "userId",
+          "title": "User",
           "type": "string",
           "x-kn-field-type": "LOOKUP",
           "x-kn-immutable": true,
@@ -809,7 +809,7 @@
         },
         "value": {
           "description": "The value; it passes the definition's schema and is at most settings.value-max-bytes as compact JSON.",
-          "title": "value",
+          "title": "Value",
           "x-kn-field-type": "JSON",
           "x-kn-order": 5,
           "x-kn-schema-from": {

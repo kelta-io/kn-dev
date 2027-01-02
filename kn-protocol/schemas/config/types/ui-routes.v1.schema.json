@@ -8,7 +8,9 @@
           "properties": {
             "$route": {
               "pattern": "^[a-z][a-zA-Z0-9]*$",
-              "type": "string"
+              "title": "Path parameter",
+              "type": "string",
+              "x-kn-order": 0
             }
           },
           "required": [
@@ -54,7 +56,7 @@
       "additionalProperties": false,
       "allOf": [
         {
-          "description": "A redirect's `ref` names a route (spec p2/08 → x-kn-ref): an edge of the config graph, and a route a redirect names cannot be deleted.",
+          "description": "A redirect's `ref` names a route: an edge of the config graph, and a route a redirect names cannot be deleted.",
           "if": {
             "properties": {
               "kind": {
@@ -82,7 +84,7 @@
           }
         },
         {
-          "description": "A component's `ref` names a `components` catalog entry by key (spec p2/09 → The reference): an edge of the config graph, so the config items API lists a component's routes and a package upgrade that drops a component a route still targets is refused.",
+          "description": "A component's `ref` names a `components` catalog entry by key: an edge of the config graph, so the config items API lists a component's routes and a package upgrade that drops a component a route still targets is refused.",
           "if": {
             "properties": {
               "kind": {
@@ -110,7 +112,7 @@
           }
         },
         {
-          "description": "A view's `ref` names a `ui-views` row: a restrict edge of the config graph, so a view a route targets cannot be deleted. Its `params` are literals only (spec p2/41 C3).",
+          "description": "A view's `ref` names a `ui-views` row: a restrict edge of the config graph, so a view a route targets cannot be deleted. Its `params` are literals only.",
           "if": {
             "properties": {
               "kind": {
@@ -186,7 +188,7 @@
           }
         },
         {
-          "description": "`external` is a URL, not a key: `url` is required, and `ref` and `params` are absent (kn-dev spec p2/33 C4).",
+          "description": "`external` is a URL, not a key: `url` is required, and `ref` and `params` are absent.",
           "if": {
             "properties": {
               "kind": {
@@ -218,7 +220,7 @@
           }
         }
       ],
-      "description": "What a `ui-routes` record renders (spec p1/11 → Router, Targets). `component`: `ref` is the key of a `components` catalog entry with the placement `route` (kn-dev spec p2/09: `kn.record-list`, `core.collection-wizard`), rendered with `params` as props; core's package checks refuse a key the catalog lacks, and an unknown key at render still shows a visible placeholder, never a blank page. `redirect`: `ref` is a route name; the shell replaces the URL with that route's path, carrying path parameters of the same name. A `params` value `{\"$route\": \"<parameter>\"}`, at any depth, binds a path parameter of the matched route; every other value is passed as is, so an object with a `$route` member is always a binding. `view` (kn-dev spec p2/29, p2/41): `ref` is a `ui-views` name; the shell admits it through the same render route as `shell.view`, and its `params` are literal strings or booleans the view reads with `{\"$route\": \"<name>\"}` as if they were path parameters, so one view can serve many routes. A name equal to a path parameter is refused, and a route of another area may not target a view of area `setup`. `external` (kn-dev spec p2/33 R13, C4): no `ref` and no `params`; `url` is an absolute URL the shell leaves the app for, and `newTab` (default true) opens it in a new tab with `noopener`. Its scheme is `http`, `https`, `mailto` or `tel`; it has at most 2048 characters and no userinfo, and `//host` is refused. Core's route rules check the URL and answer `route_external_invalid`, so this schema states only its type.",
+      "description": "What a `ui-routes` record renders. `component`: `ref` is the key of a `components` catalog entry with the placement `route` (`kn.record-list`, `core.collection-wizard`), rendered with `params` as props; core's package checks refuse a key the catalog lacks, and an unknown key at render still shows a visible placeholder, never a blank page. `redirect`: `ref` is a route name; the shell replaces the URL with that route's path, carrying path parameters of the same name. A `params` value `{\"$route\": \"<parameter>\"}`, at any depth, binds a path parameter of the matched route; every other value is passed as is, so an object with a `$route` member is always a binding. `view`: `ref` is a `ui-views` name; the shell admits it through the same render route as `shell.view`, and its `params` are literal strings or booleans the view reads with `{\"$route\": \"<name>\"}` as if they were path parameters, so one view can serve many routes. A name equal to a path parameter is refused, and a route of another area may not target a view of area `setup`. `external`: no `ref` and no `params`; `url` is an absolute URL the shell leaves the app for, and `newTab` (default true) opens it in a new tab with `noopener`. Its scheme is `http`, `https`, `mailto` or `tel`; it has at most 2048 characters and no userinfo, and `//host` is refused. Core's route rules check the URL and answer `route_external_invalid`, so this schema states only its type.",
       "properties": {
         "kind": {
           "enum": [
@@ -226,30 +228,40 @@
             "redirect",
             "view",
             "external"
-          ]
+          ],
+          "title": "Kind",
+          "x-kn-order": 0
         },
         "newTab": {
           "default": true,
           "description": "`external` only: open in a new tab with `noopener`. Default true.",
-          "type": "boolean"
+          "title": "New tab",
+          "type": "boolean",
+          "x-kn-order": 4
         },
         "params": {
           "additionalProperties": {
             "$ref": "#/$defs/value"
           },
-          "description": "The component's props. The record blocks take `collection`, `id`, `routes` (the sibling list, detail, new and edit route names), `columns`, `filters`, `rowActions`, `actions` and `fieldControls`; the setup hub takes `stats`. `slots: true` asks the shell to render the slot assignments of the route's area on this page (kn-dev spec p2/34 R19).",
-          "type": "object"
+          "description": "The component's props. The record blocks take `collection`, `id`, `routes` (the sibling list, detail, new and edit route names), `columns`, `filters`, `rowActions`, `actions` and `fieldControls`; the setup hub takes `stats`. `slots: true` asks the shell to render the slot assignments of the route's area on this page.",
+          "title": "Params",
+          "type": "object",
+          "x-kn-order": 2
         },
         "ref": {
           "description": "A `components` key with the placement `route` (`component`), a route name (`redirect`) or a `ui-views` name (`view`). Required for those kinds; `external` has none.",
           "maxLength": 100,
           "minLength": 1,
-          "type": "string"
+          "title": "Reference",
+          "type": "string",
+          "x-kn-order": 1
         },
         "url": {
           "description": "`external` only: the absolute URL.",
           "minLength": 1,
-          "type": "string"
+          "title": "URL",
+          "type": "string",
+          "x-kn-order": 3
         }
       },
       "required": [
@@ -262,7 +274,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "The shell's routes (spec p1/11 → ui-routes, p2/33): each row is a path under the workspace, the chrome around it and what it renders. The core package seeds them and a tenant edits them; a member reads its own through the manifest.",
+  "description": "The shell's routes: each row is a path under the workspace, the chrome around it and what it renders. The core package seeds them and a tenant edits them; a member reads its own through the manifest.",
   "properties": {
     "area": {
       "description": "Who the route is for: INTERNAL callers get setup and app, PORTAL callers get portal.",
@@ -271,7 +283,7 @@
         "app",
         "portal"
       ],
-      "title": "area",
+      "title": "Area",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -283,7 +295,7 @@
         "app",
         "none"
       ],
-      "title": "chrome",
+      "title": "Chrome",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 3
@@ -291,7 +303,7 @@
     "description": {
       "description": "Shown on the setup hub.",
       "maxLength": 500,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 6
@@ -299,15 +311,15 @@
     "enabled": {
       "default": true,
       "description": "A disabled row is not routed.",
-      "title": "enabled",
+      "title": "Enabled",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 10
     },
     "icon": {
-      "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write.",
+      "description": "A name of the icon set, checked on write.",
       "maxLength": 50,
-      "title": "icon",
+      "title": "Icon",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-icon": true,
@@ -317,7 +329,7 @@
       "description": "The natural key that pages and redirects refer to. The first segment names the package (core., <module id>.), or tenant. for a tenant's own row.",
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 0,
@@ -325,8 +337,8 @@
     },
     "nodeAdmin": {
       "default": false,
-      "description": "A setup route a binding below the root sees (kn-dev spec p9/07 R35): the node-admin area. Every other setup route is the root's.",
-      "title": "nodeAdmin",
+      "description": "A setup route a binding below the root sees: the node-admin area. Every other setup route is the root's.",
+      "title": "Node admin",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 12
@@ -335,21 +347,21 @@
       "description": "Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, notify, ui, ws, internal or actuator.",
       "maxLength": 200,
       "pattern": "^(/|(/([a-z0-9][a-z0-9._-]*|:[a-z][a-zA-Z0-9]*))+)$",
-      "title": "path",
+      "title": "Path",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
     },
     "permissions": {
       "description": "System permissions, any of which opens the route (at most 10); empty or absent means none.",
-      "title": "permissions",
+      "title": "Permissions",
       "x-kn-field-type": "JSON",
       "x-kn-order": 8
     },
     "setupCategory": {
       "description": "A ui-setup-categories name: the route is a setup hub entry.",
       "maxLength": 100,
-      "title": "setupCategory",
+      "title": "Setup category",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 9,
@@ -365,7 +377,7 @@
       "description": "Order on the setup hub and in collisions.",
       "maximum": 2147483647,
       "minimum": -2147483648,
-      "title": "sortOrder",
+      "title": "Sort order",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 11
@@ -373,14 +385,14 @@
     "target": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-route-target.v1.schema.json",
       "description": "What the route renders: {kind: component | redirect | view, ref, params?} or {kind: external, url, newTab?} (kn-protocol ui-route-target.v1).",
-      "title": "target",
+      "title": "Target",
       "x-kn-field-type": "JSON",
       "x-kn-order": 4
     },
     "title": {
       "description": "The page title and the setup hub entry; plain text in Phase 1.",
       "maxLength": 100,
-      "title": "title",
+      "title": "Title",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 5

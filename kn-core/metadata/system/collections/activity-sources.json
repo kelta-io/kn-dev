@@ -1,7 +1,7 @@
 {
   "name": "activity-sources",
   "displayName": "Activity sources",
-  "description": "What a record's activity timeline reads (spec p2/30 → Activity sources). Only packages write it.",
+  "description": "What a record's activity timeline reads. Only packages write it.",
   "table": "activity_source",
   "idPrefix": "aso",
   "fieldGrants": false,
@@ -68,6 +68,7 @@
     },
     {
       "name": "params",
+      "displayName": "Parameters",
       "type": "JSON",
       "description": "Query parameters by name. A value may use the same two placeholders."
     },

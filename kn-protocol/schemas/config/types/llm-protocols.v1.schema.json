@@ -2,12 +2,12 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-protocols.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "The wire shapes the LLM step speaks (kn-dev spec p10/12 R3): read-only to tenants, seeded by core's package; each entry joins an adapter in core-llm.",
+  "description": "The wire shapes the LLM step speaks: read-only to tenants, seeded by core's package; each entry joins an adapter in core-llm.",
   "properties": {
     "description": {
       "description": "What the shape is.",
       "maxLength": 1000,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -15,14 +15,14 @@
     "displayName": {
       "description": "The label.",
       "maxLength": 100,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
     },
     "finishReasons": {
       "description": "The map from the provider's names to stop, length, content-filter, other.",
-      "title": "finishReasons",
+      "title": "Finish reasons",
       "x-kn-field-type": "JSON",
       "x-kn-order": 6
     },
@@ -30,7 +30,7 @@
       "description": "The protocol key.",
       "maxLength": 60,
       "pattern": "^[a-z][a-z0-9-]*$",
-      "title": "key",
+      "title": "Key",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -39,20 +39,20 @@
     },
     "request": {
       "description": "JSON Schema of the provider's request body as the adapter writes it.",
-      "title": "request",
+      "title": "Request",
       "x-kn-field-type": "JSON",
       "x-kn-order": 3
     },
     "response": {
       "description": "JSON Schema of the provider's answer as the adapter reads it.",
-      "title": "response",
+      "title": "Response",
       "x-kn-field-type": "JSON",
       "x-kn-order": 4
     },
     "since": {
       "description": "The first platform version.",
       "maxLength": 20,
-      "title": "since",
+      "title": "Since",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 8
@@ -60,14 +60,14 @@
     "supportsOutputSchema": {
       "default": false,
       "description": "The adapter passes the output schema natively.",
-      "title": "supportsOutputSchema",
+      "title": "Supports output schema",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 5
     },
     "usage": {
       "description": "Where the token counts are.",
-      "title": "usage",
+      "title": "Usage",
       "x-kn-field-type": "JSON",
       "x-kn-order": 7
     }

@@ -2344,12 +2344,12 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/form-templates.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "An official PDF a person fills, reviews and signs through the API (kn-dev spec p6/17 R1): the PDF, its fields and where each goes, rules, the signature and the records a signature creates. A save reads and draws the PDF in the sandboxed renderer (R2). A started form keeps the version it was started with (R7).",
+  "description": "An official PDF a person fills, reviews and signs through the API: the PDF, its fields and where each goes, rules, the signature and the records a signature creates. A save reads and draws the PDF in the sandboxed renderer. A started form keeps the version it was started with.",
   "properties": {
     "active": {
       "default": false,
-      "description": "Only an active template starts forms; deactivating it also stops the review and the signature of its open forms (R7).",
-      "title": "active",
+      "description": "Only an active template starts forms; deactivating it also stops the review and the signature of its open forms.",
+      "title": "Active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 4
@@ -2357,7 +2357,7 @@
     "availableFrom": {
       "description": "The first day the form can be started and reviewed, in the template's time zone.",
       "format": "date",
-      "title": "availableFrom",
+      "title": "Available from",
       "type": "string",
       "x-kn-field-type": "DATE",
       "x-kn-order": 9
@@ -2365,7 +2365,7 @@
     "availableUntil": {
       "description": "The last day the form can be started and reviewed, in the template's time zone.",
       "format": "date",
-      "title": "availableUntil",
+      "title": "Available until",
       "type": "string",
       "x-kn-field-type": "DATE",
       "x-kn-order": 10
@@ -2373,7 +2373,7 @@
     "collection": {
       "description": "The root collection, by name: a collection of kind data (documentCollectionNotAllowed). It cannot be deleted while a template names it.",
       "maxLength": 63,
-      "title": "collection",
+      "title": "Collection",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 3,
@@ -2386,31 +2386,31 @@
     },
     "description": {
       "maxLength": 500,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
     },
     "fields": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json#/$defs/fields",
-      "description": "The form's fields, each with its place on the page (R3-R5).",
-      "title": "fields",
+      "description": "The form's fields, each with its place on the page.",
+      "title": "Fields",
       "x-kn-field-type": "JSON",
       "x-kn-order": 15
     },
     "fileName": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/fileName",
       "description": "The signed document's name: text and fields, never a protected value, no page numbers. Absent: the label and the record's display value.",
-      "title": "fileName",
+      "title": "File name",
       "x-kn-field-type": "JSON",
       "x-kn-order": 12
     },
     "keepDays": {
       "default": 0,
-      "description": "Days a signed form is kept from every delete (R33); 0 keeps none.",
+      "description": "Days a signed form is kept from every delete; 0 keeps none.",
       "maximum": 36500,
       "minimum": 0,
-      "title": "keepDays",
+      "title": "Keep days",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 11
@@ -2419,7 +2419,7 @@
       "description": "The natural key; a module's keys carry its <moduleId>. prefix. Immutable.",
       "maxLength": 127,
       "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$",
-      "title": "key",
+      "title": "Key",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -2430,7 +2430,7 @@
       "description": "Shown to the starter and the signer, and the default file name's first part.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "label",
+      "title": "Label",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -2438,15 +2438,15 @@
     "locale": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/locale",
       "description": "Where the form's locale comes from (tenant, generator, field or fixed); the generator is the signer. Absent: the tenant's.",
-      "title": "locale",
+      "title": "Locale",
       "x-kn-field-type": "JSON",
       "x-kn-order": 13
     },
     "permission": {
-      "description": "A permission a starter holds besides START_FORM_DOCUMENTS, and a reader of a form's status holds in its place (R8, R28).",
+      "description": "A permission a starter holds besides START_FORM_DOCUMENTS, and a reader of a form's status holds in its place.",
       "maxLength": 100,
       "pattern": "^[A-Z][A-Z0-9_]*$",
-      "title": "permission",
+      "title": "Permission",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -2459,10 +2459,10 @@
       }
     },
     "readPermission": {
-      "description": "A permission a reader of a signed form other than its signer holds (R28).",
+      "description": "A permission a reader of a signed form other than its signer holds.",
       "maxLength": 100,
       "pattern": "^[A-Z][A-Z0-9_]*$",
-      "title": "readPermission",
+      "title": "Read permission",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -2476,15 +2476,15 @@
     },
     "rules": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json#/$defs/rules",
-      "description": "Refusals judged at review, over form field names (R6).",
-      "title": "rules",
+      "description": "Refusals judged at review, over form field names.",
+      "title": "Rules",
       "x-kn-field-type": "JSON",
       "x-kn-order": 16
     },
     "runAs": {
-      "description": "The email of the user the writes run as (R22): the saving admin holds every grant of it. Required with writes. An access attribute.",
+      "description": "The email of the user the writes run as: the saving admin holds every grant of it. Required with writes. An access attribute.",
       "maxLength": 320,
-      "title": "runAs",
+      "title": "Run as",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -2494,24 +2494,24 @@
     "signature": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json#/$defs/signature",
       "description": "The statement shown before the signature, the signature's place and the date's.",
-      "title": "signature",
+      "title": "Signature",
       "x-kn-field-type": "JSON",
       "x-kn-order": 17
     },
     "signer": {
-      "description": "A to-one path ending in a reference to users: who answers and signs (R9). An access attribute.",
+      "description": "A to-one path ending in a reference to users: who answers and signs. An access attribute.",
       "maxLength": 512,
-      "title": "signer",
+      "title": "Signer",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
       "x-kn-order": 6
     },
     "source": {
-      "description": "The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer (R2, R27). Never in a list.",
+      "description": "The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer. Never in a list.",
       "maxLength": 2796204,
       "minLength": 1,
-      "title": "source",
+      "title": "Source",
       "type": "string",
       "x-kn-field-type": "TEXT",
       "x-kn-order": 5
@@ -2519,14 +2519,14 @@
     "timeZone": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/timeZone",
       "description": "Where the form's time zone comes from (tenant, generator, field or fixed); the generator is the signer. Absent: the tenant's.",
-      "title": "timeZone",
+      "title": "Time zone",
       "x-kn-field-type": "JSON",
       "x-kn-order": 14
     },
     "writes": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json#/$defs/writes",
-      "description": "Records created with the signature, in its transaction (R22, R23). An access attribute.",
-      "title": "writes",
+      "description": "Records created with the signature, in its transaction. An access attribute.",
+      "title": "Writes",
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
       "x-kn-order": 19

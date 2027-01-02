@@ -1,7 +1,7 @@
 {
   "name": "calculation-kinds",
   "displayName": "Calculation kinds",
-  "description": "What a calculation run can compute (kn-dev spec p10/06 R1): key, engine, subject collection, params schema, inputs, pins, outputs and permission. Only packages write it: core's and an installed module's (a catalog, as job-types).",
+  "description": "What a calculation run can compute: key, engine, subject collection, params schema, inputs, pins, outputs and permission. Only packages write it: core's and an installed module's (a catalog, as job-types).",
   "table": "calculation_kind",
   "idPrefix": "cki",
   "readOnly": true,
@@ -62,7 +62,7 @@
     {
       "name": "engine",
       "type": "JSON",
-      "description": "{type:'wasm',capability} or {type:'action',tool} (R2).",
+      "description": "{type:'wasm',capability} or {type:'action',tool}.",
       "required": true
     },
     {
@@ -76,6 +76,7 @@
     },
     {
       "name": "params",
+      "displayName": "Parameters",
       "type": "JSON",
       "description": "JSON Schema of a run's params.",
       "required": true
@@ -89,13 +90,13 @@
     {
       "name": "inputs",
       "type": "JSON",
-      "description": "Input assembly: [{name, collection, filter, limit?, fields?}] (R9).",
+      "description": "Input assembly: [{name, collection, filter, limit?, fields?}].",
       "required": true
     },
     {
       "name": "pins",
       "type": "STRING",
-      "description": "The snapshot-specs item captured at planning (R11).",
+      "description": "The snapshot-specs item captured at planning.",
       "validation": {
         "maxLength": 100
       }
@@ -103,13 +104,13 @@
     {
       "name": "outputs",
       "type": "JSON",
-      "description": "Output collections: [{key, collection, runField, subjectField, lineField?, events?, trace?}] (R10).",
+      "description": "Output collections: [{key, collection, runField, subjectField, lineField?, events?, trace?}].",
       "required": true
     },
     {
       "name": "permission",
       "type": "STRING",
-      "description": "The permission that starts a run of this kind (R22).",
+      "description": "The permission that starts a run of this kind.",
       "required": true,
       "default": "RUN_CALCULATIONS",
       "validation": {

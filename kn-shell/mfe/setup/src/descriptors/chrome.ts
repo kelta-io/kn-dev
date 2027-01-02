@@ -19,7 +19,7 @@ const NO_TEST_IDS: ComponentDescriptor['testIds'] = { root: null, parts: [] };
 const REGION: ComponentDescriptor['propsSchema']['properties'][string] = {
   type: 'string',
   title: 'Region',
-  description: 'The p2/22 menu region whose items it shows.',
+  description: 'The menu region whose items it shows.',
   enum: ['setup', 'user', 'app'],
   default: 'setup',
   'x-kn-order': 0,

@@ -19,12 +19,14 @@ const tabSlot = (index: number) => ({
   multiple: true,
 });
 
-/** `kn.setup-tabs`: a screen of tabs in a setup view (spec p2/33 R32). */
+/** `kn.setup-tabs`: a screen of tabs in a setup view (spec p2/33 R32; 1.1.0: in the address, kn-dev spec p8/43 R22). */
 export const setupTabsDescriptor: ComponentDescriptor = {
   ...COMMON,
   key: 'kn.setup-tabs',
+  version: '1.1.0',
   displayName: 'Setup tabs',
-  description: 'Tabs in a setup view: each tab shows the blocks of its own slot.',
+  description:
+    'Tabs in a setup view: each tab shows the blocks of its own slot. The open tab is in the address, as `?tab=` and its value.',
   propsSchema: {
     type: 'object',
     properties: {
@@ -33,7 +35,7 @@ export const setupTabsDescriptor: ComponentDescriptor = {
         type: 'array',
         title: 'Tabs',
         minItems: 1,
-        maxItems: 4,
+        maxItems: 5,
         items: {
           type: 'object',
           properties: { label: { type: 'string' }, value: { type: 'string' } },
@@ -46,7 +48,7 @@ export const setupTabsDescriptor: ComponentDescriptor = {
     required: ['label', 'tabs'],
     additionalProperties: false,
   },
-  slots: [tabSlot(1), tabSlot(2), tabSlot(3), tabSlot(4)],
+  slots: [tabSlot(1), tabSlot(2), tabSlot(3), tabSlot(4), tabSlot(5)],
   a11y: {
     pattern: 'tabs',
     keyboard: [

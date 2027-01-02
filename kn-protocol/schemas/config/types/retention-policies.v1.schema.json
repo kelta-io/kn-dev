@@ -2,7 +2,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/retention-policies.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Per collection, which records expire, when, and whether they are anonymized or deleted (kn-dev spec p10/08 R5-R10). Inert until activated; the job core.retention.apply runs them, as a dry run first (retention.policies.dry-run). Changing one is a security-grade config change.",
+  "description": "Per collection, which records expire, when, and whether they are anonymized or deleted. Inert until activated; the job core.retention.apply runs them, as a dry run first (retention.policies.dry-run). Changing one is a security-grade config change.",
   "properties": {
     "action": {
       "description": "anonymize or delete.",
@@ -11,7 +11,7 @@
         "delete"
       ],
       "maxLength": 10,
-      "title": "action",
+      "title": "Action",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -20,7 +20,7 @@
     "active": {
       "default": false,
       "description": "A new policy is inert until activated.",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
@@ -34,7 +34,7 @@
         "keep"
       ],
       "maxLength": 6,
-      "title": "attachments",
+      "title": "Attachments",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -43,7 +43,7 @@
     "basisField": {
       "description": "A date or datetime field of the collection, or createdAt or updatedAt.",
       "maxLength": 100,
-      "title": "basisField",
+      "title": "Basis field",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -51,7 +51,7 @@
     },
     "collectionId": {
       "description": "The user collection the policy belongs to. Immutable.",
-      "title": "collectionId",
+      "title": "Collection",
       "type": "string",
       "x-kn-field-type": "MASTER_DETAIL",
       "x-kn-immutable": true,
@@ -65,7 +65,7 @@
     },
     "condition": {
       "description": "An optional boolean formula over the collection's own fields; a null result does not apply.",
-      "title": "condition",
+      "title": "Condition",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "TEXT",
@@ -75,7 +75,7 @@
     "description": {
       "description": "What the policy is for.",
       "maxLength": 500,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -83,7 +83,7 @@
     "name": {
       "description": "Unique in the collection.",
       "maxLength": 100,
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -92,7 +92,7 @@
       "description": "The record expires when basisField plus retainDays is in the past (1-36500).",
       "maximum": 36500,
       "minimum": 1,
-      "title": "retainDays",
+      "title": "Retain days",
       "type": "integer",
       "x-kn-access": true,
       "x-kn-field-type": "INTEGER",

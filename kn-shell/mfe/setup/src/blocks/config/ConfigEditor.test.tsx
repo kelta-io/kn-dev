@@ -158,3 +158,34 @@ describe('kn.config-editor unsaved input', () => {
     expect(screen.queryByTestId('config-unsaved-dialog')).toBeNull();
   });
 });
+
+describe('kn.config-editor create form', () => {
+  const create = {
+    configType: 'global-picklists',
+    mode: 'new',
+    listRoute: 'core.config',
+    recordRoute: 'core.config.record',
+  };
+
+  it('without newTitle the heading names the collection', async () => {
+    renderBlock(ConfigEditor, create, {
+      api: {
+        ...guarded,
+        'GET /api/admin/config/types/global-picklists': () =>
+          jsonApi(200, {
+            data: {
+              type: 'config-types',
+              id: 'global-picklists',
+              attributes: { name: 'global-picklists', displayName: 'Global picklists' },
+            },
+          }),
+      },
+    });
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('New item in Global picklists');
+  });
+
+  it('newTitle is the heading', async () => {
+    renderBlock(ConfigEditor, { ...create, newTitle: 'New shared picklist' }, { api: guarded });
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(/^New shared picklist$/);
+  });
+});

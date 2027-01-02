@@ -1,5 +1,6 @@
 import type { FieldTypeEntry } from '@kn/sdk/react';
 import { fireEvent, screen, within } from '@testing-library/react';
+import { type ReactNode, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { type ApiHandler, jsonApi, list, renderWithShell } from '../../../../src/testing/shell.tsx';
 import { FieldDialog, type FieldDialogProps } from './FieldDialog.tsx';
@@ -65,6 +66,58 @@ describe('field dialog', () => {
       required: true,
       referenceTarget: '',
     });
+  });
+
+  // kn-dev spec p8/43 R24–R26.
+  it("a new field's name follows its display name until it is typed", async () => {
+    const { user, dialog } = renderDialog();
+    expect(within(dialog).getAllByRole('textbox')[0]).toBe(within(dialog).getByLabelText('Display name'));
+    const name = within(dialog).getByLabelText('Name', { exact: true });
+    await user.type(within(dialog).getByLabelText('Display name'), 'Follow-up date');
+    expect(name).toHaveValue('follow_up_date');
+    await user.clear(name);
+    await user.type(name, 'deadline');
+    await user.type(within(dialog).getByLabelText('Display name'), ' at last');
+    expect(name).toHaveValue('deadline');
+  });
+
+  it("a stored field's name never follows", async () => {
+    const { user, dialog } = renderDialog({
+      mode: 'edit',
+      initial: { ...EMPTY_FIELD, name: 'amount', displayName: 'Amount', type: 'DOUBLE' },
+    });
+    await user.type(within(dialog).getByLabelText('Display name'), ' due');
+    expect(within(dialog).getByLabelText('Name', { exact: true })).toHaveValue('amount');
+  });
+
+  it("a refusal moves focus to the first field with an error, its own or the server's", async () => {
+    // A caller whose server refuses the name.
+    function Refused(): ReactNode {
+      const [errors, setErrors] = useState<FieldDialogProps['errors']>();
+      const refuse = () => setErrors({ name: 'Another field already has this name.' });
+      return (
+        <FieldDialog
+          open
+          onOpenChange={vi.fn()}
+          mode="create"
+          initial={EMPTY_FIELD}
+          types={TYPES}
+          onSubmit={refuse}
+          errors={errors}
+        />
+      );
+    }
+    const { user } = renderWithShell(<Refused />, { api: { 'GET /api/collections': COLLECTIONS } });
+    const dialog = screen.getByRole('dialog');
+    const add = within(dialog).getByRole('button', { name: 'Add field' });
+    await user.click(add);
+    expect(within(dialog).getByLabelText('Display name')).toHaveFocus();
+    await user.type(within(dialog).getByLabelText('Display name'), 'Amount');
+    await user.click(add);
+    expect(within(dialog).getByLabelText('Type')).toHaveFocus();
+    await user.selectOptions(within(dialog).getByLabelText('Type'), 'STRING');
+    await user.click(add);
+    expect(within(dialog).getByLabelText('Name', { exact: true })).toHaveFocus();
   });
 
   it('a reference type asks for its target collection', async () => {

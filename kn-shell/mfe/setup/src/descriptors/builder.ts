@@ -26,7 +26,7 @@ function block(
     a11y: {
       pattern: 'none',
       keyboard: [],
-      notes: 'A labelled region; every action has a button and a key (spec p2/35 R20).',
+      notes: 'A labelled region; every action has a button and a key.',
     },
     ...rest,
   };

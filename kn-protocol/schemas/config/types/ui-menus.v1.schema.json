@@ -279,7 +279,7 @@
               "$ref": "#/$defs/count"
             },
             "icon": {
-              "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write. Absent on a source.",
+              "description": "A name of the icon set, checked on write. Absent on a source.",
               "maxLength": 50,
               "type": "string",
               "x-kn-icon": true
@@ -356,12 +356,12 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A menu and its whole tree (spec p2/22): shared rows drive the chrome's regions, and a row with an owner is that user's favorites. Members read menus only through the manifest, filtered for them; this collection is the authors' surface.",
+  "description": "A menu and its whole tree: shared rows drive the chrome's regions, and a row with an owner is that user's favorites. Members read menus only through the manifest, filtered for them; this collection is the authors' surface.",
   "properties": {
     "description": {
       "description": "What the menu is for.",
       "maxLength": 500,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -370,7 +370,7 @@
       "description": "The app switcher's label.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -378,15 +378,15 @@
     "enabled": {
       "default": true,
       "description": "False hides the menu.",
-      "title": "enabled",
+      "title": "Enabled",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 6
     },
     "icon": {
-      "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write.",
+      "description": "A name of the icon set, checked on write.",
       "maxLength": 50,
-      "title": "icon",
+      "title": "Icon",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-icon": true,
@@ -396,7 +396,7 @@
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-menu-items.v1.schema.json",
       "default": [],
       "description": "The whole tree (kn-protocol ui-menu-items.v1). A hook checks it, so each error names its item.",
-      "title": "items",
+      "title": "Items",
       "x-kn-field-type": "JSON",
       "x-kn-order": 5
     },
@@ -404,7 +404,7 @@
       "description": "The natural key among shared rows, and what ui.nav.menu names. Immutable.",
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9-]*$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -412,7 +412,7 @@
     },
     "ownerId": {
       "description": "The user of a personal menu; null on a shared menu. The server sets it.",
-      "title": "ownerId",
+      "title": "Owner",
       "type": "string",
       "x-kn-field-type": "LOOKUP",
       "x-kn-order": 8,
@@ -432,7 +432,7 @@
         "user",
         "bar"
       ],
-      "title": "region",
+      "title": "Region",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 4
@@ -442,7 +442,7 @@
       "description": "The app switcher's order, then name.",
       "maximum": 2147483647,
       "minimum": -2147483648,
-      "title": "sortOrder",
+      "title": "Sort order",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 7

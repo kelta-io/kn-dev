@@ -1,7 +1,7 @@
 {
   "name": "data-snapshots",
   "displayName": "Data snapshots",
-  "description": "An immutable capture of settings, config items and records, with a digest (kn-dev spec p10/07 R8). Written only by POST /api/data-snapshots and the flow tool snapshot.capture; items live in data_snapshot_item and are read through /items.",
+  "description": "An immutable capture of settings, config items and records, with a digest. Written only by POST /api/data-snapshots and the flow tool snapshot.capture; items live in data_snapshot_item and are read through /items.",
   "table": "data_snapshot",
   "idPrefix": "dsn",
   "kind": "log",
@@ -10,7 +10,7 @@
     "read": true,
     "write": "never",
     "reason": "platform",
-    "detail": "The capture route and the flow tool snapshot.capture write a snapshot in the capture's own transaction; POST /api/data-snapshots captures one (kn-dev spec p10/07 R8)."
+    "detail": "The capture route and the flow tool snapshot.capture write a snapshot in the capture's own transaction; POST /api/data-snapshots captures one."
   },
   "treeScope": "node",
   "treeReads": "down",

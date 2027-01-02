@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/tools/money.convert.v1.schema.json",
   "title": "money.convert v1",
-  "description": "The core tool `money.convert` (kn-dev spec p10/03 R22): Converts a money value at the stored exchange rate of a day and answers the whole evidence a record must keep: the converted amount, the rate as stored, whether the pair was reversed, the source and the matched row's date. The formula function CONVERT's arithmetic and rate resolution (exact, rounded once by the given mode); nothing is written (spec p10/03 R22). `$defs/input` is its catalog entry's `inputSchema`, `$defs/output` its `outputSchema`.",
+  "description": "The core tool `money.convert` (kn-dev spec p10/03 R22): Converts a money value at the stored exchange rate of a day and answers the whole evidence a record must keep: the converted amount, the rate as stored, whether the pair was reversed, the source and the matched row's date. The formula function CONVERT's arithmetic and rate resolution (exact, rounded once by the given mode); nothing is written. `$defs/input` is its catalog entry's `inputSchema`, `$defs/output` its `outputSchema`.",
   "$defs": {
     "input": {
       "type": "object",

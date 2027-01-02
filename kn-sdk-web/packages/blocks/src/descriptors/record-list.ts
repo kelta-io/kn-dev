@@ -292,7 +292,7 @@ export const recordListDescriptor: ComponentDescriptor = {
         enum: ['tree', 'scoped'],
         title: 'Hierarchy (deprecated)',
         description:
-          "Deprecated since 1.8.0 and removed one minor later (kn-dev spec p2/42 C5): place a kn.tree in a view instead. The shell reads it on a route. `tree`: the page shows the kn.tree of the route's `tree` (or the ui-hierarchies row whose root level reads `collection`) beside the selected record, and on the route `core.app.home` the shell keeps that tree beside every app page. `scoped`: the list shows the records of `collection` under the node selected in that tree. Absent: a plain list.",
+          "Deprecated since 1.8.0 and removed one minor later: place a kn.tree in a view instead. The shell reads it on a route. `tree`: the page shows the kn.tree of the route's `tree` (or the ui-hierarchies row whose root level reads `collection`) beside the selected record, and on the route `core.app.home` the shell keeps that tree beside every app page. `scoped`: the list shows the records of `collection` under the node selected in that tree. Absent: a plain list.",
         'x-kn-order': 11,
       },
       tree: {
@@ -308,7 +308,7 @@ export const recordListDescriptor: ComponentDescriptor = {
         type: 'string',
         title: 'Selection entry',
         description:
-          "A string state entry (kn-dev spec p2/45 R38, since 1.9.0): choosing a row writes the row's id there instead of opening it, and the chosen row shows as selected. Pairs with a kn.split-view's selectionState.",
+          "A string state entry (since 1.9.0): choosing a row writes the row's id there instead of opening it, and the chosen row shows as selected. Pairs with a kn.split-view's selectionState.",
         pattern: STATE_NAME,
         maxLength: 64,
         'x-kn-state': 'string',
@@ -320,14 +320,14 @@ export const recordListDescriptor: ComponentDescriptor = {
         maximum: 20,
         title: 'Row limit',
         description:
-          'Since 1.13.0 (kn-dev spec p8/27 R3): the first rows only, with no toolbar, filters, pager or favorite toggle, and a "View all" link to the list route. A 403 or 404 on its definition or rows draws nothing and shows no error, so a home section hides what the caller cannot read.',
+          'Since 1.13.0: the first rows only, with no toolbar, filters, pager or favorite toggle, and a "View all" link to the list route. A 403 or 404 on its definition or rows draws nothing and shows no error, so a home section hides what the caller cannot read.',
         'x-kn-order': 15,
       },
       selectable: {
         type: 'boolean',
         title: 'Row selection',
         description:
-          'Since 1.12.0 (kn-dev spec p8/26): lets the list draw a leading checkbox column, the bulk bar and the job panel when the caller has a selection action; the Export menu does not need it. The core draws them only when there is something to do with a selection, so a route list may pass true everywhere; default false.',
+          'Since 1.12.0: lets the list draw a leading checkbox column, the bulk bar and the job panel when the caller has a selection action; the Export menu does not need it. The core draws them only when there is something to do with a selection, so a route list may pass true everywhere; default false.',
         default: false,
         'x-kn-order': 14,
       },
@@ -488,7 +488,7 @@ export const recordListDescriptor: ComponentDescriptor = {
       },
       {
         id: 'filter-chip-remove-{index}',
-        description: "With `views`: an applied filter chip's remove button (kn-dev spec ops/ui-ledger R25).",
+        description: "With `views`: an applied filter chip's remove button.",
       },
       {
         id: 'filter-chip-{index}',
@@ -556,7 +556,7 @@ export const recordListDescriptor: ComponentDescriptor = {
       },
       {
         id: 'list-density',
-        description: "With `views` and a host density: the user's row density (kn-dev spec ops/ui-ledger R25).",
+        description: "With `views` and a host density: the user's row density.",
       },
       {
         id: 'list-filter-chips',
@@ -624,7 +624,7 @@ export const recordListDescriptor: ComponentDescriptor = {
       },
       {
         id: 'split-list',
-        description: 'With `views`: the rows of the split mode, beside the chosen record (kn-dev spec p8/36 R23).',
+        description: 'With `views`: the rows of the split mode, beside the chosen record.',
       },
       { id: 'split-row-badge-{index}', description: "A split row's stage." },
       { id: 'split-row-{index}', description: 'A row of the split mode; it shows its record in the pane.' },

@@ -11,28 +11,36 @@ expression: to_canonical_pretty(schema)
           "properties": {
             "active": {
               "default": true,
-              "type": "boolean"
+              "title": "Active",
+              "type": "boolean",
+              "x-kn-order": 2
             },
             "color": {
-              "description": "A free color, drawn as the value's dot only, never as text or background, so contrast always holds (kn-dev spec ops/ui-ledger C5).",
+              "description": "A free color, drawn as the value's dot only, never as text or background, so contrast always holds.",
               "pattern": "^#[0-9a-fA-F]{6}$",
-              "type": "string"
+              "title": "Color",
+              "type": "string",
+              "x-kn-order": 3
             },
             "icon": {
-              "description": "An icon of the set (kn-dev spec p8/14 R3, R11), drawn before the value's label in place of its dot: a country's `flag:<code>`, say. Checked on write (`iconUnknown`).",
+              "description": "An icon of the set, drawn before the value's label in place of its dot: a country's `flag:<code>`, say. Checked on write (`iconUnknown`).",
               "maxLength": 50,
               "minLength": 1,
+              "title": "Icon",
               "type": "string",
-              "x-kn-icon": true
+              "x-kn-icon": true,
+              "x-kn-order": 5
             },
             "label": {
               "description": "Defaults to value.",
               "maxLength": 255,
               "minLength": 1,
-              "type": "string"
+              "title": "Label",
+              "type": "string",
+              "x-kn-order": 1
             },
             "tone": {
-              "description": "The value's status tone (kn-dev spec ops/ui-ledger R5, C5): the badge's tint and text color. Absent is neutral.",
+              "description": "The value's status tone: the badge's tint and text color. Absent is neutral.",
               "enum": [
                 "success",
                 "info",
@@ -40,12 +48,16 @@ expression: to_canonical_pretty(schema)
                 "danger",
                 "neutral"
               ],
-              "type": "string"
+              "title": "Tone",
+              "type": "string",
+              "x-kn-order": 4
             },
             "value": {
               "maxLength": 255,
               "minLength": 1,
-              "type": "string"
+              "title": "Value",
+              "type": "string",
+              "x-kn-order": 0
             }
           },
           "required": [
@@ -148,7 +160,7 @@ expression: to_canonical_pretty(schema)
         },
         "stage": {
           "default": false,
-          "description": "The field is the record's stage or status (kn-dev spec ops/ui-ledger R23): the default record page draws it as a badge beside the title and as a stage path. The first marked picklist of a collection wins.",
+          "description": "The field is the record's stage or status: the default record page draws it as a badge beside the title and as a stage path. The first marked picklist of a collection wins.",
           "type": "boolean"
         },
         "values": {
@@ -169,14 +181,14 @@ expression: to_canonical_pretty(schema)
   "description": "Shared ordered picklist options, resolved by tenant natural key.",
   "properties": {
     "description": {
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "TEXT",
       "x-kn-order": 2
     },
     "displayName": {
       "maxLength": 255,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-filled": true,
@@ -185,7 +197,7 @@ expression: to_canonical_pretty(schema)
     "name": {
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9_-]*$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -194,14 +206,14 @@ expression: to_canonical_pretty(schema)
     },
     "restricted": {
       "default": true,
-      "title": "restricted",
+      "title": "Restricted",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 4
     },
     "values": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/picklist-options.v1.schema.json#/properties/values",
-      "title": "values",
+      "title": "Values",
       "x-kn-field-type": "JSON",
       "x-kn-order": 3
     }

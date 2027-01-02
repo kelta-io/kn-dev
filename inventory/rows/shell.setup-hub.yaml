@@ -36,4 +36,9 @@ notes: 'finding: 8 setup routes have no hub entry (ai-settings, dashboards, emai
   the seeded home is columns of links with no counts or group tabs; fields are edited
   beside their list and reordered.
 
+  slice p8/43 (spec specs/p8/43-setup-repair.md, 2027-01-01): the generated editor draws
+  every attribute that has a schema; entries for message templates, record buttons,
+  shared picklists and decision tables; log rows open; the open tab is in the address;
+  no packaged list leads nowhere.
+
   '

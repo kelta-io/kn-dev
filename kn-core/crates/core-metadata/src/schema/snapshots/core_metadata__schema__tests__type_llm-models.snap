@@ -6,12 +6,12 @@ expression: to_canonical_pretty(schema)
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-models.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A named model endpoint the LLM step may call (kn-dev spec p10/12 R1): protocol, base URL on an approved host, the provider's model id, the bound credential, defaults, limits and price. A model is a place tenant data can go, so writing one needs MANAGE_LLM_MODELS and a PAT needs session consent (R2).",
+  "description": "A named model endpoint the LLM step may call: protocol, base URL on an approved host, the provider's model id, the bound credential, defaults, limits and price. A model is a place tenant data can go, so writing one needs MANAGE_LLM_MODELS and a PAT needs session consent.",
   "properties": {
     "active": {
       "default": true,
       "description": "An inactive model is refused by new calls.",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 11
@@ -19,7 +19,7 @@ expression: to_canonical_pretty(schema)
     "baseUrl": {
       "description": "An absolute https URL without userinfo, query or fragment; its host:port is an approved host (egressHostNotApproved).",
       "maxLength": 2000,
-      "title": "baseUrl",
+      "title": "Base URL",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 4
@@ -27,7 +27,7 @@ expression: to_canonical_pretty(schema)
     "credential": {
       "description": "The tenant credential (api-key or bearer-token) bound to baseUrl (credentialBindingMismatch).",
       "maxLength": 100,
-      "title": "credential",
+      "title": "Credential",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 6,
@@ -44,14 +44,14 @@ expression: to_canonical_pretty(schema)
     },
     "defaults": {
       "description": "{temperature? 0-2 (not sent when unset; some models refuse it), maxOutputTokens, topP?}.",
-      "title": "defaults",
+      "title": "Defaults",
       "x-kn-field-type": "JSON",
       "x-kn-order": 7
     },
     "description": {
       "description": "What the model is for.",
       "maxLength": 1000,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -59,14 +59,14 @@ expression: to_canonical_pretty(schema)
     "displayName": {
       "description": "The label.",
       "maxLength": 100,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
     },
     "limits": {
       "description": "{maxInputBytes, maxOutputTokens}.",
-      "title": "limits",
+      "title": "Limits",
       "x-kn-field-type": "JSON",
       "x-kn-order": 8
     },
@@ -74,7 +74,7 @@ expression: to_canonical_pretty(schema)
       "description": "The provider's model id.",
       "maxLength": 200,
       "minLength": 1,
-      "title": "model",
+      "title": "Model",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 5
@@ -83,7 +83,7 @@ expression: to_canonical_pretty(schema)
       "description": "The natural key. Immutable.",
       "maxLength": 40,
       "pattern": "^[a-z][a-z0-9-]{0,39}$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -92,24 +92,29 @@ expression: to_canonical_pretty(schema)
     },
     "pricing": {
       "description": "{inputPerMillionTokens, outputPerMillionTokens (decimal strings), currency (ISO 4217)}.",
-      "title": "pricing",
+      "title": "Pricing",
       "x-kn-field-type": "JSON",
       "x-kn-order": 9
     },
     "protocol": {
-      "description": "A key of the llm-protocols catalog (R3).",
+      "description": "The protocol the endpoint speaks.",
       "maxLength": 60,
-      "pattern": "^[a-z][a-z0-9-]*$",
-      "title": "protocol",
+      "title": "Protocol",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 3
+      "x-kn-order": 3,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "llm-protocols"
+      }
     },
     "timeoutSeconds": {
       "description": "A call's timeout when the task sets none; at most llm.call.max-timeout-seconds.",
       "maximum": 2147483647,
       "minimum": 1,
-      "title": "timeoutSeconds",
+      "title": "Timeout seconds",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 10

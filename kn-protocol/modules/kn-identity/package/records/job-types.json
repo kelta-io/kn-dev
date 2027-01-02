@@ -4,7 +4,7 @@
     {
       "key": "kn-identity.authorization.retention",
       "displayName": "Authorization retention",
-      "description": "Deletes grants (authorizations) whose expiry is older than identity.grant-retention.max-age-days, revoked or not, with their tokens; a grant that has not expired, such as a live refresh family, stays. Dry-run counts only (identity.grant-retention.dry-run). Runs in kn-identity as its native job `authorization.retention` (kn-dev spec p5/08 C24).",
+      "description": "Deletes grants (authorizations) whose expiry is older than identity.grant-retention.max-age-days, revoked or not, with their tokens; a grant that has not expired, such as a live refresh family, stays. Dry-run counts only (identity.grant-retention.dry-run). Runs in kn-identity as its native job `authorization.retention`.",
       "owner": "module:kn-identity",
       "scopes": [
         "tenant"

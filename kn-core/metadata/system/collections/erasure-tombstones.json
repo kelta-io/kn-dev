@@ -1,7 +1,7 @@
 {
   "name": "erasure-tombstones",
   "displayName": "Erasure tombstones",
-  "description": "One row per erased record (kn-dev spec p10/08 R16): its id and the erased field names, never a value. It is the p10/17 deletion tombstone's table, so a hard delete also leaves a row with no mode. Rows are never deleted; `kn erasure reapply` replays them after a restore.",
+  "description": "One row per erased record: its id and the erased field names, never a value. A hard delete leaves a row too, with no mode. Rows are never deleted; `kn erasure reapply` replays them after a restore.",
   "table": "record_tombstone",
   "idPrefix": "eto",
   "kind": "log",
@@ -15,7 +15,7 @@
     "read": false,
     "write": "never",
     "reason": "refused",
-    "detail": "An erasure is a person's act (kn-dev spec p10/08 R27)."
+    "detail": "An erasure is a person's act."
   },
   "fields": [
     {

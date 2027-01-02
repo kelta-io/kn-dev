@@ -15,7 +15,7 @@
     },
     {
       "agent": {
-        "detail": "This catalog serves the tenant analytics setup views (p10/17 R43).",
+        "detail": "This catalog serves the tenant analytics setup views.",
         "read": false,
         "reason": "refused",
         "write": "never"
@@ -30,7 +30,7 @@
     },
     {
       "agent": {
-        "detail": "This catalog serves the tenant analytics setup views (p10/17 R43).",
+        "detail": "This catalog serves the tenant analytics setup views.",
         "read": false,
         "reason": "refused",
         "write": "never"
@@ -45,7 +45,7 @@
     },
     {
       "agent": {
-        "detail": "A declaration decides which columns leave the platform: an agent drafts plans a person approves (kn-dev spec p10/17 R26).",
+        "detail": "A declaration decides which columns leave the platform: an agent drafts plans a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -59,7 +59,7 @@
     },
     {
       "agent": {
-        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "detail": "A security-administration area: an agent drafts plans a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -131,7 +131,7 @@
     },
     {
       "agent": {
-        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "detail": "A security-administration area: an agent drafts plans a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -162,7 +162,7 @@
     },
     {
       "agent": {
-        "detail": "A bulk job's caller is a person, never a delegation: BULK_RECORD_JOBS is not delegation-grantable (kn-dev spec p6/09 C4), so no delegated create or cancel could pass.",
+        "detail": "A bulk job's caller is a person, never a delegation: BULK_RECORD_JOBS is not delegation-grantable, so no delegated create or cancel could pass.",
         "read": true,
         "reason": "refused",
         "write": "never"
@@ -191,7 +191,7 @@
     },
     {
       "agent": {
-        "detail": "A run starts through POST /api/calculation-runs and the flow tool calculation.run; the engine writes its progress (kn-dev spec p10/06 R6).",
+        "detail": "A run starts through POST /api/calculation-runs and the flow tool calculation.run; the engine writes its progress.",
         "read": true,
         "reason": "platform",
         "write": "never"
@@ -206,7 +206,7 @@
     },
     {
       "agent": {
-        "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4).",
+        "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -218,7 +218,7 @@
     },
     {
       "agent": {
-        "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4).",
+        "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -230,7 +230,7 @@
     },
     {
       "agent": {
-        "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4).",
+        "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -242,7 +242,7 @@
     },
     {
       "agent": {
-        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "detail": "A security-administration area: an agent drafts plans a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -258,7 +258,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -313,7 +313,7 @@
     },
     {
       "agent": {
-        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "detail": "A security-administration area: an agent drafts plans a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -327,7 +327,7 @@
     },
     {
       "agent": {
-        "detail": "The receiver records it (kn-dev spec p10/16 R22).",
+        "detail": "The receiver records it.",
         "read": true,
         "reason": "platform",
         "write": "never"
@@ -343,7 +343,7 @@
     },
     {
       "agent": {
-        "detail": "The call function records it (kn-dev spec p10/16 R10); a call goes through a flow tool or the connector-calls route.",
+        "detail": "The call function records it; a call goes through a flow tool or the connector-calls route.",
         "read": true,
         "reason": "platform",
         "write": "never"
@@ -359,7 +359,7 @@
     },
     {
       "agent": {
-        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "detail": "A security-administration area: an agent drafts plans a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -405,7 +405,7 @@
     },
     {
       "agent": {
-        "detail": "Readable, since the secret is never served (rule 5); a write carries the secret.",
+        "detail": "Readable, since the secret is never served; a write carries the secret.",
         "read": true,
         "reason": "secret",
         "write": "never"
@@ -421,7 +421,7 @@
     },
     {
       "agent": {
-        "detail": "A currency decides what every stored amount means: an agent drafts plans a person approves (spec p10/03 R10).",
+        "detail": "A currency decides what every stored amount means: an agent drafts plans a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -433,7 +433,7 @@
     },
     {
       "agent": {
-        "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4).",
+        "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -445,7 +445,7 @@
     },
     {
       "agent": {
-        "detail": "The capture route and the flow tool snapshot.capture write a snapshot in the capture's own transaction; POST /api/data-snapshots captures one (kn-dev spec p10/07 R8).",
+        "detail": "The capture route and the flow tool snapshot.capture write a snapshot in the capture's own transaction; POST /api/data-snapshots captures one.",
         "read": true,
         "reason": "platform",
         "write": "never"
@@ -458,7 +458,7 @@
     },
     {
       "agent": {
-        "detail": "A decision table decides amounts, levels and rates that rules and approvals act on: an agent drafts plans a person approves (spec p10/05 R17).",
+        "detail": "A decision table decides amounts, levels and rates that rules and approvals act on: an agent drafts plans a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -488,7 +488,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -502,7 +502,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -516,7 +516,7 @@
     },
     {
       "agent": {
-        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "detail": "A security-administration area: an agent drafts plans a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -557,7 +557,7 @@
     },
     {
       "agent": {
-        "detail": "An erasure is a person's act (kn-dev spec p10/08 R27).",
+        "detail": "An erasure is a person's act.",
         "read": false,
         "reason": "refused",
         "write": "never"
@@ -573,7 +573,7 @@
     },
     {
       "agent": {
-        "detail": "An erasure is a person's act (kn-dev spec p10/08 R27, p8/04 R4).",
+        "detail": "An erasure is a person's act.",
         "read": false,
         "reason": "refused",
         "write": "never"
@@ -589,7 +589,7 @@
     },
     {
       "agent": {
-        "detail": "A rule widens or narrows what an erasure destroys: an agent drafts plans a person approves (kn-dev spec p10/08 R24).",
+        "detail": "A rule widens or narrows what an erasure destroys: an agent drafts plans a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -603,7 +603,7 @@
     },
     {
       "agent": {
-        "detail": "An erasure is a person's act (kn-dev spec p10/08 R27).",
+        "detail": "An erasure is a person's act.",
         "read": false,
         "reason": "refused",
         "write": "never"
@@ -666,7 +666,7 @@
     },
     {
       "agent": {
-        "detail": "Tenant CUSTOM_ field types, through the config tools (spec p5/15).",
+        "detail": "Tenant CUSTOM_ field types, through the config tools.",
         "read": true,
         "write": "direct"
       },
@@ -678,7 +678,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -733,7 +733,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -747,7 +747,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -761,7 +761,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -787,7 +787,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -829,7 +829,7 @@
     },
     {
       "agent": {
-        "detail": "A hold is a person's act and what it protects is not for an agent to see (kn-dev spec p10/08 R29, R35).",
+        "detail": "A hold is a person's act and what it protects is not for an agent to see.",
         "read": false,
         "reason": "refused",
         "write": "never"
@@ -845,7 +845,7 @@
     },
     {
       "agent": {
-        "detail": "A lifecycle decides who may move a record between states: an agent drafts plans a person approves (spec p10/01 R32).",
+        "detail": "A lifecycle decides who may move a record between states: an agent drafts plans a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -860,7 +860,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -872,7 +872,7 @@
     },
     {
       "agent": {
-        "detail": "The engine writes it (kn-dev spec p10/12 R34).",
+        "detail": "The engine writes it.",
         "read": true,
         "reason": "platform",
         "write": "never"
@@ -887,7 +887,7 @@
     },
     {
       "agent": {
-        "detail": "Config type: the config tools' rules apply (kn-dev spec p10/12 R34).",
+        "detail": "Config type: the config tools' rules apply.",
         "read": true,
         "write": "plan"
       },
@@ -903,7 +903,7 @@
     },
     {
       "agent": {
-        "detail": "Config type: the config tools' rules apply (kn-dev spec p10/12 R34).",
+        "detail": "Config type: the config tools' rules apply.",
         "read": true,
         "write": "plan"
       },
@@ -931,7 +931,7 @@
     },
     {
       "agent": {
-        "detail": "The engine and an admin import write it (kn-dev spec p10/12 R34).",
+        "detail": "The engine and an admin import write it.",
         "read": true,
         "reason": "platform",
         "write": "never"
@@ -946,7 +946,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -960,7 +960,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -974,7 +974,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -1016,7 +1016,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -1030,7 +1030,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -1100,7 +1100,7 @@
     },
     {
       "agent": {
-        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "detail": "A security-administration area: an agent drafts plans a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -1164,7 +1164,7 @@
     },
     {
       "agent": {
-        "detail": "A proven domain routes a host to the tenant (spec p9/10 R4), and MANAGE_DOMAINS is not delegation-grantable: a domain is written only through a plan a person approves.",
+        "detail": "A proven domain routes a host to the tenant, and MANAGE_DOMAINS is not delegation-grantable: a domain is written only through a plan a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -1195,7 +1195,7 @@
     },
     {
       "agent": {
-        "detail": "A verified email domain lets a node-bound identity provider speak for its people (spec p9/09 C3): a domain is written only through a plan a person approves.",
+        "detail": "A verified email domain lets a node-bound identity provider speak for its people: a domain is written only through a plan a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -1210,7 +1210,7 @@
     },
     {
       "agent": {
-        "detail": "An offboarding erases a subtree for good: a person starts, confirms and cancels it, and reads it, never an agent (kn-dev spec p9/12 R22, R55).",
+        "detail": "An offboarding erases a subtree for good: a person starts, confirms and cancels it, and reads it, never an agent.",
         "read": false,
         "reason": "refused",
         "write": "never"
@@ -1226,7 +1226,7 @@
     },
     {
       "agent": {
-        "detail": "A template decides what every node made from it starts with, and MANAGE_ORG_TREE is not delegation-grantable: a template is written only through a plan a person approves (spec p9/12 R6).",
+        "detail": "A template decides what every node made from it starts with, and MANAGE_ORG_TREE is not delegation-grantable: a template is written only through a plan a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -1241,7 +1241,7 @@
     },
     {
       "agent": {
-        "detail": "What is left of a purged node; written by the purge only, read by a person (kn-dev spec p9/12 R55).",
+        "detail": "What is left of a purged node; written by the purge only, read by a person.",
         "read": false,
         "reason": "refused",
         "write": "never"
@@ -1257,7 +1257,7 @@
     },
     {
       "agent": {
-        "detail": "MANAGE_ORG_TREE is not delegation-grantable, so a type is written only through a plan a person approves (spec p9/01 C10).",
+        "detail": "MANAGE_ORG_TREE is not delegation-grantable, so a type is written only through a plan a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -1269,7 +1269,7 @@
     },
     {
       "agent": {
-        "detail": "A move changes who sees what (spec p9/03), and MANAGE_ORG_TREE is not delegation-grantable: nodes are written only through a plan a person approves (spec p9/01 C10).",
+        "detail": "A move changes who sees what, and MANAGE_ORG_TREE is not delegation-grantable: nodes are written only through a plan a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -1284,7 +1284,7 @@
     },
     {
       "agent": {
-        "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4).",
+        "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -1309,7 +1309,7 @@
     },
     {
       "agent": {
-        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "detail": "A security-administration area: an agent drafts plans a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -1325,7 +1325,7 @@
     },
     {
       "agent": {
-        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "detail": "A security-administration area: an agent drafts plans a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -1341,7 +1341,7 @@
     },
     {
       "agent": {
-        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "detail": "A security-administration area: an agent drafts plans a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -1369,7 +1369,7 @@
     },
     {
       "agent": {
-        "detail": "A relation decides who may approve which records: an agent drafts plans a person approves (spec p10/10 R1).",
+        "detail": "A relation decides who may approve which records: an agent drafts plans a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -1449,7 +1449,7 @@
     },
     {
       "agent": {
-        "detail": "A person's own reports, and those they may edit; a workspace report goes through the config tools (kn-dev spec p11/02 R43).",
+        "detail": "A person's own reports, and those they may edit; a workspace report goes through the config tools.",
         "read": true,
         "write": "direct"
       },
@@ -1461,7 +1461,7 @@
     },
     {
       "agent": {
-        "detail": "A policy destroys data for good: an agent drafts plans a person approves (kn-dev spec p10/08 R10).",
+        "detail": "A policy destroys data for good: an agent drafts plans a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -1489,7 +1489,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -1503,7 +1503,7 @@
     },
     {
       "agent": {
-        "detail": "A seal rule decides who may change which records: an agent drafts plans a person approves (spec p2/47 R15).",
+        "detail": "A seal rule decides who may change which records: an agent drafts plans a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -1518,7 +1518,7 @@
     },
     {
       "agent": {
-        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "detail": "A security-administration area: an agent drafts plans a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -1532,7 +1532,7 @@
     },
     {
       "agent": {
-        "detail": "A spec decides what a capture pins; an agent drafts plans a person approves (kn-dev spec p10/07 R7).",
+        "detail": "A spec decides what a capture pins; an agent drafts plans a person approves.",
         "read": true,
         "write": "plan"
       },
@@ -1613,7 +1613,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -1625,7 +1625,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -1640,7 +1640,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -1654,7 +1654,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -1668,7 +1668,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -1682,7 +1682,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -1694,7 +1694,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -1708,7 +1708,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -1723,7 +1723,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -1737,7 +1737,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },
@@ -1780,7 +1780,7 @@
     },
     {
       "agent": {
-        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "detail": "Through the config tools, as the delegated setup grant allows.",
         "read": true,
         "write": "direct"
       },

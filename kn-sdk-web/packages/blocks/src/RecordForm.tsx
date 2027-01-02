@@ -117,6 +117,8 @@ export interface RecordFormProps {
    * (kn-dev spec p8/23 R12 `create-related`). `onSaved` wins over it.
    */
   readonly returnTo?: { readonly collection: string; readonly id: string } | undefined;
+  /** A create's heading in place of "New {collection}" (kn-dev spec p8/43 R8). Code only. */
+  readonly newTitle?: string | undefined;
   /** The shell reads it: a route asking for its slot assignments (spec p2/34 R19). */
   readonly slots?: boolean | undefined;
   /** Replaces the flat fields: `kn.record-section` and `kn.record-control` (spec p2/34 R11). */
@@ -167,6 +169,7 @@ export function RecordForm({
   controls,
   startValues,
   returnTo,
+  newTitle,
   sections,
   onSaved,
   onDirtyChange,
@@ -210,6 +213,7 @@ export function RecordForm({
       controls={controls}
       startValues={startValues}
       returnTo={returnTo}
+      newTitle={newTitle}
       sections={sections}
       onSaved={onSaved}
       onDirtyChange={onDirtyChange}
@@ -267,6 +271,7 @@ interface BodyProps {
   readonly controls: RecordFormControls | undefined;
   readonly startValues: RecordFormProps['startValues'];
   readonly returnTo: RecordFormProps['returnTo'];
+  readonly newTitle: string | undefined;
   readonly sections: ReactNode;
   readonly onSaved: RecordFormProps['onSaved'];
   readonly onDirtyChange: RecordFormProps['onDirtyChange'];
@@ -295,6 +300,7 @@ function RecordFormBody({
   controls,
   startValues,
   returnTo,
+  newTitle,
   sections,
   onSaved,
   onDirtyChange,
@@ -773,7 +779,7 @@ function RecordFormBody({
       <PageHeader
         title={
           loaded === null
-            ? t('blocks.form.newTitle', { collection: collectionLabel(schema) })
+            ? (newTitle ?? t('blocks.form.newTitle', { collection: collectionLabel(schema) }))
             : t('blocks.form.editTitle', { name: displayValue(loaded.record, schema) })
         }
       />

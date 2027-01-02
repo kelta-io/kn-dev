@@ -1,7 +1,7 @@
 {
   "name": "report-folders",
   "displayName": "Report folders",
-  "description": "A folder reports are sorted into (kn-dev spec p11/02 R5), at most three levels deep. It gives and takes no access.",
+  "description": "A folder reports are sorted into, at most three levels deep. It gives and takes no access.",
   "table": "report_folder",
   "idPrefix": "rpf",
   "fieldGrants": false,

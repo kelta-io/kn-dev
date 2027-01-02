@@ -1,7 +1,7 @@
 {
   "name": "flow-run-steps",
   "displayName": "Flow run steps",
-  "description": "One attempt of one state of a flow run (spec p3/03 R5, C5), by the flow's step-logging level. The engine writes them; the API only reads them, with MANAGE_WORKFLOWS.",
+  "description": "One attempt of one state of a flow run, by the flow's step-logging level. The engine writes them; the API only reads them, with MANAGE_WORKFLOWS.",
   "table": "flow_run_step",
   "idPrefix": "frs",
   "kind": "log",
@@ -28,7 +28,7 @@
         "collection": "org-nodes",
         "relationshipName": "Org Node"
       },
-      "description": "The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in."
+      "description": "The org node the record sits at: the context it was created in."
     },
     {
       "name": "run",
@@ -82,7 +82,7 @@
         "pattern": "^(RUNNING|WAITING|SUCCEEDED|FAILED|CANCELLED)$"
       },
       "systemMaintained": true,
-      "description": "RUNNING, WAITING (a wait that has not ended, spec p3/08 C5), SUCCEEDED, FAILED or CANCELLED (its run was cancelled while it ran or waited)."
+      "description": "RUNNING, WAITING (a wait that has not ended), SUCCEEDED, FAILED or CANCELLED (its run was cancelled while it ran or waited)."
     },
     {
       "name": "attempt",
@@ -141,6 +141,7 @@
     },
     {
       "name": "durationMs",
+      "displayName": "Duration (ms)",
       "type": "INTEGER",
       "systemMaintained": true,
       "description": "How long it took."

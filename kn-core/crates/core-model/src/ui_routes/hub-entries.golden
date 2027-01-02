@@ -13,6 +13,7 @@ core.config-git dataModel
 core.connected-apps administration
 core.connectors automation
 core.credentials administration
+core.decision-tables automation
 core.document-templates userInterface
 core.email-domains administration
 core.email-suppressions administration
@@ -23,6 +24,7 @@ core.form-templates userInterface
 core.lifecycles dataModel
 core.llm-models automation
 core.login-history administration
+core.message-templates userInterface
 core.module-registry extensions
 core.modules extensions
 core.oidc-providers administration
@@ -33,6 +35,7 @@ core.password-policy administration
 core.platform-credentials administration
 core.profiles administration
 core.quotas administration
+core.record-buttons userInterface
 core.recovery userInterface
 core.reporting administration
 core.resources dataModel
@@ -44,6 +47,7 @@ core.search-settings dataModel
 core.security-audit administration
 core.settings administration
 core.setup-audit administration
+core.shared-picklists dataModel
 core.snapshot-specs dataModel
 core.tenants administration
 core.themes userInterface

@@ -19,7 +19,7 @@ export const dataTableDescriptor: ComponentDescriptor = {
     "A table of a view source's rows, a query or a module route: columns are a label, a path into the row and a format. Load more follows the source's next page; a row can open a page, call a module route or save a module route's file.",
   category: 'data',
   icon: 'table',
-  version: '1.4.0',
+  version: '1.4.1',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -54,7 +54,7 @@ export const dataTableDescriptor: ComponentDescriptor = {
               title: 'Format',
               default: 'text',
               description:
-                "A cell format name, or a value format (kn-dev spec p8/14 R24). duration reads milliseconds; bytes shows decimal units; status shows a badge; reference shows a relationship's label (path ['relationships', field], the field in the source's include).",
+                "A cell format name, or a value format. duration reads milliseconds; bytes shows decimal units; status shows a badge; reference shows a relationship's label (path ['relationships', field], the field in the source's include).",
               anyOf: [
                 { type: 'string', enum: ['text', 'number', 'duration', 'datetime', 'bytes', 'status', 'reference'] },
                 VALUE_FORMAT,

@@ -28,7 +28,7 @@
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/authz/assignable-profiles.v1.schema.json",
       "default": [],
       "description": "The profiles a binding below the tenant's root holding this profile may grant: names, sorted on write. A grant passes only when the granted profile is listed, its system permissions are within this profile's and its own list within this one.",
-      "title": "assignableProfiles",
+      "title": "Assignable profiles",
       "x-kn-field-type": "JSON",
       "x-kn-order": 8
     },
@@ -36,7 +36,7 @@
       "default": false,
       "description": "On a delegation profile: whether its module may call, for a caller, every module action whose module lets users call it directly and whose permission is delegation-grantable, never one the caller may not call (permissions.delegated.directActions). Only its module changes it.",
       "readOnly": true,
-      "title": "delegatedDirectActions",
+      "title": "Delegated direct actions",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 6
@@ -44,14 +44,14 @@
     "delegatedReadOnlySystem": {
       "description": "On a delegation profile: the system permissions its module may use for a caller on reads only, never on a write (permissions.delegated.readOnlySystem). Each decision keeps only those the permission catalog still marks delegationReadable. Null otherwise; only its module changes it.",
       "readOnly": true,
-      "title": "delegatedReadOnlySystem",
+      "title": "Delegated read only system",
       "x-kn-field-type": "JSON",
       "x-kn-order": 7
     },
     "delegatedUserCollections": {
       "description": "On a delegation profile: the record actions its module may use for a caller on every collection that is not a system collection, including collections created later (permissions.delegated.userCollections). Null otherwise; only its module changes it.",
       "readOnly": true,
-      "title": "delegatedUserCollections",
+      "title": "Delegated user collections",
       "x-kn-field-type": "JSON",
       "x-kn-order": 5
     },
@@ -59,14 +59,14 @@
       "default": false,
       "description": "Whether the profile holds what a module install may use for a caller (its delegated grants). Held by no user; only its module changes it.",
       "readOnly": true,
-      "title": "delegation",
+      "title": "Delegation",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 4
     },
     "description": {
       "description": "Free-text description of what this record is for.",
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -75,7 +75,7 @@
       "default": false,
       "description": "Whether the row ships with the platform and cannot be deleted.",
       "readOnly": true,
-      "title": "isSystem",
+      "title": "Is system",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 2
@@ -83,7 +83,7 @@
     "name": {
       "description": "Human-readable name.",
       "maxLength": 255,
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 0,
@@ -93,7 +93,7 @@
       "default": false,
       "description": "Whether the profile is a module install's service profile, which only its module changes.",
       "readOnly": true,
-      "title": "servicePrincipal",
+      "title": "Service principal",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 3
@@ -107,7 +107,7 @@
         "reads-and-writes"
       ],
       "maxLength": 20,
-      "title": "touchMode",
+      "title": "Touch mode",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 9

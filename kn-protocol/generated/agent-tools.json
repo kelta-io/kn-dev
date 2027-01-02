@@ -20518,7 +20518,7 @@
         "stage": {
           "type": "boolean",
           "default": false,
-          "description": "The field is the record's stage or status (kn-dev spec ops/ui-ledger R23): the default record page draws it as a badge beside the title and as a stage path. The first marked picklist of a collection wins."
+          "description": "The field is the record's stage or status: the default record page draws it as a badge beside the title and as a stage path. The first marked picklist of a collection wins."
         },
         "global": {
           "type": "string",
@@ -20608,26 +20608,36 @@
           ],
           "properties": {
             "value": {
+              "title": "Value",
+              "x-kn-order": 0,
               "type": "string",
               "minLength": 1,
               "maxLength": 255
             },
             "label": {
+              "title": "Label",
+              "x-kn-order": 1,
               "type": "string",
               "minLength": 1,
               "maxLength": 255,
               "description": "Defaults to value."
             },
             "active": {
+              "title": "Active",
+              "x-kn-order": 2,
               "type": "boolean",
               "default": true
             },
             "color": {
+              "title": "Color",
+              "x-kn-order": 3,
               "type": "string",
               "pattern": "^#[0-9a-fA-F]{6}$",
-              "description": "A free color, drawn as the value's dot only, never as text or background, so contrast always holds (kn-dev spec ops/ui-ledger C5)."
+              "description": "A free color, drawn as the value's dot only, never as text or background, so contrast always holds."
             },
             "tone": {
+              "title": "Tone",
+              "x-kn-order": 4,
               "type": "string",
               "enum": [
                 "success",
@@ -20636,14 +20646,16 @@
                 "danger",
                 "neutral"
               ],
-              "description": "The value's status tone (kn-dev spec ops/ui-ledger R5, C5): the badge's tint and text color. Absent is neutral."
+              "description": "The value's status tone: the badge's tint and text color. Absent is neutral."
             },
             "icon": {
+              "title": "Icon",
+              "x-kn-order": 5,
               "type": "string",
               "minLength": 1,
               "maxLength": 50,
               "x-kn-icon": true,
-              "description": "An icon of the set (kn-dev spec p8/14 R3, R11), drawn before the value's label in place of its dot: a country's `flag:<code>`, say. Checked on write (`iconUnknown`)."
+              "description": "An icon of the set, drawn before the value's label in place of its dot: a country's `flag:<code>`, say. Checked on write (`iconUnknown`)."
             }
           }
         },
@@ -20694,26 +20706,36 @@
       ],
       "properties": {
         "value": {
+          "title": "Value",
+          "x-kn-order": 0,
           "type": "string",
           "minLength": 1,
           "maxLength": 255
         },
         "label": {
+          "title": "Label",
+          "x-kn-order": 1,
           "type": "string",
           "minLength": 1,
           "maxLength": 255,
           "description": "Defaults to value."
         },
         "active": {
+          "title": "Active",
+          "x-kn-order": 2,
           "type": "boolean",
           "default": true
         },
         "color": {
+          "title": "Color",
+          "x-kn-order": 3,
           "type": "string",
           "pattern": "^#[0-9a-fA-F]{6}$",
-          "description": "A free color, drawn as the value's dot only, never as text or background, so contrast always holds (kn-dev spec ops/ui-ledger C5)."
+          "description": "A free color, drawn as the value's dot only, never as text or background, so contrast always holds."
         },
         "tone": {
+          "title": "Tone",
+          "x-kn-order": 4,
           "type": "string",
           "enum": [
             "success",
@@ -20722,14 +20744,16 @@
             "danger",
             "neutral"
           ],
-          "description": "The value's status tone (kn-dev spec ops/ui-ledger R5, C5): the badge's tint and text color. Absent is neutral."
+          "description": "The value's status tone: the badge's tint and text color. Absent is neutral."
         },
         "icon": {
+          "title": "Icon",
+          "x-kn-order": 5,
           "type": "string",
           "minLength": 1,
           "maxLength": 50,
           "x-kn-icon": true,
-          "description": "An icon of the set (kn-dev spec p8/14 R3, R11), drawn before the value's label in place of its dot: a country's `flag:<code>`, say. Checked on write (`iconUnknown`)."
+          "description": "An icon of the set, drawn before the value's label in place of its dot: a country's `flag:<code>`, say. Checked on write (`iconUnknown`)."
         }
       }
     },
@@ -22075,7 +22099,7 @@
           "propertyNames": {
             "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
           },
-          "description": "(kn-dev spec p8/27 R29) Route parameters the inbox row and the push payload carry, string values only: they fill the `{name}` placeholders of the channel's route (`/app/cases/{id}`). A record's `{collection, id}` win on a record route."
+          "description": "Route parameters the inbox row and the push payload carry, string values only: they fill the `{name}` placeholders of the channel's route (`/app/cases/{id}`). A record's `{collection, id}` win on a record route."
         }
       }
     },
@@ -28716,7 +28740,7 @@
       "properties": {
         "collectionId": {
           "description": "The collection the view lists. Immutable; deleting the collection deletes its views.",
-          "title": "collectionId",
+          "title": "Collection",
           "type": "string",
           "x-kn-field-type": "MASTER_DETAIL",
           "x-kn-immutable": true,
@@ -28732,8 +28756,8 @@
           "anyOf": [
             {
               "$ref": "schemas/ui/column-display.v1.schema.json#",
-              "description": "Per column, a field display (kn-protocol column-display.v1, kn-dev spec p8/14 R24) that overrides the field's own member by member: at most 50, each key one of columns.",
-              "title": "columnDisplay",
+              "description": "Per column, a field display (kn-protocol column-display.v1) that overrides the field's own member by member: at most 50, each key one of columns.",
+              "title": "Column display",
               "x-kn-field-type": "JSON",
               "x-kn-order": 11
             },
@@ -28745,7 +28769,7 @@
         "columns": {
           "$ref": "schemas/ui/list-view-columns.v1.schema.json#",
           "description": "1 to 50 unique field names, in order (kn-protocol list-view-columns.v1).",
-          "title": "columns",
+          "title": "Columns",
           "x-kn-field-type": "JSON",
           "x-kn-order": 4
         },
@@ -28753,7 +28777,7 @@
           "description": "The view selector's label.",
           "maxLength": 100,
           "minLength": 1,
-          "title": "displayName",
+          "title": "Display name",
           "type": "string",
           "x-kn-field-type": "STRING",
           "x-kn-order": 2
@@ -28764,7 +28788,7 @@
               "$ref": "schemas/ui/list-view-filters.v1.schema.json#",
               "default": [],
               "description": "Conditions of the list grammar, all ANDed, at most 20 (kn-protocol list-view-filters.v1). A value is config text: never a place for a secret.",
-              "title": "filters",
+              "title": "Filters",
               "x-kn-field-type": "JSON",
               "x-kn-order": 5
             },
@@ -28778,7 +28802,7 @@
             {
               "description": "One sortable field the rows group by.",
               "maxLength": 100,
-              "title": "groupBy",
+              "title": "Group by",
               "type": "string",
               "x-kn-field-type": "STRING",
               "x-kn-order": 8,
@@ -28802,7 +28826,7 @@
             {
               "default": false,
               "description": "The view a clean URL opens: at most one per collection and owner. A personal default wins over the shared one.",
-              "title": "isDefault",
+              "title": "Is default",
               "type": "boolean",
               "x-kn-field-type": "BOOLEAN",
               "x-kn-order": 3
@@ -28824,7 +28848,7 @@
                 "gallery",
                 "split"
               ],
-              "title": "mode",
+              "title": "Mode",
               "type": "string",
               "x-kn-field-type": "STRING",
               "x-kn-order": 9
@@ -28839,7 +28863,7 @@
             {
               "$ref": "schemas/ui/list-view-modes.v1.schema.json#",
               "description": "Per-mode fields (kn-protocol list-view-modes.v1); only the section for mode is read.",
-              "title": "modeConfig",
+              "title": "Mode config",
               "x-kn-field-type": "JSON",
               "x-kn-order": 10
             },
@@ -28852,7 +28876,7 @@
           "description": "Unique in the collection, per owner; what a page's `view` prop names.",
           "maxLength": 100,
           "pattern": "^[a-z][a-z0-9-]*$",
-          "title": "name",
+          "title": "Name",
           "type": "string",
           "x-kn-field-type": "STRING",
           "x-kn-order": 1
@@ -28861,7 +28885,7 @@
           "anyOf": [
             {
               "description": "The user of a personal view; null on a shared view. The server sets it.",
-              "title": "ownerId",
+              "title": "Owner",
               "type": "string",
               "x-kn-field-type": "LOOKUP",
               "x-kn-order": 12,
@@ -28883,7 +28907,7 @@
               "description": "Rows per page: 1 to the largest ui.list.page-sizes value. Null uses query.page-size.default.",
               "maximum": 2147483647,
               "minimum": 1,
-              "title": "pageSize",
+              "title": "Page size",
               "type": "integer",
               "x-kn-field-type": "INTEGER",
               "x-kn-order": 7
@@ -28899,7 +28923,7 @@
               "$ref": "schemas/ui/list-view-sort.v1.schema.json#",
               "default": [],
               "description": "Sort levels, first level first, at most 5 (kn-protocol list-view-sort.v1).",
-              "title": "sort",
+              "title": "Sort",
               "x-kn-field-type": "JSON",
               "x-kn-order": 6
             },
@@ -28927,7 +28951,7 @@
             {
               "description": "What the menu is for.",
               "maxLength": 500,
-              "title": "description",
+              "title": "Description",
               "type": "string",
               "x-kn-field-type": "STRING",
               "x-kn-order": 2
@@ -28941,7 +28965,7 @@
           "description": "The app switcher's label.",
           "maxLength": 100,
           "minLength": 1,
-          "title": "displayName",
+          "title": "Display name",
           "type": "string",
           "x-kn-field-type": "STRING",
           "x-kn-order": 1
@@ -28951,7 +28975,7 @@
             {
               "default": true,
               "description": "False hides the menu.",
-              "title": "enabled",
+              "title": "Enabled",
               "type": "boolean",
               "x-kn-field-type": "BOOLEAN",
               "x-kn-order": 6
@@ -28964,9 +28988,9 @@
         "icon": {
           "anyOf": [
             {
-              "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write.",
+              "description": "A name of the icon set, checked on write.",
               "maxLength": 50,
-              "title": "icon",
+              "title": "Icon",
               "type": "string",
               "x-kn-field-type": "STRING",
               "x-kn-icon": true,
@@ -28983,7 +29007,7 @@
               "$ref": "schemas/ui/ui-menu-items.v1.schema.json#",
               "default": [],
               "description": "The whole tree (kn-protocol ui-menu-items.v1). A hook checks it, so each error names its item.",
-              "title": "items",
+              "title": "Items",
               "x-kn-field-type": "JSON",
               "x-kn-order": 5
             },
@@ -28996,7 +29020,7 @@
           "description": "The natural key among shared rows, and what ui.nav.menu names. Immutable.",
           "maxLength": 100,
           "pattern": "^[a-z][a-z0-9-]*$",
-          "title": "name",
+          "title": "Name",
           "type": "string",
           "x-kn-field-type": "STRING",
           "x-kn-immutable": true,
@@ -29006,7 +29030,7 @@
           "anyOf": [
             {
               "description": "The user of a personal menu; null on a shared menu. The server sets it.",
-              "title": "ownerId",
+              "title": "Owner",
               "type": "string",
               "x-kn-field-type": "LOOKUP",
               "x-kn-order": 8,
@@ -29033,7 +29057,7 @@
                 "user",
                 "bar"
               ],
-              "title": "region",
+              "title": "Region",
               "type": "string",
               "x-kn-field-type": "STRING",
               "x-kn-order": 4
@@ -29050,7 +29074,7 @@
               "description": "The app switcher's order, then name.",
               "maximum": 2147483647,
               "minimum": -2147483648,
-              "title": "sortOrder",
+              "title": "Sort order",
               "type": "integer",
               "x-kn-field-type": "INTEGER",
               "x-kn-order": 7
@@ -29633,7 +29657,7 @@
               "type": "string",
               "maxLength": 50,
               "x-kn-icon": true,
-              "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write. Absent on a source."
+              "description": "A name of the icon set, checked on write. Absent on a source."
             },
             "areas": {
               "type": "array",
@@ -30034,7 +30058,7 @@
           "type": "string",
           "maxLength": 50,
           "x-kn-icon": true,
-          "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write. Absent on a source."
+          "description": "A name of the icon set, checked on write. Absent on a source."
         },
         "areas": {
           "type": "array",

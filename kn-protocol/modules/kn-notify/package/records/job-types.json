@@ -4,7 +4,7 @@
     {
       "key": "kn-notify.email-log.retention",
       "displayName": "Email log retention",
-      "description": "Deletes sent and failed messages older than notify.log-retention.max-age-days; queued and sending messages stay. Dry-run counts only (notify.log-retention.dry-run). Runs in kn-notify as its native job `email-log.retention` (kn-dev spec p3/04 C14, p4/07).",
+      "description": "Deletes sent and failed messages older than notify.log-retention.max-age-days; queued and sending messages stay. Dry-run counts only (notify.log-retention.dry-run). Runs in kn-notify as its native job `email-log.retention`.",
       "owner": "module:kn-notify",
       "scopes": [
         "tenant"
@@ -55,7 +55,7 @@
     {
       "key": "kn-notify.inbox.retention",
       "displayName": "Inbox retention",
-      "description": "Deletes inbox rows older than notify.inbox.retention-days and, per user, beyond the newest notify.inbox.max-per-user. Dry-run counts only until armed (notify.inbox.retention-dry-run). Runs in kn-notify as its native job `inbox.retention` (kn-dev spec p10/13 R34).",
+      "description": "Deletes inbox rows older than notify.inbox.retention-days and, per user, beyond the newest notify.inbox.max-per-user. Dry-run counts only until armed (notify.inbox.retention-dry-run). Runs in kn-notify as its native job `inbox.retention`.",
       "owner": "module:kn-notify",
       "scopes": [
         "tenant"
@@ -106,7 +106,7 @@
     {
       "key": "kn-notify.deliveries.retention",
       "displayName": "Delivery log retention",
-      "description": "Deletes channel deliveries older than notify.deliveries.retention-days; queued and sending ones stay. Dry-run counts only until armed (notify.deliveries.retention-dry-run). Runs in kn-notify as its native job `deliveries.retention` (kn-dev spec p10/13 R48).",
+      "description": "Deletes channel deliveries older than notify.deliveries.retention-days; queued and sending ones stay. Dry-run counts only until armed (notify.deliveries.retention-dry-run). Runs in kn-notify as its native job `deliveries.retention`.",
       "owner": "module:kn-notify",
       "scopes": [
         "tenant"

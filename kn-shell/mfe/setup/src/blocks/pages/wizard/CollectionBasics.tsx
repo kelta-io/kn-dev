@@ -6,13 +6,13 @@ import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { useCollections } from '@kn/shell-api';
 import { Checkbox, ErrorMessage, Field, Input, Label, Textarea, useT } from '@kn/ui';
 import { type ReactNode, useEffect, useMemo } from 'react';
+import { deriveName } from '../../../core/names.ts';
 import { useStepValidity, useWizard } from './context.tsx';
 import {
   type Basics,
   COMPOSER_TYPES,
   type ComposerType,
   checkBasics,
-  deriveName,
   RESERVED_PREFIXES,
   suggestPrefix,
 } from './steps.ts';

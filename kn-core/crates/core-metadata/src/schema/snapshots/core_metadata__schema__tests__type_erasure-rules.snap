@@ -6,7 +6,7 @@ expression: to_canonical_pretty(schema)
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/erasure-rules.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Which referencing records an erasure of a subject pulls in or keeps out (kn-dev spec p10/08 R24). A security-grade config change.",
+  "description": "Which referencing records an erasure of a subject pulls in or keeps out. A security-grade config change.",
   "properties": {
     "action": {
       "description": "include pulls the referencing record into the erasure set; exclude keeps a master-detail child out.",
@@ -15,7 +15,7 @@ expression: to_canonical_pretty(schema)
         "exclude"
       ],
       "maxLength": 7,
-      "title": "action",
+      "title": "Action",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -23,7 +23,7 @@ expression: to_canonical_pretty(schema)
     },
     "collectionId": {
       "description": "The collection whose reference field the rule names. Immutable.",
-      "title": "collectionId",
+      "title": "Collection",
       "type": "string",
       "x-kn-field-type": "MASTER_DETAIL",
       "x-kn-immutable": true,
@@ -38,7 +38,7 @@ expression: to_canonical_pretty(schema)
     "referenceField": {
       "description": "A LOOKUP or MASTER_DETAIL field of the collection.",
       "maxLength": 100,
-      "title": "referenceField",
+      "title": "Reference field",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,

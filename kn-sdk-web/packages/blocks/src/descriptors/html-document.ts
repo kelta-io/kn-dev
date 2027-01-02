@@ -68,6 +68,6 @@ export const htmlDocumentDescriptor: ComponentDescriptor = {
     pattern: 'none',
     keyboard: [{ keys: 'Enter, Space', action: 'On Load images, loads the blocked remote images.' }],
     notes:
-      "The frame has a title. Its content is the document's markup, shown as given; nothing in it can run or take focus beyond its links. Native hosts: a content-only web view, scripts and network off (kn-dev spec p4/16 Q1).",
+      "The frame has a title. Its content is the document's markup, shown as given; nothing in it can run or take focus beyond its links. Native hosts: a content-only web view, scripts and network off.",
   },
 };

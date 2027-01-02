@@ -1,7 +1,7 @@
 {
   "name": "legal-holds",
   "displayName": "Legal holds",
-  "description": "A hold: do not erase or delete these records (kn-dev spec p10/08 R28-R35). Placed, changed and released with MANAGE_LEGAL_HOLDS in a signed-in session at the root binding; never deleted. A record read never says it is held.",
+  "description": "A hold: do not erase or delete these records. Placed, changed and released with MANAGE_LEGAL_HOLDS in a signed-in session at the root binding; never deleted. A record read never says it is held.",
   "table": "legal_hold",
   "idPrefix": "lho",
   "kind": "data",
@@ -18,7 +18,7 @@
     "read": false,
     "write": "never",
     "reason": "refused",
-    "detail": "A hold is a person's act and what it protects is not for an agent to see (kn-dev spec p10/08 R29, R35)."
+    "detail": "A hold is a person's act and what it protects is not for an agent to see."
   },
   "fields": [
     {

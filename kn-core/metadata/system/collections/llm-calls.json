@@ -1,7 +1,7 @@
 {
   "name": "llm-calls",
   "displayName": "LLM calls",
-  "description": "One row per model call (kn-dev spec p10/12 R17): tokens, cost, latency, status, prompt version and model. Written only by the LLM step as PlatformWriter::LLM_CALLS; read with MANAGE_WORKFLOWS (its content may hold what field security hides elsewhere).",
+  "description": "One row per model call: tokens, cost, latency, status, prompt version and model. Written only by the LLM step as PlatformWriter::LLM_CALLS; read with MANAGE_WORKFLOWS (its content may hold what field security hides elsewhere).",
   "table": "llm_call",
   "idPrefix": "lca",
   "kind": "log",
@@ -13,7 +13,7 @@
     "read": true,
     "write": "never",
     "reason": "platform",
-    "detail": "The engine writes it (kn-dev spec p10/12 R34)."
+    "detail": "The engine writes it."
   },
   "treeScope": "node",
   "treeReads": "down",
@@ -41,7 +41,7 @@
     {
       "name": "purpose",
       "type": "STRING",
-      "description": "What the call was for (kn-dev spec p11/03 R12): `flow`, a flow's step; `report-draft`, a report asked for in words; `report-summary`, the summary of a report. A report's call keeps no content.",
+      "description": "What the call was for: `flow`, a flow's step; `report-draft`, a report asked for in words; `report-summary`, the summary of a report. A report's call keeps no content.",
       "validation": {
         "maxLength": 20
       },
@@ -67,7 +67,7 @@
     {
       "name": "promptVersion",
       "type": "INTEGER",
-      "description": "The version the call resolved (R9).",
+      "description": "The version the call resolved.",
       "systemMaintained": true
     },
     {
@@ -100,7 +100,7 @@
     {
       "name": "requestHash",
       "type": "STRING",
-      "description": "The canonical request hash (R32).",
+      "description": "The canonical request hash.",
       "validation": {
         "maxLength": 64
       },
@@ -136,7 +136,7 @@
     {
       "name": "cost",
       "type": "STRING",
-      "description": "A decimal string, six places, at the model's price at call time (R18).",
+      "description": "A decimal string, six places, at the model's price at call time.",
       "validation": {
         "maxLength": 40
       },
@@ -153,6 +153,7 @@
     },
     {
       "name": "latencyMs",
+      "displayName": "Latency (ms)",
       "type": "LONG",
       "description": "Provider latency.",
       "systemMaintained": true
@@ -196,7 +197,7 @@
     {
       "name": "replayed",
       "type": "BOOLEAN",
-      "description": "Served from a recording (R30).",
+      "description": "Served from a recording.",
       "systemMaintained": true
     },
     {
@@ -214,7 +215,7 @@
     {
       "name": "input",
       "type": "JSON",
-      "description": "The rendered messages, under llm.calls.record-content full (R19).",
+      "description": "The rendered messages, under llm.calls.record-content full.",
       "systemMaintained": true
     },
     {
@@ -266,7 +267,7 @@
     {
       "name": "review",
       "type": "LOOKUP",
-      "description": "The approval request of a reviewed call (R27).",
+      "description": "The approval request of a reviewed call.",
       "systemMaintained": true,
       "column": "review_id",
       "reference": {

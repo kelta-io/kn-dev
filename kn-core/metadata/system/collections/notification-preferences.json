@@ -1,7 +1,7 @@
 {
   "name": "notification-preferences",
   "displayName": "Notification preferences",
-  "description": "A user's opt-in or opt-out per category or template key and channel, and their quiet hours (kn-dev spec p10/13 R19, R22). A user reads and writes only their own rows.",
+  "description": "A user's opt-in or opt-out per category or template key and channel, and their quiet hours. A user reads and writes only their own rows.",
   "table": "notification_preference",
   "idPrefix": "npr",
   "kind": "data",
@@ -75,7 +75,7 @@
     {
       "name": "window",
       "type": "JSON",
-      "description": "Quiet hours only: {start, end, timezone} (R22)."
+      "description": "Quiet hours only: {start, end, timezone}."
     }
   ]
 }

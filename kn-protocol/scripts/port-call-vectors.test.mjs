@@ -89,7 +89,7 @@ test('the public request, the internal request and the result (C8, C9)', () => {
 test('kn-notify provides kn-notify.send v6 (which serves v1 to v5), kn-identity requires v1 optionally (C19, C22; p6/06 C13; p6/08 C14)', () => {
   const notify = read('modules/kn-notify/kn-module.json')
   const identity = read('modules/kn-identity/kn-module.json')
-  assert.equal(notify.version, '3.6.0') // p11/06: report deliveries
+  assert.equal(notify.version, '3.6.1') // p11/06: report deliveries
   assert.deepEqual(notify.provides, [
     {
       port: 'kn-notify.send',
@@ -109,7 +109,7 @@ test('kn-notify provides kn-notify.send v6 (which serves v1 to v5), kn-identity 
     },
   ])
   assert.equal(notify.baseUrl, undefined, 'a native module has no base URL')
-  assert.equal(identity.version, '1.21.1')
+  assert.equal(identity.version, '1.21.2')
   assert.deepEqual(identity.requires, [{ port: 'kn-notify.send', version: 1, optional: true }])
 })
 

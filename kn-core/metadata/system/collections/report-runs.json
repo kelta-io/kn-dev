@@ -1,7 +1,7 @@
 {
   "name": "report-runs",
   "displayName": "Report runs",
-  "description": "One run of a saved report (kn-dev spec p11/02 R7): who, when, with which values and how it ended, never a figure. A person reads their own.",
+  "description": "One run of a saved report: who, when, with which values and how it ended, never a figure. A person reads their own.",
   "table": "report_run",
   "idPrefix": "rpr",
   "kind": "log",
@@ -85,6 +85,7 @@
     },
     {
       "name": "durationMs",
+      "displayName": "Duration (ms)",
       "type": "INTEGER",
       "column": "duration_ms",
       "systemMaintained": true,
@@ -92,6 +93,7 @@
     },
     {
       "name": "databaseMs",
+      "displayName": "Database time (ms)",
       "type": "INTEGER",
       "column": "database_ms",
       "systemMaintained": true,

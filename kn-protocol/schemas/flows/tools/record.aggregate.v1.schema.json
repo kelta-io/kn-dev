@@ -25,7 +25,7 @@
         },
         "filter": {
           "type": "object",
-          "description": "AND-ed field conditions in the API's grammar: `{\"<field>\": {\"<op>\": value}}` with the operators `eq`, `neq`, `in`, `isnull`, `gt`, `gte`, `lt`, `lte`, `contains`, `starts`, `ends`, `icontains`, `istarts`, `iends`, `ieq`, `containsAny`, `containsAll` (spec p2/03); `in`, `containsAny` and `containsAll` take an array. An unknown operator is refused, never read as `eq`.",
+          "description": "AND-ed field conditions in the API's grammar: `{\"<field>\": {\"<op>\": value}}` with the operators `eq`, `neq`, `in`, `isnull`, `gt`, `gte`, `lt`, `lte`, `contains`, `starts`, `ends`, `icontains`, `istarts`, `iends`, `ieq`, `containsAny`, `containsAll`; `in`, `containsAny` and `containsAll` take an array. An unknown operator is refused, never read as `eq`.",
           "additionalProperties": {
             "type": "object"
           }

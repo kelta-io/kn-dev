@@ -2,19 +2,19 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Rules a write of a user collection must pass (spec p2/26). A rule is a boolean formula that is true when the record is invalid. Rules belong to their collection's definition and go with it.",
+  "description": "Rules a write of a user collection must pass. A rule is a boolean formula that is true when the record is invalid. Rules belong to their collection's definition and go with it.",
   "properties": {
     "active": {
       "default": true,
       "description": "An inactive rule is skipped everywhere.",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 3
     },
     "collectionId": {
       "description": "The user collection the rule belongs to. Immutable.",
-      "title": "collectionId",
+      "title": "Collection",
       "type": "string",
       "x-kn-field-type": "MASTER_DETAIL",
       "x-kn-immutable": true,
@@ -28,7 +28,7 @@
     },
     "description": {
       "maxLength": 500,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -36,14 +36,14 @@
     "enforceOnClient": {
       "default": false,
       "description": "The rule reaches forms through the collection definition.",
-      "title": "enforceOnClient",
+      "title": "Enforce on client",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 9
     },
     "errorConditionFormula": {
       "description": "A boolean formula that is true when the record is invalid.",
-      "title": "errorConditionFormula",
+      "title": "Error condition formula",
       "type": "string",
       "x-kn-field-type": "TEXT",
       "x-kn-order": 4,
@@ -52,7 +52,7 @@
     "errorField": {
       "description": "The active, served field the failure points at. Blank points at the record.",
       "maxLength": 100,
-      "title": "errorField",
+      "title": "Error field",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 6
@@ -60,7 +60,7 @@
     "errorMessage": {
       "description": "Served as written, with no interpolation.",
       "maxLength": 1000,
-      "title": "errorMessage",
+      "title": "Error message",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 5
@@ -73,7 +73,7 @@
         "UPDATE",
         "CREATE_AND_UPDATE"
       ],
-      "title": "evaluateOn",
+      "title": "Evaluate on",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 7
@@ -81,7 +81,7 @@
     "name": {
       "description": "Unique in the collection.",
       "maxLength": 100,
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -93,7 +93,7 @@
         "ERROR",
         "WARNING"
       ],
-      "title": "severity",
+      "title": "Severity",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 8

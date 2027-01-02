@@ -1,7 +1,7 @@
 {
   "name": "reports",
   "displayName": "Reports",
-  "description": "A saved report (kn-dev spec p11/02): a definition the report engine runs as whoever reads it. A report with an owner is that person's, opened by them and by the people, profiles and org nodes they share it with; one without an owner belongs to the workspace.",
+  "description": "A saved report: a definition the report engine runs as whoever reads it. A report with an owner is that person's, opened by them and by the people, profiles and org nodes they share it with; one without an owner belongs to the workspace.",
   "table": "report",
   "idPrefix": "rpt",
   "fieldGrants": false,
@@ -31,7 +31,7 @@
   "agent": {
     "read": true,
     "write": "direct",
-    "detail": "A person's own reports, and those they may edit; a workspace report goes through the config tools (kn-dev spec p11/02 R43)."
+    "detail": "A person's own reports, and those they may edit; a workspace report goes through the config tools."
   },
   "fields": [
     {

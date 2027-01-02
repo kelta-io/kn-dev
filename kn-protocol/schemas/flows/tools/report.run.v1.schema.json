@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/tools/report.run.v1.schema.json",
   "title": "report.run v1",
-  "description": "The core tool `report.run`. Runs a report of the workspace as the run's user, in their time zone, and answers its figures (kn-dev spec p11/07 R15). The figures are what that user may see, and they stay in this flow's run, for whoever may read its steps. Needs flow access on every collection whose fields the report reads. `$defs/input` is its catalog entry's `inputSchema`, `$defs/output` its `outputSchema`.",
+  "description": "The core tool `report.run`. Runs a report of the workspace as the run's user, in their time zone, and answers its figures. The figures are what that user may see, and they stay in this flow's run, for whoever may read its steps. Needs flow access on every collection whose fields the report reads. `$defs/input` is its catalog entry's `inputSchema`, `$defs/output` its `outputSchema`.",
   "$defs": {
     "input": {
       "type": "object",

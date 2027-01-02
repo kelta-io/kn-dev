@@ -1,7 +1,7 @@
 {
   "name": "org-nodes",
   "displayName": "Org nodes",
-  "description": "A tenant's org tree (kn-dev spec p9/01): the root, created with the tenant and whose id is the tenant's id, and below it the typed nodes a provider builds (its resellers, customers and their departments). Data, not config: in no tree, export, plan or bundle. Every write holds the tenant's tree lock and keeps the closure exact; read with MANAGE_ORG_TREE or VIEW_SETUP, written with MANAGE_ORG_TREE.",
+  "description": "A tenant's org tree: the root, created with the tenant and whose id is the tenant's id, and below it the typed nodes a provider builds (its resellers, customers and their departments). Data, not config: in no tree, export, plan or bundle. Every write holds the tenant's tree lock and keeps the closure exact; read with MANAGE_ORG_TREE or VIEW_SETUP, written with MANAGE_ORG_TREE.",
   "table": "org_node",
   "idPrefix": "org",
   "kind": "data",
@@ -18,7 +18,7 @@
   "agent": {
     "read": true,
     "write": "plan",
-    "detail": "A move changes who sees what (spec p9/03), and MANAGE_ORG_TREE is not delegation-grantable: nodes are written only through a plan a person approves (spec p9/01 C10)."
+    "detail": "A move changes who sees what, and MANAGE_ORG_TREE is not delegation-grantable: nodes are written only through a plan a person approves."
   },
   "fields": [
     {
@@ -29,7 +29,7 @@
         "minLength": 1,
         "maxLength": 200
       },
-      "description": "The node's label. Names may repeat, even among siblings (spec p9/01 Q3)."
+      "description": "The node's label. Names may repeat, even among siblings."
     },
     {
       "name": "description",
@@ -91,13 +91,13 @@
         "collection": "org-node-offboardings"
       },
       "systemMaintained": true,
-      "description": "The offboarding started at this node (kn-dev spec p9/12 R24): while set, the node and every node below it are frozen (`409 ORG_NODE_OFFBOARDING` on every write to them, their records, assignments and node values). Cleared by a cancel; a purge deletes the node."
+      "description": "The offboarding started at this node: while set, the node and every node below it are frozen (`409 ORG_NODE_OFFBOARDING` on every write to them, their records, assignments and node values). Cleared by a cancel; a purge deletes the node."
     },
     {
       "name": "entitlementOverrides",
       "type": "ENTITLEMENTS",
       "column": "entitlement_overrides",
-      "description": "This node's own caps, read before what it bought (kn-dev spec p9/11 R13): a node admin may only lower or divide a cap below their node."
+      "description": "This node's own caps, read before what it bought: a node admin may only lower or divide a cap below their node."
     }
   ]
 }

@@ -49,6 +49,17 @@ platform registry, checks platform content against core's platform resources
   key, canonical), `column` (default snake_case of `name`), `required`, `unique`, `default`,
   `enum`, `validation`, `reference` (`LOOKUP` and `MASTER_DETAIL` only), `immutable`,
   `serverOnly`, `systemMaintained`, `typeConfig`. The four audit fields are implicit.
+- **Labels** (kn-dev spec p8/43 R9–R11). A field without a `displayName` is served with its name in
+  words: `core_model::labels` splits it at capitals (`recordEditability` is "Record editability"),
+  keeps initialisms in capitals (`redirectUris` is "Redirect URIs"; a new one is a line in
+  `INITIALISMS`) and drops a reference's last `Id`. Write a `displayName` only where that reads
+  badly or repeats another field's. Every member of a schema that a `JSON` field names needs a
+  `title` in words and an `x-kn-order`: a generated form draws them.
+- **Help text** (kn-dev spec p8/43 R14, R15). A `description` is read by an admin, and by an agent: say
+  what the value does and its limits, in words. It never names a spec, a rule or a decision; the
+  spec names the field. Tests: `registry::tests::{every_system_field_has_a_unique_label_in_words,
+  no_description_cites_a_spec}`, and kn-protocol's `scripts/served-text.test.mjs` for every package.
+- **Choices.** A closed list of values is an `enum`, never a `pattern`: the form draws a select.
 - `kind` decides what a write produces: `config` writes a version and a `ConfigChanged`;
   `data` and `log` write neither. Every kind emits the record event.
 - A record file's records are identified by the collection's natural key (plain field values;

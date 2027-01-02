@@ -1,5 +1,6 @@
 // The field dialog (spec p1/11 → Collection wizard), shared by the wizard and the collection
-// detail: Name, Display name, Type (a native select over the active `field-types`: values are
+// detail: Display name, Name (a new field's follows the display name until it is typed, kn-dev
+// spec p8/43 R24), Type (a native select over the active `field-types`: values are
 // keys, labels display names), Required and, for a reference type, Target collection. Editing
 // locks name, type and target ("Cannot change after creation", spec 07 `immutable`). The caller
 // owns what Submit does; its errors (server or its own checks) show at their fields. The Display
@@ -9,7 +10,7 @@ import type { JsonValue } from '@kn/sdk';
 import { useCollections } from '@kn/shell-api';
 import { useMessages } from '@kn/shell-api/setup';
 import { Button, Checkbox, Dialog, ErrorMessage, Field, Input, Label, NativeSelect, useT } from '@kn/ui';
-import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SETUP_MESSAGES } from '../i18n.ts';
 import { FormulaSamples } from './FormulaSamples.tsx';
 import {
@@ -31,10 +32,27 @@ import {
   picklistOf,
   rollupOf,
 } from './fields.ts';
+import { deriveFieldName } from './names.ts';
 import { PicklistEditor } from './PicklistEditor.tsx';
 import { AutoNumberEditor, RollupEditor } from './RollupEditor.tsx';
 
 const NO_FIELDS: readonly FieldDraft[] = Object.freeze([]);
+
+const FOCUSABLE = ':is(input, select, textarea, button, [contenteditable="true"], [tabindex]):not(:disabled)';
+
+/** An editor of several controls with its error below it: a refusal moves focus to its first control. */
+function Part({ error, children }: { readonly error: string | undefined; readonly children: ReactNode }): ReactNode {
+  return (
+    <div data-refused={error === undefined ? undefined : ''} className="contents">
+      {children}
+      {error === undefined ? null : (
+        <p role="alert" className="text-danger text-xs">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
 
 export interface FieldFormProps {
   readonly collectionId?: string;
@@ -110,6 +128,20 @@ export function FieldForm({
   const autoNumber = autoNumberOf(draft);
   const derived = isDerivedType(types, draft.type);
   const [problems, setProblems] = useState<FieldDraftErrors>({});
+  // A stored name, or one typed before the form moved, is the admin's.
+  const [nameTyped, setNameTyped] = useState(locked || draft.name !== deriveFieldName(draft.displayName));
+  const form = useRef<HTMLFormElement>(null);
+  // Set by a submit, until the first field with an error has the focus, from the form's own checks
+  // or from the server's answer, or the draft changes (kn-dev spec p8/43 R25).
+  const submitted = useRef(false);
+  useEffect(() => {
+    if (!submitted.current || busy) return;
+    const refused = form.current?.querySelector<HTMLElement>('[aria-invalid="true"], [data-refused]');
+    const control = refused?.matches(FOCUSABLE) ? refused : refused?.querySelector<HTMLElement>(FOCUSABLE);
+    if (control === undefined || control === null) return;
+    submitted.current = false;
+    control.focus();
+  });
   const collections = useCollections('all');
   const editing = mode === 'edit';
   const reference = isReferenceType(types, draft.type);
@@ -120,6 +152,8 @@ export function FieldForm({
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
 
   const set = <K extends FieldDraftKey>(key: K, value: FieldDraft[K]): void => {
+    submitted.current = false;
+    if (key === 'name') setNameTyped(true);
     if (key === 'type') {
       setSamples({});
       setSamplesValid(true);
@@ -127,6 +161,7 @@ export function FieldForm({
     setDraft((current) => ({
       ...current,
       [key]: value,
+      ...(key === 'displayName' && !nameTyped ? { name: deriveFieldName(String(value)) } : {}),
       ...(key === 'type' && isDerivedType(types, String(value)) ? { required: false } : {}),
     }));
   };
@@ -140,6 +175,7 @@ export function FieldForm({
     event.preventDefault();
     const found = { ...checkDraft(draft, types), ...check?.(draft) };
     setProblems(found);
+    submitted.current = true;
     if (Object.keys(found).length === 0) {
       const { applicableWhen: _condition, display: _display, ...rest } = draft;
       const condition = conditionOf(draft, types);
@@ -157,8 +193,20 @@ export function FieldForm({
   };
 
   return (
-    <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+    <form ref={form} noValidate onSubmit={submit} className="flex flex-col gap-4">
       {summary.length === 0 ? null : <ErrorMessage title={t('core.field.failed')} detail={summary.join(' ')} />}
+      <Field id="field-dialog-display-name" label={t('core.field.displayName')} error={errorOf('displayName')}>
+        {(aria) => (
+          <Input
+            {...aria}
+            aria-required
+            testId="field-dialog-display-name"
+            autoComplete="off"
+            value={draft.displayName}
+            onChange={(event) => set('displayName', event.target.value)}
+          />
+        )}
+      </Field>
       <Field id="field-dialog-name" label={t('core.field.name')} description={lockedHint} error={errorOf('name')}>
         {(aria) => (
           <Input
@@ -169,18 +217,6 @@ export function FieldForm({
             disabled={locked}
             value={draft.name}
             onChange={(event) => set('name', event.target.value)}
-          />
-        )}
-      </Field>
-      <Field id="field-dialog-display-name" label={t('core.field.displayName')} error={errorOf('displayName')}>
-        {(aria) => (
-          <Input
-            {...aria}
-            aria-required
-            testId="field-dialog-display-name"
-            autoComplete="off"
-            value={draft.displayName}
-            onChange={(event) => set('displayName', event.target.value)}
           />
         )}
       </Field>
@@ -204,7 +240,7 @@ export function FieldForm({
         )}
       </Field>
       {formula === undefined ? null : (
-        <>
+        <Part error={errorOf('formula')}>
           <FormulaEditor
             {...(collectionId === undefined ? {} : { collectionId })}
             {...(fieldId === undefined ? {} : { fieldId })}
@@ -213,6 +249,7 @@ export function FieldForm({
             fieldSchema={context.schema}
             computedFields={context.computed}
             sampleValues={samples}
+            required
             disabled={busy || !samplesValid}
           />
           {collectionId === undefined ? null : (
@@ -224,12 +261,7 @@ export function FieldForm({
               onChange={changeSamples}
             />
           )}
-          {errorOf('formula') === undefined ? null : (
-            <p role="alert" className="text-danger text-xs">
-              {errorOf('formula')}
-            </p>
-          )}
-        </>
+        </Part>
       )}
       {rollup === undefined ? null : (
         <RollupEditor
@@ -250,17 +282,12 @@ export function FieldForm({
         />
       )}
       {isPicklistType(types, draft.type) ? (
-        <>
+        <Part error={errorOf('picklist')}>
           <PicklistEditor
             value={picklistOf(draft, types) ?? { values: [] }}
             onChange={(value) => set('picklist', value)}
           />
-          {errorOf('picklist') === undefined ? null : (
-            <p role="alert" className="text-danger text-xs">
-              {errorOf('picklist')}
-            </p>
-          )}
-        </>
+        </Part>
       ) : null}
       {reference ? (
         <Field
@@ -309,37 +336,36 @@ export function FieldForm({
             {t('core.field.applicableWhen')}
           </h3>
           <p className="text-muted-foreground text-xs">{t('core.field.applicableWhenHint')}</p>
-          <FormulaEditor
-            {...(collectionId === undefined ? {} : { collectionId })}
-            value={{ expression: draft.applicableWhen ?? '', returnType: 'BOOLEAN' }}
-            onChange={(value) => set('applicableWhen', value.expression)}
-            fieldSchema={context.schema}
-            computedFields={context.computed}
-            returnTypeFixed
-            usedBy="applicable-when"
-            disabled={busy}
-            testId="field-dialog-condition-editor"
-          />
-          {errorOf('applicableWhen') === undefined ? null : (
-            <p role="alert" className="text-danger text-xs">
-              {errorOf('applicableWhen')}
-            </p>
-          )}
+          <Part error={errorOf('applicableWhen')}>
+            <FormulaEditor
+              {...(collectionId === undefined ? {} : { collectionId })}
+              value={{ expression: draft.applicableWhen ?? '', returnType: 'BOOLEAN' }}
+              onChange={(value) => set('applicableWhen', value.expression)}
+              fieldSchema={context.schema}
+              computedFields={context.computed}
+              returnTypeFixed
+              usedBy="applicable-when"
+              disabled={busy}
+              testId="field-dialog-condition-editor"
+            />
+          </Part>
         </section>
       )}
       {draft.type === '' ? null : (
-        <FieldDisplayEditor
-          value={draft.display}
-          onChange={(display) => set('display', display ?? undefined)}
-          fieldType={draft.type}
-          returnType={formula?.returnType}
-          {...(collectionId === undefined ? {} : { collectionId })}
-          fieldSchema={context.schema}
-          computedFields={context.computed}
-          disabled={busy}
-          error={errorOf('display')}
-          testId="field-dialog-display"
-        />
+        <div className="contents" data-refused={errorOf('display') === undefined ? undefined : ''}>
+          <FieldDisplayEditor
+            value={draft.display}
+            onChange={(display) => set('display', display ?? undefined)}
+            fieldType={draft.type}
+            returnType={formula?.returnType}
+            {...(collectionId === undefined ? {} : { collectionId })}
+            fieldSchema={context.schema}
+            computedFields={context.computed}
+            disabled={busy}
+            error={errorOf('display')}
+            testId="field-dialog-display"
+          />
+        </div>
       )}
       <div className="flex justify-end gap-2">
         <Button variant="secondary" onClick={onCancel} testId="field-dialog-cancel">

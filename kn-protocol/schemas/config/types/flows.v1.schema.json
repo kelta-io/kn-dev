@@ -78,7 +78,7 @@
               "type": "number"
             },
             "pattern": {
-              "description": "A pattern in kn's regex syntax (fancy-regex, spec p1/03 Q16; backtracking capped by `metadata.validation.regex-backtrack-limit`). As JSON Schema says, it matches anywhere in the string unless anchored.",
+              "description": "A pattern in kn's regex syntax (fancy-regex; backtracking capped by `metadata.validation.regex-backtrack-limit`). As JSON Schema says, it matches anywhere in the string unless anchored.",
               "type": "string"
             },
             "properties": {
@@ -239,7 +239,7 @@
       },
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
       "$ref": "#/$defs/schema",
-      "description": "The JSON Schema 2020-12 subset a setting definition's `schema` may use (spec p1/04 → Definition contract, Q11): `type` (one type or a type array, where `null` may appear), `enum`, `const`, the numeric bounds, `multipleOf`, the string lengths, `pattern`, `format` (`uri`, `email`, `hostname`, `ipv4`, `ipv6`, and the kn format `cidr`), `items`, the array bounds, `uniqueItems`, `properties`, `maxProperties`, pattern-only `propertyNames`, `required`, `additionalProperties`, the annotations `title`, `description`, `examples`, and `x-kn-` annotations. `x-kn-check` names a value check beyond JSON Schema that the server runs after the schema passes (build 2026-11-01): `tier-code` (a string naming a `tier` row, any case; code `enum`), `time-zone` (an IANA time zone; code `format`), `log-filter` (a `tracing` filter directive list; code `format`), `core-profile` (a string naming a profile the core package ships, exact case; code `enum`; spec p1/06 C8), `response-header-profiles` (an object of profiles whose header names are HTTP tokens and none of `Set-Cookie`, `Content-Type`, `Content-Length`, `Transfer-Encoding`, `Location`, `Kn-*`, `Access-Control-*`, any case; code `format`; spec p1/10 Security headers), `oidc-clients` (an `identity.clients` value, spec p1/09a → Clients: a `clientId` used twice, code `unique`; a member the client's rule needs and lacks: `redirectUris` for `exact` and `origin-tenant-callback`, `postLogoutRedirectUris` for the post-logout `exact`, `tokenEndpointAuthMethods` on a confidential client, `openid` in `scopes`, `refreshTokens` with `refreshTokenCookie`, code `required`; a value the client's type refuses: `requirePkce` false or `tokenEndpointAuthMethods` on a public client, `refreshTokenCookie` on a confidential one, code `enum`; `accessTokenTtlSeconds` above 3600 with `refreshTokens`, code `maxValue`; a redirect or post-logout URI that is not absolute, not `https` (`http` only on `localhost`, `*.localhost`, `127.0.0.1` or `[::1]`), or holds a fragment, userinfo, `*`, an upper-case scheme or host, an explicit default port, a trailing-dot host, a backslash, an encoded slash or dot, or a dot segment, code `format`; one error per problem, at the member), `at-most-inherited` (an integer that, at tenant scope or narrower, is at most the value the context would get without it: its tier's, else the platform's, else the default; a platform or tier value is free; code `maxValue`; spec p1/09b finding 19), `at-least-inherited` (the same with at least that value; code `minValue`; kn-dev spec p11/03 R17), `rate-limit-rules` (a rule list of `edge.rate-limit.ip-path-budgets`, kn-dev spec p2/18: `burst` above `requestsPerMinute` or a method in two rules of one surface and prefix, or a prefix that is not normalized; codes `maxValue`, `unique`, `format`), `git-ref-name` (a string none of whose `/`-separated parts ends in `.lock`, which git refuses in a ref name and the subset cannot say without `not`; the schema's `pattern` carries the rest of the grammar; code `format`; kn-dev spec p3/15 C1), `{\"name\": \"window-of\", \"sibling\": <last key segment>, \"atLeast\": <integer>}` (an integer at most the sibling key's effective value and at least `atLeast`, or the sibling's value when smaller; codes `maxValue`, `minValue`), `{\"name\": \"at-least-twice\", \"sibling\": <last key segment>}` (an integer at least twice the sibling key's effective value; code `minValue`; kn-dev spec p6/09 C11), or `{\"name\": \"holds\", \"value\": <string>}` (an array that holds the string; code `contains`; kn-dev spec ops/ui-portability R7), or `{\"name\": \"map-tile-url\", \"sibling\": <last key segment>}` (an `https://` raster tile URL template holding `{z}`, `{x}` and `{y}`, with no other placeholder but `{style}`, `{token}` and `{scale}`, code `format`; written only while the sibling key has a non-empty effective value, code `required`; kn-dev spec p2/45 R24). Other `x-kn-` annotations are hints for the editor. Every other keyword (`$ref`, `$defs`, `allOf`, `anyOf`, `oneOf`, `not`, `if`, `patternProperties`, …) is refused, so the generic editor can render every setting. A failing value is answered with one field error per failing keyword (keyword → constraint code: `type` → `type`, or `nullable` for a null value; `enum`, `const` → `enum`; `minimum`, `exclusiveMinimum` → `minValue`; `maximum`, `exclusiveMaximum` → `maxValue`; every other keyword → its own name). Formula time zones use x-kn-check formula-time-zone: UTC, fixed offsets or an IANA name from the formula engine pinned tzdb; unknown names and invalid offsets fail format validation. `passive-media-types` (kn-dev spec p4/06 C16, C22: a list of media type essences a module route's answer may have, `modules.routes.response-media-types`; an entry a browser runs or renders as a document is refused: `text/html`, `text/css`, a subtype that is `xml` or ends in `+xml` (`application/xhtml+xml` and `image/svg+xml` among them), and a subtype holding `javascript` or `ecmascript`; code `enum`), or `attachment-media-types` (kn-dev spec p6/04 C10: an attachment allow-list, `files.allowed-types`; an entry that covers a type a browser can run, an executable or unrecognized bytes is refused: `text/html`, `application/xhtml+xml`, `image/svg+xml`, `text/xml`, `application/xml`, `text/javascript`, `application/javascript`, `text/css`, `application/x-msdownload`, `application/vnd.microsoft.portable-executable`, `application/x-executable`, `application/x-mach-binary`, `application/octet-stream`, and so `*/*`, `text/*`, `image/*` and `application/*` too; code `FILES_TYPE_NEVER_ALLOWED`, at the entry).",
+      "description": "The JSON Schema 2020-12 subset a setting definition's `schema` may use: `type` (one type or a type array, where `null` may appear), `enum`, `const`, the numeric bounds, `multipleOf`, the string lengths, `pattern`, `format` (`uri`, `email`, `hostname`, `ipv4`, `ipv6`, and the kn format `cidr`), `items`, the array bounds, `uniqueItems`, `properties`, `maxProperties`, pattern-only `propertyNames`, `required`, `additionalProperties`, the annotations `title`, `description`, `examples`, and `x-kn-` annotations. `x-kn-check` names a value check beyond JSON Schema that the server runs after the schema passes: `tier-code` (a string naming a `tier` row, any case; code `enum`), `time-zone` (an IANA time zone; code `format`), `log-filter` (a `tracing` filter directive list; code `format`), `core-profile` (a string naming a profile the core package ships, exact case; code `enum`), `response-header-profiles` (an object of profiles whose header names are HTTP tokens and none of `Set-Cookie`, `Content-Type`, `Content-Length`, `Transfer-Encoding`, `Location`, `Kn-*`, `Access-Control-*`, any case; code `format`), `oidc-clients` (an `identity.clients` value: a `clientId` used twice, code `unique`; a member the client's rule needs and lacks: `redirectUris` for `exact` and `origin-tenant-callback`, `postLogoutRedirectUris` for the post-logout `exact`, `tokenEndpointAuthMethods` on a confidential client, `openid` in `scopes`, `refreshTokens` with `refreshTokenCookie`, code `required`; a value the client's type refuses: `requirePkce` false or `tokenEndpointAuthMethods` on a public client, `refreshTokenCookie` on a confidential one, code `enum`; `accessTokenTtlSeconds` above 3600 with `refreshTokens`, code `maxValue`; a redirect or post-logout URI that is not absolute, not `https` (`http` only on `localhost`, `*.localhost`, `127.0.0.1` or `[::1]`), or holds a fragment, userinfo, `*`, an upper-case scheme or host, an explicit default port, a trailing-dot host, a backslash, an encoded slash or dot, or a dot segment, code `format`; one error per problem, at the member), `at-most-inherited` (an integer that, at tenant scope or narrower, is at most the value the context would get without it: its tier's, else the platform's, else the default; a platform or tier value is free; code `maxValue`), `at-least-inherited` (the same with at least that value; code `minValue`), `rate-limit-rules` (a rule list of `edge.rate-limit.ip-path-budgets`: `burst` above `requestsPerMinute` or a method in two rules of one surface and prefix, or a prefix that is not normalized; codes `maxValue`, `unique`, `format`), `git-ref-name` (a string none of whose `/`-separated parts ends in `.lock`, which git refuses in a ref name and the subset cannot say without `not`; the schema's `pattern` carries the rest of the grammar; code `format`), `{\"name\": \"window-of\", \"sibling\": <last key segment>, \"atLeast\": <integer>}` (an integer at most the sibling key's effective value and at least `atLeast`, or the sibling's value when smaller; codes `maxValue`, `minValue`), `{\"name\": \"at-least-twice\", \"sibling\": <last key segment>}` (an integer at least twice the sibling key's effective value; code `minValue`), or `{\"name\": \"holds\", \"value\": <string>}` (an array that holds the string; code `contains`), or `{\"name\": \"map-tile-url\", \"sibling\": <last key segment>}` (an `https://` raster tile URL template holding `{z}`, `{x}` and `{y}`, with no other placeholder but `{style}`, `{token}` and `{scale}`, code `format`; written only while the sibling key has a non-empty effective value, code `required`). Other `x-kn-` annotations are hints for the editor. Every other keyword (`$ref`, `$defs`, `allOf`, `anyOf`, `oneOf`, `not`, `if`, `patternProperties`, …) is refused, so the generic editor can render every setting. A failing value is answered with one field error per failing keyword (keyword → constraint code: `type` → `type`, or `nullable` for a null value; `enum`, `const` → `enum`; `minimum`, `exclusiveMinimum` → `minValue`; `maximum`, `exclusiveMaximum` → `maxValue`; every other keyword → its own name). Formula time zones use x-kn-check formula-time-zone: UTC, fixed offsets or an IANA name from the formula engine pinned tzdb; unknown names and invalid offsets fail format validation. `passive-media-types` (a list of media type essences a module route's answer may have, `modules.routes.response-media-types`; an entry a browser runs or renders as a document is refused: `text/html`, `text/css`, a subtype that is `xml` or ends in `+xml` (`application/xhtml+xml` and `image/svg+xml` among them), and a subtype holding `javascript` or `ecmascript`; code `enum`), or `attachment-media-types` (an attachment allow-list, `files.allowed-types`; an entry that covers a type a browser can run, an executable or unrecognized bytes is refused: `text/html`, `application/xhtml+xml`, `image/svg+xml`, `text/xml`, `application/xml`, `text/javascript`, `application/javascript`, `text/css`, `application/x-msdownload`, `application/vnd.microsoft.portable-executable`, `application/x-executable`, `application/x-mach-binary`, `application/octet-stream`, and so `*/*`, `text/*`, `image/*` and `application/*` too; code `FILES_TYPE_NEVER_ALLOWED`, at the entry).",
       "title": "Setting definition schema subset v1"
     },
     "flow-definition.v1": {
@@ -257,7 +257,7 @@
             "resultPath": {
               "$ref": "#/$defs/resultPath",
               "default": "$.error",
-              "description": "Where the error object goes; default `$.error` (C16)."
+              "description": "Where the error object goes; default `$.error`."
             }
           },
           "required": [
@@ -638,7 +638,7 @@
         },
         "map": {
           "additionalProperties": false,
-          "description": "Runs `iterator` over each item of the array at `itemsPath` (default `$`), each item a child run whose run state is `{\"item\", \"index\", \"context\"}`; the result is the items' outputs in item order (kn-dev spec p3/03 C10).",
+          "description": "Runs `iterator` over each item of the array at `itemsPath` (default `$`), each item a child run whose run state is `{\"item\", \"index\", \"context\"}`; the result is the items' outputs in item order.",
           "oneOf": [
             {
               "not": {
@@ -679,7 +679,7 @@
             },
             "itemContext": {
               "$ref": "#/$defs/template",
-              "description": "Parameters resolved once from the map's effective input: each item's run state is `{\"item\": …, \"index\": n, \"context\": …}` with this as `context` (kn-dev spec p3/03 C10)."
+              "description": "Parameters resolved once from the map's effective input: each item's run state is `{\"item\": …, \"index\": n, \"context\": …}` with this as `context`."
             },
             "itemsPath": {
               "$ref": "#/$defs/path"
@@ -689,7 +689,7 @@
             },
             "maxConcurrency": {
               "default": 0,
-              "description": "Items that run at once; 0: the platform's `flows.map.max-concurrency`, which also caps a larger value (kn-dev spec p3/03 C9).",
+              "description": "Items that run at once; 0: the platform's `flows.map.max-concurrency`, which also caps a larger value.",
               "minimum": 0,
               "type": "integer"
             },
@@ -717,7 +717,7 @@
             },
             "toleratedFailures": {
               "default": 0,
-              "description": "Items that may fail (their output is `null`) before the map raises `States.ItemFailed` (kn-dev spec p3/03 C10).",
+              "description": "Items that may fail (their output is `null`) before the map raises `States.ItemFailed`.",
               "minimum": 0,
               "type": "integer"
             },
@@ -881,7 +881,7 @@
           "type": "string"
         },
         "resultPath": {
-          "description": "Where the state's result goes in the run state; `null` discards it (C16).",
+          "description": "Where the state's result goes in the run state; `null` discards it.",
           "oneOf": [
             {
               "$ref": "#/$defs/singularPath"
@@ -893,31 +893,41 @@
         },
         "retrier": {
           "additionalProperties": false,
-          "description": "A retry policy (C15). The first retrier whose `errorEquals` matches the error applies.",
+          "description": "A retry policy. The first retrier whose `errorEquals` matches the error applies.",
           "properties": {
             "backoffRate": {
               "default": 2,
               "minimum": 1,
-              "type": "number"
+              "title": "Backoff rate",
+              "type": "number",
+              "x-kn-order": 3
             },
             "errorEquals": {
-              "$ref": "#/$defs/errorNames"
+              "$ref": "#/$defs/errorNames",
+              "title": "Errors",
+              "x-kn-order": 0
             },
             "intervalSeconds": {
               "default": 1,
               "exclusiveMinimum": 0,
-              "type": "number"
+              "title": "Interval seconds",
+              "type": "number",
+              "x-kn-order": 2
             },
             "maxIntervalSeconds": {
               "description": "Caps each wait.",
               "exclusiveMinimum": 0,
-              "type": "number"
+              "title": "Max interval seconds",
+              "type": "number",
+              "x-kn-order": 4
             },
             "maxRetries": {
               "default": 3,
               "description": "Retries after the first attempt; at most the setting `flows.definition.max-retry`.",
               "minimum": 0,
-              "type": "integer"
+              "title": "Max retries",
+              "type": "integer",
+              "x-kn-order": 1
             }
           },
           "required": [
@@ -926,7 +936,7 @@
           "type": "object"
         },
         "rule": {
-          "description": "A boolean expression of a choice (C8). A comparison with a missing variable is false.",
+          "description": "A boolean expression of a choice. A comparison with a missing variable is false.",
           "oneOf": [
             {
               "additionalProperties": false,
@@ -1359,7 +1369,7 @@
         },
         "task": {
           "additionalProperties": false,
-          "description": "Calls a tool; a subflow is a task of `flow.invoke` or of a tenant subflow tool (C9).",
+          "description": "Calls a tool; a subflow is a task of `flow.invoke` or of a tenant subflow tool.",
           "oneOf": [
             {
               "not": {
@@ -1384,7 +1394,7 @@
           ],
           "properties": {
             "await": {
-              "description": "A `connector-operation` task only (kn-dev spec p10/16 R26): when the vendor accepts the request and its result comes later (`PENDING`), the task waits for it: the run is `WAITING` on the signal `connector-result` keyed by the request id, and the task's result is `{status, output, externalReference}`. `callbackTimeoutSeconds` bounds the wait (`States.Timeout`). Cancelling the run cancels the request.",
+              "description": "A `connector-operation` task only: when the vendor accepts the request and its result comes later (`PENDING`), the task waits for it: the run is `WAITING` on the signal `connector-result` keyed by the request id, and the task's result is `{status, output, externalReference}`. `callbackTimeoutSeconds` bounds the wait (`States.Timeout`). Cancelling the run cancels the request.",
               "type": "boolean"
             },
             "catch": {
@@ -1410,7 +1420,7 @@
             },
             "parameters": {
               "$ref": "#/$defs/template",
-              "description": "The tool's input: literal members are checked against the tool's `inputSchema` on save, and a literal it marks `x-kn-ref` is a reference like any other (kn-dev spec p3/02 C3). A `.$` member at any depth is a query, resolved when the run reads it.",
+              "description": "The tool's input: literal members are checked against the tool's `inputSchema` on save, and a literal it marks `x-kn-ref` is a reference like any other. A `.$` member at any depth is a query, resolved when the run reads it.",
               "x-kn-schema-from": {
                 "pointer": "/inputSchema",
                 "ref": "tool"
@@ -1531,7 +1541,7 @@
               "signal"
             ]
           },
-          "description": "Waits for a duration, a time or a signal (kn-dev spec p3/08): exactly one of `seconds`, `secondsPath`, `timestamp`, `timestampPath` and `signal`. A time wait continues at its due time (its start plus `seconds`, or its `timestamp`); a due time already past continues at once. A signal wait continues when a signal of its name (and key) reaches the run (`POST /api/flow-signals`); `timeoutSeconds` bounds it with `States.Timeout`, and `resultPath` writes the signal's payload into the run state. Without `resultPath` a wait passes its input through. A value read from the run state is checked, never coerced (`States.WaitInvalid`). A wait has no `retry`; `catch` takes its errors.",
+          "description": "Waits for a duration, a time or a signal: exactly one of `seconds`, `secondsPath`, `timestamp`, `timestampPath` and `signal`. A time wait continues at its due time (its start plus `seconds`, or its `timestamp`); a due time already past continues at once. A signal wait continues when a signal of its name (and key) reaches the run (`POST /api/flow-signals`); `timeoutSeconds` bounds it with `States.Timeout`, and `resultPath` writes the signal's payload into the run state. Without `resultPath` a wait passes its input through. A value read from the run state is checked, never coerced (`States.WaitInvalid`). A wait has no `retry`; `catch` takes its errors.",
           "oneOf": [
             {
               "not": {
@@ -1645,7 +1655,7 @@
       },
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-definition.v1.schema.json",
       "$ref": "#/$defs/machine",
-      "description": "The flow language of Kelta Next (kn-dev spec p3/02 C1, C2, C8, C15-C17): a state machine in the style of the Amazon States Language, with camelCase members. A definition names its first state (`startAt`) and a map of named states; each state has a lower-case `type`. Every non-terminal state other than `choice` has exactly one of `next` and `end`; `succeed` and `fail` end the run; `choice` leaves through its rules' `next` or `default`. Values read from the run state are dynamic keys: a member of `parameters`, `resultSelector` or `itemContext` whose name ends in `.$` holds one RFC 9535 JSONPath query, and a literal string is never parsed. kn-core checks a flow completely on save: this schema's structure, then every transition, reachability, each task's tool in `flow-tools` and its parameters against the tool's `inputSchema`, every query, and the limits `flows.definition.*` (spec p3/02 C3, C12). The queries a server accepts are a subset of RFC 9535 (no filter selectors); `resultPath`, `variable`, `valuePath`, `secondsPath` and `timestampPath` are singular queries (names and indexes only). A wait (kn-dev spec p3/08) waits for a number of seconds, until a time, or for a signal the flow declares in its `signals`; a signal wait's `signal.name` must name a declared signal (`FLOW_SIGNAL_UNDECLARED`), and a literal `seconds` or a signal wait's `timeoutSeconds` is at most `flows.wait.max-seconds` (`FLOW_LIMIT_EXCEEDED`).",
+      "description": "The flow language of Kelta Next: a state machine in the style of the Amazon States Language, with camelCase members. A definition names its first state (`startAt`) and a map of named states; each state has a lower-case `type`. Every non-terminal state other than `choice` has exactly one of `next` and `end`; `succeed` and `fail` end the run; `choice` leaves through its rules' `next` or `default`. Values read from the run state are dynamic keys: a member of `parameters`, `resultSelector` or `itemContext` whose name ends in `.$` holds one RFC 9535 JSONPath query, and a literal string is never parsed. kn-core checks a flow completely on save: this schema's structure, then every transition, reachability, each task's tool in `flow-tools` and its parameters against the tool's `inputSchema`, every query, and the limits `flows.definition.*`. The queries a server accepts are a subset of RFC 9535 (no filter selectors); `resultPath`, `variable`, `valuePath`, `secondsPath` and `timestampPath` are singular queries (names and indexes only). A wait waits for a number of seconds, until a time, or for a signal the flow declares in its `signals`; a signal wait's `signal.name` must name a declared signal (`FLOW_SIGNAL_UNDECLARED`), and a literal `seconds` or a signal wait's `timeoutSeconds` is at most `flows.wait.max-seconds` (`FLOW_LIMIT_EXCEEDED`).",
       "title": "Flow definition v1"
     },
     "flow-layout.v1": {
@@ -1751,12 +1761,12 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A tenant's automations (spec p3/02): a trigger, a state machine in the flow language and how it runs. Every save is checked completely and kept in the metadata history; a run pins the version it started with.",
+  "description": "A tenant's automations: a trigger, a state machine in the flow language and how it runs. Every save is checked completely and kept in the metadata history; a run pins the version it started with.",
   "properties": {
     "active": {
       "default": false,
       "description": "True lets its trigger start it. Activation needs a runnable flow: a run-as user when the trigger type needs one, and no state type or tool that has not landed (FLOW_NOT_RUNNABLE).",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 3
@@ -1764,14 +1774,14 @@
     "definition": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-definition.v1.schema.json",
       "description": "The state machine (kn-protocol flow-definition.v1): startAt and states. Each problem is a 422 FLOW_* error at its member.",
-      "title": "definition",
+      "title": "Definition",
       "x-kn-field-type": "JSON",
       "x-kn-order": 8
     },
     "description": {
       "description": "What the flow is for.",
       "maxLength": 1000,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -1780,22 +1790,22 @@
       "description": "The label the designer and the run history show.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
     },
     "inputSchema": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
-      "description": "The JSON Schema (spec p1/04's subset) of a launch's input; a subflow tool's parameters.",
-      "title": "inputSchema",
+      "description": "The JSON Schema (a subset of its keywords) of a launch's input; a subflow tool's parameters.",
+      "title": "Input schema",
       "x-kn-field-type": "JSON",
       "x-kn-order": 5
     },
     "layout": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-layout.v1.schema.json",
-      "description": "The designer's canvas positions (kn-protocol flow-layout.v1, spec p3/13 C5): each state's x and y keyed by its pointer in definition. The engine never reads it.",
-      "title": "layout",
+      "description": "The designer's canvas positions (kn-protocol flow-layout.v1): each state's x and y keyed by its pointer in definition. The engine never reads it.",
+      "title": "Layout",
       "x-kn-field-type": "JSON",
       "x-kn-order": 14
     },
@@ -1803,7 +1813,7 @@
       "description": "The natural key: unique per tenant, what a subflow tool and a scheduled job name. Immutable.",
       "maxLength": 63,
       "pattern": "^[a-z][a-z0-9-]{0,62}$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -1813,7 +1823,7 @@
     "outputSchema": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
       "description": "The JSON Schema of the flow's result; a subflow tool's output.",
-      "title": "outputSchema",
+      "title": "Output schema",
       "x-kn-field-type": "JSON",
       "x-kn-order": 6
     },
@@ -1821,7 +1831,7 @@
       "description": "How long finished runs are kept, 1 to 3650 days; empty uses the platform's.",
       "maximum": 3650,
       "minimum": 1,
-      "title": "retentionDays",
+      "title": "Retention days",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 13
@@ -1829,7 +1839,7 @@
     "runAs": {
       "description": "The email of the user a run acts as: it must name a user of the tenant, and an active flow whose trigger type requiresRunAs needs an ACTIVE one. An access attribute: a run acts with this user's permissions.",
       "maxLength": 320,
-      "title": "runAs",
+      "title": "Run as",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -1838,20 +1848,20 @@
     },
     "runAt": {
       "default": "trigger",
-      "description": "Where a record-, event- or schedule-triggered run binds (kn-dev spec p9/06 R16): trigger (the record's or event's node) or root. A root run needs runAs with a live root assignment; a manual or webhook flow takes trigger only (notApplicable).",
+      "description": "Where a record-, event- or schedule-triggered run binds: trigger (the record's or event's node) or root. A root run needs runAs with a live root assignment; a manual or webhook flow takes trigger only (notApplicable).",
       "enum": [
         "trigger",
         "root"
       ],
-      "title": "runAt",
+      "title": "Run at",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 10
     },
     "signals": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-signals.v1.schema.json",
-      "description": "The signals its waits may wait for (kn-protocol flow-signals.v1, spec p3/08 C7): each member a signal name, with an optional description and payloadSchema (spec p1/04's subset). A signal wait naming no member is 422 FLOW_SIGNAL_UNDECLARED.",
-      "title": "signals",
+      "description": "The signals its waits may wait for (kn-protocol flow-signals.v1): each member a signal name, with an optional description and payloadSchema (a subset of its keywords). A signal wait naming no member is 422 FLOW_SIGNAL_UNDECLARED.",
+      "title": "Signals",
       "x-kn-field-type": "JSON",
       "x-kn-order": 7
     },
@@ -1863,7 +1873,7 @@
         "errors",
         "none"
       ],
-      "title": "stepLogging",
+      "title": "Step logging",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 11
@@ -1872,7 +1882,7 @@
       "description": "A run's deadline; empty uses the platform's.",
       "maximum": 2147483647,
       "minimum": 1,
-      "title": "timeoutSeconds",
+      "title": "Timeout seconds",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 12
@@ -1880,7 +1890,7 @@
     "trigger": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-trigger.v1.schema.json",
       "description": "What starts it (kn-protocol flow-trigger.v1): a trigger-types key and its config, checked against that type's configSchema. An access attribute only when the old or the new value has type webhook: a webhook flow is reachable from the internet and its runs act as runAs.",
-      "title": "trigger",
+      "title": "Trigger",
       "x-kn-access": {
         "when": {
           "in": [

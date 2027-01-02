@@ -180,7 +180,7 @@
           "propertyNames": {
             "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
           },
-          "description": "(kn-dev spec p8/27 R29) Route parameters the inbox row and the push payload carry, string values only: they fill the `{name}` placeholders of the channel's route (`/app/cases/{id}`). A record's `{collection, id}` win on a record route."
+          "description": "Route parameters the inbox row and the push payload carry, string values only: they fill the `{name}` placeholders of the channel's route (`/app/cases/{id}`). A record's `{collection, id}` win on a record route."
         }
       }
     },

@@ -106,7 +106,7 @@
     {
       "key": "core.config-git.drift",
       "displayName": "Git drift",
-      "description": "Compares the tenant's export with the git connection's base branch head and records what a save would change, as counts (kn-dev spec p3/15 C9). Without a connection it does nothing; it never writes to git.",
+      "description": "Compares the tenant's export with the git connection's base branch head and records what a save would change, as counts. Without a connection it does nothing; it never writes to git.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -397,7 +397,7 @@
     {
       "key": "core.lifecycles.retention",
       "displayName": "Transition record retention",
-      "description": "Deletes stage-history rows (record-transitions) older than lifecycles.transition-retention-days; 0 keeps them all. Dry-run counts only (lifecycles.transition-retention.dry-run). Writes no event (kn-dev spec p10/01 R27).",
+      "description": "Deletes stage-history rows (record-transitions) older than lifecycles.transition-retention-days; 0 keeps them all. Dry-run counts only (lifecycles.transition-retention.dry-run). Writes no event.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -448,7 +448,7 @@
     {
       "key": "core.org-node.export-expiry",
       "displayName": "Offboarding export expiry",
-      "description": "Cancels offboardings whose export stayed unconfirmed past org-tree.offboarding.unconfirmed-days (errorCode UNCONFIRMED), erases purged nodes' exports past exportExpiresAt, and drains erased exports' purged-record ledgers with records.erased events. No dry-run: an erasure the customer was promised is not optional (kn-dev spec p9/12 R37).",
+      "description": "Cancels offboardings whose export stayed unconfirmed past org-tree.offboarding.unconfirmed-days (errorCode UNCONFIRMED), erases purged nodes' exports past exportExpiresAt, and drains erased exports' purged-record ledgers with records.erased events. No dry-run: an erasure the customer was promised is not optional.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -491,7 +491,7 @@
     {
       "key": "core.org-node-invitations.retention",
       "displayName": "Org node invitation retention",
-      "description": "Deletes org node invitations written longer ago than org-tree.invitations.retention.max-age-days (kn-dev spec p9/07 R23). Dry-run counts only (org-tree.invitations.retention.dry-run).",
+      "description": "Deletes org node invitations written longer ago than org-tree.invitations.retention.max-age-days. Dry-run counts only (org-tree.invitations.retention.dry-run).",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -695,7 +695,7 @@
     {
       "key": "core.analytics.maintain",
       "displayName": "Analytics maintenance",
-      "description": "Retires deprecated analytics declarations at their sunset, revokes expired analytics grants, and prunes tombstones past analytics.tombstone.retention-days. The tombstone prune only counts (dryRun true) until the scheduled job's armed parameter is true (kn-dev spec p10/17 R16, R24, R30).",
+      "description": "Retires deprecated analytics declarations at their sunset, revokes expired analytics grants, and prunes tombstones past analytics.tombstone.retention-days. The tombstone prune only counts (dryRun true) until the scheduled job's armed parameter is true.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -706,6 +706,8 @@
         "additionalProperties": false,
         "properties": {
           "armed": {
+            "title": "Armed",
+            "x-kn-order": 0,
             "type": "boolean",
             "default": false
           }
@@ -753,7 +755,7 @@
     {
       "key": "core.analytics.index",
       "displayName": "Analytics cursor index",
-      "description": "Builds, with CREATE INDEX CONCURRENTLY and without blocking writers, the extraction cursor index of a table over analytics.index.sync-rows rows, then applies the declaration that waited (status applying) again so it returns to active or deprecated (kn-dev spec p10/17 R20).",
+      "description": "Builds, with CREATE INDEX CONCURRENTLY and without blocking writers, the extraction cursor index of a table over analytics.index.sync-rows rows, then applies the declaration that waited (status applying) again so it returns to active or deprecated.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -791,7 +793,7 @@
     {
       "key": "core.analytics.health",
       "displayName": "Analytics health",
-      "description": "Every analytics.health.interval-seconds: the catalog self-check of the published schemas (an unsafe one is revoked and its declaration blocked), drift against the stored contract with the repair of a missing view, freshness, and the replica lag when KN_ANALYTICS_REPLICA_URL is set. The metrics carry no tenant, view or column label (kn-dev spec p10/17 R34-R38).",
+      "description": "Every analytics.health.interval-seconds: the catalog self-check of the published schemas (an unsafe one is revoked and its declaration blocked), drift against the stored contract with the repair of a missing view, freshness, and the replica lag when KN_ANALYTICS_REPLICA_URL is set. The metrics carry no tenant, view or column label.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -849,7 +851,7 @@
     {
       "key": "core.record-entries.sweep",
       "displayName": "Record entry sweep",
-      "description": "Removes the notes and tasks whose record no longer exists (kn-dev spec p8/25 R6).",
+      "description": "Removes the notes and tasks whose record no longer exists.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -882,7 +884,7 @@
     {
       "key": "core.snapshots.retention",
       "displayName": "Snapshot retention",
-      "description": "Deletes data snapshots whose retainUntil is past and that no LOOKUP field references, each with its items and a data-snapshot.deleted event (reason retention, the digest, never content). Never a dry run; matched and deleted count snapshots (kn-dev spec p10/07 R20, R21).",
+      "description": "Deletes data snapshots whose retainUntil is past and that no LOOKUP field references, each with its items and a data-snapshot.deleted event (reason retention, the digest, never content). Never a dry run; matched and deleted count snapshots.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -933,7 +935,7 @@
     {
       "key": "core.connectors.retention",
       "displayName": "Connector request retention",
-      "description": "Deletes finished connector requests past their expiry (connectors.requests.retention-days). A request that is not finished is never deleted. A dry run until the scheduled job's armed parameter is true (kn-dev spec p10/16 R19).",
+      "description": "Deletes finished connector requests past their expiry (connectors.requests.retention-days). A request that is not finished is never deleted. A dry run until the scheduled job's armed parameter is true.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -944,6 +946,8 @@
         "additionalProperties": false,
         "properties": {
           "armed": {
+            "title": "Armed",
+            "x-kn-order": 0,
             "type": "boolean",
             "default": false
           }
@@ -988,7 +992,7 @@
     {
       "key": "core.reports.retention",
       "displayName": "Report run retention",
-      "description": "Deletes report runs older than reports.runs.retention-days, and the kept result of a background run once its time is over (kn-dev spec p11/02 R28, R32). A run that waits or is under way stays.",
+      "description": "Deletes report runs older than reports.runs.retention-days, and the kept result of a background run once its time is over. A run that waits or is under way stays.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -1039,7 +1043,7 @@
     {
       "key": "core.calculations.retention",
       "displayName": "Calculation run retention",
-      "description": "Deletes final CANCELLED, FAILED and VERIFY runs older than calc.retention.max-age-days (those that wrote no result rows) and, when calc.inputs.keep-days-after-close is set, the stored inputs of CLOSED runs older than that. A CLOSED run is never deleted. With both settings empty it does nothing (kn-dev spec p10/06 R29).",
+      "description": "Deletes final CANCELLED, FAILED and VERIFY runs older than calc.retention.max-age-days (those that wrote no result rows) and, when calc.inputs.keep-days-after-close is set, the stored inputs of CLOSED runs older than that. A CLOSED run is never deleted. With both settings empty it does nothing.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -1090,7 +1094,7 @@
     {
       "key": "core.llm-calls.retention",
       "displayName": "LLM call retention",
-      "description": "Deletes llm-calls rows (never one still STARTED) and llm-recordings older than llm.calls.keep-days, in bounded batches (kn-dev spec p10/12 R26).",
+      "description": "Deletes llm-calls rows (never one still STARTED) and llm-recordings older than llm.calls.keep-days, in bounded batches.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -1141,7 +1145,7 @@
     {
       "key": "flow.run",
       "displayName": "Run a flow",
-      "description": "Starts a run of the flow named by flow with input, acting as the scheduled job's runAs user. The job run ends when its flow run ends, with the same status, and holds no worker meanwhile (spec p3/03 C16).",
+      "description": "Starts a run of the flow named by flow with input, acting as the scheduled job's runAs user. The job run ends when its flow run ends, with the same status, and holds no worker meanwhile.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -1155,6 +1159,8 @@
         ],
         "properties": {
           "flow": {
+            "title": "Flow",
+            "x-kn-order": 0,
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,62}$",
             "description": "The name of the flow.",
@@ -1166,6 +1172,8 @@
             }
           },
           "input": {
+            "title": "Input",
+            "x-kn-order": 1,
             "type": "object",
             "description": "The run's input, checked against the flow's inputSchema."
           }
@@ -1195,7 +1203,7 @@
     {
       "key": "core.sandboxes.provision",
       "displayName": "Provision a sandbox",
-      "description": "Creates the sandbox tenant a create request asked for, invites its owner and copies the parent's configuration (kn-dev spec p6/03 → Create). Enqueued only by POST /api/admin/sandboxes, in the row's transaction; nothing can schedule it (no scope).",
+      "description": "Creates the sandbox tenant a create request asked for, invites its owner and copies the parent's configuration. Enqueued only by POST /api/admin/sandboxes, in the row's transaction; nothing can schedule it (no scope).",
       "owner": "core",
       "scopes": [],
       "runsAs": "user",
@@ -1208,10 +1216,14 @@
         ],
         "properties": {
           "sandboxId": {
+            "title": "Sandbox ID",
+            "x-kn-order": 0,
             "type": "string",
             "format": "uuid"
           },
           "runToken": {
+            "title": "Run token",
+            "x-kn-order": 1,
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{43}$"
           }
@@ -1231,7 +1243,7 @@
     {
       "key": "core.sandboxes.archive",
       "displayName": "Archive a sandbox",
-      "description": "Decommissions an archived sandbox's tenant and marks its row archived (kn-dev spec p6/03 → Archive). Enqueued only by POST /api/admin/sandboxes/{id}/archives; nothing can schedule it (no scope).",
+      "description": "Decommissions an archived sandbox's tenant and marks its row archived. Enqueued only by POST /api/admin/sandboxes/{id}/archives; nothing can schedule it (no scope).",
       "owner": "core",
       "scopes": [],
       "runsAs": "user",
@@ -1244,10 +1256,14 @@
         ],
         "properties": {
           "sandboxId": {
+            "title": "Sandbox ID",
+            "x-kn-order": 0,
             "type": "string",
             "format": "uuid"
           },
           "runToken": {
+            "title": "Run token",
+            "x-kn-order": 1,
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{43}$"
           }
@@ -1267,7 +1283,7 @@
     {
       "key": "core.sandboxes.first-admin",
       "displayName": "Finalize a sandbox first-admin invitation",
-      "description": "Finalizes the immutable initial invitation authority after a terminal initial-copy failure (kn-dev spec p6/03). Enqueued only when the parent provision run records FAILED; no schedule scope.",
+      "description": "Finalizes the immutable initial invitation authority after a terminal initial-copy failure. Enqueued only when the parent provision run records FAILED; no schedule scope.",
       "owner": "core",
       "scopes": [],
       "runsAs": "system",
@@ -1279,6 +1295,8 @@
         ],
         "properties": {
           "sandboxId": {
+            "title": "Sandbox ID",
+            "x-kn-order": 0,
             "type": "string",
             "format": "uuid",
             "x-kn-internal-id": true
@@ -1299,7 +1317,7 @@
     {
       "key": "core.operation-plans.sweep",
       "displayName": "Operation plan sweep",
-      "description": "Ends lapsed operation plans (kn-dev spec p8/06 R12, R14): pending plans past expiresAt become expired, and reserved plans with no outcome after operations.plans.reservation-seconds become unknown, each audited.",
+      "description": "Ends lapsed operation plans: pending plans past expiresAt become expired, and reserved plans with no outcome after operations.plans.reservation-seconds become unknown, each audited.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -1337,7 +1355,7 @@
     {
       "key": "core.domain-checks",
       "displayName": "Custom domain checks",
-      "description": "Checks due custom domains, expires old pending and lapsed ones and reconciles each domain's status with the custom-host registry (kn-dev spec p9/10 R12-R14). A suspended tenant's run checks nothing (R37).",
+      "description": "Checks due custom domains, expires old pending and lapsed ones and reconciles each domain's status with the custom-host registry. A suspended tenant's run checks nothing.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -1380,7 +1398,7 @@
     {
       "key": "core.domain-certificates",
       "displayName": "Custom domain certificates",
-      "description": "Orders, renews and mirrors the certificates of the tenant's custom hosts through ACME with tls-alpn-01 (kn-dev spec p9/10 R15, R16). Nothing while ACME is not configured; a suspended tenant's run orders nothing (R37).",
+      "description": "Orders, renews and mirrors the certificates of the tenant's custom hosts through ACME with tls-alpn-01. Nothing while ACME is not configured; a suspended tenant's run orders nothing.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -1428,7 +1446,7 @@
     {
       "key": "core.domain-certificate-revocation",
       "displayName": "Custom domain certificate revocation",
-      "description": "Asks the CA to revoke the tenant's released certificates with reason cessationOfOperation and deactivates their open authorizations, retrying up to domains.acme.revocation-attempts (kn-dev spec p9/10 R6).",
+      "description": "Asks the CA to revoke the tenant's released certificates with reason cessationOfOperation and deactivates their open authorizations, retrying up to domains.acme.revocation-attempts.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -1471,7 +1489,7 @@
     {
       "key": "core.audit.seal",
       "displayName": "Audit seal",
-      "description": "Seals the tenant's unsealed audit entries into a signed Merkle block per retention class (spec p10/19 R26): when the oldest is older than audit.chain.seal-seconds or audit.chain.max-block-rows are waiting. An idle tenant seals nothing. Each block enqueues audit.block-sealed.",
+      "description": "Seals the tenant's unsealed audit entries into a signed Merkle block per retention class: when the oldest is older than audit.chain.seal-seconds or audit.chain.max-block-rows are waiting. An idle tenant seals nothing. Each block enqueues audit.block-sealed.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -1509,7 +1527,7 @@
     {
       "key": "core.audit.rotate-signing-key",
       "displayName": "Audit signing key rotation",
-      "description": "Rotates the platform's audit signing key when the active one is older than audit.chain.signing-key-max-age-days (spec p10/19 R27); the old public key stays. Idempotent: a run on any tenant's schedule rotates at most once per age window.",
+      "description": "Rotates the platform's audit signing key when the active one is older than audit.chain.signing-key-max-age-days; the old public key stays. Idempotent: a run on any tenant's schedule rotates at most once per age window.",
       "owner": "core",
       "scopes": [
         "tenant",
@@ -1548,7 +1566,7 @@
     {
       "key": "core.protection.rewrap-keys",
       "displayName": "Data key re-wrap",
-      "description": "Moves this tenant's and the platform's data key rows off the configured key-encryption key (protection.kek-ref, or the key ring's current master) onto it, through the key provider; no value changes (spec p10/18 R25). Idempotent.",
+      "description": "Moves this tenant's and the platform's data key rows off the configured key-encryption key (protection.kek-ref, or the key ring's current master) onto it, through the key provider; no value changes. Idempotent.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -1581,7 +1599,7 @@
     {
       "key": "core.protection.rotate-keys",
       "displayName": "Data key rotation",
-      "description": "Gives this tenant's and the platform's data keys that are older than protection.dek.max-age-days, or sealed more than protection.dek.max-seals times, a new active key; the old one keeps decrypting (spec p10/18 R22).",
+      "description": "Gives this tenant's and the platform's data keys that are older than protection.dek.max-age-days, or sealed more than protection.dek.max-seals times, a new active key; the old one keeps decrypting.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -1616,7 +1634,7 @@
     {
       "key": "core.protection.rewrap-values",
       "displayName": "Protected value re-seal",
-      "description": "Seals every protected field value and vault secret of this tenant that is off its owner's active data key under it, without changing updatedAt, versions or events (spec p10/18 R24).",
+      "description": "Seals every protected field value and vault secret of this tenant that is off its owner's active data key under it, without changing updatedAt, versions or events.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -1648,7 +1666,7 @@
     {
       "key": "core.retention.apply",
       "displayName": "Retention apply",
-      "description": "Erases the records every active retention policy has expired: anonymize or delete, each through the erasure operation, held records skipped and counted (kn-dev spec p10/08 R8). Dry-run counts only (retention.policies.dry-run).",
+      "description": "Erases the records every active retention policy has expired: anonymize or delete, each through the erasure operation, held records skipped and counted. Dry-run counts only (retention.policies.dry-run).",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -1749,7 +1767,7 @@
     {
       "key": "core.erasure.plan",
       "displayName": "Erasure plan",
-      "description": "Computes the set of every PLANNING erasure request and counts and moves it from PLANNING to PLANNED (kn-dev spec p10/08 R21).",
+      "description": "Computes the set of every PLANNING erasure request and counts and moves it from PLANNING to PLANNED.",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -1789,7 +1807,7 @@
     {
       "key": "core.erasure.execute",
       "displayName": "Erasure execute",
-      "description": "Erases the set of every due CONFIRMED (and resumable RUNNING) erasure request in dependency order, in pages, resumable from its cursor, and writes its report (kn-dev spec p10/08 R25).",
+      "description": "Erases the set of every due CONFIRMED (and resumable RUNNING) erasure request in dependency order, in pages, resumable from its cursor, and writes its report.",
       "owner": "core",
       "scopes": [
         "tenant"

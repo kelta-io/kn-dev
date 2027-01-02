@@ -6,12 +6,12 @@ expression: to_canonical_pretty(schema)
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "The setup hub's categories (spec p1/11 → Setup hub; spec p2/41 C8): the core package seeds them and a tenant edits them, adds its own, and reverts them. A category a route names cannot be deleted, and its name never changes.",
+  "description": "The setup hub's categories: the core package seeds them and a tenant edits them, adds its own, and reverts them. A category a route names cannot be deleted, and its name never changes.",
   "properties": {
     "description": {
       "description": "What the category holds.",
       "maxLength": 500,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -19,7 +19,7 @@ expression: to_canonical_pretty(schema)
     "displayName": {
       "description": "Label.",
       "maxLength": 100,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -27,15 +27,15 @@ expression: to_canonical_pretty(schema)
     "group": {
       "description": "The setup hub's filter tabs: one per group present.",
       "maxLength": 50,
-      "title": "group",
+      "title": "Group",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 4
     },
     "icon": {
-      "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write.",
+      "description": "A name of the icon set, checked on write.",
       "maxLength": 50,
-      "title": "icon",
+      "title": "Icon",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-icon": true,
@@ -45,7 +45,7 @@ expression: to_canonical_pretty(schema)
       "description": "The natural key that a route row names in setupCategory.",
       "maxLength": 100,
       "pattern": "^[a-zA-Z][a-zA-Z0-9]*$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -57,7 +57,7 @@ expression: to_canonical_pretty(schema)
       "description": "Order on the setup hub.",
       "maximum": 2147483647,
       "minimum": -2147483648,
-      "title": "sortOrder",
+      "title": "Sort order",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 5

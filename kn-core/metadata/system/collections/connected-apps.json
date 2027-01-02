@@ -1,7 +1,7 @@
 {
   "name": "connected-apps",
   "displayName": "Connected apps",
-  "description": "OAuth 2.0 clients a tenant registers (kn-dev spec p5/08): machine apps that call the API with client_credentials as their own service principal, and code-flow apps that act for a signed-in user. clientId and principalId are core's; a secret is minted in kn-identity and never stored here.",
+  "description": "OAuth 2.0 clients a tenant registers: machine apps that call the API with client_credentials as their own service principal, and code-flow apps that act for a signed-in user. clientId and principalId are core's; a secret is minted in kn-identity and never stored here.",
   "table": "connected_app",
   "idPrefix": "coa",
   "fieldGrants": false,
@@ -27,7 +27,7 @@
   "agent": {
     "read": true,
     "write": "plan",
-    "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A)."
+    "detail": "A security-administration area: an agent drafts plans a person approves."
   },
   "fields": [
     {
@@ -111,7 +111,7 @@
       "required": true,
       "default": true,
       "access": true,
-      "description": "The code flow asks each user to approve the app's scopes before its first code, and again for a wider scope (kn-dev spec p5/09). Turning it off needs a signed-in session."
+      "description": "The code flow asks each user to approve the app's scopes before its first code, and again for a wider scope. Turning it off needs a signed-in session."
     },
     {
       "name": "active",
@@ -132,14 +132,16 @@
     },
     {
       "name": "signInLinks",
+      "displayName": "Sign-in links",
       "type": "BOOLEAN",
       "required": true,
       "default": false,
       "access": true,
-      "description": "The app's frontend asks kn-identity to mail a sign-in link (kn-dev spec p5/11): needs authorization_code and an https or literal-loopback redirect URI. Turning it on needs a signed-in session."
+      "description": "The app's frontend asks kn-identity to mail a sign-in link: needs authorization_code and an https or literal-loopback redirect URI. Turning it on needs a signed-in session."
     },
     {
       "name": "selfSignup",
+      "displayName": "Self-signup",
       "type": "BOOLEAN",
       "required": true,
       "default": false,
@@ -170,15 +172,16 @@
       "required": true,
       "default": false,
       "access": true,
-      "description": "The tenant builds and runs this app (kn-dev spec p10/15 R1): its code flow asks no consent and its refresh families list in the user's device sessions. Needs a public app with authorization_code. Its grants stay amr app. Turning it on needs a signed-in session."
+      "description": "The tenant builds and runs this app: its code flow asks no consent and its refresh families list in the user's device sessions. Needs a public app with authorization_code. Its grants stay amr app. Turning it on needs a signed-in session."
     },
     {
       "name": "requireDpop",
+      "displayName": "Require DPoP",
       "type": "BOOLEAN",
       "required": true,
       "default": false,
       "access": true,
-      "description": "The app's code is redeemed and its refresh token used with a DPoP proof of one device key (kn-dev spec p10/15 R2, p8/03 R4-R9). Needs a public app with authorization_code and refresh_token."
+      "description": "The app's code is redeemed and its refresh token used with a DPoP proof of one device key. Needs a public app with authorization_code and refresh_token."
     },
     {
       "name": "browserSessionBound",
@@ -186,7 +189,7 @@
       "required": true,
       "default": true,
       "access": true,
-      "description": "The app's grant records the browser session it came from (kn-dev spec p10/15 R3, p8/03 R11). false needs requireDpop: signing out of the browser then does not end the app."
+      "description": "The app's grant records the browser session it came from. false needs requireDpop: signing out of the browser then does not end the app."
     },
     {
       "name": "refreshIdleTimeoutSeconds",
@@ -196,7 +199,7 @@
         "minValue": 300.0,
         "maxValue": 31536000.0
       },
-      "description": "The app's refresh token idle limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.idle-timeout-seconds, never lengthens it. Null: the tenant's."
+      "description": "The app's refresh token idle limit in seconds: shortens the tenant's identity.refresh.idle-timeout-seconds, never lengthens it. Null: the tenant's."
     },
     {
       "name": "refreshMaxAgeSeconds",
@@ -206,7 +209,7 @@
         "minValue": 300.0,
         "maxValue": 31536000.0
       },
-      "description": "The app's refresh family age limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.max-age-seconds, never lengthens it. Null: the tenant's."
+      "description": "The app's refresh family age limit in seconds: shortens the tenant's identity.refresh.max-age-seconds, never lengthens it. Null: the tenant's."
     },
     {
       "name": "realtime",
@@ -214,7 +217,7 @@
       "required": true,
       "default": false,
       "access": true,
-      "description": "The app's token may open the realtime socket (kn-dev spec p10/15 R11). Needs firstParty. Turning it on needs a signed-in session."
+      "description": "The app's token may open the realtime socket. Needs firstParty. Turning it on needs a signed-in session."
     },
     {
       "name": "signsDocuments",
@@ -222,7 +225,7 @@
       "required": true,
       "default": false,
       "access": true,
-      "description": "A person signed in through this app may review and sign their own forms (kn-dev spec p6/17 R18). Needs firstParty. Turning it on needs a signed-in session."
+      "description": "A person signed in through this app may review and sign their own forms. Needs firstParty. Turning it on needs a signed-in session."
     },
     {
       "name": "rateLimitPerMinute",
@@ -232,7 +235,7 @@
         "minValue": 1.0,
         "maxValue": 1000000.0
       },
-      "description": "Requests per minute this app may make across all its users (kn-dev spec p10/15 R16). Null: the platform setting edge.rate-limit.app-per-minute, which is unlimited by default."
+      "description": "Requests per minute this app may make across all its users. Null: the platform setting edge.rate-limit.app-per-minute, which is unlimited by default."
     },
     {
       "name": "clientId",

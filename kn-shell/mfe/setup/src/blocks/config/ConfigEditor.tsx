@@ -16,6 +16,8 @@
 // provenance line, each with the "Modified" mark on a package row the tenant changed
 // (`provenance.tsx`); `columnLayout`, `filters` and `defaultSort` shape the list as `kn.record-list`'s
 // do; `startValues` fills a new item's fields (a key's prefix, say), each still the admin's to change.
+// 1.4.0 (kn-dev spec p8/43): the type's own schema draws the choices, references and structured
+// values (`core/schemaFields.tsx`), and `newTitle` heads the create form ("New lifecycle").
 import {
   type FieldControlOptions,
   type FieldEditor,
@@ -34,7 +36,7 @@ import { AlertDialog, Button, ErrorMessage, Skeleton, useT } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker } from 'react-router';
-import { schemaEditorsOf } from '../../core/schemaFields.tsx';
+import { schemaEditorsOf, schemaStartsOf } from '../../core/schemaFields.tsx';
 import { ConfigHistory } from './ConfigHistory.tsx';
 import { FIELD_EDITORS } from './fieldEditors.ts';
 import { ItemProvenance, useProvenanceColumn } from './provenance.tsx';
@@ -127,6 +129,7 @@ export function ConfigEditor({ props }: ViewComponentProps): ReactNode {
   });
   const schema = type.data?.attributes.schema;
   const drawn = useMemo(() => schemaEditorsOf(configType ?? '', schema), [configType, schema]);
+  const starts = useMemo(() => schemaStartsOf(configType ?? '', schema), [configType, schema]);
   const fieldControls = useMemo(
     () => controlsOf(drawn, props.fieldEditors, props.startValues, creating),
     [drawn, props.fieldEditors, props.startValues, creating],
@@ -151,6 +154,8 @@ export function ConfigEditor({ props }: ViewComponentProps): ReactNode {
           actions={actions}
           readOnlyFields={readOnlyFields}
           fieldControls={fieldControls}
+          starts={starts}
+          newTitle={text(props.newTitle)}
           list={list}
         />
       )}
@@ -168,6 +173,8 @@ interface EditorProps {
   readonly actions: readonly string[];
   readonly readOnlyFields: readonly string[];
   readonly fieldControls: FieldControlOptions | undefined;
+  readonly starts: Readonly<Record<string, unknown>>;
+  readonly newTitle: string | undefined;
   readonly list: ListShape;
 }
 
@@ -181,8 +188,11 @@ function Editor({
   actions,
   readOnlyFields,
   fieldControls,
+  starts,
+  newTitle,
   list,
 }: EditorProps): ReactNode {
+  const t = useT();
   if (id === undefined && !creating) {
     return <ConfigList configType={configType} title={title} readOnly={readOnly} routes={routes} list={list} />;
   }
@@ -196,7 +206,14 @@ function Editor({
         {readOnly && id !== undefined ? (
           <RecordDetail collection={configType} id={id} routes={routes} actions={[]} />
         ) : (
-          <GuardedForm configType={configType} id={id} routes={routes} fieldControls={fieldControls} />
+          <GuardedForm
+            configType={configType}
+            id={id}
+            routes={routes}
+            fieldControls={fieldControls}
+            starts={starts}
+            newTitle={newTitle ?? t('core.config.newItem', { collection: title })}
+          />
         )}
       </div>
       {id === undefined ? null : <ConfigHistory configType={configType} id={id} readOnly={readOnly} />}
@@ -210,11 +227,15 @@ function GuardedForm({
   id,
   routes,
   fieldControls,
+  starts,
+  newTitle,
 }: {
   readonly configType: string;
   readonly id: string | undefined;
   readonly routes: RouteNames;
   readonly fieldControls: FieldControlOptions | undefined;
+  readonly starts: Readonly<Record<string, unknown>>;
+  readonly newTitle: string;
 }): ReactNode {
   // The ref answers the blocker at navigation time: a save reports clean before it navigates.
   const unsaved = useRef(false);
@@ -230,6 +251,8 @@ function GuardedForm({
         id={id}
         routes={routes}
         fieldControls={fieldControls}
+        startValues={starts}
+        newTitle={newTitle}
         onDirtyChange={onDirtyChange}
       />
       {dirty ? <UnsavedGuard unsaved={unsaved} /> : null}

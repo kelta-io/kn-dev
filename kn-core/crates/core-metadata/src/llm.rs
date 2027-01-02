@@ -2,8 +2,8 @@
 //! path (`.github/security-paths.yaml`): a model is a place tenant data can go.
 //!
 //! `llm-model-rules` checks a model's base URL (normalized, on an approved host, `egressHostNotApproved`),
-//! its credential (bound to the same base URL, `credentialBindingMismatch`), its protocol (a row
-//! of the `llm-protocols` catalog) and its numbers. `llm-prompt-rules` fills a version
+//! its credential (bound to the same base URL, `credentialBindingMismatch`), and its numbers (its
+//! protocol is a reference, checked as every reference is). `llm-prompt-rules` fills a version
 //! (`max + 1` under the name's advisory lock), checks the template and the system text, keeps a
 //! published version immutable (`immutable`) and refuses to publish a prompt whose output schema
 //! or default model is wrong. A published or retired version cannot be deleted (`409 IN_USE`).
@@ -465,20 +465,6 @@ impl ValidatorHook for Rules {
                     "baseUrl",
                     "pattern",
                     "An absolute https URL without userinfo, query or fragment",
-                ));
-            }
-            if let Some(protocol) = text(after, "protocol")
-                && !exists(
-                    tx,
-                    "SELECT 1 FROM llm_protocol WHERE tenant_id = $1 AND key = $2",
-                    protocol,
-                )
-                .await?
-            {
-                errors.push(FieldError::new(
-                    "protocol",
-                    "reference",
-                    "Not a protocol of the catalog",
                 ));
             }
             if let Some(base) = &base {

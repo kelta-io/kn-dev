@@ -1,7 +1,7 @@
 {
   "name": "tenant-modules",
   "displayName": "Modules",
-  "description": "The tenant's module installs (kn-dev spec p4/03 C1): one per module, with the version it runs, its service principal and its lifecycle state. Written only by the install, upgrade and uninstall applies and by PATCH /api/tenant-modules/{id} (enabled).",
+  "description": "The tenant's module installs: one per module, with the version it runs, its service principal and its lifecycle state. Written only by the install, upgrade and uninstall applies and by PATCH /api/tenant-modules/{id} (enabled).",
   "table": "tenant_module",
   "idPrefix": "tmo",
   "readOnly": true,
@@ -98,7 +98,7 @@
       "validation": {
         "maxLength": 10
       },
-      "description": "active, pending, failed or disabled, derived from enabled, lastError, baseUrl and acknowledgedVersion (C21)."
+      "description": "active, pending, failed or disabled, derived from enabled, lastError, baseUrl and acknowledgedVersion."
     },
     {
       "name": "lastError",
@@ -134,13 +134,13 @@
     {
       "name": "delegatedGrants",
       "type": "JSON",
-      "description": "What the module may use for a caller on its acting routes, API_ACCESS included: {system, objects, fields} (kn-dev spec p5/01 C4). Null for a version that declares no permissions.delegated and has no acting route."
+      "description": "What the module may use for a caller on its acting routes, API_ACCESS included: {system, objects, fields}. Null for a version that declares no permissions.delegated and has no acting route."
     },
     {
       "name": "settings",
       "type": "JSON",
       "required": true,
-      "description": "The install's own setting values by key (kn-dev spec p4/04 C20); the read also shows resolvedSettings and health."
+      "description": "The install's own setting values by key; the read also shows resolvedSettings and health."
     },
     {
       "name": "installedAt",
@@ -179,7 +179,7 @@
       "reference": {
         "collection": "users"
       },
-      "description": "The install's service principal (spec p4/02 C16)."
+      "description": "The install's service principal."
     },
     {
       "name": "installedBy",

@@ -1,7 +1,7 @@
 {
   "name": "flow-runs",
   "displayName": "Flow runs",
-  "description": "One execution of one flow version (spec p3/03): launched by POST naming flow, retried by POST naming retryOf, cancelled by PATCH status CANCELLED; the engine writes the rest. Readable with MANAGE_WORKFLOWS only: its input, output and error may hold values a reader's field security hides (C15).",
+  "description": "One execution of one flow version: launched by POST naming flow, retried by POST naming retryOf, cancelled by PATCH status CANCELLED; the engine writes the rest. Readable with MANAGE_WORKFLOWS only: its input, output and error may hold values a reader's field security hides.",
   "table": "flow_run",
   "idPrefix": "frn",
   "kind": "log",
@@ -36,7 +36,7 @@
         "collection": "org-nodes",
         "relationshipName": "Org Node"
       },
-      "description": "The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in."
+      "description": "The org node the record sits at: the context it was created in."
     },
     {
       "name": "flow",
@@ -63,13 +63,13 @@
         "maxLength": 100
       },
       "systemMaintained": true,
-      "description": "The displayName of the flow version the run pinned, else its flowName (kn-dev spec p3/12 C7)."
+      "description": "The displayName of the flow version the run pinned, else its flowName."
     },
     {
       "name": "flowVersion",
       "type": "INTEGER",
       "systemMaintained": true,
-      "description": "The flow's metadata history version the run pinned (C3)."
+      "description": "The flow's metadata history version the run pinned."
     },
     {
       "name": "status",
@@ -86,13 +86,13 @@
         "maxLength": 10,
         "pattern": "^(QUEUED|RUNNING|WAITING|SUCCEEDED|FAILED|CANCELLED)$"
       },
-      "description": "QUEUED, RUNNING, WAITING, SUCCEEDED, FAILED or CANCELLED. A PATCH sets only CANCELLED (C12)."
+      "description": "QUEUED, RUNNING, WAITING, SUCCEEDED, FAILED or CANCELLED. A PATCH sets only CANCELLED."
     },
     {
       "name": "test",
       "type": "BOOLEAN",
       "default": false,
-      "description": "A test run (C18): runs an inactive flow's current version as its caller; listed only with filter[test]=true."
+      "description": "A test run: runs an inactive flow's current version as its caller; listed only with filter[test]=true."
     },
     {
       "name": "trigger",
@@ -104,7 +104,7 @@
     {
       "name": "input",
       "type": "JSON",
-      "description": "The launch's input, at $.input of the run state, checked against the flow's inputSchema (C2)."
+      "description": "The launch's input, at $.input of the run state, checked against the flow's inputSchema."
     },
     {
       "name": "output",
@@ -127,7 +127,7 @@
         "collection": "users"
       },
       "systemMaintained": true,
-      "description": "The user the run acts as (C14)."
+      "description": "The user the run acts as."
     },
     {
       "name": "actorVia",
@@ -137,7 +137,7 @@
         "collection": "users"
       },
       "systemMaintained": true,
-      "description": "The module install's service principal the run's actor acts through, on a run a delegated request started (kn-dev spec p5/01 C21): every step is decided for the actor and the install's delegation profile. Null otherwise."
+      "description": "The module install's service principal the run's actor acts through, on a run a delegated request started: every step is decided for the actor and the install's delegation profile. Null otherwise."
     },
     {
       "name": "orgAssignment",
@@ -147,14 +147,14 @@
         "collection": "org-assignments"
       },
       "systemMaintained": true,
-      "description": "The assignment the run acts through (kn-dev spec p9/06 R9): its user's assignment at the run's node or nearest above it. Null only for a run at the root with no actor's assignment, or one refused before it started."
+      "description": "The assignment the run acts through: its user's assignment at the run's node or nearest above it. Null only for a run at the root with no actor's assignment, or one refused before it started."
     },
     {
       "name": "boundAt",
       "type": "DATETIME",
       "column": "bound_at",
       "systemMaintained": true,
-      "description": "When the run's node context was last seen alive (kn-dev spec p9/06 R2): every step checks that no suspension or cutoff of its node or assignment came after it."
+      "description": "When the run's node context was last seen alive: every step checks that no suspension or cutoff of its node or assignment came after it."
     },
     {
       "name": "actorSource",
@@ -164,7 +164,7 @@
         "pattern": "^(CALLER|RUN_AS|ORIGINAL|PARENT|WRITER)$"
       },
       "systemMaintained": true,
-      "description": "Why it acts as that user: CALLER, RUN_AS, ORIGINAL, PARENT or WRITER (the writer of the record change that started a record run, kn-dev spec p3/07 C5)."
+      "description": "Why it acts as that user: CALLER, RUN_AS, ORIGINAL, PARENT or WRITER (the writer of the record change that started a record run)."
     },
     {
       "name": "queuedAt",
@@ -194,7 +194,7 @@
       "name": "waiting",
       "type": "JSON",
       "systemMaintained": true,
-      "description": "What a WAITING run waits for (spec p3/08 C5): {state, step, until, signal: {name, key}}; until is a time wait's due time or a signal wait's timeout, signal a signal wait's. Null when the run is not waiting."
+      "description": "What a WAITING run waits for: {state, step, until, signal: {name, key}}; until is a time wait's due time or a signal wait's timeout, signal a signal wait's. Null when the run is not waiting."
     },
     {
       "name": "mode",
@@ -232,13 +232,13 @@
         "collection": "job-runs"
       },
       "systemMaintained": true,
-      "description": "The flow.run job run that started it (C16)."
+      "description": "The flow.run job run that started it."
     },
     {
       "name": "chainDepth",
       "type": "INTEGER",
       "systemMaintained": true,
-      "description": "How many runs led to it through the events they caused (kn-dev spec p3/09 C10): 0 for a launch, a schedule or an event no run caused, the original's for a retry, the parent's for a child run."
+      "description": "How many runs led to it through the events they caused: 0 for a launch, a schedule or an event no run caused, the original's for a retry, the parent's for a child run."
     },
     {
       "name": "triggerEvent",
@@ -247,7 +247,7 @@
         "maxLength": 36
       },
       "systemMaintained": true,
-      "description": "The eventId of the event that started an event run (p3/09 C6); one run per flow and event."
+      "description": "The eventId of the event that started an event run; one run per flow and event."
     },
     {
       "name": "triggerDelivery",
@@ -257,7 +257,7 @@
         "pattern": "^[A-Za-z0-9_-]{1,256}$"
       },
       "systemMaintained": true,
-      "description": "The verified webhook-id of the delivery that started a webhook run (spec p3/14 C10): unique per flow, so a redelivery starts no second run. A retry does not copy it."
+      "description": "The verified webhook-id of the delivery that started a webhook run: unique per flow, so a redelivery starts no second run. A retry does not copy it."
     },
     {
       "name": "collection",
@@ -266,7 +266,7 @@
       "validation": {
         "maxLength": 100
       },
-      "description": "The collection of the record the run ran against (kn-dev spec p3/07 C8): a record run's, or a launch's that named a record; the type of the record relationship. Filter it with filter[record]."
+      "description": "The collection of the record the run ran against: a record run's, or a launch's that named a record; the type of the record relationship. Filter it with filter[record]."
     },
     {
       "name": "record",
@@ -275,7 +275,7 @@
       "reference": {
         "typeField": "collection"
       },
-      "description": "The record the run ran against (kn-dev spec p3/07 C8, C9): polymorphic, its type the collection; kept when the record is deleted. A launch of a record flow may name it; a retry keeps its original's."
+      "description": "The record the run ran against: polymorphic, its type the collection; kept when the record is deleted. A launch of a record flow may name it; a retry keeps its original's."
     },
     {
       "name": "recordState",
@@ -283,7 +283,7 @@
       "column": "record_state",
       "serverOnly": true,
       "systemMaintained": true,
-      "description": "The run state's $.record and $.trigger as the run started, which a full retry runs on (kn-dev spec p3/07 C8). Never served."
+      "description": "The run state's $.record and $.trigger as the run started, which a full retry runs on. Never served."
     }
   ]
 }

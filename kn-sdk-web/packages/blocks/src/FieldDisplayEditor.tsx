@@ -271,6 +271,7 @@ function RuleEditor({
         computedFields={computedFields}
         returnTypeFixed
         usedBy="display-rule"
+        required
         disabled={disabled}
         testId={`${testId}-when`}
       />

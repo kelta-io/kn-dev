@@ -1,7 +1,7 @@
 {
   "name": "notification-destinations",
   "displayName": "Notification destinations",
-  "description": "A user's address on a channel that is not their account mail (kn-dev spec p10/13 R14): a phone number, verified by a code before anything is sent to it. A user reads and writes only their own rows.",
+  "description": "A user's address on a channel that is not their account mail: a phone number, verified by a code before anything is sent to it. A user reads and writes only their own rows.",
   "table": "notification_destination",
   "idPrefix": "nde",
   "kind": "data",
@@ -56,7 +56,7 @@
       "validation": {
         "maxLength": 31
       },
-      "description": "sms in this slice (R14)."
+      "description": "sms in this slice."
     },
     {
       "name": "address",
@@ -73,7 +73,7 @@
       "name": "verifiedAt",
       "type": "DATETIME",
       "systemMaintained": true,
-      "description": "Set when the code was confirmed (R16)."
+      "description": "Set when the code was confirmed."
     },
     {
       "name": "primary",

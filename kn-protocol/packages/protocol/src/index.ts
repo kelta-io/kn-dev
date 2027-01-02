@@ -268,7 +268,7 @@ export type IdentityDeliveryRequested = {
 /**
  * UI route target v1
  *
- * What a `ui-routes` record renders (spec p1/11 → Router, Targets). `component`: `ref` is the key of a `components` catalog entry with the placement `route` (kn-dev spec p2/09: `kn.record-list`, `core.collection-wizard`), rendered with `params` as props; core's package checks refuse a key the catalog lacks, and an unknown key at render still shows a visible placeholder, never a blank page. `redirect`: `ref` is a route name; the shell replaces the URL with that route's path, carrying path parameters of the same name. A `params` value `{"$route": "<parameter>"}`, at any depth, binds a path parameter of the matched route; every other value is passed as is, so an object with a `$route` member is always a binding. `view` (kn-dev spec p2/29, p2/41): `ref` is a `ui-views` name; the shell admits it through the same render route as `shell.view`, and its `params` are literal strings or booleans the view reads with `{"$route": "<name>"}` as if they were path parameters, so one view can serve many routes. A name equal to a path parameter is refused, and a route of another area may not target a view of area `setup`. `external` (kn-dev spec p2/33 R13, C4): no `ref` and no `params`; `url` is an absolute URL the shell leaves the app for, and `newTab` (default true) opens it in a new tab with `noopener`. Its scheme is `http`, `https`, `mailto` or `tel`; it has at most 2048 characters and no userinfo, and `//host` is refused. Core's route rules check the URL and answer `route_external_invalid`, so this schema states only its type.
+ * What a `ui-routes` record renders. `component`: `ref` is the key of a `components` catalog entry with the placement `route` (`kn.record-list`, `core.collection-wizard`), rendered with `params` as props; core's package checks refuse a key the catalog lacks, and an unknown key at render still shows a visible placeholder, never a blank page. `redirect`: `ref` is a route name; the shell replaces the URL with that route's path, carrying path parameters of the same name. A `params` value `{"$route": "<parameter>"}`, at any depth, binds a path parameter of the matched route; every other value is passed as is, so an object with a `$route` member is always a binding. `view`: `ref` is a `ui-views` name; the shell admits it through the same render route as `shell.view`, and its `params` are literal strings or booleans the view reads with `{"$route": "<name>"}` as if they were path parameters, so one view can serve many routes. A name equal to a path parameter is refused, and a route of another area may not target a view of area `setup`. `external`: no `ref` and no `params`; `url` is an absolute URL the shell leaves the app for, and `newTab` (default true) opens it in a new tab with `noopener`. Its scheme is `http`, `https`, `mailto` or `tel`; it has at most 2048 characters and no userinfo, and `//host` is refused. Core's route rules check the URL and answer `route_external_invalid`, so this schema states only its type.
  *
  * Source: `schemas/ui/ui-route-target.v1.schema.json`.
  */
@@ -276,7 +276,7 @@ export type UiRouteTarget = {
   kind: "component" | "redirect" | "view" | "external";
   /** A `components` key with the placement `route` (`component`), a route name (`redirect`) or a `ui-views` name (`view`). Required for those kinds; `external` has none. */
   ref?: string;
-  /** The component's props. The record blocks take `collection`, `id`, `routes` (the sibling list, detail, new and edit route names), `columns`, `filters`, `rowActions`, `actions` and `fieldControls`; the setup hub takes `stats`. `slots: true` asks the shell to render the slot assignments of the route's area on this page (kn-dev spec p2/34 R19). */
+  /** The component's props. The record blocks take `collection`, `id`, `routes` (the sibling list, detail, new and edit route names), `columns`, `filters`, `rowActions`, `actions` and `fieldControls`; the setup hub takes `stats`. `slots: true` asks the shell to render the slot assignments of the route's area on this page. */
   params?: { [key: string]: UiRouteTargetValue };
   /** `external` only: the absolute URL. */
   url?: string;
@@ -1065,7 +1065,7 @@ export type PicklistOptions = {
   /** Display order. Machine values must be unique by exact case-sensitive equality; no normalization. */
   values?: PicklistOptionsOption[];
   restricted?: boolean;
-  /** The field is the record's stage or status (kn-dev spec ops/ui-ledger R23): the default record page draws it as a badge beside the title and as a stage path. The first marked picklist of a collection wins. */
+  /** The field is the record's stage or status: the default record page draws it as a badge beside the title and as a stage path. The first marked picklist of a collection wins. */
   stage?: boolean;
   global?: string;
   /** Controller is an active scalar PICKLIST of this collection; chains allowed, cycles forbidden. Keys/items exist in their sources, including inactive values. Missing controller or mapping allows no nonempty dependent choice. */
@@ -5957,7 +5957,7 @@ export type UiMenuItemsItem = {
   key: UiMenuItemsKey;
   /** Plain text. Required on a group, absent on a source. */
   label?: string;
-  /** A name of the icon set (kn-dev spec p8/14 R3), checked on write. Absent on a source. */
+  /** A name of the icon set, checked on write. Absent on a source. */
   icon?: string;
   /** Show the item only in these areas (`portal`: the portal's app chrome, kn-dev spec p5/10). Absent on a source. */
   areas?: ("app" | "setup" | "portal")[];
@@ -9921,11 +9921,11 @@ export type PicklistOptionsOption = {
   /** Defaults to value. */
   label?: string;
   active?: boolean;
-  /** A free color, drawn as the value's dot only, never as text or background, so contrast always holds (kn-dev spec ops/ui-ledger C5). */
+  /** A free color, drawn as the value's dot only, never as text or background, so contrast always holds. */
   color?: string;
-  /** The value's status tone (kn-dev spec ops/ui-ledger R5, C5): the badge's tint and text color. Absent is neutral. */
+  /** The value's status tone: the badge's tint and text color. Absent is neutral. */
   tone?: "success" | "info" | "warning" | "danger" | "neutral";
-  /** An icon of the set (kn-dev spec p8/14 R3, R11), drawn before the value's label in place of its dot: a country's `flag:<code>`, say. Checked on write (`iconUnknown`). */
+  /** An icon of the set, drawn before the value's label in place of its dot: a country's `flag:<code>`, say. Checked on write (`iconUnknown`). */
   icon?: string;
 };
 

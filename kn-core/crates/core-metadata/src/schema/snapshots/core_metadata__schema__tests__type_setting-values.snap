@@ -6,12 +6,12 @@ expression: to_canonical_pretty(schema)
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A value of one setting at the tenant, an org node, a profile or one user (spec p1/04, p2/23; kn-dev spec p9/08). A user value is a personal row: `/api/me/setting-values` is the one way to it. An org-node value is the node's data, never in a config tree (`nodeField`).",
+  "description": "A value of one setting at the tenant, an org node, a profile or one user. A user value is a personal row: `/api/me/setting-values` is the one way to it. An org-node value is the node's data, never in a config tree (`nodeField`).",
   "properties": {
     "key": {
       "description": "The setting key: a defined key whose allowedScopes holds scope.",
       "maxLength": 128,
-      "title": "key",
+      "title": "Key",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -24,8 +24,8 @@ expression: to_canonical_pretty(schema)
       }
     },
     "orgNodeId": {
-      "description": "The org node of an `org-node` value, never the root; empty otherwise (kn-dev spec p9/08 R3).",
-      "title": "orgNodeId",
+      "description": "The org node of an `org-node` value, never the root; empty otherwise.",
+      "title": "Org node",
       "type": "string",
       "x-kn-field-type": "LOOKUP",
       "x-kn-immutable": true,
@@ -39,7 +39,7 @@ expression: to_canonical_pretty(schema)
     },
     "profileId": {
       "description": "The profile of a `profile` value; empty otherwise.",
-      "title": "profileId",
+      "title": "Profile",
       "type": "string",
       "x-kn-field-type": "LOOKUP",
       "x-kn-immutable": true,
@@ -59,7 +59,7 @@ expression: to_canonical_pretty(schema)
         "profile",
         "user"
       ],
-      "title": "scope",
+      "title": "Scope",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -67,7 +67,7 @@ expression: to_canonical_pretty(schema)
     },
     "userId": {
       "description": "The user of a `user` value; empty otherwise. The server sets it.",
-      "title": "userId",
+      "title": "User",
       "type": "string",
       "x-kn-field-type": "LOOKUP",
       "x-kn-immutable": true,
@@ -81,7 +81,7 @@ expression: to_canonical_pretty(schema)
     },
     "value": {
       "description": "The value; it passes the definition's schema and is at most settings.value-max-bytes as compact JSON.",
-      "title": "value",
+      "title": "Value",
       "x-kn-field-type": "JSON",
       "x-kn-order": 5,
       "x-kn-schema-from": {

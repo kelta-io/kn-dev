@@ -2,12 +2,12 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-recordings.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A stored model answer keyed by request hash, replayed in tests without any call (kn-dev spec p10/12 R30, R31). Created by the engine in record mode and by an admin import; deletable. Holds model answers, so it has the retention and field-security posture of llm-calls.",
+  "description": "A stored model answer keyed by request hash, replayed in tests without any call. Created by the engine in record mode and by an admin import; deletable. Holds model answers, so it has the retention and field-security posture of llm-calls.",
   "properties": {
     "finishReason": {
       "description": "stop, length, content-filter or other.",
       "maxLength": 20,
-      "title": "finishReason",
+      "title": "Finish reason",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 7
@@ -15,7 +15,7 @@
     "promptName": {
       "description": "The prompt's name.",
       "maxLength": 60,
-      "title": "promptName",
+      "title": "Prompt name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 3
@@ -24,7 +24,7 @@
       "description": "The prompt version.",
       "maximum": 2147483647,
       "minimum": -2147483648,
-      "title": "promptVersion",
+      "title": "Prompt version",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 4
@@ -32,7 +32,7 @@
     "protocol": {
       "description": "The protocol key.",
       "maxLength": 60,
-      "title": "protocol",
+      "title": "Protocol",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -40,7 +40,7 @@
     "providerModel": {
       "description": "The provider's model id.",
       "maxLength": 200,
-      "title": "providerModel",
+      "title": "Provider model",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -48,17 +48,17 @@
     "recordedAt": {
       "description": "When it was recorded or imported.",
       "format": "date-time",
-      "title": "recordedAt",
+      "title": "Recorded at",
       "type": "string",
       "x-kn-field-type": "DATETIME",
       "x-kn-order": 9
     },
     "requestHash": {
-      "description": "The canonical request hash (R32).",
+      "description": "The canonical request hash.",
       "maxLength": 64,
       "minLength": 64,
       "pattern": "^[0-9a-f]{64}$",
-      "title": "requestHash",
+      "title": "Request hash",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -67,7 +67,7 @@
     },
     "response": {
       "description": "The protocol-normalized answer text.",
-      "title": "response",
+      "title": "Response",
       "type": "string",
       "x-kn-field-type": "TEXT",
       "x-kn-order": 5
@@ -76,14 +76,14 @@
       "default": "IMPORTED",
       "description": "RECORDED or IMPORTED.",
       "maxLength": 10,
-      "title": "source",
+      "title": "Source",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 8
     },
     "usage": {
       "description": "{inputTokens, outputTokens, estimated}.",
-      "title": "usage",
+      "title": "Usage",
       "x-kn-field-type": "JSON",
       "x-kn-order": 6
     }

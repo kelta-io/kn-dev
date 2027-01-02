@@ -1,7 +1,7 @@
 {
   "name": "ui-routes",
   "displayName": "UI routes",
-  "description": "The shell's routes (spec p1/11 → ui-routes, p2/33): each row is a path under the workspace, the chrome around it and what it renders. The core package seeds them and a tenant edits them; a member reads its own through the manifest.",
+  "description": "The shell's routes: each row is a path under the workspace, the chrome around it and what it renders. The core package seeds them and a tenant edits them; a member reads its own through the manifest.",
   "table": "ui_route",
   "idPrefix": "uro",
   "fieldGrants": false,
@@ -17,7 +17,7 @@
   "agent": {
     "read": true,
     "write": "direct",
-    "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    "detail": "Through the config tools, as the delegated setup grant allows."
   },
   "fields": [
     {
@@ -93,7 +93,7 @@
         "maxLength": 50
       },
       "icon": true,
-      "description": "A name of the icon set (kn-dev spec p8/14 R3), checked on write."
+      "description": "A name of the icon set, checked on write."
     },
     {
       "name": "permissions",
@@ -127,7 +127,7 @@
       "name": "nodeAdmin",
       "type": "BOOLEAN",
       "default": false,
-      "description": "A setup route a binding below the root sees (kn-dev spec p9/07 R35): the node-admin area. Every other setup route is the root's."
+      "description": "A setup route a binding below the root sees: the node-admin area. Every other setup route is the root's."
     }
   ]
 }

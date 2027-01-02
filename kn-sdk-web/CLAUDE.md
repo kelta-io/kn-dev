@@ -210,6 +210,15 @@ too) installs them as pnpm git dependencies at a release tag of the mirror
   code-only blocks that have no core model yet still use its own formatters. `CoreFieldControl`
   draws the control model's `affix {start, end}` beside the input (`field-<name>-affix-start|end`);
   the typed text is sent as typed.
+- `JsonSchemaForm` (kn-dev spec p8/43): a unique list whose items have an `enum` is checkboxes; an
+  `x-kn-ref` by key is a picker of display names that stores the key (`schema-form/references.ts`),
+  limited by `credentialTypes`, and a text box that says so when the caller may not read the target;
+  an emptied required list is `[]`, an emptied optional one is left out; a stored value the `enum`
+  lacks stays offered. A member with no schema is JSON text; while it does not parse,
+  `onUnparsed(pointer, true)` tells the host, which must not send. `keptMembers(value, schema)`
+  keeps what another schema also has. Labels are each member's `title`, in `x-kn-order`.
+- `RecordForm`'s code-only `newTitle` heads a create form; `FormulaEditor` marks its expression
+  required only with `required`.
 - `JsonSchemaForm` widgets `field-names` (string array of field names) and `field-map` (object keyed by
   field name, one control per field type) list the fields of the `collection` prop, or of the plain
   string sibling an `x-kn-collection-from` names; with no collection they are JSON text (spec p3/13 C10).

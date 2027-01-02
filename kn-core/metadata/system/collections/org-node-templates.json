@@ -1,7 +1,7 @@
 {
   "name": "org-node-templates",
   "displayName": "Org node templates",
-  "description": "What a new node of the tenant's org tree starts with (kn-dev spec p9/12 R1-R6): its type, its node values and its seed records. `POST /api/org-node-provisions` makes a node from one. Read with MANAGE_ORG_TREE or VIEW_SETUP, at the root and by a node admin below it; written with MANAGE_ORG_TREE at the root only. A change never touches a node provisioned before it.",
+  "description": "What a new node of the tenant's org tree starts with: its type, its node values and its seed records. `POST /api/org-node-provisions` makes a node from one. Read with MANAGE_ORG_TREE or VIEW_SETUP, at the root and by a node admin below it; written with MANAGE_ORG_TREE at the root only. A change never touches a node provisioned before it.",
   "table": "org_node_template",
   "idPrefix": "ont",
   "fieldGrants": false,
@@ -22,7 +22,7 @@
   "agent": {
     "read": true,
     "write": "plan",
-    "detail": "A template decides what every node made from it starts with, and MANAGE_ORG_TREE is not delegation-grantable: a template is written only through a plan a person approves (spec p9/12 R6)."
+    "detail": "A template decides what every node made from it starts with, and MANAGE_ORG_TREE is not delegation-grantable: a template is written only through a plan a person approves."
   },
   "fields": [
     {
@@ -66,7 +66,7 @@
       "validation": {
         "maxLength": 63
       },
-      "description": "The type of a node made from it, an org-node-types name; never `root` (`400 rootTypeReserved`, R2)."
+      "description": "The type of a node made from it, an org-node-types name; never `root` (`400 rootTypeReserved`)."
     },
     {
       "name": "settings",
@@ -74,7 +74,7 @@
       "required": true,
       "default": {},
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/config/org-node-template-settings.v1.schema.json",
-      "description": "Node values written at the new node (kn-protocol org-node-template-settings.v1): 0-50 setting keys, each a definition whose `allowedScopes` take `org-node` (`400 settingNotNodeScoped`, R3), each value valid for it."
+      "description": "Node values written at the new node (kn-protocol org-node-template-settings.v1): 0-50 setting keys, each a definition whose `allowedScopes` take `org-node` (`400 settingNotNodeScoped`), each value valid for it."
     },
     {
       "name": "adminProfile",
@@ -86,7 +86,7 @@
       "validation": {
         "maxLength": 100
       },
-      "description": "The profile the first admin is invited with (R12): a profile a delegation or service principal cannot hold (`400 profileNotAssignable`, R5). Absent: a provision takes no `admin`."
+      "description": "The profile the first admin is invited with: a profile a delegation or service principal cannot hold (`400 profileNotAssignable`). Absent: a provision takes no `admin`."
     },
     {
       "name": "seed",
@@ -94,7 +94,7 @@
       "required": true,
       "default": [],
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/config/org-node-template-seed.v1.schema.json",
-      "description": "Records written at the new node as the provisioning caller (kn-protocol org-node-template-seed.v1): 0-200 items, each a collection that is node-scoped (`400 seedCollectionNotNodeScoped`, R4) and a key unique in the template; a `references` member names another seed by its key (`400 seedReference`, `400 seedCycle`)."
+      "description": "Records written at the new node as the provisioning caller (kn-protocol org-node-template-seed.v1): 0-200 items, each a collection that is node-scoped (`400 seedCollectionNotNodeScoped`) and a key unique in the template; a `references` member names another seed by its key (`400 seedReference`, `400 seedCycle`)."
     }
   ]
 }

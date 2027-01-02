@@ -1,7 +1,7 @@
 {
   "name": "cutoff-rules",
   "displayName": "Cutoff rules",
-  "description": "When a period's cutoff is, effective-dated (kn-dev spec p10/20 R9): a number of working days from a period boundary, at a local time of the calendar's zone.",
+  "description": "When a period's cutoff is, effective-dated: a number of working days from a period boundary, at a local time of the calendar's zone.",
   "table": "cutoff_rule",
   "idPrefix": "cut",
   "kind": "data",
@@ -23,7 +23,7 @@
   "agent": {
     "read": true,
     "write": "plan",
-    "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
+    "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves."
   },
   "treeScope": "root-write",
   "rangeKeys": [
@@ -86,10 +86,11 @@
       "name": "anchor",
       "type": "STRING",
       "required": true,
-      "validation": {
-        "maxLength": 14,
-        "pattern": "^(period-start|period-end|reference-date)$"
-      },
+      "enum": [
+        "period-start",
+        "period-end",
+        "reference-date"
+      ],
       "description": "period-start or period-end with a schedule; reference-date without one (`400 anchorInvalid` otherwise)."
     },
     {
@@ -109,10 +110,11 @@
       "type": "STRING",
       "required": true,
       "default": "following",
-      "validation": {
-        "maxLength": 18,
-        "pattern": "^(following|preceding|modified-following)$"
-      },
+      "enum": [
+        "following",
+        "preceding",
+        "modified-following"
+      ],
       "description": "How a non-working anchor moves to a working day."
     },
     {

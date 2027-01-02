@@ -2,17 +2,17 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Admin and app copy, per locale (spec p2/41 → Copy). The core package seeds the setup copy; a tenant edits a packaged row, adds a locale variant, or adds keys under tenant. and label. GET /api/ui/messages serves the caller's catalog: app for everyone, setup only with setup access. A row with a messageSet belongs to that message set (kn-dev spec p9/08 R11).",
+  "description": "Admin and app copy, per locale. The core package seeds the setup copy; a tenant edits a packaged row, adds a locale variant, or adds keys under tenant. and label. GET /api/ui/messages serves the caller's catalog: app for everyone, setup only with setup access. A row with a messageSet belongs to that message set.",
   "properties": {
     "area": {
       "default": "setup",
-      "description": "setup copy reaches only callers with setup access; app copy reaches every member; identity copy reaches only kn-identity's tenant pages (never GET /api/ui/messages) and is written only with MANAGE_USERS, on a key kn-identity's package ships (spec p5/02 C9).",
+      "description": "setup copy reaches only callers with setup access; app copy reaches every member; identity copy reaches only kn-identity's tenant pages (never GET /api/ui/messages) and is written only with MANAGE_USERS, on a key kn-identity's package ships.",
       "enum": [
         "setup",
         "app",
         "identity"
       ],
-      "title": "area",
+      "title": "Area",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 3
@@ -21,7 +21,7 @@
       "description": "The message key block code passes to t(). A key the package does not ship starts tenant. or label. (messageKeyReserved). Immutable.",
       "maxLength": 120,
       "pattern": "^[a-z][a-zA-Z0-9]*(\\.[a-zA-Z0-9-]+)+$",
-      "title": "key",
+      "title": "Key",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -31,17 +31,17 @@
       "description": "The locale. Authored spelling is kept; the variants of a key are unique ignoring case. Immutable.",
       "maxLength": 20,
       "pattern": "^[a-z]{2,3}([_-][A-Za-z0-9]{2,8})*$",
-      "title": "locale",
+      "title": "Locale",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
       "x-kn-order": 1
     },
     "messageSet": {
-      "description": "The message set (kn-dev spec p9/08 R11): empty is the base catalog. Immutable.",
+      "description": "The message set: empty is the base catalog. Immutable.",
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9-]*$",
-      "title": "messageSet",
+      "title": "Message set",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -49,7 +49,7 @@
     },
     "text": {
       "description": "Plain text, never HTML: a string, or a plural map (zero, one, two, few, many, other) that holds other; each text at most 2000 characters. A key with a packaged row keeps exactly the packaged text's {placeholders} (messagePlaceholders).",
-      "title": "text",
+      "title": "Text",
       "x-kn-field-type": "JSON",
       "x-kn-order": 4
     }

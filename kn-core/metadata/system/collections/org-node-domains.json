@@ -1,7 +1,7 @@
 {
   "name": "org-node-domains",
   "displayName": "Org node domains",
-  "description": "A tenant's custom hosts, each bound to a node of its org tree (kn-dev spec p9/10 C1). PENDING until a DNS check finds its proof, ACTIVE while it holds its host in the platform table custom_host (the only source of routing), LAPSED once it lost the proof or the host (R12, R14). Another tenant's row for the same host never conflicts at add (C2). Data, not config. Read with MANAGE_DOMAINS or VIEW_SETUP, written with MANAGE_DOMAINS; only a root binding reaches it.",
+  "description": "A tenant's custom hosts, each bound to a node of its org tree. PENDING until a DNS check finds its proof, ACTIVE while it holds its host in the platform table custom_host (the only source of routing), LAPSED once it lost the proof or the host. Another tenant's row for the same host never conflicts at add. Data, not config. Read with MANAGE_DOMAINS or VIEW_SETUP, written with MANAGE_DOMAINS; only a root binding reaches it.",
   "table": "org_node_domain",
   "idPrefix": "ogn",
   "naturalKey": [
@@ -22,7 +22,7 @@
   "agent": {
     "read": true,
     "write": "plan",
-    "detail": "A proven domain routes a host to the tenant (spec p9/10 R4), and MANAGE_DOMAINS is not delegation-grantable: a domain is written only through a plan a person approves."
+    "detail": "A proven domain routes a host to the tenant, and MANAGE_DOMAINS is not delegation-grantable: a domain is written only through a plan a person approves."
   },
   "fields": [
     {
@@ -33,7 +33,7 @@
       "validation": {
         "maxLength": 253
       },
-      "description": "The host, lower case A-labels (R1, C16). Never changes."
+      "description": "The host, lower case A-labels. Never changes."
     },
     {
       "name": "orgNode",
@@ -44,13 +44,13 @@
         "collection": "org-nodes",
         "onDelete": "restrict"
       },
-      "description": "The node the host routes to. A node a domain names cannot be deleted (R7)."
+      "description": "The node the host routes to. A node a domain names cannot be deleted."
     },
     {
       "name": "status",
       "type": "STRING",
       "systemMaintained": true,
-      "description": "PENDING, ACTIVE or LAPSED; follows custom_host (R12).",
+      "description": "PENDING, ACTIVE or LAPSED; follows custom_host.",
       "enum": [
         "PENDING",
         "ACTIVE",
@@ -61,21 +61,21 @@
       "name": "token",
       "type": "STRING",
       "systemMaintained": true,
-      "description": "The proof's token (R9): served inside verification.recordValue.",
+      "description": "The proof's token: served inside verification.recordValue.",
       "serverOnly": true
     },
     {
       "name": "recordName",
       "type": "STRING",
       "systemMaintained": true,
-      "description": "The proof's record name, fixed at the add (R9): served inside verification.",
+      "description": "The proof's record name, fixed at the add: served inside verification.",
       "serverOnly": true
     },
     {
       "name": "proofMissingSince",
       "type": "DATETIME",
       "systemMaintained": true,
-      "description": "When the re-check first missed the proof of an ACTIVE row (R14)."
+      "description": "When the re-check first missed the proof of an ACTIVE row."
     },
     {
       "name": "lastCheckedAt",
@@ -87,7 +87,7 @@
       "name": "lastCheckResult",
       "type": "STRING",
       "systemMaintained": true,
-      "description": "The last check's result (R10).",
+      "description": "The last check's result.",
       "enum": [
         "VERIFIED",
         "RECORD_MISSING",
@@ -117,14 +117,14 @@
       "name": "lastApiCheckAt",
       "type": "DATETIME",
       "systemMaintained": true,
-      "description": "The last check asked through the API, for R11's interval.",
+      "description": "The last check asked for through the API. The next one must wait a set interval.",
       "serverOnly": true
     },
     {
       "name": "certificateStatus",
       "type": "STRING",
       "systemMaintained": true,
-      "description": "The host's certificate state (R15): served inside certificate.",
+      "description": "The host's certificate state: served inside certificate.",
       "serverOnly": true,
       "enum": [
         "NONE",

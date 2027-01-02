@@ -110,7 +110,14 @@ test.describe('Setup Home', () => {
   });
 
   test('every hub entry is a route row the user may open', async ({ page }) => {
-    const routes = await api(page.request, 'GET', '/api/ui-routes?page[size]=200');
+    // More routes than one page holds.
+    const routes: Record<string, unknown>[] = [];
+    for (let number = 1; ; number += 1) {
+      const read = await api(page.request, 'GET', `/api/ui-routes?page[size]=200&page[number]=${number}`);
+      const rows = Array.isArray(read.body.data) ? read.body.data.filter(isRecord) : [];
+      routes.push(...rows);
+      if (rows.length < 200) break;
+    }
     // (review 2026-11-01, finding 13) `systemPermissions`, name → boolean (spec 06 R23), is an
     // attribute of the `principal-permissions` resource (spec p2/40 → `/api/me`).
     const permissions = await api(page.request, 'GET', '/api/me/permissions');
@@ -121,8 +128,7 @@ test.describe('Setup Home', () => {
     // (review 2026-11-01, finding 17) `permissions` is a list; any one of them opens the route.
     const mayOpen = (needed: unknown): boolean =>
       !Array.isArray(needed) || needed.length === 0 || needed.some((name) => typeof name === 'string' && held[name] === true);
-    const expected = (Array.isArray(routes.body.data) ? routes.body.data : [])
-      .filter(isRecord)
+    const expected = routes
       .map((row) => (isRecord(row.attributes) ? row.attributes : {}))
       .filter((a) => typeof a.setupCategory === 'string' && a.setupCategory !== '' && a.enabled !== false)
       .filter((a) => mayOpen(a.permissions))

@@ -1,6 +1,6 @@
 # P8.43 — Setup repair: forms, labels, help text and dead links
 
-> **Status:** ⚪ Draft, for Craig's review.
+> **Status:** 🟡 Built, PR in review.
 > **Security slice:** it touches listed paths (`ui-routes.json`, the org collections' definitions,
 > the kn-files and kn-mcp packages, generated agent files; §7), so the PR waits for Craig's review
 > (rule 10).
@@ -10,7 +10,7 @@
 > **Extractor session:** the session that adds this file · **Implementer session:** a different one.
 > **Reference:** none needed. This slice finishes p2/19 R3 and repairs seeded data; it adds no job.
 > **Source checked:** kn-dev `main` at `5700f045f`, on 2027-01-01. §0 was read from the code and
-> counted by script. The acceptance tests type-check and have not run: the slice is not built.
+> counted by script.
 
 **Depends on:** p2/08, p2/19, p8/22, p8/40 (built).
 
@@ -44,7 +44,7 @@ goes nowhere. No API operation, stored value or permission changes. Gate suite m
 
 **Where the work goes.** The editor already loads the type's JSON Schema, and `JsonSchemaForm`
 already draws selects, pickers, lists and nested objects from one. So the repair widens which fields
-go to `JsonSchemaForm`. It adds no component and does not change `RecordForm` or `FieldControl`.
+go to `JsonSchemaForm`. It adds no component. `FieldControl` does not change, and `RecordForm` only takes R8's heading.
 When the editor later moves to the shared core's form, the same field editors go with it.
 
 ## 2. Behavior to keep
@@ -64,17 +64,17 @@ server's validator is the authority. What follows is new or finishes them.
 | R5 | **Schema from another item.** A `JSON` field with `x-kn-schema-from` is drawn from the schema at `pointer` in the item its `field` names. Until an item is chosen, the field says what to choose first ("Choose Job type first"). When the choice changes, the members the new schema also has are kept and the others are dropped. An item whose schema has no members shows "Nothing to set". |
 | R6 | **Opening changes nothing.** Opening and saving an item without touching a structured field sends no value for it. An edit keeps every stored member the schema does not name. Emptying a required list sends `[]`; emptying an optional one sends `null`. |
 | R7 | **Choices hidden in a pattern** become an `enum` in the definition, with the same values: `calendar-days.kind`, `cutoff-rules.{anchor, roll}`, `decision-tables.{hitPolicy, noMatch}`, `period-schedules.unit`, `scheduled-jobs.{overlap, missedRuns, onNonWorkingDay}`. `llm-models.protocol` becomes a reference by key to `llm-protocols`. |
-| R8 | **Heading.** `kn.config-editor` takes an optional `newTitle`. Each seeded `*.new` view sets it to its route's title ("New lifecycle", not "New Lifecycles"). Without it the heading is "New item in {collection}". |
+| R8 | **Heading.** `kn.config-editor` takes an optional `newTitle`. Each seeded `*.new` view sets it to its route's title ("New lifecycle", not "New Lifecycles"). Without it the heading is "New item in {collection}". The heading is the record form's, so `RecordForm` takes it as a code-only prop. |
 
 ### Labels
 
 | # | Rule |
 |---|---|
 | R9 | Every field of a system or packaged collection is served with a display name in words, in the collection definition, the type's schema and the `fields` row. This covers the four audit fields and the kernel's collections. |
-| R10 | The name comes from the definition's `displayName`, else from the API name by one rule, applied once when the collection is registered: split at capitals, lower case, a capital first letter (`recordEditability` is "Record editability"); known initialisms in capitals (`ID`, `URL`, `URI` and `URIs`, `API`, `IP`, `TTL`, `MFA`, `OIDC`, `JWKS`, `ACR`, `AMR`, `HTML`, `PDF`, `JSON`, `SQL`, `HTTP`, `LLM`, `UI`, `SMS`, `CSV`); and a reference loses a last `Id` (`collectionId` is "Collection"). Where the rule reads badly, the definition sets `displayName`. |
+| R10 | The name comes from the definition's `displayName`, else from the API name by one rule, applied once when the collection is registered: split at capitals, lower case, a capital first letter (`recordEditability` is "Record editability"); known initialisms in capitals (`ID`, `URL`, `URI`, `API` and their plurals, `IP`, `TTL`, `MFA`, `OIDC`, `JWKS`, `ACR`, `AMR`, `DPoP`, `HTML`, `PDF`, `JSON`, `SQL`, `HTTP`, `LLM`, `UI`, `SMS`, `CSV`); and a reference loses a last `Id` (`collectionId` is "Collection"). Where the rule reads badly, the definition sets `displayName`. |
 | R11 | No two fields of one collection have the same display name. |
-| R12 | Every member of a schema R3 draws has a `title` in words, in its kn-protocol source file. |
-| R13 | A tenant's own field without a display name is served as today. |
+| R12 | Every member of a schema R3 or R5 draws has a `title` in words, and an `x-kn-order`, in its source file. The server's JSON holds members by name, so without the order a form would list them by letter. |
+| R13 | A tenant's own field without a display name is served as today. So are the fields the platform adds to a tenant's collection (the audit fields, the org node): naming them would change export headers and what the report assistant is sent. |
 
 ### Help text
 
@@ -87,9 +87,9 @@ server's validator is the authority. What follows is new or finishes them.
 
 | # | Rule |
 |---|---|
-| R16 | **Calendars can be edited.** Calendars, work weeks, days, schedules and cutoffs each have a New and an edit route on `kn.record-form`, and their lists link to them. One view serves all ten routes, with the collection as a route parameter value. `MANAGE_CALENDARS` still decides who may save. |
+| R16 | **Calendars can be edited.** Calendars, work weeks, days, schedules and cutoffs each have a New and an edit route on `kn.record-form`, and their lists link to them. Each of the five has one form view for both its routes: a form's `routes` are literals, which the package check holds, so one view cannot serve five lists. `MANAGE_CALENDARS` still decides who may save. |
 | R17 | **Cutoffs is the fifth tab** of Calendars. `/calendars/cutoffs` keeps working. |
-| R18 | **Log rows open.** The connector request log, the orphan events and the LLM calls each get a read-only detail route, and their lists have no New or Edit. |
+| R18 | **Log rows open.** The connector request log, the orphan events and the LLM calls each get a read-only detail route, and their lists have no New or Edit. The connector detail routes ask for `VIEW_SETUP` (a setup route takes only a setup permission) and the LLM call's for `MANAGE_WORKFLOWS`; the rows keep the permission of their log. |
 | R19 | A row of retention policies or erasure rules opens its editor. |
 | R20 | **Setup's home page lists only routes that open without a parameter**, by the rule the palette and the breadcrumb's home use. The two `kn-observability` routes lose their `setupCategory`. |
 | R21 | **A packaged list never leads nowhere.** Every route a packaged view names exists in the packages it ships with, and a list's `detail`, `new` and `edit` are not the list's own route. A test holds this for every package. |
@@ -135,7 +135,7 @@ For Craig. Each with a recommendation.
   recommended.**
 - **Q2. Are the names and places of the four new entries right (R23)?** *As written.* "Record buttons"
   and "Shared picklists" are the words an admin would look for; the types stay `ui-record-actions`
-  and `global-picklists`.
+  and `global-picklists`. **Decided (Craig, 2027-01-01): as written.**
 
 ## 6. Test map
 
@@ -149,7 +149,7 @@ For Craig. Each with a recommendation.
 | R4 | `schemaFields.test.tsx › a schema that refers to its own root stays JSON text`, `› a field without a schema stays JSON text`, `› text that does not parse is an error and is not sent` | setup unit |
 | R5 | `setup-forms.spec.ts › a job's parameters follow its type`; `schemaFields.test.tsx › keeps the members the new schema also has` | ui; setup unit |
 | R6, C4 | `setup-forms.spec.ts › saving an untouched structured value leaves it as stored`; `schemaFields.test.tsx › keeps members the schema does not name`, `› an emptied list is [] when required and null when not` | ui; setup unit |
-| R7, C2 | `setup-forms.spec.ts › the served schemas list the choices patterns hid` (and its refusal) | ui |
+| R7, C2 | `setup-forms.spec.ts › the served schemas list the choices patterns hid` (and its refusal); kn-core `authz_it::llm::a_model_names_a_protocol_of_the_catalog` | ui; kn-core database |
 | R8 | `setup-forms.spec.ts › a create form is headed in the singular`; `ConfigEditor.test.tsx › without newTitle the heading names the collection` | ui; setup unit |
 | R9, R11, C1 | `setup-words.spec.ts › every config type's fields are named in words, once each`; kn-core `core_model::registry::tests::every_system_field_has_a_unique_label_in_words` (all collections, audit fields and kernel included) | ui; kn-core unit |
 | R10 | `core_model::labels::tests::{words_from_an_api_name, initialisms_stay_capital, a_reference_loses_its_id, a_display_name_wins}` | kn-core unit |
@@ -158,7 +158,7 @@ For Craig. Each with a recommendation.
 | R14, R15, C3 | `setup-words.spec.ts › no served text cites a spec`; `kn-protocol/scripts/served-text.test.mjs › no packaged text cites a spec or a rule`; kn-core `core_model::registry::tests::no_description_cites_a_spec` (the kernel's) | ui; kn-protocol; kn-core unit |
 | R16 | `setup-links.spec.ts › a calendar is created, opened and changed in Setup`, `› every calendar tab has a form for a new row` | ui |
 | R17 | `setup-links.spec.ts › cutoffs is a tab of Calendars and keeps its address` | ui |
-| R18, R19, R21 | `setup-links.spec.ts › every route a packaged list names exists and is not the list`; kn-core `core_views::tests::packaged_lists_lead_somewhere` | ui; kn-core unit |
+| R18, R19, R21 | `setup-links.spec.ts › every route a packaged list names exists and is not the list`; kn-core `core_views::tests::packaged_lists_lead_somewhere` (the module packages too) | ui; kn-core unit |
 | R20 | `setup-links.spec.ts › every link on Setup's home page leads somewhere`; `hub.test.tsx › a route that needs a parameter is not listed` | ui; setup unit |
 | R22 | `setup-links.spec.ts › a Setup tab is in the address`; `SetupTabs.test.tsx › an unknown tab opens the first` | ui; setup unit |
 | R23 | `setup-links.spec.ts › the four new entries open their type's editor` | ui |
@@ -172,11 +172,15 @@ For Craig. Each with a recommendation.
   security paths; only their descriptions change.
 - `kn-core/metadata/system/records/`: `ui-routes.json` (**security path**; R16, R18, R23), `ui-views.json`,
   `ui-messages.json` and the catalogs' descriptions. `platform/setting-definitions.json`: descriptions.
-- `kn-protocol/modules/*/package/`: descriptions, and kn-observability's two routes. The kn-files
-  and kn-mcp packages and kn-identity's setting definitions are security paths; only their descriptions change.
+- `kn-protocol/modules/*/package/`: descriptions, and kn-observability's two routes, each with a patch version. The kn-files
+  and kn-mcp packages and kn-identity's setting definitions are security paths; only their descriptions change, and the titles of
+  the kn-files job types' parameters (R12).
+- `kn-core/crates/core-metadata/src/llm.rs` (**security path**): its own check that a model's protocol exists goes;
+  R7's reference by key makes the same check at the same field.
 - `kn-protocol/schemas/`: `title` and descriptions in the schemas the 25 fields name.
   `schemas/config/types/`, `generated/` and the component catalog are regenerated. The agent tool list
   is a security path; its byte budget (p8/41) gets looser, not tighter.
+- `kn.data-table` 1.4.1 and `kn.image` 1.0.1: descriptions only.
 - `kn.config-editor` 1.4.0 (`newTitle`), `kn.setup-tabs` 1.1.0 (the address). No OpenAPI change.
 
 **For the implementer.** All but about 140 of the texts cite a spec only inside brackets, so a script can

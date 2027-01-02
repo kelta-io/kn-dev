@@ -49,6 +49,7 @@ describeDescriptors({
       onCheck: "A function: the value editor formats the check's result.",
       fieldLabels: "What the report builder calls a data set's values, as its definition has them now.",
       problems: 'What `report-checks` says of the formula, at run time.',
+      required: 'The form that draws the editor knows from its schema whether the formula is required.',
     },
     'kn.json-schema-form': {
       sample: 'A record the surface already holds, for the sample values.',
@@ -58,6 +59,7 @@ describeDescriptors({
       errors: "The server's diagnostics by pointer, at run time.",
       reorderableArrays: 'The builder inspector opts into reordering the arrays in its generated form.',
       renderField: 'A function: custom controls for setup code.',
+      onUnparsed: 'A function: the host does not save while a JSON text does not parse (kn-dev spec p8/43 R4).',
     },
     'kn.record-conflict-dialog': {
       copy: "The prompt's words as the shared core resolved them, from a view node's model.",
@@ -69,6 +71,7 @@ describeDescriptors({
     'kn.record-form': {
       controls: "A view host's submit and draft hooks: functions, never metadata.",
       startValues: "The values the page's URL names for a create (kn-dev spec p8/23 R12), read by the host.",
+      newTitle: "A create form's heading in the host's words (kn-dev spec p8/43 R8).",
       returnTo: "The record the page's URL says a create goes back to (kn-dev spec p8/23 R12), read by the host.",
       onDirtyChange: "A function: kn-shell's config editor guards unsaved input with it (kn-dev spec p2/19 R14).",
     },

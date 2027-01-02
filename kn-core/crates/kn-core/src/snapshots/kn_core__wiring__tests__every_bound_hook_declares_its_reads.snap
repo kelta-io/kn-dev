@@ -1187,12 +1187,14 @@ llm-models on write name: llm-models.name
 llm-models on write name: llm-prompts.model
 llm-models on write name: llm-prompts.name
 llm-models on write name: llm-prompts.version
+llm-models on write protocol: llm-protocols.key
 llm-models on AnyUpdate: credentials.name
 llm-models on AnyUpdate: llm-models.baseUrl
 llm-models on AnyUpdate: llm-models.credential
 llm-models on AnyUpdate: llm-models.defaults
 llm-models on AnyUpdate: llm-models.pricing
 llm-models on AnyUpdate: llm-models.protocol
+llm-models on AnyUpdate: llm-protocols.key
 llm-models on Delete: llm-models.name
 llm-models on Delete: llm-prompts.model
 llm-models on Delete: llm-prompts.name
@@ -1219,7 +1221,11 @@ llm-prompts on Delete: llm-prompts.status
 llm-prompts on Delete: llm-prompts.version
 llm-recordings on write requestHash: llm-recordings.requestHash
 llm-recordings on Delete: llm-recordings.requestHash
+llm-protocols on write key: llm-models.name
+llm-protocols on write key: llm-models.protocol
 llm-protocols on write key: llm-protocols.key
+llm-protocols on Delete: llm-models.name
+llm-protocols on Delete: llm-models.protocol
 llm-protocols on Delete: llm-protocols.key
 calculation-kinds on write key: calculation-kinds.key
 calculation-kinds on Delete: calculation-kinds.key
