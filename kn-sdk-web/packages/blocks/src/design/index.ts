@@ -2,6 +2,15 @@
 // the shared list, and no end-user page imports it.
 export { drawnBox } from '../web/stageBox.ts';
 export {
+  ConflictDialog,
+  type ConflictDialogProps,
+  EditSessionParts,
+  type EditSessionPartsProps,
+  type Undoable,
+  UndoRedo,
+  useEditSession,
+} from './EditSession.tsx';
+export {
   COMPONENT_DRAG,
   clickPlace,
   dragging,
@@ -19,6 +28,22 @@ export {
 export { COALESCE_MS, commit, type EditHistory, redo, startHistory, UNDO_DEPTH, undo } from './history.ts';
 export type { StageComponent, StageHost, StageSlot, StageText } from './host.ts';
 export { StageOverlay } from './StageOverlay.tsx';
+export {
+  canonical,
+  changedMembers,
+  draftKey,
+  EditSession,
+  isStaleWrite,
+  type Loaded,
+  type Outcome,
+  type Saved,
+  type Saving,
+  type SessionDeps,
+  type SessionPort,
+  type SessionState,
+  StaleWrite,
+  same,
+} from './session.ts';
 export { type Box, type DropTarget, dropTarget, EDGE, type Point, type StageBox } from './stageDrop.ts';
 export {
   type BuilderNode,

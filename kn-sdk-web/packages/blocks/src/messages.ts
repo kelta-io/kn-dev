@@ -33,6 +33,27 @@ export const blocksMessages: Messages = {
   'blocks.view.cancel': 'Cancel',
   'blocks.view.dialog': 'Details',
   // Kn-dev spec p8/28 R8: the core's unsaved-work question.
+  'blocks.edit.undo': 'Undo',
+  'blocks.edit.redo': 'Redo',
+  'blocks.edit.unkept':
+    'This tab has no room to keep a draft of your changes. Save them before you reload or close the page.',
+  'blocks.edit.draft.title': 'Continue where you left off?',
+  'blocks.edit.draft.description': 'This tab kept changes that were not saved.',
+  'blocks.edit.draft.older':
+    'This tab kept changes that were not saved. Another version was saved since: your changes go over it.',
+  'blocks.edit.draft.discard': 'Discard',
+  'blocks.edit.draft.restore': 'Restore',
+  'blocks.edit.conflict.title': 'Another version was saved',
+  'blocks.edit.conflict.description': 'Somebody saved this while you were editing it. Nothing of yours is saved yet.',
+  'blocks.edit.conflict.theirsHint': 'Use theirs: their version replaces yours here. Undo brings your changes back.',
+  'blocks.edit.conflict.theirsLoses': 'Use theirs: their version replaces yours here, and your changes are lost.',
+  'blocks.edit.conflict.mineHint':
+    'Save mine: only what you changed is saved over their version. The version it replaces stays in the history.',
+  'blocks.edit.conflict.copyHint': 'Save a copy: theirs stays as it is, and yours becomes a new one.',
+  'blocks.edit.conflict.keep': 'Keep editing',
+  'blocks.edit.conflict.theirs': 'Use theirs',
+  'blocks.edit.conflict.mine': 'Save mine',
+  'blocks.edit.conflict.copy': 'Save a copy',
   'blocks.unsaved.title': 'Discard unsaved changes?',
   'blocks.unsaved.leaving': 'This page has changes that are not saved. They are lost when you leave it.',
   'blocks.unsaved.discard': 'Discard',

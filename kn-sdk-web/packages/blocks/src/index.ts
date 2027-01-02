@@ -15,6 +15,7 @@ export {
   type BlocksRealtime,
   type ClientSettings,
   type ExternalTarget,
+  type LeavingProps,
   type RecordAction,
   type RecordActionProps,
   RouteLink,
