@@ -6,8 +6,65 @@
       "locale": "en",
       "name": "User invite",
       "subject": "You are invited to {{ tenant.name }}",
-      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><h2>Welcome to {{ tenant.name }}</h2><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Accept invite</a></p><p>Expires: {{ expiresAt }}</p></body></html>",
-      "text": "Hi {{ firstName|default('there') }},\n\nWelcome to {{ tenant.name }}\n\n{{ actionUrl }}\n\nExpires: {{ expiresAt }}",
+      "body": {
+        "blocks": [
+          {
+            "type": "logo"
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Hi "
+              },
+              {
+                "type": "variable",
+                "name": "firstName",
+                "fallback": "there"
+              },
+              {
+                "type": "text",
+                "text": ","
+              }
+            ]
+          },
+          {
+            "type": "heading",
+            "level": 2,
+            "content": [
+              {
+                "type": "text",
+                "text": "Welcome to "
+              },
+              {
+                "type": "variable",
+                "name": "tenant.name"
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "label": "Accept invite",
+            "href": {
+              "variable": "actionUrl"
+            }
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Expires: "
+              },
+              {
+                "type": "variable",
+                "name": "expiresAt"
+              }
+            ]
+          }
+        ]
+      },
       "variables": {
         "type": "object",
         "properties": {
@@ -38,8 +95,51 @@
       "locale": "en",
       "name": "Password reset",
       "subject": "Reset your {{ tenant.name }} password",
-      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Reset password</a></p><p>Expires: {{ expiresAt }}</p></body></html>",
-      "text": "Hi {{ firstName|default('there') }},\n\nReset your {{ tenant.name }} password\n\n{{ actionUrl }}\n\nExpires: {{ expiresAt }}",
+      "body": {
+        "blocks": [
+          {
+            "type": "logo"
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Hi "
+              },
+              {
+                "type": "variable",
+                "name": "firstName",
+                "fallback": "there"
+              },
+              {
+                "type": "text",
+                "text": ","
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "label": "Reset password",
+            "href": {
+              "variable": "actionUrl"
+            }
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Expires: "
+              },
+              {
+                "type": "variable",
+                "name": "expiresAt"
+              }
+            ]
+          }
+        ]
+      },
       "variables": {
         "type": "object",
         "properties": {
@@ -70,8 +170,65 @@
       "locale": "en",
       "name": "Password changed",
       "subject": "Your {{ tenant.name }} password changed",
-      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Your {{ tenant.name }} password changed at {{ changedAt }}.</p><p>If this was not you, contact your administrator.</p></body></html>",
-      "text": "Hi {{ firstName|default('there') }},\n\nYour {{ tenant.name }} password changed at {{ changedAt }}.\n\nIf this was not you, contact your administrator.",
+      "body": {
+        "blocks": [
+          {
+            "type": "logo"
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Hi "
+              },
+              {
+                "type": "variable",
+                "name": "firstName",
+                "fallback": "there"
+              },
+              {
+                "type": "text",
+                "text": ","
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Your "
+              },
+              {
+                "type": "variable",
+                "name": "tenant.name"
+              },
+              {
+                "type": "text",
+                "text": " password changed at "
+              },
+              {
+                "type": "variable",
+                "name": "changedAt"
+              },
+              {
+                "type": "text",
+                "text": "."
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "If this was not you, contact your administrator."
+              }
+            ]
+          }
+        ]
+      },
       "variables": {
         "type": "object",
         "properties": {
@@ -95,8 +252,56 @@
       "locale": "en",
       "name": "Account locked",
       "subject": "Your {{ tenant.name }} account is locked",
-      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Your {{ tenant.name }} account is locked until {{ unlockAt }}.</p></body></html>",
-      "text": "Hi {{ firstName|default('there') }},\n\nYour {{ tenant.name }} account is locked until {{ unlockAt }}.",
+      "body": {
+        "blocks": [
+          {
+            "type": "logo"
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Hi "
+              },
+              {
+                "type": "variable",
+                "name": "firstName",
+                "fallback": "there"
+              },
+              {
+                "type": "text",
+                "text": ","
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Your "
+              },
+              {
+                "type": "variable",
+                "name": "tenant.name"
+              },
+              {
+                "type": "text",
+                "text": " account is locked until "
+              },
+              {
+                "type": "variable",
+                "name": "unlockAt"
+              },
+              {
+                "type": "text",
+                "text": "."
+              }
+            ]
+          }
+        ]
+      },
       "variables": {
         "type": "object",
         "properties": {
@@ -120,8 +325,65 @@
       "locale": "en",
       "name": "Account unlocked",
       "subject": "Your {{ tenant.name }} account was unlocked",
-      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>An administrator lifted the sign-in lock on your {{ tenant.name }} account at {{ unlockedAt }}.</p><p>If you did not expect this, contact your administrator.</p></body></html>",
-      "text": "Hi {{ firstName|default('there') }},\n\nAn administrator lifted the sign-in lock on your {{ tenant.name }} account at {{ unlockedAt }}.\n\nIf you did not expect this, contact your administrator.",
+      "body": {
+        "blocks": [
+          {
+            "type": "logo"
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Hi "
+              },
+              {
+                "type": "variable",
+                "name": "firstName",
+                "fallback": "there"
+              },
+              {
+                "type": "text",
+                "text": ","
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "An administrator lifted the sign-in lock on your "
+              },
+              {
+                "type": "variable",
+                "name": "tenant.name"
+              },
+              {
+                "type": "text",
+                "text": " account at "
+              },
+              {
+                "type": "variable",
+                "name": "unlockedAt"
+              },
+              {
+                "type": "text",
+                "text": "."
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "If you did not expect this, contact your administrator."
+              }
+            ]
+          }
+        ]
+      },
       "variables": {
         "type": "object",
         "properties": {
@@ -145,8 +407,77 @@
       "locale": "en",
       "name": "Password recovery",
       "subject": "Reset your {{ tenant.name }} password",
-      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Someone asked to reset the password of your {{ tenant.name }} account.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Reset password</a></p><p>Expires: {{ expiresAt }}</p><p>If you did not ask for this, ignore this mail. Your password has not changed.</p></body></html>",
-      "text": "Hi {{ firstName|default('there') }},\n\nSomeone asked to reset the password of your {{ tenant.name }} account. Reset it here:\n\n{{ actionUrl }}\n\nExpires: {{ expiresAt }}\n\nIf you did not ask for this, ignore this mail. Your password has not changed.",
+      "body": {
+        "blocks": [
+          {
+            "type": "logo"
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Hi "
+              },
+              {
+                "type": "variable",
+                "name": "firstName",
+                "fallback": "there"
+              },
+              {
+                "type": "text",
+                "text": ","
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Someone asked to reset the password of your "
+              },
+              {
+                "type": "variable",
+                "name": "tenant.name"
+              },
+              {
+                "type": "text",
+                "text": " account."
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "label": "Reset password",
+            "href": {
+              "variable": "actionUrl"
+            }
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Expires: "
+              },
+              {
+                "type": "variable",
+                "name": "expiresAt"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "If you did not ask for this, ignore this mail. Your password has not changed."
+              }
+            ]
+          }
+        ]
+      },
       "variables": {
         "type": "object",
         "properties": {
@@ -177,8 +508,85 @@
       "locale": "en",
       "name": "Email verification",
       "subject": "Verify your email for {{ tenant.name }}",
-      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Confirm that {{ email }} is the email address of your {{ tenant.name }} account.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Verify my email</a></p><p>Expires: {{ expiresAt }}</p><p>If you did not ask for this, ignore this mail.</p></body></html>",
-      "text": "Hi {{ firstName|default('there') }},\n\nConfirm that {{ email }} is the email address of your {{ tenant.name }} account:\n\n{{ actionUrl }}\n\nExpires: {{ expiresAt }}\n\nIf you did not ask for this, ignore this mail.",
+      "body": {
+        "blocks": [
+          {
+            "type": "logo"
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Hi "
+              },
+              {
+                "type": "variable",
+                "name": "firstName",
+                "fallback": "there"
+              },
+              {
+                "type": "text",
+                "text": ","
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Confirm that "
+              },
+              {
+                "type": "variable",
+                "name": "email"
+              },
+              {
+                "type": "text",
+                "text": " is the email address of your "
+              },
+              {
+                "type": "variable",
+                "name": "tenant.name"
+              },
+              {
+                "type": "text",
+                "text": " account."
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "label": "Verify my email",
+            "href": {
+              "variable": "actionUrl"
+            }
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Expires: "
+              },
+              {
+                "type": "variable",
+                "name": "expiresAt"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "If you did not ask for this, ignore this mail."
+              }
+            ]
+          }
+        ]
+      },
       "variables": {
         "type": "object",
         "properties": {
@@ -214,8 +622,72 @@
       "locale": "en",
       "name": "Sign-in link",
       "subject": "Your sign-in link for {{ tenant.name }}",
-      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Use this link to sign in to {{ tenant.name }}. It works once.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Sign in</a></p><p>This link expires at {{ expiresAt }}. If you did not ask to sign in, ignore this mail; someone may have typed your address.</p></body></html>",
-      "text": "Hi {{ firstName|default('there') }},\n\nUse this link to sign in to {{ tenant.name }}. It works once.\n\n{{ actionUrl }}\n\nThis link expires at {{ expiresAt }}. If you did not ask to sign in, ignore this mail; someone may have typed your address.",
+      "body": {
+        "blocks": [
+          {
+            "type": "logo"
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Hi "
+              },
+              {
+                "type": "variable",
+                "name": "firstName",
+                "fallback": "there"
+              },
+              {
+                "type": "text",
+                "text": ","
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Use this link to sign in to "
+              },
+              {
+                "type": "variable",
+                "name": "tenant.name"
+              },
+              {
+                "type": "text",
+                "text": ". It works once."
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "label": "Sign in",
+            "href": {
+              "variable": "actionUrl"
+            }
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "This link expires at "
+              },
+              {
+                "type": "variable",
+                "name": "expiresAt"
+              },
+              {
+                "type": "text",
+                "text": ". If you did not ask to sign in, ignore this mail; someone may have typed your address."
+              }
+            ]
+          }
+        ]
+      },
       "variables": {
         "type": "object",
         "properties": {
@@ -246,8 +718,72 @@
       "locale": "en",
       "name": "Portal invite",
       "subject": "You have been invited to {{ tenant.name }}",
-      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>You have been invited to {{ tenant.name }}. Use this link to sign in for the first time.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Accept invite</a></p><p>This link expires at {{ expiresAt }}.</p></body></html>",
-      "text": "Hi {{ firstName|default('there') }},\n\nYou have been invited to {{ tenant.name }}. Use this link to sign in for the first time.\n\n{{ actionUrl }}\n\nThis link expires at {{ expiresAt }}.",
+      "body": {
+        "blocks": [
+          {
+            "type": "logo"
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Hi "
+              },
+              {
+                "type": "variable",
+                "name": "firstName",
+                "fallback": "there"
+              },
+              {
+                "type": "text",
+                "text": ","
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "You have been invited to "
+              },
+              {
+                "type": "variable",
+                "name": "tenant.name"
+              },
+              {
+                "type": "text",
+                "text": ". Use this link to sign in for the first time."
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "label": "Accept invite",
+            "href": {
+              "variable": "actionUrl"
+            }
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "This link expires at "
+              },
+              {
+                "type": "variable",
+                "name": "expiresAt"
+              },
+              {
+                "type": "text",
+                "text": "."
+              }
+            ]
+          }
+        ]
+      },
       "variables": {
         "type": "object",
         "properties": {
@@ -278,8 +814,63 @@
       "locale": "en",
       "name": "Signup confirmation",
       "subject": "Confirm your email for {{ tenant.name }}",
-      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Confirm your email to finish signing up for {{ tenant.name }}. The link works once.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Confirm and sign in</a></p><p>This link expires at {{ expiresAt }}.</p><p>If you did not sign up, ignore this mail; someone may have typed your address. No account is created until you confirm.</p></body></html>",
-      "text": "Confirm your email to finish signing up for {{ tenant.name }}. The link works once.\n\nConfirm and sign in: {{ actionUrl }}\n\nThis link expires at {{ expiresAt }}.\n\nIf you did not sign up, ignore this mail; someone may have typed your address. No account is created until you confirm.",
+      "body": {
+        "blocks": [
+          {
+            "type": "logo"
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Confirm your email to finish signing up for "
+              },
+              {
+                "type": "variable",
+                "name": "tenant.name"
+              },
+              {
+                "type": "text",
+                "text": ". The link works once."
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "label": "Confirm and sign in",
+            "href": {
+              "variable": "actionUrl"
+            }
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "This link expires at "
+              },
+              {
+                "type": "variable",
+                "name": "expiresAt"
+              },
+              {
+                "type": "text",
+                "text": "."
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "If you did not sign up, ignore this mail; someone may have typed your address. No account is created until you confirm."
+              }
+            ]
+          }
+        ]
+      },
       "variables": {
         "type": "object",
         "properties": {
@@ -306,8 +897,65 @@
       "locale": "en",
       "name": "Two-factor authentication set up",
       "subject": "Two-factor authentication was set up on your {{ tenant.name }} account",
-      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Two-factor authentication was set up on your {{ tenant.name }} account at {{ changedAt }}.</p><p>If this was not you, change your password and contact your administrator.</p></body></html>",
-      "text": "Hi {{ firstName|default('there') }},\n\nTwo-factor authentication was set up on your {{ tenant.name }} account at {{ changedAt }}.\n\nIf this was not you, change your password and contact your administrator.",
+      "body": {
+        "blocks": [
+          {
+            "type": "logo"
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Hi "
+              },
+              {
+                "type": "variable",
+                "name": "firstName",
+                "fallback": "there"
+              },
+              {
+                "type": "text",
+                "text": ","
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Two-factor authentication was set up on your "
+              },
+              {
+                "type": "variable",
+                "name": "tenant.name"
+              },
+              {
+                "type": "text",
+                "text": " account at "
+              },
+              {
+                "type": "variable",
+                "name": "changedAt"
+              },
+              {
+                "type": "text",
+                "text": "."
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "If this was not you, change your password and contact your administrator."
+              }
+            ]
+          }
+        ]
+      },
       "variables": {
         "type": "object",
         "properties": {
@@ -331,8 +979,65 @@
       "locale": "en",
       "name": "Two-factor authentication reset",
       "subject": "Two-factor authentication was reset on your {{ tenant.name }} account",
-      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>An administrator reset two-factor authentication on your {{ tenant.name }} account at {{ changedAt }}. Your authenticator and recovery codes no longer work, and you were signed out everywhere.</p><p>If this was not you, change your password and contact your administrator.</p></body></html>",
-      "text": "Hi {{ firstName|default('there') }},\n\nAn administrator reset two-factor authentication on your {{ tenant.name }} account at {{ changedAt }}. Your authenticator and recovery codes no longer work, and you were signed out everywhere.\n\nIf this was not you, change your password and contact your administrator.",
+      "body": {
+        "blocks": [
+          {
+            "type": "logo"
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Hi "
+              },
+              {
+                "type": "variable",
+                "name": "firstName",
+                "fallback": "there"
+              },
+              {
+                "type": "text",
+                "text": ","
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "An administrator reset two-factor authentication on your "
+              },
+              {
+                "type": "variable",
+                "name": "tenant.name"
+              },
+              {
+                "type": "text",
+                "text": " account at "
+              },
+              {
+                "type": "variable",
+                "name": "changedAt"
+              },
+              {
+                "type": "text",
+                "text": ". Your authenticator and recovery codes no longer work, and you were signed out everywhere."
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "If this was not you, change your password and contact your administrator."
+              }
+            ]
+          }
+        ]
+      },
       "variables": {
         "type": "object",
         "properties": {
@@ -356,8 +1061,73 @@
       "locale": "en",
       "name": "Two-factor authentication locked",
       "subject": "Your {{ tenant.name }} sign-in is locked",
-      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Your {{ tenant.name }} sign-in was locked at {{ changedAt }} after too many wrong codes, until {{ lockedUntil }}.</p><p>Someone entered your password but not your second factor. You will be asked to choose a new password at your next sign-in.</p></body></html>",
-      "text": "Hi {{ firstName|default('there') }},\n\nYour {{ tenant.name }} sign-in was locked at {{ changedAt }} after too many wrong codes, until {{ lockedUntil }}.\n\nSomeone entered your password but not your second factor. You will be asked to choose a new password at your next sign-in.",
+      "body": {
+        "blocks": [
+          {
+            "type": "logo"
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Hi "
+              },
+              {
+                "type": "variable",
+                "name": "firstName",
+                "fallback": "there"
+              },
+              {
+                "type": "text",
+                "text": ","
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Your "
+              },
+              {
+                "type": "variable",
+                "name": "tenant.name"
+              },
+              {
+                "type": "text",
+                "text": " sign-in was locked at "
+              },
+              {
+                "type": "variable",
+                "name": "changedAt"
+              },
+              {
+                "type": "text",
+                "text": " after too many wrong codes, until "
+              },
+              {
+                "type": "variable",
+                "name": "lockedUntil"
+              },
+              {
+                "type": "text",
+                "text": "."
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Someone entered your password but not your second factor. You will be asked to choose a new password at your next sign-in."
+              }
+            ]
+          }
+        ]
+      },
       "variables": {
         "type": "object",
         "properties": {
@@ -386,8 +1156,83 @@
       "locale": "en",
       "name": "Access granted",
       "subject": "You now have access to {{ nodeName }} in {{ tenant.name }}",
-      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>You now have access to {{ nodeName }} in {{ tenant.name }}.</p><p>Sign in as you usually do to use it: <a href=\"{{ signInUrl }}\">{{ signInUrl }}</a></p><p>If you did not expect this, tell your administrator.</p></body></html>",
-      "text": "Hi {{ firstName|default('there') }},\n\nYou now have access to {{ nodeName }} in {{ tenant.name }}.\n\nSign in as you usually do to use it: {{ signInUrl }}\n\nIf you did not expect this, tell your administrator.",
+      "body": {
+        "blocks": [
+          {
+            "type": "logo"
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Hi "
+              },
+              {
+                "type": "variable",
+                "name": "firstName",
+                "fallback": "there"
+              },
+              {
+                "type": "text",
+                "text": ","
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "You now have access to "
+              },
+              {
+                "type": "variable",
+                "name": "nodeName"
+              },
+              {
+                "type": "text",
+                "text": " in "
+              },
+              {
+                "type": "variable",
+                "name": "tenant.name"
+              },
+              {
+                "type": "text",
+                "text": "."
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Sign in as you usually do to use it: "
+              },
+              {
+                "type": "link",
+                "text": {
+                  "variable": "signInUrl"
+                },
+                "href": {
+                  "variable": "signInUrl"
+                }
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "If you did not expect this, tell your administrator."
+              }
+            ]
+          }
+        ]
+      },
       "variables": {
         "type": "object",
         "properties": {
@@ -418,8 +1263,101 @@
       "locale": "en",
       "name": "Support session opened",
       "subject": "A support session was opened as you in {{ tenant.name }}",
-      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>A member of this organization's staff opened a support session as you on {{ openedAt }}. They could {% if mode == 'read-write' %}view and change{% else %}view only{% endif %} your data until {{ until }}.</p><p>If you did not expect this, tell your administrator.</p></body></html>",
-      "text": "Hi {{ firstName|default('there') }},\n\nA member of this organization's staff opened a support session as you on {{ openedAt }}. They could {% if mode == 'read-write' %}view and change{% else %}view only{% endif %} your data until {{ until }}.\n\nIf you did not expect this, tell your administrator.",
+      "body": {
+        "blocks": [
+          {
+            "type": "logo"
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Hi "
+              },
+              {
+                "type": "variable",
+                "name": "firstName",
+                "fallback": "there"
+              },
+              {
+                "type": "text",
+                "text": ","
+              }
+            ]
+          },
+          {
+            "type": "if",
+            "when": {
+              "variable": "mode",
+              "equals": "read-write"
+            },
+            "then": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "A member of this organization's staff opened a support session as you on "
+                  },
+                  {
+                    "type": "variable",
+                    "name": "openedAt"
+                  },
+                  {
+                    "type": "text",
+                    "text": ". They could view and change your data until "
+                  },
+                  {
+                    "type": "variable",
+                    "name": "until"
+                  },
+                  {
+                    "type": "text",
+                    "text": "."
+                  }
+                ]
+              }
+            ],
+            "else": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "A member of this organization's staff opened a support session as you on "
+                  },
+                  {
+                    "type": "variable",
+                    "name": "openedAt"
+                  },
+                  {
+                    "type": "text",
+                    "text": ". They could view only your data until "
+                  },
+                  {
+                    "type": "variable",
+                    "name": "until"
+                  },
+                  {
+                    "type": "text",
+                    "text": "."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "If you did not expect this, tell your administrator."
+              }
+            ]
+          }
+        ]
+      },
       "variables": {
         "type": "object",
         "properties": {
@@ -453,8 +1391,40 @@
       "locale": "en",
       "name": "Mail settings test",
       "subject": "Test message from {{ tenant.name }}",
-      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<h2>Your mail settings work</h2><p>This test message from {{ tenant.name }} was delivered with the workspace's current mail settings. No action is needed.</p></body></html>",
-      "text": "Your mail settings work\n\nThis test message from {{ tenant.name }} was delivered with the workspace's current mail settings. No action is needed.",
+      "body": {
+        "blocks": [
+          {
+            "type": "logo"
+          },
+          {
+            "type": "heading",
+            "level": 2,
+            "content": [
+              {
+                "type": "text",
+                "text": "Your mail settings work"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "This test message from "
+              },
+              {
+                "type": "variable",
+                "name": "tenant.name"
+              },
+              {
+                "type": "text",
+                "text": " was delivered with the workspace's current mail settings. No action is needed."
+              }
+            ]
+          }
+        ]
+      },
       "variables": {
         "type": "object",
         "properties": {},
@@ -539,7 +1509,6 @@
       "name": "Destination verification code",
       "category": "security",
       "subject": "Verification code",
-      "text": "Your {{ tenant.brand.name }} verification code is {{ code }}.",
       "channels": {
         "sms": {
           "text": "{{ tenant.brand.name }}: your verification code is {{ code }}. It expires soon."
@@ -558,7 +1527,70 @@
         ],
         "additionalProperties": false
       },
-      "html": "<p>Your {{ tenant.brand.name }} verification code is {{ code }}.</p>"
+      "body": {
+        "blocks": [
+          {
+            "type": "if",
+            "when": {
+              "variable": "tenant.brand.name"
+            },
+            "then": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Your "
+                  },
+                  {
+                    "type": "variable",
+                    "name": "tenant.brand.name"
+                  },
+                  {
+                    "type": "text",
+                    "text": " verification code is "
+                  },
+                  {
+                    "type": "variable",
+                    "name": "code"
+                  },
+                  {
+                    "type": "text",
+                    "text": "."
+                  }
+                ]
+              }
+            ],
+            "else": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Your "
+                  },
+                  {
+                    "type": "variable",
+                    "name": "tenant.name"
+                  },
+                  {
+                    "type": "text",
+                    "text": " verification code is "
+                  },
+                  {
+                    "type": "variable",
+                    "name": "code"
+                  },
+                  {
+                    "type": "text",
+                    "text": "."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "key": "record.task_assigned",
@@ -566,8 +1598,62 @@
       "name": "Task assigned",
       "category": "record-task-assigned",
       "subject": "A task was assigned to you: {{ title }}",
-      "text": "A task was assigned to you in {{ tenant.brand.name }}: {{ title }}",
-      "html": "<p>A task was assigned to you in {{ tenant.brand.name }}: {{ title }}</p>",
+      "body": {
+        "blocks": [
+          {
+            "type": "if",
+            "when": {
+              "variable": "tenant.brand.name"
+            },
+            "then": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "A task was assigned to you in "
+                  },
+                  {
+                    "type": "variable",
+                    "name": "tenant.brand.name"
+                  },
+                  {
+                    "type": "text",
+                    "text": ": "
+                  },
+                  {
+                    "type": "variable",
+                    "name": "title"
+                  }
+                ]
+              }
+            ],
+            "else": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "A task was assigned to you in "
+                  },
+                  {
+                    "type": "variable",
+                    "name": "tenant.name"
+                  },
+                  {
+                    "type": "text",
+                    "text": ": "
+                  },
+                  {
+                    "type": "variable",
+                    "name": "title"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
       "channels": {
         "in-app": {
           "title": "Task assigned",
@@ -599,8 +1685,82 @@
       "name": "Report file ready",
       "category": "reports",
       "subject": "Your report is ready",
-      "text": "{{ report }}\n\n{% if attached %}The file you asked for is attached.{% else %}The file you asked for is too large to attach.{% endif %}{% if address %}\n\n{% if attached %}Open the report:{% else %}Sign in to download it:{% endif %} {{ address }}{% endif %}\n\nIt shows what you could see in {{ tenant.name }} when it was made.",
-      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p><strong>{{ report }}</strong></p><p>{% if attached %}The file you asked for is attached.{% else %}The file you asked for is too large to attach.{% endif %}</p>{% if address %}<p><a href=\"{{ address }}\">{% if attached %}Open the report{% else %}Sign in to download it{% endif %}</a></p>{% endif %}<p>It shows what you could see in {{ tenant.name }} when it was made.</p></body></html>",
+      "body": {
+        "blocks": [
+          {
+            "type": "logo"
+          },
+          {
+            "type": "heading",
+            "level": 2,
+            "content": [
+              {
+                "type": "variable",
+                "name": "report"
+              }
+            ]
+          },
+          {
+            "type": "if",
+            "when": {
+              "variable": "attached"
+            },
+            "then": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "The file you asked for is attached."
+                  }
+                ]
+              },
+              {
+                "type": "button",
+                "label": "Open the report",
+                "href": {
+                  "variable": "address"
+                }
+              }
+            ],
+            "else": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "The file you asked for is too large to attach."
+                  }
+                ]
+              },
+              {
+                "type": "button",
+                "label": "Sign in to download it",
+                "href": {
+                  "variable": "address"
+                }
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "It shows what you could see in "
+              },
+              {
+                "type": "variable",
+                "name": "tenant.name"
+              },
+              {
+                "type": "text",
+                "text": " when it was made."
+              }
+            ]
+          }
+        ]
+      },
       "channels": {
         "in-app": {
           "title": "Your report is ready",
@@ -759,8 +1919,228 @@
       "name": "Report schedule problem",
       "category": "reports",
       "subject": "A scheduled report needs your attention",
-      "text": "{{ report }}\n\n{% if problem == 'failing' %}It has failed several times in a row, so it is paused. Open the report to see why, then start the schedule again.{% elif problem == 'ownerLeft' %}The person who made this schedule has left, so it has stopped. Make your own schedule if you still need it.{% elif problem == 'noAccess' %}You can no longer open this report, so the schedule is paused. Ask its owner to share it with you again.{% elif problem == 'noPermission' %}You no longer have the permission this schedule needs, so it is paused. Ask an administrator for it.{% elif problem == 'copyChanged' %}What this copy shows or whom it goes to has changed, so nothing was sent. Look at the schedule and confirm it again.{% elif problem == 'stoppedByAdmin' %}An administrator stopped this schedule. Ask them if you need it again.{% elif problem == 'reportChanged' %}The report has changed and no longer works as this schedule needs it, so nothing was sent. Open the report to see what is wrong.{% elif problem == 'parametersInvalid' %}The values chosen for this schedule no longer fit the report, so nothing was sent. Choose them again.{% elif problem == 'conditionInvalid' %}The condition of this schedule no longer fits the report, so nothing was sent. Set the condition again.{% elif problem == 'tooManyRecipients' %}This schedule now names more people than it may send to, so nothing was sent. Name fewer people.{% elif problem == 'failed' %}The last run did not work, and nothing more was sent. Open the report to see why.{% endif %}{% if address|default(false) %}\n\nOpen the schedule: {{ address }}{% endif %}\n",
-      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p><strong>{{ report }}</strong></p><p>{% if problem == 'failing' %}It has failed several times in a row, so it is paused. Open the report to see why, then start the schedule again.{% elif problem == 'ownerLeft' %}The person who made this schedule has left, so it has stopped. Make your own schedule if you still need it.{% elif problem == 'noAccess' %}You can no longer open this report, so the schedule is paused. Ask its owner to share it with you again.{% elif problem == 'noPermission' %}You no longer have the permission this schedule needs, so it is paused. Ask an administrator for it.{% elif problem == 'copyChanged' %}What this copy shows or whom it goes to has changed, so nothing was sent. Look at the schedule and confirm it again.{% elif problem == 'stoppedByAdmin' %}An administrator stopped this schedule. Ask them if you need it again.{% elif problem == 'reportChanged' %}The report has changed and no longer works as this schedule needs it, so nothing was sent. Open the report to see what is wrong.{% elif problem == 'parametersInvalid' %}The values chosen for this schedule no longer fit the report, so nothing was sent. Choose them again.{% elif problem == 'conditionInvalid' %}The condition of this schedule no longer fits the report, so nothing was sent. Set the condition again.{% elif problem == 'tooManyRecipients' %}This schedule now names more people than it may send to, so nothing was sent. Name fewer people.{% elif problem == 'failed' %}The last run did not work, and nothing more was sent. Open the report to see why.{% endif %}</p>{% if address|default(false) %}<p><a href=\"{{ address }}\">Open the schedule</a></p>{% endif %}</body></html>",
+      "body": {
+        "blocks": [
+          {
+            "type": "logo"
+          },
+          {
+            "type": "heading",
+            "level": 2,
+            "content": [
+              {
+                "type": "variable",
+                "name": "report"
+              }
+            ]
+          },
+          {
+            "type": "if",
+            "when": {
+              "variable": "problem",
+              "equals": "failing"
+            },
+            "then": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "It has failed several times in a row, so it is paused. Open the report to see why, then start the schedule again."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "if",
+            "when": {
+              "variable": "problem",
+              "equals": "ownerLeft"
+            },
+            "then": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "The person who made this schedule has left, so it has stopped. Make your own schedule if you still need it."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "if",
+            "when": {
+              "variable": "problem",
+              "equals": "noAccess"
+            },
+            "then": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "You can no longer open this report, so the schedule is paused. Ask its owner to share it with you again."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "if",
+            "when": {
+              "variable": "problem",
+              "equals": "noPermission"
+            },
+            "then": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "You no longer have the permission this schedule needs, so it is paused. Ask an administrator for it."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "if",
+            "when": {
+              "variable": "problem",
+              "equals": "copyChanged"
+            },
+            "then": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "What this copy shows or whom it goes to has changed, so nothing was sent. Look at the schedule and confirm it again."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "if",
+            "when": {
+              "variable": "problem",
+              "equals": "stoppedByAdmin"
+            },
+            "then": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "An administrator stopped this schedule. Ask them if you need it again."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "if",
+            "when": {
+              "variable": "problem",
+              "equals": "reportChanged"
+            },
+            "then": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "The report has changed and no longer works as this schedule needs it, so nothing was sent. Open the report to see what is wrong."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "if",
+            "when": {
+              "variable": "problem",
+              "equals": "parametersInvalid"
+            },
+            "then": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "The values chosen for this schedule no longer fit the report, so nothing was sent. Choose them again."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "if",
+            "when": {
+              "variable": "problem",
+              "equals": "conditionInvalid"
+            },
+            "then": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "The condition of this schedule no longer fits the report, so nothing was sent. Set the condition again."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "if",
+            "when": {
+              "variable": "problem",
+              "equals": "tooManyRecipients"
+            },
+            "then": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "This schedule now names more people than it may send to, so nothing was sent. Name fewer people."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "if",
+            "when": {
+              "variable": "problem",
+              "equals": "failed"
+            },
+            "then": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "The last run did not work, and nothing more was sent. Open the report to see why."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "label": "Open the schedule",
+            "href": {
+              "variable": "address"
+            }
+          }
+        ]
+      },
       "channels": {
         "in-app": {
           "title": "A scheduled report needs your attention",

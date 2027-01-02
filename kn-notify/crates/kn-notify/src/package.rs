@@ -80,9 +80,17 @@ pub(crate) mod tests {
         found.unwrap().clone()
     }
 
-    /// The packaged template `key` as core answers a variant of it.
+    /// The packaged template `key` as core answers a variant of it: a designed mail's sources
+    /// beside what it does not hold (kn-dev spec p8/45 R30).
     pub(crate) fn template(key: &str) -> Value {
         let mut record = record(key);
+        if let Some(body) = record.as_object_mut().unwrap().remove("body") {
+            let sources =
+                core_metadata::message_templates::body::compile(&body, &record["variables"])
+                    .unwrap();
+            record["html"] = json!(sources.html);
+            record["text"] = json!(sources.text);
+        }
         let record = record.as_object_mut().unwrap();
         record.remove("key");
         record.remove("name");
@@ -92,7 +100,7 @@ pub(crate) mod tests {
     /// (subject, HTML, text, the channel parts) of the packaged `key` with `variables`, which its own
     /// schema admits.
     fn rendered(key: &str, variables: &Value) -> (String, String, String, String) {
-        let record = record(key);
+        let record = template(key);
         let problems = core_catalogs::json_schema::validate(&record["variables"], variables, 1_000);
         assert!(problems.is_empty(), "{variables}: {problems:?}");
         let source = |part: &str| record[part].as_str().unwrap();
@@ -252,17 +260,35 @@ pub(crate) mod tests {
 
     /// Core's own save checks pass for the package's templates.
     #[test]
-    fn the_report_and_stop_templates_pass_cores_checks() {
-        let none = std::collections::BTreeSet::new();
-        for key in [
-            "report.delivery",
-            "report.schedule_problem",
-            "notify.stop.confirm",
-            "notify.stop.done",
-        ] {
-            let record = record(key).as_object().unwrap().clone();
-            let errors = core_metadata::message_templates::errors(&record, &none, &none, 1_000_000);
-            assert!(errors.is_empty(), "{key}: {errors:?}");
+    fn the_packaged_templates_pass_cores_checks() {
+        let all: Value = serde_json::from_str(file("records/message-templates.json")).unwrap();
+        let records = all["records"].as_array().unwrap();
+        let keys = records
+            .iter()
+            .map(|record| record["key"].as_str().unwrap().to_owned())
+            .collect();
+        for record in records {
+            let errors = core_metadata::message_templates::errors(
+                record.as_object().unwrap(),
+                &keys,
+                &std::collections::BTreeSet::new(),
+                1_000_000,
+            );
+            assert!(errors.is_empty(), "{}: {errors:?}", record["key"]);
+        }
+    }
+
+    /// Kn-dev spec p8/45 R40: every packaged mail is designed, but the one with a table of rows and
+    /// the pieces of a page.
+    #[test]
+    fn the_packaged_mails_are_designed() {
+        let all: Value = serde_json::from_str(file("records/message-templates.json")).unwrap();
+        for record in all["records"].as_array().unwrap() {
+            let key = record["key"].as_str().unwrap();
+            let html = key == "report.delivery"
+                || key.starts_with("notify.unsubscribe.")
+                || key.starts_with("notify.stop.");
+            assert_eq!(record["body"].is_null(), html, "{key}");
         }
     }
 
