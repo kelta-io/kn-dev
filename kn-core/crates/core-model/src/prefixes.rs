@@ -22,6 +22,7 @@ pub const REGISTER: &[(&str, &str)] = &[
     ("audit-signing-keys", "ask"),
     ("calendar-evaluations", "cev"),
     ("decision-table-evaluations", "dev"),
+    ("flow-script-evaluations", "fse"),
     ("defined-value-revalidations", "dvj"),
     ("operations", "opn"),
     ("launchable-flows", "lfl"),

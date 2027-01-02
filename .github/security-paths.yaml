@@ -948,6 +948,21 @@ paths:
   - path: /kn-core/crates/kn-core/src/decision_tools.rs
     spec: p10/05
     reason: "the decision flow tool reads tables as the run's node (R32)"
+  - path: /kn-core/crates/kn-core/src/scripts.rs
+    spec: p8/42
+    reason: "flow scripts: the check every writer of a flow passes, the off switch, and what a script's lines may log (R18-R20)"
+  - path: /kn-core/crates/kn-core/src/script_tool.rs
+    spec: p8/42
+    reason: "the flow tool that runs JavaScript a tenant's admin typed, outside the step's transaction (R8, R12-R17)"
+  - path: /kn-core/crates/kn-core/src/script_tool/
+    spec: p8/42
+    reason: "the script tool's tests (R12, R19)"
+  - path: /kn-core/crates/kn-core/src/script_evaluations.rs
+    spec: p8/42
+    reason: "the trial route: it runs JavaScript from a request, for a holder of MANAGE_WORKFLOWS only (R21-R24)"
+  - path: /kn-core/crates/kn-core/src/script_evaluations/
+    spec: p8/42
+    reason: "the trial route's tests (R23)"
   - path: /kn-core/crates/core-approvals/
     spec: p9/06
     reason: "approvals at the record's node, the move lock and approver filtering by node (R26–R29)"

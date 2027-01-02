@@ -2561,9 +2561,9 @@
 - id: core.scripts.scripts
   name: "Scripts: author, execute, execution logs"
   area: core.scripts
-  decision: later
+  decision: drop
   decisionSource: draft
-  why: "0 scripts and 0 requests"
+  why: "a flow with one `script.run` step is stored, versioned, run and logged (specs/p8/42-flow-script-step.md §4, Q2 as recommended)"
   target: { repo: kn-core, phase: null }
   status: complete
   owns:
@@ -2586,9 +2586,9 @@
 - id: core.scripts.script-triggers
   name: "Script triggers"
   area: core.scripts
-  decision: later
+  decision: drop
   decisionSource: draft
-  why: "0 script triggers"
+  why: "a flow's triggers start its script (specs/p8/42-flow-script-step.md §4, Q2 as recommended)"
   target: { repo: kn-core, phase: null }
   status: complete
   owns:

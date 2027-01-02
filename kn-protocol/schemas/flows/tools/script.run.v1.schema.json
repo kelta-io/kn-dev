@@ -16,6 +16,7 @@
           "type": "string",
           "minLength": 1,
           "title": "Script",
+          "x-kn-literal": true,
           "description": "One JavaScript module with a default export: a function, or an async function, of one argument, the step's `input`. At most `wasm.script.max-source-bytes`. It is always written in the flow: `source.$` is refused, so code never comes from run data."
         },
         "input": {

@@ -32,6 +32,8 @@ pub struct Bootstrap {
     pub preview_slots: u32,
     /// `KN_RENDER_MEMORY_MIB`: the memory of all renders running at once.
     pub render_memory_mib: u64,
+    /// `KN_SCRIPT_SLOTS` (kn-dev spec p8/42 R14): flow scripts one process runs at once.
+    pub script_slots: u32,
 }
 
 impl Default for Bootstrap {
@@ -44,6 +46,7 @@ impl Default for Bootstrap {
             render_slots: 2,
             preview_slots: 2,
             render_memory_mib: 2048,
+            script_slots: 8,
         }
     }
 }
@@ -118,13 +121,19 @@ impl Bootstrap {
             self.render_memory_mib,
             caps::RENDER_PROCESS_MEMORY_MIB.0,
             caps::RENDER_PROCESS_MEMORY_MIB.1,
+        )?;
+        range(
+            "KN_SCRIPT_SLOTS",
+            u64::from(self.script_slots),
+            u64::from(caps::SCRIPT_SLOTS.0),
+            u64::from(caps::SCRIPT_SLOTS.1),
         )
     }
 
-    /// The pool's instances: the write hooks' slots and the render and preview slots beside them.
+    /// The pool's instances: the write hooks' slots, and the render, preview and script slots beside them.
     #[must_use]
     pub fn total_slots(&self) -> u32 {
-        self.pool_slots + self.render_slots + self.preview_slots
+        self.pool_slots + self.render_slots + self.preview_slots + self.script_slots
     }
 }
 
@@ -235,6 +244,11 @@ pub struct Sandbox {
     renderers: Mutex<Option<tokio::runtime::Runtime>>,
     render_handle: tokio::runtime::Handle,
     pub(crate) render_slots: Arc<crate::render::RenderSlots>,
+    /// The flow scripts' own runtime and share (kn-dev spec p8/42 R14): a script never holds a
+    /// write hook's thread, place, fuel or memory.
+    scripts: Mutex<Option<tokio::runtime::Runtime>>,
+    script_handle: tokio::runtime::Handle,
+    pub(crate) script_shares: Arc<Shares>,
     compilers: Mutex<Option<mpsc::Sender<Job>>>,
     stop: Arc<AtomicBool>,
     /// The JavaScript engine, compiled when the first bundle needs it.
@@ -293,6 +307,13 @@ impl Sandbox {
             .build()
             .map_err(|e| failed(&e))?;
 
+        let scripts = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(bootstrap.threads)
+            .thread_name("kn-wasm-script")
+            .enable_time()
+            .build()
+            .map_err(|e| failed(&e))?;
+
         let (jobs, queue) = mpsc::channel::<Job>();
         let queue = Arc::new(Mutex::new(queue));
         for n in 0..bootstrap.compile_threads {
@@ -331,7 +352,7 @@ impl Sandbox {
         Ok(Arc::new(Self {
             fingerprint: hasher.finalize().into(),
             slots: bootstrap.pool_slots,
-            shares: Shares::new(bootstrap.pool_slots, memory, clock),
+            shares: Shares::new(bootstrap.pool_slots, memory, Arc::clone(&clock)),
             ticks,
             guest_handle: guests.handle().clone(),
             guests: Mutex::new(Some(guests)),
@@ -342,6 +363,9 @@ impl Sandbox {
                 bootstrap.preview_slots,
                 usize::try_from(bootstrap.render_memory_mib << 20).unwrap_or(usize::MAX),
             ),
+            script_handle: scripts.handle().clone(),
+            scripts: Mutex::new(Some(scripts)),
+            script_shares: Shares::halved(bootstrap.script_slots, clock),
             compilers: Mutex::new(Some(jobs)),
             stop,
             engine,
@@ -364,6 +388,16 @@ impl Sandbox {
 
     pub(crate) fn renderers(&self) -> &tokio::runtime::Handle {
         &self.render_handle
+    }
+
+    pub(crate) fn scripts(&self) -> &tokio::runtime::Handle {
+        &self.script_handle
+    }
+
+    /// Flow scripts running now.
+    #[must_use]
+    pub fn scripts_in_use(&self) -> u32 {
+        self.script_shares.in_use()
     }
 
     /// The engine config's fingerprint: part of every compiled-cache key.
@@ -431,6 +465,9 @@ impl Drop for Sandbox {
         }
         if let Some(renderers) = self.renderers.lock().unwrap_or_else(PoisonError::into_inner).take() {
             renderers.shutdown_background();
+        }
+        if let Some(scripts) = self.scripts.lock().unwrap_or_else(PoisonError::into_inner).take() {
+            scripts.shutdown_background();
         }
     }
 }

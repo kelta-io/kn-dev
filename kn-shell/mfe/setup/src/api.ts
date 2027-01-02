@@ -39,6 +39,8 @@ export const FLOW_TOOLS = 'flow-tools';
 export const TRIGGER_TYPES = 'trigger-types';
 export const FLOW_RUNS = 'flow-runs';
 export const FLOW_RUN_STEPS = 'flow-run-steps';
+// Kn-dev spec p8/42 R21: a check or a trial of a step's script; nothing of it is stored.
+export const FLOW_SCRIPT_EVALUATIONS = 'flow-script-evaluations';
 export const USERS = 'users';
 export const FLOW_RUN_JOB_TYPE = 'flow.run';
 // Kn-dev spec p6/12: document templates, their image assets and the live preview.

@@ -3977,6 +3977,29 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/flow-script-evaluations",
+      "operationId": "createFlowScriptEvaluation",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/flow-scripts.yaml",
+      "noLocation": "Nonpersisted evaluation; its fresh resource id has no GET, list or retained representation.",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Checks a flow script, and runs it once on a sample input; stores nothing.",
+        "gate": {
+          "system": "MANAGE_WORKFLOWS"
+        },
+        "toolset": "checks"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/flow-signals",
       "operationId": "listFlowSignals",

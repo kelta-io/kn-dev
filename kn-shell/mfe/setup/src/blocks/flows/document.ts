@@ -331,11 +331,13 @@ export function addState(
     readonly exit?: Handle | undefined;
     readonly tool?: string | undefined;
     readonly name?: string | undefined;
+    /** The members the step's editor starts it with, by its name (kn-dev spec p8/42 R26). */
+    readonly start?: ((name: string) => JsonObject) | undefined;
   } = {},
 ): { readonly definition: JsonObject; readonly name: string } {
   const machine = machineAt(definition, path);
   const name = options.name ?? newStateName(definition, type);
-  let added: JsonObject = skeleton(type, options.tool);
+  let added: JsonObject = { ...skeleton(type, options.tool), ...options.start?.(name) };
   let states: Record<string, JsonObject> = { ...machine.states };
   const after = options.after === undefined ? undefined : states[options.after];
   if (options.after && options.exit) {

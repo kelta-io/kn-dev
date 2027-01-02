@@ -23,7 +23,7 @@
  * event-types: 39293ac4ea6829aea165ecab42e17d6fbb6c16578c2429abdde7654dd840db10
  * field-types: 594ecde689f648f7a8700426e5918617360c7265abfb0250690ef8168c8acf8f
  * fields: 3fb8445221e9086f8c0a3225bfe234a4e446ed6faf588f22f3a211b3161b2575
- * flow-tools: 85c950e0ecd2499de29d67f943342a60725fc53ec305a9a3670e6e1b21544abe
+ * flow-tools: 9cc08764510754ef60fe96b21e1e0ea562409a94716f3ff6e39b22b27dd537ae
  * flows: 721adf98b1e0c71ea537cbe107db58422eb08c48abf5ef4d5659d1510c525362
  * form-templates: b61b5d5780b6354f88eaac8ee0c139e73b97317729b1e79436321f4736e76988
  * global-picklists: 61cfedffae3316d3a799d4f9918041fea23637f7a9ee250ed24e9d62cbc4d290
@@ -4930,10 +4930,10 @@ export interface FlowToolsAttributes {
   readonly category: string | null;
   /**
    * Kind
-   * How it runs: core, a kn-core handler; flow, a tenant subflow; module, a module's action; api-operation, an operation of an apis item, derived by core in the item's write and refused to every other writer (derivedRow); connector-operation, an operation of a connectors item, derived the same way. script is reserved. A tenant writes only flow rows. Immutable.
+   * How it runs: core, a kn-core handler; flow, a tenant subflow; module, a module's action; api-operation, an operation of an apis item, derived by core in the item's write and refused to every other writer (derivedRow); connector-operation, an operation of a connectors item, derived the same way. A tenant writes only flow rows. Immutable.
    * @x-kn-immutable true
    */
-  readonly kind: "core" | "flow" | "module" | "api-operation" | "connector-operation" | "script";
+  readonly kind: "core" | "flow" | "module" | "api-operation" | "connector-operation";
   /**
    * Owner
    * Who runs it: core for a core tool and an api-operation row; module:<id> for a module action, which the engine calls through the module protocol. A flow row has none.
@@ -5062,10 +5062,10 @@ export interface FlowToolsCreate {
     readonly category?: string | null;
   /**
    * Kind
-   * How it runs: core, a kn-core handler; flow, a tenant subflow; module, a module's action; api-operation, an operation of an apis item, derived by core in the item's write and refused to every other writer (derivedRow); connector-operation, an operation of a connectors item, derived the same way. script is reserved. A tenant writes only flow rows. Immutable.
+   * How it runs: core, a kn-core handler; flow, a tenant subflow; module, a module's action; api-operation, an operation of an apis item, derived by core in the item's write and refused to every other writer (derivedRow); connector-operation, an operation of a connectors item, derived the same way. A tenant writes only flow rows. Immutable.
    * @x-kn-immutable true
    */
-    readonly kind: "core" | "flow" | "module" | "api-operation" | "connector-operation" | "script";
+    readonly kind: "core" | "flow" | "module" | "api-operation" | "connector-operation";
   /**
    * Owner
    * Who runs it: core for a core tool and an api-operation row; module:<id> for a module action, which the engine calls through the module protocol. A flow row has none.

@@ -35,7 +35,8 @@ Spike c is [`spikes/c-wasm-scripts/RESULT.md`](https://github.com/kelta-io/kn-de
 Inventory row: `core.modules.invocation`, its hooks half: a module's synchronous write hooks and
 validators. Slice 04 does the row's calls half (actions, schedules, settings per call). No other row
 is in scope. No module uses wasm today (README → What production uses), and tenant scripts build on
-this runtime right after Phase 4 (spec p3 → Decisions, Q2).
+this runtime right after Phase 4 (spec p3 → Decisions, Q2). They are spec
+[p8/42](../p8/42-flow-script-step.md): the flow tool `script.run`.
 
 This slice builds the one sandbox in core (README design call 10) and its first consumers:
 

@@ -303,7 +303,7 @@ impl Resolver for NoImports {
         let name: String = name.chars().take(200).collect();
         Err(Exception::throw_type(
             ctx,
-            &format!("a bundle is one module and cannot import '{name}'"),
+            &format!("the code is one module and cannot import '{name}'"),
         ))
     }
 }
@@ -318,7 +318,7 @@ impl Loader for NoImports {
         match (name, PROBED_CODE.get()) {
             (EMPTY, Some(_)) => Module::declare(ctx.clone(), EMPTY, "export {};"),
             (PROBED, Some(code)) => crate::compile::load(ctx, code),
-            _ => Err(Exception::throw_type(ctx, "a bundle is one module and cannot import")),
+            _ => Err(Exception::throw_type(ctx, "the code is one module and cannot import")),
         }
     }
 }

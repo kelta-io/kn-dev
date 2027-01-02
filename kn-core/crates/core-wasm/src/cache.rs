@@ -91,6 +91,8 @@ struct Inner<V, E> {
 pub struct Cache<V, E> {
     inner: Arc<Mutex<Inner<V, E>>>,
     time: Arc<dyn Clock>,
+    /// Whether a tenant's compiles count toward its hour.
+    counted: bool,
 }
 
 impl<V, E> std::fmt::Debug for Cache<V, E> {
@@ -118,6 +120,18 @@ impl<V: Send + Sync + 'static, E: Clone + Send + Sync + 'static> Cache<V, E> {
                 clock: 0,
             })),
             time,
+            counted: true,
+        }
+    }
+
+    /// An empty cache whose compiles do not count toward
+    /// `wasm.compile.max-per-hour-per-tenant`: a flow script's compile is a sandboxed engine call
+    /// on its tenant's fuel, never a Cranelift compile (kn-dev spec p8/42 R13).
+    #[must_use]
+    pub fn uncounted(time: Arc<dyn Clock>) -> Self {
+        Self {
+            counted: false,
+            ..Self::new(time)
         }
     }
 
@@ -178,10 +192,12 @@ impl<V: Send + Sync + 'static, E: Clone + Send + Sync + 'static> Cache<V, E> {
                 while starts.front().is_some_and(|start| now.saturating_sub(*start) >= HOUR) {
                     starts.pop_front();
                 }
-                if starts.len() as u64 >= limits.max_per_hour_per_tenant {
-                    return Err(Miss::Limited);
+                if self.counted {
+                    if starts.len() as u64 >= limits.max_per_hour_per_tenant {
+                        return Err(Miss::Limited);
+                    }
+                    starts.push_back(now);
                 }
-                starts.push_back(now);
                 let turn = Arc::clone(turn);
                 let (done, flight) = watch::channel(None);
                 inner.flights.insert(key, flight.clone());

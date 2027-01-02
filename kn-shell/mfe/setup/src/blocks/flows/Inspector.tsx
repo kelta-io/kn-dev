@@ -22,6 +22,7 @@ import {
   statePointer,
   typeOfState,
 } from './document.ts';
+import { editorOf } from './editors.ts';
 import { JsonField } from './JsonField.tsx';
 import { PathInput } from './PathInput.tsx';
 import {
@@ -235,6 +236,7 @@ function Parameters({
   tool,
   flows,
   suggestions,
+  errors,
   onState,
 }: {
   readonly pointer: string;
@@ -242,6 +244,7 @@ function Parameters({
   readonly tool: Tool | undefined;
   readonly flows: readonly FlowSummary[];
   readonly suggestions: readonly string[];
+  readonly errors: Readonly<Record<string, string>>;
   readonly onState: (state: JsonObject, typing?: string) => void;
 }): ReactNode {
   const t = useT();
@@ -258,7 +261,23 @@ function Parameters({
       />
     );
   }
+  const editor = editorOf(tool);
   const renderField = (field: FormField): ReactNode => {
+    const Own = editor?.fields[field.pointer];
+    if (Own !== undefined) {
+      return (
+        <Own
+          key={field.pointer}
+          label={field.label}
+          value={field.value}
+          parameters={parameters}
+          error={errors[`/parameters${field.pointer}`]}
+          onChange={field.onChange}
+        />
+      );
+    }
+    // A literal parameter is written in the flow, never read from the run (kn-dev spec p8/42 R3).
+    if ((field.schema as JsonObject)['x-kn-literal'] === true) return field.control;
     const fromRun = isPathField(parameters, field.pointer);
     const id = `flow-param${field.pointer.replaceAll('/', '-')}`;
     return (
@@ -567,6 +586,7 @@ export function Inspector({
             tool={tool}
             flows={flows}
             suggestions={suggestions}
+            errors={errors}
             onState={onState}
           />
         ) : null}

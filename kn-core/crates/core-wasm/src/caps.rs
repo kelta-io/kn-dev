@@ -84,6 +84,18 @@ pub const PREVIEW_SLOTS: (u32, u32) = (2, 4);
 /// the memory cap.
 pub const RENDER_PROCESS_MEMORY_MIB: (u64, u64) = (MEMORY_MIB, 16_384);
 
+/// `wasm.script.fuel` (kn-dev spec p8/42 R13): the most fuel of one flow script.
+pub const SCRIPT_FUEL: u64 = 10_000_000_000;
+/// `wasm.script.memory-mib`: a script's linear memory, at most a pool slot's.
+pub const SCRIPT_MEMORY_MIB: u64 = MEMORY_MIB;
+/// `wasm.script.deadline-ms`: the wall clock of one script.
+pub const SCRIPT_DEADLINE_MS: u64 = 10_000;
+/// `wasm.script.max-source-bytes`: one script's text.
+pub const SCRIPT_SOURCE_BYTES: u64 = 262_144;
+/// `KN_SCRIPT_SLOTS`: scripts one process runs at once. One would let a tenant's half be the
+/// whole, so the least is two.
+pub const SCRIPT_SLOTS: (u32, u32) = (2, 64);
+
 /// `KN_WASM_POOL_SLOTS`: the most instances one process runs at once.
 pub const POOL_SLOTS: u32 = 1024;
 /// `KN_WASM_THREADS`: the most guest worker threads.

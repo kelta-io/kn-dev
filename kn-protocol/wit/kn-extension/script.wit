@@ -1,0 +1,38 @@
+package kn:extension@1.0.0;
+
+/// A flow's script step on kn's JavaScript engine (kn-dev spec p8/42), not for modules.
+///
+/// A script is one self-contained ES module with a default export: a function of one argument. It
+/// only computes. `run` takes `kn` out of the globals before the module is evaluated, so a script
+/// sees no record read and no `kn.log`; `console` stays.
+interface script {
+    /// Where in the source, both from 1.
+    record place {
+        line: u32,
+        column: u32,
+    }
+
+    /// A thrown value: an error's name and message. A name that is no string is `Error`, a message
+    /// that is none is empty. Each is cut to 1000 characters.
+    record thrown {
+        name: string,
+        message: string,
+        at: option<place>,
+    }
+
+    variant script-error {
+        /// Not one self-contained ES module, or a syntax error.
+        syntax(thrown),
+        /// The module has no default export.
+        no-default-export,
+        /// The script threw, or its default export is not a function.
+        exception(thrown),
+        /// It returned a value with no JSON form, or a promise that never settles.
+        invalid-result(string),
+    }
+
+    /// Parses the source and answers its bytecode; runs none of it.
+    compile: func(source: string) -> result<list<u8>, script-error>;
+    /// Calls the default export with the JSON text `input`, and answers JSON text.
+    run: func(code: list<u8>, input: string) -> result<string, script-error>;
+}

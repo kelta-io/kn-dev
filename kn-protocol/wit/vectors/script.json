@@ -1,0 +1,188 @@
+{
+  "$comment": "The `script` interface's shared cases (kn-dev spec p8/42). kn-core's `core_wasm::script` and kn-js-engine's host tests both run them on the built engine. `expect` is one of: `output` (the JSON value returned), `syntax`, `exception` (an error's `name`, its whole `message`, and `at` as [line, column], or null), `noDefaultExport`, `invalidResult` (text the reason contains). `logs`, when present, is every console line as [level, message].",
+  "vectors": [
+    {
+      "name": "returns-a-value",
+      "source": "export default function (state) {\n  return { total: state.input.amount * 2 };\n}\n",
+      "input": { "input": { "amount": 21 } },
+      "expect": { "output": { "total": 42 } }
+    },
+    {
+      "name": "arrow-function",
+      "source": "export default (n) => n + 1;",
+      "input": 1,
+      "expect": { "output": 2 }
+    },
+    {
+      "name": "async-function",
+      "source": "const double = async (n) => n * 2;\nexport default async function (n) {\n  return (await double(n)) + 1;\n}",
+      "input": 4,
+      "expect": { "output": 9 }
+    },
+    {
+      "name": "default-as-a-name",
+      "source": "function total(lines) { return lines.reduce((sum, n) => sum + n, 0); }\nexport { total as default };",
+      "input": [1, 2, 3],
+      "expect": { "output": 6 }
+    },
+    {
+      "name": "other-exports-are-allowed",
+      "source": "export const RATE = 2;\nexport default (n) => n * RATE;",
+      "input": 3,
+      "expect": { "output": 6 }
+    },
+    {
+      "name": "top-level-await",
+      "source": "const two = await Promise.resolve(2);\nexport default () => two;",
+      "input": null,
+      "expect": { "output": 2 }
+    },
+    {
+      "name": "nothing-returned-is-null",
+      "source": "export default function () {}",
+      "input": {},
+      "expect": { "output": null }
+    },
+    {
+      "name": "json-forms",
+      "source": "export default () => [NaN, Infinity, new Date(0), undefined, { kept: 1, dropped: undefined }, 'é\\u2028'];",
+      "input": null,
+      "expect": { "output": [null, null, "1970-01-01T00:00:00.000Z", null, { "kept": 1 }, "é\u2028"] }
+    },
+    {
+      "name": "no-kn-global",
+      "source": "export default () => [typeof kn, typeof globalThis.kn, 'kn' in globalThis];",
+      "input": null,
+      "expect": { "output": ["undefined", "undefined", false] }
+    },
+    {
+      "name": "kn-is-gone-before-the-module-loads",
+      "source": "const seen = typeof kn;\nexport default () => seen;",
+      "input": null,
+      "expect": { "output": "undefined" }
+    },
+    {
+      "name": "no-other-globals",
+      "source": "export default () => ['fetch', 'require', 'setTimeout', 'setInterval', 'Intl', 'process', 'performance', 'XMLHttpRequest', 'WebAssembly'].filter((name) => name in globalThis);",
+      "input": null,
+      "expect": { "output": [] }
+    },
+    {
+      "name": "console-lines",
+      "source": "console.log('loading');\nexport default (n) => {\n  console.warn('n is', n, { n });\n  return null;\n};",
+      "input": 7,
+      "expect": { "output": null },
+      "logs": [["info", "loading"], ["warn", "n is 7 {\"n\":7}"]]
+    },
+    {
+      "name": "syntax-error",
+      "source": "export default function () {\n  return {;\n}\n",
+      "expect": { "syntax": { "name": "SyntaxError", "message": "invalid property name", "at": [2, 11] } }
+    },
+    {
+      "name": "static-import",
+      "source": "import { add } from './add.js';\nexport default add;",
+      "expect": { "syntax": { "name": "TypeError", "message": "the code is one module and cannot import './add.js'", "at": null } }
+    },
+    {
+      "name": "no-default-export",
+      "source": "export function total() { return 1; }",
+      "expect": { "noDefaultExport": true }
+    },
+    {
+      "name": "no-export",
+      "source": "1 + 1",
+      "expect": { "noDefaultExport": true }
+    },
+    {
+      "name": "default-is-no-function",
+      "source": "export default 42;",
+      "input": null,
+      "expect": { "exception": { "name": "TypeError", "message": "the default export is not a function", "at": null } }
+    },
+    {
+      "name": "throws-with-its-place",
+      "source": "export default function (state) {\n  const order = state.order;\n  return order.amount;\n}\n",
+      "input": {},
+      "expect": { "exception": { "name": "TypeError", "message": "cannot read property 'amount' of undefined", "at": [3, 10] } }
+    },
+    {
+      "name": "throws-in-a-helper",
+      "source": "const check = (n) => {\n  if (n < 0) throw new RangeError('below zero');\n  return n;\n};\nexport default (n) => check(n);",
+      "input": -1,
+      "expect": { "exception": { "name": "RangeError", "message": "below zero", "at": [2, 24] } }
+    },
+    {
+      "name": "throws-while-loading",
+      "source": "throw new Error('at load');\nexport default () => 1;",
+      "input": null,
+      "expect": { "exception": { "name": "Error", "message": "at load", "at": [1, 11] } }
+    },
+    {
+      "name": "rejects",
+      "source": "export default async () => {\n  throw new Error('later');\n};",
+      "input": null,
+      "expect": { "exception": { "name": "Error", "message": "later", "at": [2, 13] } }
+    },
+    {
+      "name": "throws-a-string",
+      "source": "export default () => { throw 'plain'; };",
+      "input": null,
+      "expect": { "exception": { "name": "Error", "message": "plain", "at": null } }
+    },
+    {
+      "name": "an-error-whose-parts-are-no-strings",
+      "source": "export default () => {\n  const error = new Error('x');\n  error.name = 1;\n  error.message = { a: 1 };\n  Object.defineProperty(error, 'stack', { value: 3 });\n  throw error;\n};",
+      "input": null,
+      "expect": { "exception": { "name": "Error", "message": "", "at": null } }
+    },
+    {
+      "name": "an-error-that-throws-when-read",
+      "source": "export default () => {\n  throw new Proxy({}, { get() { throw new Error('no'); } });\n};",
+      "input": null,
+      "expect": { "exception": { "name": "Error", "message": "", "at": null } }
+    },
+    {
+      "name": "dynamic-import",
+      "source": "export default () => import('./x.js');",
+      "input": null,
+      "expect": { "exception": { "name": "TypeError", "message": "the code is one module and cannot import './x.js'", "at": null } }
+    },
+    {
+      "name": "returns-a-function",
+      "source": "export default () => () => 1;",
+      "input": null,
+      "expect": { "invalidResult": "a function" }
+    },
+    {
+      "name": "returns-a-symbol",
+      "source": "export default () => Symbol('x');",
+      "input": null,
+      "expect": { "invalidResult": "no JSON form" }
+    },
+    {
+      "name": "returns-a-bigint",
+      "source": "export default () => 10n;",
+      "input": null,
+      "expect": { "invalidResult": "no JSON form" }
+    },
+    {
+      "name": "returns-a-cycle",
+      "source": "export default () => { const a = {}; a.a = a; return a; };",
+      "input": null,
+      "expect": { "invalidResult": "circular" }
+    },
+    {
+      "name": "never-settles",
+      "source": "export default () => new Promise(() => {});",
+      "input": null,
+      "expect": { "invalidResult": "never settles" }
+    },
+    {
+      "name": "never-loads",
+      "source": "await new Promise(() => {});\nexport default () => 1;",
+      "input": null,
+      "expect": { "invalidResult": "never settles" }
+    }
+  ]
+}

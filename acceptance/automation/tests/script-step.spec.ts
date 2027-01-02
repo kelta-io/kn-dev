@@ -372,7 +372,8 @@ browserTest.describe('P8.42 the script editor', forSlice('p8/42'), () => {
       await page.getByRole('button', { name: /Add a step/ }).click();
       await page.getByTestId('flow-palette-tool-script.run').focus();
       await page.keyboard.press('Enter');
-      await page.getByTestId('flow-outline-Task1').click();
+      // The step added is the one selected: its inspector opens.
+      await expect(page.getByTestId('flow-inspector').getByLabel('State name')).toHaveValue('Task1');
 
       const source = page.getByTestId('flow-script-source');
       await expect(source, 'a new step starts with a working script').toHaveValue(/export default/);

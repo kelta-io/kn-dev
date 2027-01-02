@@ -469,7 +469,7 @@ impl Reference {
 }
 
 /// The vendored WIT files, by name.
-pub const WIT: [(&str, &str); 11] = [
+pub const WIT: [(&str, &str); 12] = [
     ("types.wit", include_str!("../wit/kn-extension/types.wit")),
     ("log.wit", include_str!("../wit/kn-extension/log.wit")),
     ("records.wit", include_str!("../wit/kn-extension/records.wit")),
@@ -483,6 +483,7 @@ pub const WIT: [(&str, &str); 11] = [
     ("calculator.wit", include_str!("../wit/kn-extension/calculator.wit")),
     ("calculation.wit", include_str!("../wit/kn-extension/calculation.wit")),
     ("javascript.wit", include_str!("../wit/kn-extension/javascript.wit")),
+    ("script.wit", include_str!("../wit/kn-extension/script.wit")),
     ("js-engine.wit", include_str!("../wit/kn-extension/js-engine.wit")),
 ];
 
