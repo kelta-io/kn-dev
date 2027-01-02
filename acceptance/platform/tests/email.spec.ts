@@ -429,3 +429,112 @@ test.describe('Email templates', forSlice('p2/07'), () => {
     expect(error).toMatchObject({ status: '400', title: 'Validation Error', source: { pointer: '/data/attributes/subject' }, detail: "The subject cannot use the secret variable 'link'" });
   });
 });
+
+/** One paragraph of plain text. */
+const said = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+
+/** A reminder drawn from blocks: an optional link, a condition and a fallback. */
+function reminder(key: string) {
+  return {
+    key,
+    subject: 'Please return {{ item }}',
+    body: {
+      blocks: [
+        { type: 'logo' },
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Hi ' },
+            { type: 'variable', name: 'firstName', fallback: 'there' },
+            { type: 'text', text: ', please return ' },
+            { type: 'variable', name: 'item' },
+            { type: 'text', text: '. {{ item }} is only text here.' },
+          ],
+        },
+        { type: 'if', when: { variable: 'late' }, then: [said('It is overdue.')], else: [said('It is not due yet.')] },
+        { type: 'button', label: 'See the loan', href: { variable: 'link' } },
+      ],
+    },
+    variables: {
+      type: 'object',
+      required: ['item', 'late', 'link'],
+      properties: {
+        firstName: { type: 'string', maxLength: 100 },
+        item: { type: 'string', maxLength: 100 },
+        late: { type: 'boolean' },
+        link: { type: 'string', maxLength: 200 },
+        token: { type: 'string', 'x-kn-secret': true },
+      },
+    },
+  };
+}
+
+test.describe('Designed mail', forSlice('p8/45'), () => {
+  const created: string[] = [];
+  test.afterEach(async ({ request }) => {
+    for (const id of created.splice(0)) {
+      await deleteTemplate(request, admin, id);
+    }
+  });
+
+  test("a template's body: refused shapes, each at its node", async ({ request }) => {
+    const base = reminder(freshKey());
+    const blocks = (...list: unknown[]) => ({ ...base, body: { blocks: list } });
+    const refused: Array<[string, Parameters<typeof templateBody>[0], string, string]> = [
+      ['HTML beside a body', { ...base, html: '<p>x</p>' }, 'body', 'messageSourceRequired'],
+      ['neither', { ...base, body: undefined }, 'body', 'messageSourceRequired'],
+      ['a plain part beside a body', { ...base, text: 'x' }, 'text', 'messageTextDerived'],
+      ['a block of raw HTML', blocks(said('ok'), { type: 'html', html: '<script>' }), 'body/blocks/1', 'oneOf'],
+      ['no blocks', blocks(), 'body/blocks', 'minItems'],
+      ['an undeclared name', blocks({ type: 'paragraph', content: [{ type: 'variable', name: 'nobody' }] }), 'body/blocks/0/content/0/name', 'undeclaredVariable'],
+      ['an undeclared condition', blocks({ type: 'if', when: { variable: 'nobody' }, then: [said('x')] }), 'body/blocks/0/when/variable', 'undeclaredVariable'],
+      ['an address that is not https', blocks({ type: 'button', label: 'Go', href: 'http://example.com/' }), 'body/blocks/0/href', 'messageLinkInvalid'],
+      ['a script address', blocks({ type: 'button', label: 'Go', href: 'javascript:alert(1)' }), 'body/blocks/0/href', 'messageLinkInvalid'],
+      ['a secret in the subject', { ...base, subject: 'Your code {{ token }}' }, 'subject', 'secretVariable'],
+    ];
+    for (const [what, input, at, code] of refused) {
+      const result = await call(request, admin, 'POST', TEMPLATES, templateBody(input));
+      if (result.status === 201) created.push(resourceOf(result).id);
+      const error = expectError(result, 400, code);
+      expect(error.source, what).toEqual({ pointer: `/data/attributes/${at}` });
+    }
+  });
+
+  test('a designed mail arrives with HTML and text', async ({ request }) => {
+    expect(MAILPIT_URL, WAITS.mailpit).not.toBeNull();
+    const template = reminder(freshKey());
+    created.push(await createTemplate(request, admin, template));
+    const variables = { item: 'a <drill>', late: true, link: 'https://example.com/loans/7' };
+
+    // What the preview shows is what arrives.
+    const preview = await call(request, admin, 'POST', '/api/message-template-previews', {
+      data: {
+        type: 'message-template-previews',
+        attributes: { template: { subject: template.subject, body: template.body, variables: template.variables }, values: variables },
+      },
+    });
+    expect(preview.status, JSON.stringify(preview.body)).toBe(201);
+    const shown = resourceOf(preview).attributes;
+
+    const to = freshRecipient();
+    const sent = await send(request, admin, { to, templateKey: template.key, variables });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+    const mail = await waitForMail(request, to);
+    expect(mail.subject).toBe('Please return a <drill>');
+    expect(mail.html).toContain('a &lt;drill&gt;');
+    expect(mail.html).not.toContain('<drill>');
+    expect(mail.html).toMatch(/<a [^>]*>See the loan<\/a>/);
+    expect(mail.html).not.toContain('It is not due yet.');
+    const text = mail.text.replace(/\r\n/g, '\n').trimEnd();
+    expect(text).toBe(
+      'Hi there, please return a <drill>. {{ item }} is only text here.\n\nIt is overdue.\n\nSee the loan: https://example.com/loans/7',
+    );
+    expect(shown.subject).toBe(mail.subject);
+    expect(String(shown.text).trimEnd()).toBe(text);
+
+    const denied = await call(request, member, 'POST', '/api/message-template-previews', {
+      data: { type: 'message-template-previews', attributes: { template: { subject: 'Hi', html: '<p>x</p>', variables: { type: 'object' } } } },
+    });
+    expectError(denied, 403, 'FORBIDDEN');
+  });
+});
