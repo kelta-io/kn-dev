@@ -41,6 +41,12 @@ pub const BOOTSTRAP_TENANT_NAME: &str = "KN_BOOTSTRAP_TENANT_NAME";
 pub const BOOTSTRAP_ADMIN_EMAIL: &str = "KN_BOOTSTRAP_ADMIN_EMAIL";
 /// `kn bootstrap`: the first admin's password (optional, secret, read once).
 pub const BOOTSTRAP_ADMIN_PASSWORD: &str = "KELTA_BOOTSTRAP_ADMIN_PASSWORD";
+/// `kn bootstrap`: the password above is the well-known one of a local stack (kn-dev spec
+/// ops/dev-quickstart C1): stored loopback-only, without a forced change.
+pub const BOOTSTRAP_LOCAL_PASSWORD: &str = "KN_BOOTSTRAP_LOCAL_PASSWORD";
+/// `kn bootstrap`: the platform's own address, written as `platform.public-base-url` (kn-dev spec
+/// ops/dev-quickstart C4).
+pub const BOOTSTRAP_APP_URL: &str = "KN_BOOTSTRAP_APP_URL";
 
 /// CA certificates the federation client trusts besides the webpki roots, for the token request
 /// and the JWKS fetch (kn-dev spec p5/06 C8): kn-egress's declaration, the one kn-core and
@@ -130,6 +136,20 @@ pub const VARS: ServiceVars = ServiceVars {
             secret: true,
             format: "text, read once by kn bootstrap; unset = a claim link instead",
         },
+        VarSpec {
+            name: BOOTSTRAP_LOCAL_PASSWORD,
+            required: false,
+            default: Some("false"),
+            secret: false,
+            format: "true or false; true only on a local stack, whose issuer is a loopback address",
+        },
+        VarSpec {
+            name: BOOTSTRAP_APP_URL,
+            required: false,
+            default: None,
+            secret: false,
+            format: "https:// URL (http:// only on a loopback host), no trailing slash; read by kn bootstrap",
+        },
         kn_egress::EXTRA_CA_VAR,
         VarSpec {
             name: ENCRYPTION_KEY_PREVIOUS,
@@ -212,6 +232,19 @@ impl IssuerBase {
     /// from a forwarded header (spec p1/09a → Sessions).
     pub fn is_secure(&self) -> bool {
         self.url.scheme() == "https"
+    }
+
+    /// Whether the base's host is this computer's own ([`is_loopback_host`]).
+    pub fn is_loopback(&self) -> bool {
+        is_loopback_host(&self.url)
+    }
+
+    /// Whether `host`, a request's `Host` (`host` or `host:port`), is the base's own host and port.
+    /// A spelling that is more than an authority never is.
+    pub fn is_own_host(&self, host: &str) -> bool {
+        !host.contains(['/', '\\', '?', '#', '@'])
+            && !host.contains(|c: char| c.is_whitespace() || c.is_control())
+            && Url::parse(&format!("{}://{host}", self.url.scheme())).is_ok_and(|u| u.origin() == self.url.origin())
     }
 
     /// The tenant issuer `{issuer base}/{slug}`.
@@ -742,6 +775,8 @@ mod tests {
                 BOOTSTRAP_TENANT_NAME,
                 BOOTSTRAP_ADMIN_EMAIL,
                 BOOTSTRAP_ADMIN_PASSWORD,
+                BOOTSTRAP_LOCAL_PASSWORD,
+                BOOTSTRAP_APP_URL,
                 EXTRA_CA_FILE,
                 ENCRYPTION_KEY_PREVIOUS,
             ]

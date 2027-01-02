@@ -772,6 +772,7 @@ fn sql_copy(credential: &crate::store::sql::Credential) -> crate::store::sql::Cr
         locked_until: credential.locked_until,
         force_change: credential.force_change,
         password_set_at: credential.password_set_at,
+        loopback_only: credential.loopback_only,
     }
 }
 

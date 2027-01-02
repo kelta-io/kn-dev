@@ -141,6 +141,9 @@ pub struct Credential {
     pub locked_until: Option<Timestamp>,
     /// Set by `kn bootstrap`'s password; 09b enforces it.
     pub force_change: bool,
+    /// The well-known password of a local stack (kn-dev spec ops/dev-quickstart C2): it counts only
+    /// at a loopback issuer's own address. `crate::oidc::signin::check_credential` enforces it.
+    pub loopback_only: bool,
     /// When the password was set: its expiry is computed from it at sign-in (kn-dev spec p5/04 C7).
     pub password_set_at: Timestamp,
 }
@@ -165,12 +168,12 @@ impl Credential {
 
 const CREDENTIAL: &str = "SELECT id, user_id, password_hash, failed_attempts, \
      (extract(epoch FROM locked_until) * 1000000)::bigint, force_change, \
-     (extract(epoch FROM password_set_at) * 1000000)::bigint \
+     (extract(epoch FROM password_set_at) * 1000000)::bigint, loopback_only \
      FROM identity.password_credential WHERE tenant_id = $1 AND user_id = $2";
 
 const CREDENTIAL_FOR_UPDATE: &str = "SELECT id, user_id, password_hash, failed_attempts, \
      (extract(epoch FROM locked_until) * 1000000)::bigint, force_change, \
-     (extract(epoch FROM password_set_at) * 1000000)::bigint \
+     (extract(epoch FROM password_set_at) * 1000000)::bigint, loopback_only \
      FROM identity.password_credential WHERE tenant_id = $1 AND user_id = $2 FOR UPDATE";
 
 /// The credential of `user` (an unknown login reads [`NO_USER`]).
@@ -206,6 +209,7 @@ fn credential_row(row: &sqlx::postgres::PgRow) -> Result<Credential, sqlx::Error
         locked_until: ts(row.try_get(4)?),
         force_change: row.try_get(5)?,
         password_set_at: ts(row.try_get(6)?).ok_or_else(|| sqlx::Error::Protocol("password_set_at".into()))?,
+        loopback_only: row.try_get(7)?,
     })
 }
 
@@ -286,8 +290,8 @@ pub async fn rehash(
 
 /// A password change (spec p1/09b → Password change): writes `new` with 09a's rehash guard
 /// (only while the stored hash is still `old`), `password_set_at = now()`, a reset failure count
-/// and lock, and `force_change = false`. Takes the user lock, so it runs in the transaction that
-/// revokes the user's grants. Answers whether it wrote; `false` is a concurrent change, claim or
+/// and lock, `force_change = false` and no loopback-only mark. Takes the user lock, so it runs in
+/// the transaction that revokes the user's grants. Answers whether it wrote; `false` is a concurrent change, claim or
 /// rehash (`409`, finding 14).
 pub async fn change_password(
     tx: &mut TenantTx<'_>,
@@ -304,7 +308,8 @@ pub async fn change_password(
     // Kn-dev spec p9/09 R29: the depth the person's nodes ask, which the tenant's prune keeps.
     let done = sqlx::query(
         "UPDATE identity.password_credential SET password_hash = $4, password_set_at = now(), \
-         failed_attempts = 0, locked_until = NULL, force_change = false, updated_at = now(), \
+         failed_attempts = 0, locked_until = NULL, force_change = false, loopback_only = false, \
+         updated_at = now(), \
          node_history_depth = $6 \
          WHERE tenant_id = $1 AND id = $2 AND user_id = $3 AND password_hash = $5",
     )
@@ -363,27 +368,40 @@ pub async fn set_node_history_depth(
     Ok(())
 }
 
+/// How a first credential counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// The user chose the password: it signs them in.
+    Chosen,
+    /// Someone else set it (`kn bootstrap`): the first sign-in must change it.
+    MustChange,
+    /// The well-known password of a local stack (kn-dev spec ops/dev-quickstart C1): no forced
+    /// change, and it counts only at a loopback issuer's own address.
+    LoopbackOnly,
+}
+
 /// Inserts `user`'s first credential. `Ok(false)` when one exists (`UNIQUE (tenant_id,
 /// user_id)` refuses a second).
 pub async fn insert_credential(
     tx: &mut TenantTx<'_>,
     user: Uuid,
     hash: &Secret<String>,
-    force_change: bool,
+    standing: Standing,
 ) -> Result<bool, sqlx::Error> {
     let lock = lock_user(tx, user).await?;
     credential_fence(tx, &lock, false).await?;
     let tenant = tx.tenant().as_uuid();
     let done = sqlx::query(
         "INSERT INTO identity.password_credential \
-         (id, tenant_id, user_id, password_hash, password_set_at, force_change, updated_at) \
-         VALUES ($1, $2, $3, $4, now(), $5, now()) ON CONFLICT (tenant_id, user_id) DO NOTHING",
+         (id, tenant_id, user_id, password_hash, password_set_at, force_change, loopback_only, updated_at) \
+         VALUES ($1, $2, $3, $4, now(), $5, $6, now()) ON CONFLICT (tenant_id, user_id) DO NOTHING",
     )
     .bind(Uuid::now_v7())
     .bind(tenant)
     .bind(user)
     .bind(hash.expose())
-    .bind(force_change)
+    .bind(standing == Standing::MustChange)
+    .bind(standing == Standing::LoopbackOnly)
     .execute(tx.conn())
     .await?;
     if done.rows_affected() == 1 {

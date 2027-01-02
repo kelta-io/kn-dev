@@ -526,13 +526,18 @@ impl Client {
     /// The code flow for the admin of `acme`: authorize, the sign-in form, the code, the tokens.
     /// The access token and its claims.
     pub async fn sign_in(&self) -> (String, Value) {
+        self.sign_in_at(REDIRECT).await
+    }
+
+    /// [`Client::sign_in`], returning to `redirect`.
+    pub async fn sign_in_at(&self, redirect: &str) -> (String, Value) {
         let authorize = Self::issuer_path(&format!(
             "/oauth2/authorize?{}",
             form_urlencoded::Serializer::new(String::new())
                 .extend_pairs([
                     ("response_type", "code"),
                     ("client_id", CLIENT),
-                    ("redirect_uri", REDIRECT),
+                    ("redirect_uri", redirect),
                     ("scope", "openid profile email"),
                     ("state", "s1"),
                     ("nonce", "n1"),
@@ -579,7 +584,7 @@ impl Client {
                 Some(&[
                     ("grant_type", "authorization_code"),
                     ("code", &code),
-                    ("redirect_uri", REDIRECT),
+                    ("redirect_uri", redirect),
                     ("client_id", CLIENT),
                     ("code_verifier", VERIFIER),
                 ]),

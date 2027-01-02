@@ -39,6 +39,17 @@ corepack enable
 pnpm install
 ```
 
+## Running the platform
+
+| You want | Run |
+|---|---|
+| To see Kelta Next, or to work on something that talks to it | `./dev`: the published version nearest to your checkout, in less than a minute once it is downloaded |
+| To work on `kn` or the shell | `scripts/dev-native.sh`: builds `kn` on your computer, a few minutes at most after a change, and prints the command that serves the shell with live reload |
+| To try your checkout as the images that ship | `./dev --build`: about 20 minutes the first time |
+
+All three are one stack with one database: the same ports, data and admin. Each linked git worktree
+has its own. Details: [`.claude/docs/stacks.md`](.claude/docs/stacks.md).
+
 ## Building and testing
 
 There is one Cargo workspace and one pnpm workspace at the root. Build and test one crate at a

@@ -1,6 +1,12 @@
 # Kelta Next dev stack: the all-in-one `kn` on one Postgres and one NATS (spec p1/01, p1/02).
 #
-#   GH_TOKEN=$(gh auth token) docker compose up --build --wait
+# `./dev` starts it, waits until the admin can sign in, prints the address, the username and the
+# password and opens the browser (spec ops/dev-quickstart). It runs the published images; `./dev
+# --build` builds `kn` and `kn-shell` from this checkout. By hand, without any of that:
+#
+#   docker compose up --build --wait
+#
+# KN_IMAGE and KN_SHELL_IMAGE name other images than the locally built ones.
 #
 # Postgres and NATS come from compose/infra.yaml, which the split stack (compose.split.yaml)
 # includes too. Postgres starts with the role contract (compose/postgres/10-kelta-next.sh):
@@ -10,8 +16,10 @@
 # schema and provisions the streams, the revocation bucket KN_REVOCATIONS and identity's KV
 # buckets (spec p1/05, C15; spec p1/09a, p1/09b), and writes the edge's routes, route policies
 # and settings (spec p1/10). `kn-bootstrap` then runs `kn bootstrap` once: the first tenant, its
-# admin's platform-admin grant and the admin's dev password, which the first sign-in must change
-# (spec p1/09a → Bootstrap, p1/09b). `kn` serves after both exited 0, and is healthy once ready.
+# admin's platform-admin grant, the admin's dev password and the stack's own address (spec p1/09a
+# → Bootstrap; spec ops/dev-quickstart C1, C4). The password is well known, so it signs in only at
+# this stack's own loopback address: kn-identity refuses it at any other. `kn` serves after both
+# exited 0, and is healthy once ready.
 #
 # `kn serve` runs the edge (spec p1/10) on its one published port; core and identity listen on a
 # loopback port inside the container that only the edge calls (spec p1/01 Q10). Clients use
@@ -25,16 +33,16 @@
 # slugged `auth` cannot be reached at /auth/api.
 # `kn-shell` serves the shell's assets and pages (spec p1/11); the edge in `kn` routes `/`,
 # `/ui/shell/**` and the `/{slug}/…` pages to it with the `shell` header profile. The shell's
-# origin is the stack's, so sign-in is same-origin; scripts/stack-origin.sh adds that origin to
-# the SPA client's redirect URIs and `identity.cors.allowed-origins` once the admin can sign in
-# (spec p1/11 X4).
+# origin is the stack's, so sign-in is same-origin, and it needs no list entry: kn-identity
+# accepts the platform's own address, `platform.public-base-url`, which `kn-bootstrap` writes
+# (spec ops/dev-quickstart C3, C4).
 # Later slices add their services here (Garage, Mailpit, Keycloak, …; ROADMAP → Repos).
 #
 # Dev only: the passwords, the encryption key, the internal token, the edge's signing key,
 # identity's signing key and hash key are well-known dev values. Never put real data in this
 # stack. Ports bind to 127.0.0.1; KN_DEV_HTTP_PORT, KN_DEV_POSTGRES_PORT and KN_DEV_NATS_PORT move
 # them. KN_DEV_TENANT_SLUG, KN_DEV_TENANT_NAME, KN_DEV_ADMIN_EMAIL and KN_DEV_ADMIN_PASSWORD move
-# the bootstrap values. kn-shell builds from this checkout.
+# the bootstrap values.
 # The stack never sets KN_IDENTITY_DIRECT_LOGIN_ALLOWED (spec p1/09a, Q8).
 
 name: kelta-next
@@ -43,7 +51,7 @@ name: kelta-next
 include: [compose/infra.yaml]
 
 x-kn-image: &kn-image
-  image: kelta-next/kn:dev
+  image: ${KN_IMAGE:-kelta-next/kn:dev}
   build:
     context: .
     dockerfile: kn/Dockerfile
@@ -88,9 +96,15 @@ services:
       KN_BOOTSTRAP_TENANT_SLUG: ${KN_DEV_TENANT_SLUG:-dev}
       KN_BOOTSTRAP_TENANT_NAME: ${KN_DEV_TENANT_NAME:-Dev}
       KN_BOOTSTRAP_ADMIN_EMAIL: ${KN_DEV_ADMIN_EMAIL:-admin@example.test}
-      # Stored as an argon2id hash, to be changed at the first sign-in; never logged. A rerun
-      # keeps the credential the admin has.
+      # Stored as an argon2id hash; never logged. A rerun keeps the credential the admin has.
       KELTA_BOOTSTRAP_ADMIN_PASSWORD: ${KN_DEV_ADMIN_PASSWORD:-kn-dev-correct-horse-battery}
+      # That password is public, so it is stored loopback-only and with no forced change; `kn
+      # bootstrap` refuses this line under an issuer that is no loopback address (spec
+      # ops/dev-quickstart C1, C2). Never set it on another stack.
+      KN_BOOTSTRAP_LOCAL_PASSWORD: "true"
+      # The stack's own address, `platform.public-base-url`: where the shell may sign in, and the
+      # base of mailed links (spec ops/dev-quickstart C3, C4).
+      KN_BOOTSTRAP_APP_URL: http://localhost:${KN_DEV_HTTP_PORT:-8080}
     depends_on:
       kn-migrate:
         condition: service_completed_successfully
@@ -145,7 +159,7 @@ services:
   # no secret: the entrypoint writes /ui/shell/config.json from the same issuer base as `kn`.
   # Not published: the browser reaches it only through the edge in `kn` (KN_SHELL_URL).
   kn-shell:
-    image: kelta-next/kn-shell:dev
+    image: ${KN_SHELL_IMAGE:-kelta-next/kn-shell:dev}
     build:
       context: .
       dockerfile: kn-shell/Dockerfile

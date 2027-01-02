@@ -3,9 +3,10 @@
 //! run after `kn migrate`; a split install runs it from the `kn` image as a Job.
 //!
 //! 1. The config: the `DATABASE_*` values, `KELTA_AUTH_ISSUER_URI`, `KN_BOOTSTRAP_TENANT_SLUG`,
-//!    `KN_BOOTSTRAP_TENANT_NAME`, `KN_BOOTSTRAP_ADMIN_EMAIL` and the optional secret
-//!    `KELTA_BOOTSTRAP_ADMIN_PASSWORD` ([`Config`]; a problem exits `78`). The flags
-//!    ([`BootstrapArgs`]; a flag error exits `2`).
+//!    `KN_BOOTSTRAP_TENANT_NAME`, `KN_BOOTSTRAP_ADMIN_EMAIL`, the optional secret
+//!    `KELTA_BOOTSTRAP_ADMIN_PASSWORD`, and the optional `KN_BOOTSTRAP_LOCAL_PASSWORD` and
+//!    `KN_BOOTSTRAP_APP_URL` (kn-dev spec ops/dev-quickstart C1, C4) ([`Config`]; a problem exits
+//!    `78`). The flags ([`BootstrapArgs`]; a flag error exits `2`).
 //! 2. The core steps run in one `PlatformTx` labelled [`BOOTSTRAP_TX`] (platform infrastructure,
 //!    rule 4) that first takes spec 06 C10's lock, the one `LAST_PLATFORM_ADMIN`'s count runs
 //!    under, so a concurrent revoke and a bootstrap cannot both pass the count.
@@ -14,10 +15,14 @@
 //!    `INTERNAL`; otherwise the run exits `1` and nothing changes.
 //! 4. With no effective platform admin, the admin is granted (`grant_platform_admin`). The
 //!    transaction commits with its events (transactional outbox, rule 8).
-//! 5. First access runs in a `TenantTx` of the tenant under kn-identity's user lock: an admin
+//! 5. `KN_BOOTSTRAP_APP_URL` is written as `platform.public-base-url` through core's settings
+//!    service, when the setting is blank or when both values are loopback addresses (C4). Then
+//!    first access runs in a `TenantTx` of the tenant under kn-identity's user lock: an admin
 //!    without a credential gets the password variable's argon2id hash with `force_change`, or a
 //!    claim link written only to the new `0600` file `--claim-link-out`, or nothing (the
-//!    guidance is printed). An admin with a credential keeps it.
+//!    guidance is printed). With `KN_BOOTSTRAP_LOCAL_PASSWORD=true`, which needs a loopback
+//!    issuer, the password is stored loopback-only and without `force_change` (C1). An admin with
+//!    a credential keeps it.
 //! 6. `--reset-admin-credential` (needs `--claim-link-out`) deletes the credential, revokes the
 //!    open links and writes a new link to the file.
 //! 7. One `security` line per action, naming the tenant slug and the admin's email, never a
@@ -35,6 +40,7 @@ use core_identity_data::signin::normalize_login;
 use core_metadata::loader::Loader;
 use core_metadata::{Actor, Pipeline, PlatformWriter};
 use core_outbox::Emitter;
+use core_settings::{SettingsService, Target};
 use core_tenancy::provision::normalize_slug;
 use core_tenancy::{NewTenant, ProvisionError, Provisioner, TenantRegistry};
 use kn_audit::AuditQueue;
@@ -44,11 +50,11 @@ use kn_db::{Db, DbOptions, PlatformTx, TenantId, TenantTx};
 use kn_identity::audit::{self, Staged, events};
 use kn_identity::claim::{self, MintError, Minter};
 use kn_identity::config::{
-    self as identity_config, BOOTSTRAP_ADMIN_EMAIL, BOOTSTRAP_ADMIN_PASSWORD, BOOTSTRAP_TENANT_NAME,
-    BOOTSTRAP_TENANT_SLUG, IssuerBase,
+    self as identity_config, BOOTSTRAP_ADMIN_EMAIL, BOOTSTRAP_ADMIN_PASSWORD, BOOTSTRAP_APP_URL,
+    BOOTSTRAP_LOCAL_PASSWORD, BOOTSTRAP_TENANT_NAME, BOOTSTRAP_TENANT_SLUG, IssuerBase,
 };
 use kn_identity::password::{Hasher, policy};
-use kn_identity::settings::{IdentitySettings, Values};
+use kn_identity::settings::{IdentitySettings, PUBLIC_BASE_URL, Values};
 use kn_identity::store::{self, sql};
 use kn_outbox::Outbox;
 use kn_service::BuildInfo;
@@ -100,6 +106,11 @@ pub struct Config {
     pub admin_email: String,
     /// `KELTA_BOOTSTRAP_ADMIN_PASSWORD`, when set and not empty.
     pub admin_password: Option<Secret<String>>,
+    /// `KN_BOOTSTRAP_LOCAL_PASSWORD`: the password is a local stack's well-known one. Only with a
+    /// loopback issuer, and never without a password.
+    pub local_password: bool,
+    /// `KN_BOOTSTRAP_APP_URL`, when set and not empty: the platform's own address.
+    pub app_url: Option<IssuerBase>,
 }
 
 impl std::fmt::Debug for Config {
@@ -108,6 +119,8 @@ impl std::fmt::Debug for Config {
             .field("issuer", &self.issuer.as_str())
             .field("tenant_slug", &self.tenant_slug)
             .field("admin_password", &self.admin_password.as_ref().map(|_| "set"))
+            .field("local_password", &self.local_password)
+            .field("app_url", &self.app_url.as_ref().map(IssuerBase::as_str))
             .finish_non_exhaustive()
     }
 }
@@ -164,6 +177,38 @@ impl Config {
             .get(BOOTSTRAP_ADMIN_PASSWORD)
             .filter(|v| !v.is_empty())
             .map(|v| Secret::new(v.clone()));
+        let asked = match ours.get(BOOTSTRAP_LOCAL_PASSWORD).map_or("", |v| v.trim()) {
+            "true" => true,
+            "false" | "" => false,
+            _ => {
+                errors.push(ConfigError {
+                    variable: BOOTSTRAP_LOCAL_PASSWORD.to_owned(),
+                    problem: "must be true or false".to_owned(),
+                });
+                false
+            }
+        };
+        let local_password = asked && admin_password.is_some();
+        if local_password && issuer.as_ref().is_some_and(|i| !i.is_loopback()) {
+            errors.push(ConfigError {
+                variable: BOOTSTRAP_LOCAL_PASSWORD.to_owned(),
+                problem: "is only for a stack whose KELTA_AUTH_ISSUER_URI is a loopback address".to_owned(),
+            });
+        }
+        let app_url = ours
+            .get(BOOTSTRAP_APP_URL)
+            .map(|v| v.trim())
+            .filter(|v| !v.is_empty())
+            .and_then(|v| {
+                IssuerBase::parse(v)
+                    .map_err(|problem| {
+                        errors.push(ConfigError {
+                            variable: BOOTSTRAP_APP_URL.to_owned(),
+                            problem,
+                        });
+                    })
+                    .ok()
+            });
         match (base, issuer) {
             (Some(base), Some(issuer)) if errors.is_empty() => Ok(Self {
                 database: base.database,
@@ -173,6 +218,8 @@ impl Config {
                 tenant_name,
                 admin_email,
                 admin_password,
+                local_password,
+                app_url,
             }),
             _ => Err(ConfigErrors(errors)),
         }
@@ -196,12 +243,28 @@ pub enum Access {
     Kept,
     /// `KELTA_BOOTSTRAP_ADMIN_PASSWORD` was stored, to be changed at the first sign-in.
     PasswordSet,
+    /// `KELTA_BOOTSTRAP_ADMIN_PASSWORD` was stored loopback-only, with no change asked for
+    /// (`KN_BOOTSTRAP_LOCAL_PASSWORD`).
+    LocalPasswordSet,
     /// A claim link was written to `--claim-link-out`.
     LinkWritten,
     /// `--reset-admin-credential`: the credential is gone and a link was written.
     CredentialReset,
     /// No credential and nothing to set one with ([`GUIDANCE`]).
     NoCredential,
+}
+
+/// What a run did with `KN_BOOTSTRAP_APP_URL`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppUrl {
+    /// The variable is not set.
+    NotGiven,
+    /// `platform.public-base-url` already holds it.
+    Unchanged,
+    /// It was written.
+    Written,
+    /// The setting holds another address, and one of the two is public: the stored one stays.
+    Kept,
 }
 
 /// What a run did.
@@ -217,6 +280,8 @@ pub struct Report {
     pub granted: bool,
     /// The admin's credential.
     pub access: Access,
+    /// The platform's own address.
+    pub app_url: AppUrl,
 }
 
 /// Why a run refused or failed (each exits `1`).
@@ -316,6 +381,7 @@ pub fn main_with(
                 provisioned = report.provisioned,
                 granted = report.granted,
                 access = ?report.access,
+                app_url = ?report.app_url,
                 "bootstrap done"
             );
             if report.access == Access::NoCredential {
@@ -365,6 +431,7 @@ pub(crate) async fn run_on(
     let values = IdentitySettings::new(settings.clone()).platform();
     let slug = normalize_slug(&config.tenant_slug);
     let core = core_steps(db, settings, tenants, config, &slug, migrate_command).await?;
+    let app_url = write_app_url(db, settings, &values, config, &slug, &core).await?;
     let access = first_access(db, &values, config, args, &slug, core.tenant, &core.admin).await?;
     Ok(Report {
         tenant: core.tenant,
@@ -372,7 +439,56 @@ pub(crate) async fn run_on(
         provisioned: core.provisioned,
         granted: core.granted,
         access,
+        app_url,
     })
+}
+
+/// Kn-dev spec ops/dev-quickstart C4: `KN_BOOTSTRAP_APP_URL` as `platform.public-base-url`, through
+/// core's settings service, so the change is checked and broadcast as any other (rule 3). A local
+/// stack may move its port; a public address is never replaced.
+async fn write_app_url(
+    db: &Db,
+    settings: &Settings,
+    values: &Values,
+    config: &Config,
+    slug: &str,
+    core: &CoreDone,
+) -> Result<AppUrl, BootstrapError> {
+    let Some(url) = &config.app_url else {
+        return Ok(AppUrl::NotGiven);
+    };
+    if let Some(stored) = values.public_base_url() {
+        if stored == url.as_str() {
+            return Ok(AppUrl::Unchanged);
+        }
+        let both_local = url.is_loopback() && IssuerBase::parse(&stored).is_ok_and(|stored| stored.is_loopback());
+        if !both_local {
+            tracing::warn!(
+                stored = %stored,
+                given = url.as_str(),
+                "platform.public-base-url keeps its value: KN_BOOTSTRAP_APP_URL is ignored"
+            );
+            return Ok(AppUrl::Kept);
+        }
+    }
+    SettingsService::new(
+        db.clone(),
+        settings.clone(),
+        core.pipeline.clone(),
+        // Nothing in this process reads the change: the serving processes get the broadcast.
+        core_events::ConfigDispatcher::new(),
+    )
+    .put(
+        &ACTOR,
+        None,
+        PUBLIC_BASE_URL,
+        &Target::Platform,
+        serde_json::json!(url.as_str()),
+    )
+    .await
+    .map_err(failed(PUBLIC_BASE_URL))?;
+    security("bootstrap.public_base_url_set", slug, &core.admin.email);
+    Ok(AppUrl::Written)
 }
 
 struct CoreDone {
@@ -380,6 +496,7 @@ struct CoreDone {
     admin: Admin,
     provisioned: bool,
     granted: bool,
+    pipeline: Pipeline,
 }
 
 /// Steps 2 to 4 in one `PlatformTx` under the C10 lock.
@@ -406,7 +523,7 @@ async fn core_steps(
         .map_err(|problems| BootstrapError::Failed(problems.join("; ")))?;
     let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone());
     let provisioner = Provisioner::new(
-        pipeline,
+        pipeline.clone(),
         Loader::new(registry, emitter.clone()),
         settings.clone(),
         // The issuer base's path segment is reserved too (spec p1/10 Q7): a first tenant named
@@ -487,6 +604,7 @@ async fn core_steps(
         admin,
         provisioned,
         granted,
+        pipeline,
     })
 }
 
@@ -612,7 +730,12 @@ async fn first_access(
             .ok()
             .flatten()
             .ok_or_else(|| BootstrapError::Failed("the password could not be hashed".into()))?;
-        sql::insert_credential(&mut tx, admin.id, &hash, true)
+        let standing = if config.local_password {
+            sql::Standing::LoopbackOnly
+        } else {
+            sql::Standing::MustChange
+        };
+        sql::insert_credential(&mut tx, admin.id, &hash, standing)
             .await
             .map_err(failed("credential"))?;
         let changed = events::password_changed(kn_audit::Actor::operator(), admin.id, false, true, 0, None)
@@ -623,6 +746,10 @@ async fn first_access(
             .await
             .map_err(failed("audit"))?;
         staged.commit(&queue, tx).await.map_err(failed("commit"))?;
+        if config.local_password {
+            security("bootstrap.loopback_credential_set", slug, &admin.email);
+            return Ok(Access::LocalPasswordSet);
+        }
         security("bootstrap.credential_set", slug, &admin.email);
         return Ok(Access::PasswordSet);
     }

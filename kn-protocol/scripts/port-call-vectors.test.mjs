@@ -109,7 +109,7 @@ test('kn-notify provides kn-notify.send v6 (which serves v1 to v5), kn-identity 
     },
   ])
   assert.equal(notify.baseUrl, undefined, 'a native module has no base URL')
-  assert.equal(identity.version, '1.21.0')
+  assert.equal(identity.version, '1.21.1')
   assert.deepEqual(identity.requires, [{ port: 'kn-notify.send', version: 1, optional: true }])
 })
 

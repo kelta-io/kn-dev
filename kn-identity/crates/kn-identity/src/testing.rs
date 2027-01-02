@@ -2205,6 +2205,17 @@ pub(crate) async fn harness_with_notify(
     direct_login_allowed: bool,
     notify: Option<crate::delivery::notify::Client>,
 ) -> Harness {
+    harness_at(ISSUER_BASE, db, values, direct_login_allowed, notify).await
+}
+
+/// [`harness_with_notify`] with the issuer base `issuer`.
+pub(crate) async fn harness_at(
+    issuer: &str,
+    db: Db,
+    values: Vec<(&str, serde_json::Value)>,
+    direct_login_allowed: bool,
+    notify: Option<crate::delivery::notify::Client>,
+) -> Harness {
     let core = Arc::new(StubCore::default());
     let source = Arc::new(StaticLayers::new(crate::settings::tests::layers(values)));
     let settings = IdentitySettings::new(Settings::new(source.clone(), fallback_registry()));
@@ -2220,7 +2231,7 @@ pub(crate) async fn harness_with_notify(
     let clock = Arc::new(ManualClock::new());
     let admission_settings = settings.clone();
     let state = Arc::new(Identity {
-        issuer: IssuerBase::parse(ISSUER_BASE).unwrap(),
+        issuer: IssuerBase::parse(issuer).unwrap(),
         keys: Arc::new(SigningKeys::from_jwk_set(&jwk_set()).unwrap()),
         hash_key: Secret::new(vec![7_u8; 32]),
         direct_login_allowed,
@@ -2239,7 +2250,7 @@ pub(crate) async fn harness_with_notify(
                 url::Url::parse("http://127.0.0.1:1").unwrap(),
                 Secret::new(INTERNAL_TOKEN.to_owned()),
                 &SigningKeys::from_jwk_set(&jwk_set()).unwrap(),
-                &IssuerBase::parse(ISSUER_BASE).unwrap(),
+                &IssuerBase::parse(issuer).unwrap(),
             )
             .unwrap()
         }),

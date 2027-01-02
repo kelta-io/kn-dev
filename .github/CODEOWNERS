@@ -13,6 +13,12 @@
 /kn/src/identity_commands.rs @cklinker
 # spec p1/10: kn serve's edge wiring: the edge's signing key is the key core and identity trust, and their loopback listener is the edge's upstream
 /kn/src/serve.rs @cklinker
+# spec ops/dev-quickstart: the one command: it starts the stack whose password is well known, prints that password, and runs without a checkout for anyone who pastes the website's line (R19 to R22)
+/dev @cklinker
+# spec ops/dev-quickstart: the website's command: it decides which code a visitor's computer runs (R19, R24)
+/scripts/start.sh @cklinker
+# spec ops/dev-quickstart: the dev stack: the one file that stores a well-known password without a forced change, and the loopback ports that go with it (C1, C5, R16)
+/compose.yaml @cklinker
 # spec p3/15: the Phase 3 test stacks' kn-core trusts this CA, so it decides what their outbound TLS accepts
 /github-stand-in/certs/ @cklinker
 # spec p10/16: the vendor stand-in fixture: its test CA, leaf and token endpoint decide what the connector test stacks' core trusts as a vendor (R36)
