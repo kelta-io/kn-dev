@@ -137,6 +137,59 @@ async fn document(admin: &mut PgConnection, tenant: Uuid, key: &str, body: &Valu
     id
 }
 
+/// A form signed on `revision`: its document, its answers and its evidence.
+async fn signed_form(admin: &mut PgConnection, tenant: Uuid, template: Uuid, revision: Uuid) {
+    let (document, form) = (Uuid::now_v7(), Uuid::now_v7());
+    sqlx::query(
+        "INSERT INTO document (id, tenant_id, org_node_id, name, template, template_version, collection, record, \
+         locale, time_zone, page_count, byte_size, sha256, viewer_pages, generated_by, generated_via, stored_bytes) \
+         VALUES ($1, $2, $2, 'election.pdf', 'election', 1, 'people', $2, 'en', 'UTC', 1, 1, repeat('a', 64), 0, $2, \
+         'api', 1)",
+    )
+    .bind(document)
+    .bind(tenant)
+    .execute(&mut *admin)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO form_document (id, tenant_id, org_node_id, revision_id, template_id, template, template_version, \
+         label, collection, record, signer, status, answers, started_by, started_via, signed_at, document_id) \
+         VALUES ($1, $2, $2, $3, $4, 'election', 1, 'Election', 'people', $2, $2, 'signed', $5, $2, 'api', now(), $6)",
+    )
+    .bind(form)
+    .bind(tenant)
+    .bind(revision)
+    .bind(template)
+    .bind(vec![7u8; 64])
+    .bind(document)
+    .execute(&mut *admin)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO form_evidence (id, tenant_id, form_document_id, review_id, challenge_hash, signer, method, \
+         content_digest, signed_at, evidence) VALUES ($1, $2, $3, $1, $4, $2, 'typed', repeat('b', 64), now(), $5)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant)
+    .bind(form)
+    .bind(vec![1u8; 32])
+    .bind(vec![9u8; 64])
+    .execute(admin)
+    .await
+    .unwrap();
+}
+
+/// Every signed form with its file's digest and its evidence, whole.
+async fn signed_rows(admin: &mut PgConnection) -> Value {
+    sqlx::query_scalar(
+        "SELECT jsonb_agg(jsonb_build_array(to_jsonb(d), to_jsonb(f), to_jsonb(e))) FROM form_document f \
+         JOIN document d ON d.id = f.document_id JOIN form_evidence e ON e.form_document_id = f.id",
+    )
+    .fetch_one(admin)
+    .await
+    .unwrap()
+}
+
 async fn hash_of(db: &Db, tenant: Uuid, id: Uuid) -> String {
     let registry = crate::wiring::registry().unwrap();
     let collection = registry.get(DOCUMENTS).unwrap();
@@ -151,7 +204,7 @@ async fn hash_of(db: &Db, tenant: Uuid, id: Uuid) -> String {
 
 /// R20: every stored format of live documents, forms and started forms' definitions, in every
 /// tenant, a template that would not pass its save check included. A packaged row nobody edited
-/// keeps reading as unedited, an edited one as edited. Rerun, it writes nothing.
+/// keeps reading as unedited, an edited one as edited, and a signed form stays byte for byte. Rerun, it writes nothing.
 #[sqlx::test(migrations = false)]
 async fn document_value_formats(pool: PgPoolOptions, connect: PgConnectOptions) {
     let tdb = migrated(pool, connect).await;
@@ -219,6 +272,9 @@ async fn document_value_formats(pool: PgPoolOptions, connect: PgConnectOptions) 
     .execute(&mut admin)
     .await
     .unwrap();
+    signed_form(&mut admin, a, form, revision).await;
+    let signed = signed_rows(&mut admin).await;
+    assert_eq!(signed.as_array().map(Vec::len), Some(1));
     let versions = "SELECT count(*) FROM record_version";
     let before: i64 = sqlx::query_scalar(versions).fetch_one(&mut admin).await.unwrap();
 
@@ -263,6 +319,9 @@ async fn document_value_formats(pool: PgPoolOptions, connect: PgConnectOptions) 
         .await
         .unwrap();
     assert_eq!(definition, json!({"fields": wanted, "writes": writes}));
+
+    // What somebody signed, its digest and its file are as they were.
+    assert_eq!(signed_rows(&mut admin).await, signed);
 
     // The packaged row still reads as the package's own; the edited one still as edited.
     let hash = "SELECT content_hash FROM package_resource WHERE resource_id = $1";
