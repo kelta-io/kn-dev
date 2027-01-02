@@ -19,4 +19,6 @@ tests:
 - kn-dev:acceptance/ui/tests/admin/editor-session.spec.ts
 notes: 'planned: slice p6/12
 
+  built: slice p8/45 (2027-01-02): undo, a kept draft, history and a conflict that loses no work, shared with the form and mail editors.
+
   '
