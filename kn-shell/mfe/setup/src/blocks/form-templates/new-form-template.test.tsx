@@ -21,10 +21,10 @@ function Host({ collection = 'memberships' }: { readonly collection?: string }):
   const [id, setId] = useState('');
   return (
     <>
-      <NewFormFields collection={collection} value={form} onChange={setForm} sourceError={error} />
+      <NewFormFields pdf collection={collection} value={form} onChange={setForm} sourceError={error} />
       <button
         type="button"
-        disabled={!isFormReady(form)}
+        disabled={!isFormReady(form, true)}
         onClick={() =>
           void createFormTemplate(api, queries, t, {
             ...form,

@@ -5,6 +5,7 @@
 
 export type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
 export type JsonObject = { readonly [key: string]: Json };
+type Starts = { readonly starts: Readonly<Record<string, JsonObject>> };
 
 /** A member path from the template item's root: `['body', 0, 'columns', 1, 'blocks', 0]`. */
 export type Path = readonly (string | number)[];
@@ -25,7 +26,6 @@ export const BLOCK_TYPES = [
   'divider',
   'pageBreak',
 ] as const;
-export type BlockType = (typeof BLOCK_TYPES)[number];
 
 /** The inline types of C4 and of spec p6/18 R7 and R8, in the inline editor's order. */
 export const INLINE_TYPES = [
@@ -38,12 +38,8 @@ export const INLINE_TYPES = [
   'checkbox',
   'leader',
 ] as const;
-export type InlineType = (typeof INLINE_TYPES)[number];
 /** What a document's name is made of (C22). */
-export const FILE_NAME_INLINES: readonly InlineType[] = ['text', 'field'];
-
-export const REGIONS = ['header', 'body', 'footer'] as const;
-export type Region = (typeof REGIONS)[number];
+export const FILE_NAME_INLINES: readonly string[] = ['text', 'field'];
 
 export const MARKS = ['bold', 'italic', 'underline', 'strike'] as const;
 export const PAGE_SIZES = ['A4', 'A3', 'A5', 'LETTER', 'LEGAL'] as const;
@@ -86,7 +82,9 @@ export function newTemplate(label: string, collection: string, key: string): Jso
 }
 
 /** A new block of `type`, valid as it is except where a choice must be made (a path, an asset). */
-export function newBlock(type: BlockType): JsonObject {
+export function newBlock(type: string, of?: Starts): JsonObject {
+  const own = of?.starts[type];
+  if (own !== undefined) return own;
   switch (type) {
     case 'heading':
       return { type, level: 1, content: [text('Heading')] };
@@ -115,13 +113,14 @@ export function newBlock(type: BlockType): JsonObject {
       return { type, when: { path: '', op: 'isNotNull' }, then: [] };
     case 'spacer':
       return { type, height: 5 };
-    case 'divider':
-    case 'pageBreak':
+    default:
       return { type };
   }
 }
 
-export function newInline(type: InlineType): JsonObject {
+export function newInline(type: string, of?: Starts): JsonObject {
+  const own = of?.starts[type];
+  if (own !== undefined) return own;
   switch (type) {
     case 'text':
       return text('Text');
@@ -251,8 +250,8 @@ export function childLists(block: JsonObject, path: Path): readonly ChildList[] 
   return [];
 }
 
-/** Every block path of the tree, each region's in order, children after their parent. */
-export function blockPaths(item: JsonObject): Path[] {
+/** Every block path under the lists at `lists`, in order, children after their parent. */
+export function blockPaths(item: JsonObject, lists: readonly Path[] = [['header'], ['body'], ['footer']]): Path[] {
   const found: Path[] = [];
   const walk = (listPath: Path) => {
     const list = getAt(item, listPath);
@@ -265,7 +264,7 @@ export function blockPaths(item: JsonObject): Path[] {
       }
     });
   };
-  for (const region of REGIONS) walk([region]);
+  for (const list of lists) walk(list);
   return found;
 }
 

@@ -77,6 +77,7 @@ export function FieldInspector({
   onMove,
   onChecked,
   onSelect,
+  onField,
 }: {
   readonly field: JsonObject;
   readonly index: number;
@@ -94,10 +95,14 @@ export function FieldInspector({
   readonly onMove: (delta: number) => void;
   readonly onChecked: (places: readonly Place[]) => void;
   readonly onSelect: (path: Path) => void;
+  /** In a layout: a changed type or options, which the field's boxes there follow. */
+  readonly onField?: (next: JsonObject) => void;
 }): ReactNode {
   const t = useT();
   const { update } = useEditor();
   const at: Path = ['fields', index];
+  const inLayout = onField !== undefined;
+  const put = onField ?? ((next: JsonObject) => update(at, next));
   const type = FIELD_TYPES.find((entry) => entry === field.type) ?? 'text';
   const prefill = textOf(field.prefill);
   const encrypted = prefill !== '' && isEncrypted(prefill);
@@ -179,8 +184,9 @@ export function FieldInspector({
               field,
               event.target.value as FieldType,
               place === undefined ? undefined : sizeAt(place),
+              !inLayout,
             );
-            update(at, next);
+            put(next);
             onSelect(next.type === 'choice' ? [...at, 'options', 0, 'place'] : [...at, 'place']);
           }}
           testId="form-editor-type"
@@ -346,7 +352,13 @@ export function FieldInspector({
                       <Input
                         value={textOf(option.value)}
                         maxLength={100}
-                        onChange={(event) => update([...path, 'value'], event.target.value)}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          put({
+                            ...field,
+                            options: options.map((other, at) => (at === position ? { ...other, value } : other)),
+                          });
+                        }}
                       />
                     </Labeled>
                   </div>
@@ -354,10 +366,7 @@ export function FieldInspector({
                     <RemoveButton
                       label={t('setup.documents.remove')}
                       onClick={() => {
-                        update(
-                          [...at, 'options'],
-                          options.filter((_, other) => other !== position),
-                        );
+                        put({ ...field, options: options.filter((_, other) => other !== position) });
                         onSelect([...at, 'options', 0, 'place']);
                       }}
                     />
@@ -381,7 +390,8 @@ export function FieldInspector({
               while (values.has(String(number))) number += 1;
               const text = String(number);
               const moved = movePlace(place, 0, place.height + 4, sizeAt(place));
-              update([...at, 'options'], [...options, { value: text, label: text, place: moved }]);
+              const added = { value: text, label: text, ...(inLayout ? {} : { place: moved }) };
+              put({ ...field, options: [...options, added] });
               onSelect([...at, 'options', options.length, 'place']);
             }}
           >

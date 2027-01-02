@@ -2,6 +2,8 @@
 //
 // - Fields: the PDF's page as core draws it with a box per field, the field list with the PDF's
 //   fields that are not on the form yet first, the chosen box's form, and the preview.
+// - A form designed as a layout (p6/18 R24) has the block canvas in place of the page image
+//   (`LayoutDesign.tsx`) and no PDF to upload (R26).
 // - Rules, Records, Settings and History.
 // - A new edition: another PDF moves the draft's boxes and marks the changed ones; a copy starts
 //   the next year's form under its own key.
@@ -21,14 +23,18 @@ import { EditorContext, type EditorContextValue, ProblemsAt } from '../documents
 import { useCollectionPaths } from '../documents/fields.tsx';
 import { getAt, isObject, type JsonObject, moveAt, type Path, pointerOf, removeAt } from '../documents/model.ts';
 import { type Problem, problemsOfError } from '../documents/Preview.tsx';
+import { DOCUMENT_PROFILE, FORM_PROFILE } from '../documents/profiles.ts';
+import { useBlockEditing } from '../documents/useBlockEditing.ts';
 import { type LoadedTemplate, loadTemplate, useTemplateDraft } from '../documents/useTemplateDraft.ts';
 import { detailOf } from '../flows/model.ts';
 import { routeOf, text } from '../pages/props.ts';
 import { CopyDialog } from './CopyDialog.tsx';
 import { FieldInspector, SignatureInspector } from './FieldInspector.tsx';
 import { FieldList } from './FieldList.tsx';
-import { FormPreview } from './FormPreview.tsx';
+import { FormPreview, LayoutPreview } from './FormPreview.tsx';
 import { inspect, useInspection } from './inspection.ts';
+import { LAYOUT_FORMS, LayoutDesign } from './LayoutDesign.tsx';
+import { isDesigned } from './layout.ts';
 import {
   addAll,
   addField,
@@ -73,6 +79,9 @@ interface EditionNotes {
   readonly added: ReadonlySet<string>;
 }
 const NO_NOTES: EditionNotes = { source: '', savedAt: null, check: NOTHING, gone: [], added: NOTHING };
+
+/** How often the admin asked to draw the layout again (p6/18 R20). */
+const redrawOf = (item: JsonObject): number => Number(getAt(item, ['layout', 'redraw']) ?? 0);
 
 /** The path of a field's first box. */
 const boxPath = (item: JsonObject, index: number): Path => {
@@ -124,7 +133,18 @@ function Editor({
   const size = sizes.find((entry) => entry.number === page) ?? { number: page, ...LETTER };
 
   const problems = useMemo(() => [...saveProblems, ...previewProblems], [saveProblems, previewProblems]);
-  const context: EditorContextValue = useMemo(() => ({ update, problems, values: new Map() }), [update, problems]);
+  const designed = isDesigned(draft);
+  const editing = useBlockEditing(draft, change, FORM_PROFILE);
+  const context: EditorContextValue = useMemo(
+    () => ({
+      profile: designed ? FORM_PROFILE : DOCUMENT_PROFILE,
+      forms: designed ? LAYOUT_FORMS : {},
+      update,
+      problems,
+      values: new Map(),
+    }),
+    [designed, update, problems],
+  );
   const boxes = useMemo(() => boxesOf(draft), [draft]);
   const left = useMemo(() => (inspection === undefined ? [] : unmapped(draft, inspection)), [draft, inspection]);
   const offers = useMemo(
@@ -289,155 +309,175 @@ function Editor({
           ]}
         >
           <TabsPanel value="fields">
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-[16rem_minmax(0,1fr)_20rem]">
-              <FieldList
+            {designed ? (
+              <LayoutDesign
                 item={draft}
-                page={page}
-                allPages={allPages}
-                onAllPages={setAllPages}
-                unmapped={left}
-                offers={offers}
-                added={notes.added}
-                gone={notes.gone}
-                check={notes.check}
-                selected={selected}
-                onSelect={select}
-                onMap={map}
-                onMapAll={(entries) => {
-                  if (inspection !== undefined) change(addAll(draft, inspection, entries, offers));
-                }}
-                onChoice={(group) => {
-                  if (inspection !== undefined) show(makeChoice(draft, group, inspection));
-                }}
-                onSeparate={(group) => setDeclined((current) => new Set([...current, group.key]))}
-                onRestore={(at) => {
-                  const back = notes.gone[at];
-                  if (back === undefined) return;
-                  // The new PDF has no such field: the box is on its own now, and to be checked.
-                  const { pdfField: _pdfField, ...rest } = back;
-                  const next = addField(draft, rest);
-                  change(next.item);
-                  const kept = boxesOf({ fields: [rest] }).map((box) => box.place);
-                  setNotes((current) => ({
-                    ...current,
-                    check: new Set([...current.check, ...kept]),
-                    gone: current.gone.filter((_, other) => other !== at),
-                  }));
-                }}
+                editing={editing}
+                change={change}
+                edit={(next) => session.edit(next)}
+                paths={paths.values}
+                isEncrypted={isEncrypted}
+                preview={
+                  <LayoutPreview
+                    item={draft}
+                    collection={collection}
+                    dirty={dirty}
+                    onProblems={(found) => setPreviewProblems(explain(found, draft))}
+                    onRedraw={() => update(['layout', 'redraw'], redrawOf(draft) + 1)}
+                  />
+                }
               />
-              <div className="flex min-w-0 flex-col gap-4">
-                <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label={t('setup.forms.tools')}>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => addAt(onPage({ page, x: 40, y: 40, width: 120, height: 14 }, size))}
-                    testId="form-editor-add"
-                  >
-                    <Icon name="plus" />
-                    {t('setup.forms.addField')}
-                  </Button>
-                  {isPlace(signature.datePlace) ? null : (
-                    <Button variant="ghost" size="sm" onClick={addDate} testId="form-editor-add-date">
-                      <Icon name="plus" />
-                      {t('setup.forms.addDate')}
-                    </Button>
-                  )}
-                  <span className="grow" />
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t('setup.forms.previousPage')}
-                    disabled={page <= 1}
-                    onClick={() => setPage(page - 1)}
-                  >
-                    <Icon name="chevron-left" />
-                  </Button>
-                  <span className="text-sm" data-testid="form-editor-page-number">
-                    {t('setup.forms.pageOf', { page, count: pageCount })}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t('setup.forms.nextPage')}
-                    disabled={page >= pageCount}
-                    onClick={() => setPage(page + 1)}
-                  >
-                    <Icon name="chevron-right" />
-                  </Button>
-                </div>
-                {pdf.error === null ? null : (
-                  <ErrorMessage title={t('setup.forms.pdfError')} detail={detailOf(pdf.error)} onRetry={pdf.retry} />
-                )}
-                <PageCanvas
-                  size={size}
-                  image={pdf.image}
-                  boxes={boxes}
-                  unmapped={left}
-                  selected={selected}
-                  check={notes.check}
-                  focus={focus}
-                  nameOf={nameOf}
-                  onSelect={select}
-                  onPlace={(path, place) => update(path, place)}
-                  onDraw={addAt}
-                  onMap={map}
-                />
-                <PdfInput
-                  label={t('setup.forms.newEdition')}
-                  disabled={uploading}
-                  error={uploadError}
-                  once
-                  onFile={(file) => void upload(file)}
-                  testId="form-editor-new-edition"
-                />
-                <FormPreview
+            ) : (
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-[16rem_minmax(0,1fr)_20rem]">
+                <FieldList
                   item={draft}
-                  collection={collection}
-                  onProblems={(found) => setPreviewProblems(explain(found, draft))}
+                  page={page}
+                  allPages={allPages}
+                  onAllPages={setAllPages}
+                  unmapped={left}
+                  offers={offers}
+                  added={notes.added}
+                  gone={notes.gone}
+                  check={notes.check}
+                  selected={selected}
+                  onSelect={select}
+                  onMap={map}
+                  onMapAll={(entries) => {
+                    if (inspection !== undefined) change(addAll(draft, inspection, entries, offers));
+                  }}
+                  onChoice={(group) => {
+                    if (inspection !== undefined) show(makeChoice(draft, group, inspection));
+                  }}
+                  onSeparate={(group) => setDeclined((current) => new Set([...current, group.key]))}
+                  onRestore={(at) => {
+                    const back = notes.gone[at];
+                    if (back === undefined) return;
+                    // The new PDF has no such field: the box is on its own now, and to be checked.
+                    const { pdfField: _pdfField, ...rest } = back;
+                    const next = addField(draft, rest);
+                    change(next.item);
+                    const kept = boxesOf({ fields: [rest] }).map((box) => box.place);
+                    setNotes((current) => ({
+                      ...current,
+                      check: new Set([...current.check, ...kept]),
+                      gone: current.gone.filter((_, other) => other !== at),
+                    }));
+                  }}
                 />
-              </div>
-              <div>
-                {isObject(field) && selected !== null ? (
-                  <FieldInspector
-                    field={field}
-                    index={index}
-                    count={listOf(draft.fields).length}
+                <div className="flex min-w-0 flex-col gap-4">
+                  <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label={t('setup.forms.tools')}>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => addAt(onPage({ page, x: 40, y: 40, width: 120, height: 14 }, size))}
+                      testId="form-editor-add"
+                    >
+                      <Icon name="plus" />
+                      {t('setup.forms.addField')}
+                    </Button>
+                    {isPlace(signature.datePlace) ? null : (
+                      <Button variant="ghost" size="sm" onClick={addDate} testId="form-editor-add-date">
+                        <Icon name="plus" />
+                        {t('setup.forms.addDate')}
+                      </Button>
+                    )}
+                    <span className="grow" />
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t('setup.forms.previousPage')}
+                      disabled={page <= 1}
+                      onClick={() => setPage(page - 1)}
+                    >
+                      <Icon name="chevron-left" />
+                    </Button>
+                    <span className="text-sm" data-testid="form-editor-page-number">
+                      {t('setup.forms.pageOf', { page, count: pageCount })}
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t('setup.forms.nextPage')}
+                      disabled={page >= pageCount}
+                      onClick={() => setPage(page + 1)}
+                    >
+                      <Icon name="chevron-right" />
+                    </Button>
+                  </div>
+                  {pdf.error === null ? null : (
+                    <ErrorMessage title={t('setup.forms.pdfError')} detail={detailOf(pdf.error)} onRetry={pdf.retry} />
+                  )}
+                  <PageCanvas
+                    size={size}
+                    image={pdf.image}
+                    boxes={boxes}
+                    unmapped={left}
                     selected={selected}
-                    names={namesOf(draft)}
-                    paths={paths.values}
-                    isEncrypted={isEncrypted}
-                    guarded={textOf(draft.readPermission) !== ''}
-                    sizes={sizes}
                     check={notes.check}
-                    onRename={(name) => change((current) => renameField(current, index, name))}
-                    onRemove={() => {
-                      change((current) => removeAt(current, ['fields', index]) as JsonObject);
-                      setSelected(null);
-                    }}
-                    onMove={(delta) => {
-                      change((current) => moveAt(current, ['fields', index], delta) as JsonObject);
-                      setSelected(['fields', index + delta, ...selected.slice(2)]);
-                    }}
-                    onChecked={checked}
-                    onSelect={setSelected}
+                    focus={focus}
+                    nameOf={nameOf}
+                    onSelect={select}
+                    onPlace={(path, place) => update(path, place)}
+                    onDraw={addAt}
+                    onMap={map}
                   />
-                ) : selected?.[0] === 'signature' ? (
-                  <SignatureInspector
-                    signature={signature}
-                    member={selected[1] === 'datePlace' ? 'datePlace' : 'place'}
-                    sizes={sizes}
-                    check={notes.check}
-                    onChecked={checked}
-                    onRemove={() => {
-                      update(['signature', 'datePlace'], undefined);
-                      setSelected(null);
-                    }}
+                  <PdfInput
+                    label={t('setup.forms.newEdition')}
+                    disabled={uploading}
+                    error={uploadError}
+                    once
+                    onFile={(file) => void upload(file)}
+                    testId="form-editor-new-edition"
                   />
-                ) : (
-                  <p className="text-muted-fg text-sm">{t('setup.forms.chooseBox')}</p>
-                )}
+                  <FormPreview
+                    item={draft}
+                    collection={collection}
+                    onProblems={(found) => setPreviewProblems(explain(found, draft))}
+                  />
+                </div>
+                <div>
+                  {isObject(field) && selected !== null ? (
+                    <FieldInspector
+                      field={field}
+                      index={index}
+                      count={listOf(draft.fields).length}
+                      selected={selected}
+                      names={namesOf(draft)}
+                      paths={paths.values}
+                      isEncrypted={isEncrypted}
+                      guarded={textOf(draft.readPermission) !== ''}
+                      sizes={sizes}
+                      check={notes.check}
+                      onRename={(name) => change((current) => renameField(current, index, name))}
+                      onRemove={() => {
+                        change((current) => removeAt(current, ['fields', index]) as JsonObject);
+                        setSelected(null);
+                      }}
+                      onMove={(delta) => {
+                        change((current) => moveAt(current, ['fields', index], delta) as JsonObject);
+                        setSelected(['fields', index + delta, ...selected.slice(2)]);
+                      }}
+                      onChecked={checked}
+                      onSelect={setSelected}
+                    />
+                  ) : selected?.[0] === 'signature' ? (
+                    <SignatureInspector
+                      signature={signature}
+                      member={selected[1] === 'datePlace' ? 'datePlace' : 'place'}
+                      sizes={sizes}
+                      check={notes.check}
+                      onChecked={checked}
+                      onRemove={() => {
+                        update(['signature', 'datePlace'], undefined);
+                        setSelected(null);
+                      }}
+                    />
+                  ) : (
+                    <p className="text-muted-fg text-sm">{t('setup.forms.chooseBox')}</p>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
           </TabsPanel>
           <TabsPanel value="rules">
             <Rules item={draft} />

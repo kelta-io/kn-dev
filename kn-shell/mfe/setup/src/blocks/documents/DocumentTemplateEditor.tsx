@@ -36,23 +36,12 @@ import { routeOf, text } from '../pages/props.ts';
 import { Canvas, Palette } from './Canvas.tsx';
 import { EditorContext, type EditorContextValue, PlaceSource, ProblemsAt } from './editors.tsx';
 import { useCollectionPaths } from './fields.tsx';
-import { BlockInspector, PageSetup } from './Inspector.tsx';
+import { BlockInspector, FileName, PageSetup } from './Inspector.tsx';
 import { CheckField, Labeled } from './labels.tsx';
-import {
-  type BlockType,
-  getAt,
-  insertAt,
-  isObject,
-  type Json,
-  type JsonObject,
-  moveAt,
-  newBlock,
-  type Path,
-  pointerOf,
-  removeAt,
-  within,
-} from './model.ts';
+import type { Json, JsonObject, Path } from './model.ts';
 import { Preview, type Problem } from './Preview.tsx';
+import { DOCUMENT_PROFILE } from './profiles.ts';
+import { useBlockEditing } from './useBlockEditing.ts';
 import { type LoadedTemplate, loadTemplate, useTemplateDraft } from './useTemplateDraft.ts';
 
 function Settings({
@@ -120,8 +109,6 @@ function Editor({
 }): ReactNode {
   const t = useT();
   const navigation = useNavigation();
-  const [selected, setSelected] = useState<Path | null>(null);
-  const [chosen, setTarget] = useState<Path>(['body']);
   const [tab, setTab] = useState('design');
   const [previewProblems, setPreviewProblems] = useState<readonly Problem[]>([]);
   const [values, setValues] = useState<ReadonlyMap<string, string>>(new Map());
@@ -130,49 +117,17 @@ function Editor({
     id,
     initial,
   );
-  // A grid's rows and columns go with their cells: a list that is gone is no place to add to.
-  const target = chosen.length === 1 || Array.isArray(getAt(draft, chosen)) ? chosen : ['body'];
+  const editing = useBlockEditing(draft, change, DOCUMENT_PROFILE);
+  const { selected, target, block } = editing;
   const collection = typeof draft.collection === 'string' ? draft.collection : '';
   const paths = useCollectionPaths(collection);
 
   const problems = useMemo(() => [...saveProblems, ...previewProblems], [saveProblems, previewProblems]);
-  const context: EditorContextValue = useMemo(() => ({ update, problems, values }), [update, problems, values]);
+  const context: EditorContextValue = useMemo(
+    () => ({ profile: DOCUMENT_PROFILE, forms: {}, update, problems, values }),
+    [update, problems, values],
+  );
 
-  const add = (type: BlockType) => {
-    const list = getAt(draft, target);
-    const length = Array.isArray(list) ? list.length : 0;
-    // After the selected block when it is in the targeted list, else at the list's end.
-    const parent = selected === null ? null : selected.slice(0, -1);
-    const index =
-      selected !== null && parent !== null && pointerOf(parent) === pointerOf(target)
-        ? Number(selected[selected.length - 1]) + 1
-        : length;
-    change((current) => insertAt(current, target, newBlock(type), index) as JsonObject);
-    setSelected([...target, index]);
-  };
-  const remove = (path: Path) => {
-    change((current) => removeAt(current, path) as JsonObject);
-    if (selected !== null && within(pointerOf(selected), path)) setSelected(null);
-    if (within(pointerOf(target), path)) setTarget(['body']);
-  };
-  const move = (path: Path, delta: number) => {
-    change((current) => moveAt(current, path, delta) as JsonObject);
-    if (selected !== null && pointerOf(selected) === pointerOf(path)) {
-      setSelected([...path.slice(0, -1), Number(path[path.length - 1]) + delta]);
-    }
-  };
-  const select = (path: Path | null) => {
-    setSelected(path);
-    if (path !== null) {
-      const block = getAt(draft, path);
-      // A block that holds blocks targets its first list, so the palette adds inside it.
-      if (isObject(block) && block.type === 'columns') setTarget([...path, 'columns', 0, 'blocks']);
-      else if (isObject(block) && block.type === 'grid') setTarget([...path, 'rows', 0, 'cells', 0, 'blocks']);
-      else if (isObject(block) && block.type === 'if') setTarget([...path, 'then']);
-    }
-  };
-
-  const block = selected === null ? undefined : getAt(draft, selected);
   const label = typeof draft.label === 'string' && draft.label !== '' ? draft.label : String(draft.key ?? '');
   return (
     <EditorContext.Provider value={context}>
@@ -215,19 +170,16 @@ function Editor({
         >
           <TabsPanel value="design">
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-[10rem_minmax(0,1fr)_22rem]">
-              <Palette onAdd={add} />
+              <Palette target={target} onAdd={editing.add} />
               <div className="flex flex-col gap-4">
                 <Canvas
                   item={draft}
                   selected={selected}
                   target={target}
-                  onSelect={select}
-                  onTarget={(list) => {
-                    setTarget(list);
-                    setSelected(null);
-                  }}
-                  onMove={move}
-                  onRemove={remove}
+                  onSelect={editing.select}
+                  onTarget={editing.choose}
+                  onMove={editing.move}
+                  onRemove={editing.remove}
                 />
                 <Preview
                   definition={draft}
@@ -237,9 +189,9 @@ function Editor({
                 />
               </div>
               <div className="flex flex-col gap-4">
-                {selected !== null && isObject(block) ? (
+                {selected !== null && block !== undefined ? (
                   <>
-                    <Button variant="ghost" size="sm" onClick={() => setSelected(null)}>
+                    <Button variant="ghost" size="sm" onClick={() => editing.select(null)}>
                       {t('setup.documents.pageSetup')}
                     </Button>
                     <BlockInspector
@@ -251,7 +203,9 @@ function Editor({
                     />
                   </>
                 ) : (
-                  <PageSetup item={draft} collection={collection} />
+                  <PageSetup item={draft}>
+                    <FileName item={draft} collection={collection} />
+                  </PageSetup>
                 )}
               </div>
             </div>

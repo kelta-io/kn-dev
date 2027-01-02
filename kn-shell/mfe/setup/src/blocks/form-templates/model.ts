@@ -3,6 +3,7 @@
 // with the document editor's `model.ts`. A place is in PDF points from the page's top left, on a
 // 1-based page.
 import { isObject, type Json, type JsonObject, type Path } from '../documents/model.ts';
+import { renameBoxes } from './layout.ts';
 
 export const FIELD_TYPES = ['text', 'number', 'money', 'date', 'checkbox', 'choice'] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
@@ -444,7 +445,13 @@ const TYPED = [...new Set(Object.values(OWN_MEMBERS).flat()), 'format'];
 const MONEY = { format: { style: 'decimal', minFractionDigits: 2 }, align: 'end' } as const;
 
 /** `field` as `type`: members the type cannot have go, and its boxes become options or the reverse. */
-export function withType(field: JsonObject, type: FieldType, size: PageSize | undefined): JsonObject {
+export function withType(
+  field: JsonObject,
+  type: FieldType,
+  size: PageSize | undefined,
+  /** False in a layout, whose blocks hold the boxes. */
+  places = true,
+): JsonObject {
   const was = field.type;
   if (was === type) return field;
   const numeric = (value: Json | undefined) => value === 'number' || value === 'money';
@@ -464,14 +471,15 @@ export function withType(field: JsonObject, type: FieldType, size: PageSize | un
   if (type === 'choice') {
     const place = isPlace(field.place) ? field.place : { page: 1, x: 0, y: 0, width: 10, height: 10 };
     delete next.place;
+    const at = (given: Place) => (places ? { place: given } : {});
     next.options = [
-      { value: '1', label: '1', place },
-      { value: '2', label: '2', place: movePlace(place, 0, place.height + 4, size) },
+      { value: '1', label: '1', ...at(place) },
+      { value: '2', label: '2', ...at(movePlace(place, 0, place.height + 4, size)) },
     ];
   } else if (was === 'choice') {
     const place = objectsOf(field.options)[0]?.place;
     delete next.options;
-    next.place = place ?? { page: 1, x: 0, y: 0, width: 100, height: 14 };
+    if (places) next.place = place ?? { page: 1, x: 0, y: 0, width: 100, height: 14 };
   }
   return next;
 }
@@ -488,7 +496,7 @@ function renameInCondition(value: Json | undefined, from: string, to: string): J
   );
 }
 
-/** `item` with field `index` renamed, in the rules and the writes that name it too. */
+/** `item` with field `index` renamed, in the rules, the writes and the boxes that name it too. */
 export function renameField(item: JsonObject, index: number, to: string): JsonObject {
   const fields = listOf(item.fields);
   const field = fields[index];
@@ -516,7 +524,7 @@ export function renameField(item: JsonObject, index: number, to: string): JsonOb
       ),
     }));
   }
-  return next;
+  return renameBoxes(next, from, to);
 }
 
 /** A box of the form: a field's, an option's, the signature's or the date's. */
@@ -646,6 +654,7 @@ const MEMBERS = [
   'collection',
   'active',
   'source',
+  'layout',
   'signer',
   'permission',
   'readPermission',

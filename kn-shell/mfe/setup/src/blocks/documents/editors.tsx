@@ -3,13 +3,11 @@
 // template's `inlines` (text runs with marks, fields, page number, page count, generation time,
 // line breaks, checkboxes, leaders), a condition is the template's `condition` (`all`, `any`, `not` and comparisons).
 import { Button, Icon, Input, NativeSelect, useT } from '@kn/ui';
-import { createContext, type ReactNode, useContext } from 'react';
+import { type ComponentType, createContext, type ReactNode, useContext } from 'react';
 import { FieldPath, type PathOption, PathSelect } from './fields.tsx';
 import { Labeled } from './labels.tsx';
 import {
   FORMAT_STYLES,
-  INLINE_TYPES,
-  type InlineType,
   isObject,
   type Json,
   type JsonObject,
@@ -20,9 +18,19 @@ import {
   pointerOf,
   within,
 } from './model.ts';
+import { DOCUMENT_PROFILE, has, mayStand, type Profile } from './profiles.ts';
+
+export interface NodeFormProps {
+  /** The block or the inline. */
+  readonly node: JsonObject;
+  readonly path: Path;
+}
 
 /** What every editor part reads: the tree's updater, problems and the preview's field texts. */
 export interface EditorContextValue {
+  readonly profile: Profile;
+  /** The forms of the profile's own blocks and inlines, and of those that differ from a document's. */
+  readonly forms: Readonly<Record<string, ComponentType<NodeFormProps>>>;
   readonly update: (path: Path, value: Json | undefined) => void;
   /** The save's or preview's problems: item pointer and message. */
   readonly problems: readonly { readonly pointer: string; readonly message: string }[];
@@ -31,6 +39,8 @@ export interface EditorContextValue {
 }
 
 export const EditorContext = createContext<EditorContextValue>({
+  profile: DOCUMENT_PROFILE,
+  forms: {},
   update: () => undefined,
   problems: [],
   values: new Map(),
@@ -213,19 +223,20 @@ export function InlinesEditor({
   label,
   path,
   value,
-  collection,
-  types = INLINE_TYPES,
+  collection = '',
+  types,
 }: {
   readonly label: string;
   readonly path: Path;
   readonly value: Json | undefined;
   /** The collection whose fields are offered. */
-  readonly collection: string;
-  /** The inlines the list takes. */
-  readonly types?: readonly InlineType[];
+  readonly collection?: string;
+  /** The inlines the list takes; the profile's by default. */
+  readonly types?: readonly string[];
 }): ReactNode {
   const t = useT();
-  const { update, values } = useEditor();
+  const { update, values, profile, forms } = useEditor();
+  const offered = types ?? profile.inlines.filter((type) => mayStand(profile, type, path));
   const list = Array.isArray(value) ? (value as readonly Json[]) : [];
   const replace = (next: readonly Json[]) => update(path, next);
   return (
@@ -236,6 +247,7 @@ export function InlinesEditor({
         if (!isObject(inline)) return null;
         const type = String(inline.type);
         const preview = values.get(pointerOf(at));
+        const Own = forms[type];
         return (
           <div key={index} className="flex flex-col gap-1 border-border border-b pb-2">
             <div className="flex items-center justify-between gap-2 text-xs">
@@ -267,6 +279,7 @@ export function InlinesEditor({
                 </Button>
               </span>
             </div>
+            {Own === undefined ? null : <Own node={inline} path={at} />}
             {type === 'text' ? (
               <>
                 <Input
@@ -275,13 +288,15 @@ export function InlinesEditor({
                   onChange={(event) => update([...at, 'text'], event.target.value)}
                 />
                 <Marks inline={inline} path={at} />
-                <NumberInput
-                  label={t('setup.documents.textSize')}
-                  value={inline.size}
-                  min={4}
-                  max={72}
-                  onChange={(next) => update([...at, 'size'], next)}
-                />
+                {has(profile, 'text', 'size') ? (
+                  <NumberInput
+                    label={t('setup.documents.textSize')}
+                    value={inline.size}
+                    min={4}
+                    max={72}
+                    onChange={(next) => update([...at, 'size'], next)}
+                  />
+                ) : null}
               </>
             ) : null}
             {type === 'field' ? (
@@ -321,8 +336,8 @@ export function InlinesEditor({
         );
       })}
       <div className="flex flex-wrap gap-1">
-        {types.map((type) => (
-          <Button key={type} variant="ghost" size="sm" onClick={() => replace([...list, newInline(type)])}>
+        {offered.map((type) => (
+          <Button key={type} variant="ghost" size="sm" onClick={() => replace([...list, newInline(type, profile)])}>
             <Icon name="plus" />
             {t(`setup.documents.inline.${type}`)}
           </Button>

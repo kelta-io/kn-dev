@@ -18,6 +18,7 @@ import {
   wholeCells,
 } from './grid.ts';
 import { getAt, type Json, type JsonObject, newBlock, setAt } from './model.ts';
+import { DOCUMENT_PROFILE } from './profiles.ts';
 
 const words = (text: string): JsonObject => ({ type: 'paragraph', content: [{ type: 'text', text }] });
 const cell = (text: string, extra: JsonObject = {}): JsonObject => ({ blocks: [words(text)], ...extra });
@@ -111,7 +112,13 @@ function Harness({ props }: { readonly props: { readonly grid: JsonObject } }): 
   current = getAt(item, ['body', 0]) as JsonObject;
   return (
     <EditorContext.Provider
-      value={{ update: (path, value) => setItem((now) => setAt(now, path, value)), problems: [], values: new Map() }}
+      value={{
+        profile: DOCUMENT_PROFILE,
+        forms: {},
+        update: (path, value) => setItem((now) => setAt(now, path, value)),
+        problems: [],
+        values: new Map(),
+      }}
     >
       <GridInspector block={current} path={['body', 0]} />
     </EditorContext.Provider>

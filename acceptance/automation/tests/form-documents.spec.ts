@@ -498,15 +498,18 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
       signer();
       const made = await save(request, {
         key: templateKey('acc-form'), label: 'New form', collection: collectionOf(people).name, signer: 'user', active: false,
-        fields: [{ name: 'field1', label: 'Field 1', type: 'text' }],
+        fields: [{ name: 'newField', label: 'New field', type: 'text' }],
         signature: { statement: STATEMENT },
         layout: {
           body: [
             { type: 'heading', level: 1, content: [{ type: 'text', text: 'New form' }] },
-            words('Field 1'),
-            { type: 'answer', field: 'field1', height: 7 },
+            words('New field'),
+            { type: 'answer', field: 'newField', height: 7, border: 'box' },
             words({ type: 'statement' }),
-            { type: 'signature', height: 14 },
+            words('Signature'),
+            { type: 'signature', height: 15 },
+            words('Date of signing'),
+            { type: 'signedOn', height: 7, width: 50 },
           ],
         },
       });

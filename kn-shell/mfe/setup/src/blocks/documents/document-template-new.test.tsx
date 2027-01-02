@@ -158,6 +158,8 @@ describe('kn.document-template-new, a PDF form', () => {
     expect(screen.queryByLabelText('PDF form')).toBeNull();
     document.focus();
     await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('radio', { name: 'Design a form' })).toBeChecked();
+    await user.keyboard('{ArrowDown}');
     expect(screen.getByRole('radio', { name: 'Use a PDF form' })).toBeChecked();
     expect(screen.getByLabelText('PDF form')).toBeVisible();
   });
@@ -225,6 +227,46 @@ describe('kn.document-template-new, a PDF form', () => {
     await chooseForm(user);
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/form-templates'));
+  });
+});
+
+describe('kn.document-template-new, a designed form', () => {
+  it('asks for no PDF, creates a form with every box and opens its editor', async () => {
+    const { router, requests, user } = render();
+    await user.click(screen.getByRole('radio', { name: 'Design a form' }));
+    await fill(user, 'Visit');
+    await waitFor(() => expect(screen.getByLabelText('Signer')).toHaveValue('member'));
+    expect(screen.queryByLabelText('PDF form')).toBeNull();
+    await user.click(create());
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/form-templates/${ID}`));
+    expect(requests.some((request) => request.path === '/api/form-template-inspections')).toBe(false);
+    const text = (value: string) => ({ type: 'paragraph', content: [{ type: 'text', text: value }] });
+    expect(requests.find((request) => request.path === '/api/form-templates')?.body).toEqual({
+      data: {
+        type: 'form-templates',
+        attributes: {
+          key: 'visit',
+          label: 'Visit',
+          collection: 'orders',
+          signer: 'member',
+          active: false,
+          fields: [{ name: 'newField', label: 'New field', type: 'text' }],
+          signature: { statement: 'I have read this form and my answers are true.' },
+          layout: {
+            body: [
+              { type: 'heading', level: 1, content: [{ type: 'text', text: 'Visit' }] },
+              text('New field'),
+              { type: 'answer', field: 'newField', height: 7, border: 'box' },
+              { type: 'paragraph', content: [{ type: 'statement' }] },
+              text('Signature'),
+              { type: 'signature', height: 15 },
+              text('Date of signing'),
+              { type: 'signedOn', height: 7, width: 50 },
+            ],
+          },
+        },
+      },
+    });
   });
 });
 
