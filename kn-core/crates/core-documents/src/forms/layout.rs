@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use core_metadata::{FieldError, WriteError};
-use core_wasm::render::{Asset, ErrorKind, Output, RenderFailure, WarningCode};
+use core_wasm::render::{Asset, ErrorKind, Font, Output, OutputKind, RenderFailure, WarningCode};
 use kn_db::TenantId;
 use kn_settings::View;
 use serde::{Deserialize, Serialize};
@@ -342,6 +342,9 @@ impl Request {
     /// request is the same file.
     pub const NOW: &'static str = "2000-01-01T00:00:00+00:00";
 
+    /// The renderer's `values` of every layout: a record with no fields, since a layout shows none (R13).
+    pub const VALUES: &'static str = r#"{"root":{"type":"record","fields":{}}}"#;
+
     /// The request of `item`, whose layout shows `assets` in the theme's `light` colours.
     pub fn of(item: &Map<String, Value>, light: &Map<String, Value>, assets: Vec<Asset>) -> Self {
         let empty = Map::new();
@@ -358,6 +361,20 @@ impl Request {
             template: crate::prepare::layout_template(of(item).unwrap_or(&empty), statement, light),
             assets,
             locale,
+        }
+    }
+
+    /// What the renderer is called with.
+    pub fn render(&self, fonts: Vec<Font>, output: OutputKind) -> core_wasm::render::Request {
+        core_wasm::render::Request {
+            template: self.template.to_string(),
+            values: Self::VALUES.to_owned(),
+            fonts,
+            assets: self.assets.clone(),
+            locale: self.locale.clone(),
+            time_zone: "UTC".to_owned(),
+            now: Self::NOW.to_owned(),
+            output,
         }
     }
 

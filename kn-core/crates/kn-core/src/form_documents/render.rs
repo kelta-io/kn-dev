@@ -10,7 +10,7 @@ use core_documents::forms::hook::{SourceProblem, Sources};
 use core_documents::forms::layout;
 use core_wasm::render::{
     FormOutput, FormRequest, Inspection, Output, OutputKind, PdfOptions, PreviewOptions, RenderCall, RenderFailure,
-    RenderKind, RenderLimits, RenderShare, Request,
+    RenderKind, RenderLimits, RenderShare,
 };
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -197,16 +197,8 @@ impl Sources for Sandboxed {
                     &renderer,
                     RenderCall {
                         kind: RenderKind::Preview,
-                        request: Request {
-                            template: request.template.to_string(),
-                            values: "{}".to_owned(),
-                            fonts: request.template.as_object().map(fonts).unwrap_or_default(),
-                            assets: request.assets.clone(),
-                            locale: request.locale.clone(),
-                            time_zone: "UTC".to_owned(),
-                            now: layout::Request::NOW.to_owned(),
-                            output: pdf_only(),
-                        },
+                        request: request
+                            .render(request.template.as_object().map(fonts).unwrap_or_default(), pdf_only()),
                         share: share(tenant, &settings, RenderKind::Preview, limits.deadline),
                         limits,
                     },
@@ -474,5 +466,70 @@ pub(crate) mod fake {
             }],
             fields: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use core_documents::forms::layout::Request;
+    use serde_json::json;
+
+    use super::*;
+
+    /// Kn-dev spec p6/18 R16, R17: the vendored renderer lays a designed form out, and its PDF is a
+    /// source it can read and draw the blank form over. Every other test of a save draws with
+    /// [`fake`], which reads the request but never parses it as the renderer does. One compile.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_vendored_renderer_draws_a_designed_form() {
+        let words = |content: Value| json!({"type": "paragraph", "content": content});
+        let item = json!({
+            "key": "small", "label": "Small", "collection": "people", "signer": "user",
+            "layout": {"body": [
+                words(json!([{"type": "text", "text": "A small form"}])),
+                {"type": "answer", "field": "name", "height": 7, "border": "box"},
+                words(json!([{"type": "answerMark", "field": "agree"}, {"type": "text", "text": " I agree"}])),
+                words(json!([{"type": "answerMark", "field": "size", "option": "s"}])),
+                words(json!([{"type": "statement"}])),
+                {"type": "signature", "height": 12},
+                {"type": "signedOn", "height": 6}
+            ]},
+            "fields": [
+                {"name": "name", "label": "Name", "type": "text", "maxLength": 9},
+                {"name": "agree", "label": "I agree", "type": "checkbox"},
+                {"name": "size", "label": "Size", "type": "choice", "options": [{"value": "s", "label": "Small"}]}
+            ],
+            "signature": {"statement": "All of it is true."}
+        });
+        let item = item.as_object().unwrap();
+        let sandbox = core_wasm::Sandbox::start(&crate::testing::test_wasm_bootstrap()).unwrap();
+        let renderers = Renderers::new(sandbox);
+        renderers.warm().await.unwrap();
+        let view = View::new(Arc::default(), None);
+        let request = Request::of(item, &Map::new(), Vec::new());
+        let drawing = layout::draw(&Sandboxed(renderers), TenantId::generate(), &view, item, &request)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(drawing.source.starts_with(b"%PDF-"));
+        assert_eq!(drawing.pages.len(), 1);
+        let pointers: Vec<&str> = drawing.places.iter().map(|placed| placed.pointer.as_str()).collect();
+        assert_eq!(
+            pointers,
+            [
+                "/body/1",
+                "/body/2/content/0",
+                "/body/3/content/0",
+                "/body/5",
+                "/body/6"
+            ]
+        );
+        assert!(
+            drawing
+                .places
+                .iter()
+                .all(|placed| placed.place.page == 1 && placed.place.width > 0.0)
+        );
     }
 }
