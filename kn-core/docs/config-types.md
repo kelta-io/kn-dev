@@ -144,7 +144,8 @@ coordinator of `POST /api/admin/config/plans`, `…/applies` and `…/approvals`
   `assigned-view`), `rules::plan_problems` (a rule's formula over the end-state collection, its
   protected fields, calendars and `errorField`; the limit of rules per collection stays at apply)
   and `plan_checks::field_problems` (the `FieldRules` row checks, formulas against
-  the end-state collection, picklists, rollups, auto-number, owner rules, conditions). Which hook
+  the end-state collection, picklists, rollups, auto-number, owner rules, conditions). A `flows` item's
+  scripts are checked too (`plan_checks::RowCheck`, kn-core `scripts`; kn-dev spec p8/42 R20). Which hook
   runs where is the closed list `plan_checks::CLASSIFIED` (a test fails on a bound validator it
   does not name): the author limits, the DDL, required fields on stored rows, backfills, quotas
   and the condition violations stay at apply. Any problem, with `metrics`' and icons', refuses the

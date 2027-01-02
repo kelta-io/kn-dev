@@ -8423,6 +8423,124 @@
       "exposure": "admin"
     },
     {
+      "key": "wasm.script.enabled",
+      "label": "Flow scripts enabled",
+      "description": "Whether a flow's Run JavaScript steps run. While false every such step fails Script.Disabled; flows still save.",
+      "category": "wasm",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.script.fuel",
+      "label": "Script fuel",
+      "description": "Fuel one script may burn. 1 G is about 3 million turns of a simple loop, and well under half a second. Past it the step fails Script.LimitExceeded fuel.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000000,
+        "maximum": 10000000000
+      },
+      "default": 1000000000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.script.memory-mib",
+      "label": "Script memory",
+      "description": "Memory one script may hold, in MiB. Past it the step fails Script.LimitExceeded memory.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 512
+      },
+      "default": 64,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.script.deadline-ms",
+      "label": "Script deadline",
+      "description": "Time one script may take, in milliseconds, within the step's own timeout. Past it the step fails States.Timeout.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 10000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.script.max-source-bytes",
+      "label": "Script length",
+      "description": "The longest script a flow step holds, in bytes. A longer one is refused when the flow is saved.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 262144
+      },
+      "default": 32768,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.script.max-concurrent-per-tenant",
+      "label": "Scripts at once per tenant",
+      "description": "Scripts one tenant runs at once in one process, never more than half of KN_SCRIPT_SLOTS. A step past it waits and tries again.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64
+      },
+      "default": 4,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.script.fuel-per-second-per-tenant",
+      "label": "Script fuel per second per tenant",
+      "description": "Script fuel one tenant may burn per second in one process, apart from its modules' fuel. A step past it waits and tries again.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000000,
+        "maximum": 100000000000
+      },
+      "default": 4000000000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "documents.max-table-rows",
       "label": "Document table rows",
       "description": "The most related records one table of a document reads, counted before its where; more is 422 DOCUMENT_DATA_TOO_LARGE. A tenant may only lower it.",

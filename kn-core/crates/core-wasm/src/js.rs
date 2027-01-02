@@ -67,18 +67,20 @@ pub fn check_engine() -> Result<Digest, String> {
 
 /// The engine, compiled and linked once per process.
 pub(crate) struct JsEngine {
-    pre: InstancePre<State>,
+    pub(crate) pre: InstancePre<State>,
     compile: ComponentExportIndex,
     before_save: ComponentExportIndex,
     before_delete: ComponentExportIndex,
     validate: ComponentExportIndex,
+    pub(crate) script_compile: ComponentExportIndex,
+    pub(crate) script_run: ComponentExportIndex,
     bytes: usize,
 }
 
-fn export(component: &Component, function: &str) -> Result<ComponentExportIndex, String> {
-    let missing = || format!("the engine has no export javascript.{function}");
+fn export(component: &Component, interface: &str, function: &str) -> Result<ComponentExportIndex, String> {
+    let missing = || format!("the engine has no export {interface}.{function}");
     let instance = component
-        .get_export_index(None, "kn:extension/javascript@1.0.0")
+        .get_export_index(None, format!("kn:extension/{interface}@1.0.0"))
         .ok_or_else(missing)?;
     component
         .get_export_index(Some(&instance), function)
@@ -94,10 +96,12 @@ impl JsEngine {
         let bytes = (image.end as usize).saturating_sub(image.start as usize);
         Ok(Self {
             pre: sandbox.linker().instantiate_pre(&component).map_err(failed)?,
-            compile: export(&component, "compile")?,
-            before_save: export(&component, "before-save")?,
-            before_delete: export(&component, "before-delete")?,
-            validate: export(&component, "validate")?,
+            compile: export(&component, "javascript", "compile")?,
+            before_save: export(&component, "javascript", "before-save")?,
+            before_delete: export(&component, "javascript", "before-delete")?,
+            validate: export(&component, "javascript", "validate")?,
+            script_compile: export(&component, "script", "compile")?,
+            script_run: export(&component, "script", "run")?,
             bytes,
         })
     }
@@ -236,7 +240,7 @@ fn detail_text(text: &str) -> String {
 
 impl Sandbox {
     /// The engine, compiled on the compile pool the first time a bundle needs it.
-    async fn js_engine(self: &Arc<Self>) -> Result<Arc<JsEngine>, CompileError> {
+    pub(crate) async fn js_engine(self: &Arc<Self>) -> Result<Arc<JsEngine>, CompileError> {
         let built = self
             .js
             .built

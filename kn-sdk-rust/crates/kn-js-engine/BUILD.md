@@ -100,6 +100,10 @@ looks like to the host (the test `a_runaway_bundle_ends_as_the_sandbox_ends_it`)
 | allocates without end | The memory cap refuses a `memory.grow`, QuickJS's allocation fails, and it throws `InternalError: out of memory`. Uncaught, the call returns `exception("InternalError: out of memory")`. A bundle **can** catch that error and may then return a verdict, and when the refused allocation is the engine's own Rust the call traps (`unreachable`) instead. So the host must not go by the answer: **a call whose limiter refused a growth ran out of memory**, whatever it returned. |
 | throws | `exception("<name>: <message>")`; a thrown value that is no `Error` is `String(value)`. At most 1000 characters. |
 
+A flow's script (the `script` export, kn-dev spec p8/42) ends the same ways. Its errors are values, not
+text: `exception` holds the error's name, its message and its place in the source, and a refused
+allocation is still the host's to recognize.
+
 `Math.random` takes 8 bytes from `wasi:random/random` at its first use in a call; a bundle that
 never asks for a random number makes no such host call. `Date` reads `wasi:clocks/wall-clock`.
 
@@ -117,7 +121,8 @@ KN_WASM_GUESTS=/tmp/a cargo test --release --locked --manifest-path crates/kn-js
 
 A new rquickjs, QuickJS, wasi-sdk, toolchain, wizer or adapter changes the digest. In one PR: change
 the pin (the table above, the script, `Cargo.toml` or `cargo update -p <crate> --precise <version>`),
-rebuild, run the tests, and commit the new `kn-js-engine.wasm.sha256`. kn-core then vendors the
-new engine from the release, and its release note says that fuel use may have moved (kn-dev spec
-p4/11 → Determinism). `cargo deny` checks the engine's graph on every PR; QuickJS and rquickjs
+rebuild, run the tests, and commit the new `kn-js-engine.wasm.sha256`. Copy the engine and its digest
+to both vendored places, `kn-core/crates/core-wasm/engine/` and `kn-sdk-web/packages/extension/engine/`
+(its `SOURCE.md` says what else to set there): CI's Guards job refuses a copy that is not this build.
+The release note says that fuel use may have moved (kn-dev spec p4/11 → Determinism). `cargo deny` checks the engine's graph on every PR; QuickJS and rquickjs
 advisories are tracked with wasmtime's (kn-core's runbook).

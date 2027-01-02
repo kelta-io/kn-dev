@@ -232,7 +232,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       console.log(`wrote wit/vectors/${file}`)
     }
   }
-  const stray = readdirSync(VECTORS_DIR).filter((f) => !files.has(f) && f !== 'README.md')
+  // `script.json` is written by hand: the `script` interface's cases (kn-dev spec p8/42).
+  const stray = readdirSync(VECTORS_DIR).filter((f) => !files.has(f) && f !== 'README.md' && f !== 'script.json')
   for (const file of stray) {
     console.error(`wit/vectors/${file} is not a vector`)
     drift += 1

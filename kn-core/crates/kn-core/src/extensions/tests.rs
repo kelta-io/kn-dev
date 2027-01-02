@@ -406,9 +406,13 @@ fn wasm_settings_definitions() {
         .count();
     assert_eq!(
         seeded,
-        wasm_settings::DEFINITIONS.len(),
+        // The table's numbers, and the switch of the scripts.
+        wasm_settings::DEFINITIONS.len() + 1,
         "a wasm.* definition the table lacks"
     );
+    let switch = registry.definition(wasm_settings::SCRIPT_ENABLED).unwrap();
+    assert_eq!(switch.default, json!(true));
+    assert_eq!(switch.allowed_scopes.len(), 3);
     // Slice 01's setting, as this slice needs it: 4 MiB, P T N, protected.
     let component = registry.definition("modules.wasm.max-component-bytes").unwrap();
     assert_eq!(component.default, json!(4_194_304));

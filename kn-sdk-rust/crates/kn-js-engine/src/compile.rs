@@ -29,15 +29,7 @@ const EXPORTS: [&str; 3] = ["beforeSave", "beforeDelete", "validate"];
 
 pub(crate) fn compile(context: &Context, source: &str) -> Result<Compiled, JsError> {
     context.with(|ctx| {
-        let bytecode = Module::declare(ctx.clone(), BUNDLE, source)
-            .and_then(|module| {
-                module.write(WriteOptions {
-                    // Smaller bytecode; `Function.prototype.toString` gives no source. Line numbers stay.
-                    strip_source: true,
-                    ..WriteOptions::default()
-                })
-            })
-            .map_err(|error| JsError::Syntax(thrown_text(&ctx, error)))?;
+        let bytecode = bytecode(&ctx, BUNDLE, source).map_err(|error| JsError::Syntax(thrown_text(&ctx, error)))?;
         // The probes read the bytecode in place: it must outlive the context, which is never freed.
         let code: &'static [u8] = Box::leak(bytecode.clone().into_boxed_slice());
         let mut exports = Vec::new();
@@ -48,6 +40,23 @@ pub(crate) fn compile(context: &Context, source: &str) -> Result<Compiled, JsErr
         }
         Ok(Compiled { bytecode, exports })
     })
+}
+
+/// The bytecode of the module `source`, compiled under `name`. None of it runs.
+pub(crate) fn bytecode(ctx: &Ctx<'_>, name: &str, source: &str) -> rquickjs::Result<Vec<u8>> {
+    Module::declare(ctx.clone(), name, source).and_then(|module| {
+        module.write(WriteOptions {
+            // Smaller bytecode; `Function.prototype.toString` gives no source. Line numbers stay.
+            strip_source: true,
+            ..WriteOptions::default()
+        })
+    })
+}
+
+/// Whether the module `bytecode` exports `name`, read as [`compile`] reads a bundle's exports.
+pub(crate) fn exported_of(ctx: &Ctx<'_>, bytecode: &[u8], name: &str) -> Result<bool, String> {
+    let code: &'static [u8] = Box::leak(bytecode.to_vec().into_boxed_slice());
+    engine::probing(code, || exported(ctx, name))
 }
 
 /// Reads a module from bytecode this engine wrote.

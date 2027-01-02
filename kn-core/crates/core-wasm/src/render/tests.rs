@@ -48,6 +48,7 @@ fn bootstrap() -> Bootstrap {
         render_slots: 2,
         preview_slots: 2,
         render_memory_mib: 2048,
+        script_slots: 2,
     }
 }
 

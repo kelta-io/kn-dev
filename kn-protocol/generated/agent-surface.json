@@ -1337,6 +1337,20 @@
       "toolset": "flows"
     },
     {
+      "area": "core/flow-scripts",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/flow-script-evaluations",
+      "operationId": "createFlowScriptEvaluation",
+      "expose": "tool",
+      "tier": "read",
+      "detail": "Checks a flow script, and runs it once on a sample input; stores nothing.",
+      "gate": {
+        "system": "MANAGE_WORKFLOWS"
+      },
+      "toolset": "checks"
+    },
+    {
       "area": "core/form-documents",
       "server": "/{tenantSlug}",
       "method": "GET",

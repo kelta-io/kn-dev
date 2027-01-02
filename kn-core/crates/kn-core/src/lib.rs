@@ -73,6 +73,9 @@ pub mod record_tools;
 pub mod reports;
 pub mod routes;
 pub mod schema;
+pub mod script_evaluations;
+pub mod script_tool;
+pub mod scripts;
 pub mod settings;
 pub mod snapshot_tools;
 mod startup;
@@ -383,6 +386,13 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         )),
         settings.clone(),
     );
+    // Kn-dev spec p8/42: a flow's scripts compile and run on the same sandbox, in their own share.
+    let flow_scripts = scripts::FlowScripts::new(
+        Arc::clone(module_bindings.code().sandbox()),
+        settings.clone(),
+        module_bindings.metrics().clone(),
+        module_bindings.log_rate().clone(),
+    );
     // Spec p2/06: the quota catalog feeds the write pipeline's quota stage (8b).
     let quotas = Quotas::new(db.clone(), settings.clone()).with_owned(OwnedCounts::default().with(
         core_modules::api::OwnVersions::RESOURCE,
@@ -421,6 +431,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         Some(module_bindings.clone()),
         Some(&domains),
         Some(Arc::new(form_documents::render::Sandboxed(Arc::clone(&renderers)))),
+        Some(flow_scripts.clone()),
     )
     .map_err(|problems| problems.join("; "))?;
     let hooks = Arc::new(hooks);
@@ -729,6 +740,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
             )
             .with_steps(reports::report_tools::tools(&records, &report_runs))
             .with(llm::KEY, Arc::new(llm_slot.clone()))
+            .with(script_tool::KEY, script_tool::Run::new(flow_scripts.clone()))
             .with_modules(module_actions.clone())
             .with_apis(api_slot.clone())
             .with_connectors(connector_slot.clone()),
@@ -800,7 +812,8 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     .with_security_preparation(preparation.clone())
     .with_export_snapshot(export.clone(), settings::request_deadline(&settings))
     .with_records(records.clone())
-    .with_view_modules(&distribution_module_ids());
+    .with_view_modules(&distribution_module_ids())
+    .with_flow_scripts(flow_scripts.clone());
     // Spec p3/14: the webhook receiver, its verify-only capability and its run start.
     let webhook_state = webhooks::WebhookState::new(
         auth.clone(),
@@ -1423,6 +1436,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
             Arc::new(registry.catalog().clone()),
             field_keys.clone(),
         ),
+        flow_scripts.clone(),
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);
@@ -1560,8 +1574,20 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         .startup_task(startup::search_database_settings(db.clone()))
         .startup_task(startup::document_renderer(check_renderer))
         .background_task(BackgroundTask::restartable(startup::RENDERER_WARM_UP, move |cancel| {
-            let renderers = Arc::clone(&renderers);
+            let (renderers, flow_scripts) = (Arc::clone(&renderers), Arc::clone(&flow_scripts));
             async move {
+                // Kn-dev spec p8/42: the JavaScript engine first, about a second, so the first
+                // script does not wait for it behind the renderer.
+                if warm_renderer {
+                    tokio::select! {
+                        warmed = flow_scripts.warm() => {
+                            if let Err(error) = warmed {
+                                tracing::error!(error, "the JavaScript engine did not compile; flow scripts cannot run");
+                            }
+                        }
+                        () = cancel.cancelled() => return Ok(()),
+                    }
+                }
                 // A shutdown during the compile ends the task at once: the compile thread is the
                 // sandbox's own and ends with the process, so the drain never waits for it.
                 if warm_renderer {

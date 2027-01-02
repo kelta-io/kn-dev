@@ -47,6 +47,7 @@ pub const VARS: ServiceVars = ServiceVars {
         RENDER_SLOTS_VAR,
         PREVIEW_SLOTS_VAR,
         RENDER_MEMORY_MIB_VAR,
+        SCRIPT_SLOTS_VAR,
         ACME_CA_FILE_VAR,
         KEY_PROVIDER_VAR,
         KMS_ENDPOINT_VAR,
@@ -179,6 +180,18 @@ pub const RENDER_MEMORY_MIB_VAR: kn_config::VarSpec = kn_config::VarSpec {
     format: "integer 512 to 16384: MiB of memory of all document renders running at once",
 };
 
+/// `KN_SCRIPT_SLOTS` (kn-dev spec p8/42 R14): flow scripts one process runs at once, beside the
+/// write hooks' pool slots. Fixed when the engine is built (rule 6).
+pub const SCRIPT_SLOTS: &str = "KN_SCRIPT_SLOTS";
+/// [`SCRIPT_SLOTS`].
+pub const SCRIPT_SLOTS_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: SCRIPT_SLOTS,
+    required: false,
+    secret: false,
+    default: Some("8"),
+    format: "integer 2 to 64: flow scripts one process runs at once",
+};
+
 /// The sandbox's bootstrap values from `lookup` (a variable's value; `None` when unset; blank is
 /// unset): each an integer in its range, else its default. A value out of range refuses to start
 /// (`78`). The problem names the variable and its range, never more.
@@ -206,6 +219,7 @@ pub fn wasm_bootstrap_from(lookup: impl Fn(&str) -> Option<String>) -> Result<co
         render_slots: u32::try_from(read(&RENDER_SLOTS_VAR, u64::from(defaults.render_slots))).unwrap_or(u32::MAX),
         preview_slots: u32::try_from(read(&PREVIEW_SLOTS_VAR, u64::from(defaults.preview_slots))).unwrap_or(u32::MAX),
         render_memory_mib: read(&RENDER_MEMORY_MIB_VAR, defaults.render_memory_mib),
+        script_slots: u32::try_from(read(&SCRIPT_SLOTS_VAR, u64::from(defaults.script_slots))).unwrap_or(u32::MAX),
     };
     if !problems.is_empty() {
         return Err(ConfigErrors(problems));
@@ -733,6 +747,7 @@ mod tests {
                 "KN_RENDER_SLOTS",
                 "KN_PREVIEW_SLOTS",
                 "KN_RENDER_MEMORY_MIB",
+                "KN_SCRIPT_SLOTS",
                 "KN_DOMAINS_ACME_CA_FILE",
                 // Kn-dev spec p10/18: the key provider and the KMS adapter; p10/17: the replica monitor.
                 "KN_KEY_PROVIDER",

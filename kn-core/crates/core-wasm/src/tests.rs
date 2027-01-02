@@ -394,7 +394,8 @@ fn bootstrap_values_out_of_range_refuse_to_start() {
         (64, 2, 1, 2048)
     );
     assert_eq!((ok.render_slots, ok.preview_slots, ok.render_memory_mib), (2, 2, 2048));
-    assert_eq!(ok.total_slots(), 68);
+    assert_eq!(ok.script_slots, 8);
+    assert_eq!(ok.total_slots(), 76);
     ok.validate().unwrap();
     for (bad, name) in [
         (Bootstrap { pool_slots: 0, ..ok }, "KN_WASM_POOL_SLOTS"),

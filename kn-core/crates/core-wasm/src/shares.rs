@@ -53,6 +53,8 @@ struct Inner {
 
 pub(crate) struct Shares {
     slots: u32,
+    /// The most slots one tenant holds, whatever its setting says.
+    tenant_slots: u64,
     memory_limit: usize,
     clock: Arc<dyn Clock>,
     inner: Mutex<Inner>,
@@ -64,9 +66,21 @@ pub(crate) struct Shares {
 pub(crate) struct Busy;
 
 impl Shares {
+    /// The write hooks' share: one tenant holds at most three quarters of the slots.
     pub(crate) fn new(slots: u32, memory_limit: usize, clock: Arc<dyn Clock>) -> Arc<Self> {
+        Self::with(slots, Share::of_pool(slots), memory_limit, clock)
+    }
+
+    /// The flow scripts' share (kn-dev spec p8/42 R14): one tenant holds at most half the slots.
+    /// Their memory is bounded by the slots and each call's cap, so it has no budget of its own.
+    pub(crate) fn halved(slots: u32, clock: Arc<dyn Clock>) -> Arc<Self> {
+        Self::with(slots, u64::from(slots / 2).max(1), usize::MAX, clock)
+    }
+
+    fn with(slots: u32, tenant_slots: u64, memory_limit: usize, clock: Arc<dyn Clock>) -> Arc<Self> {
         Arc::new(Self {
             slots,
+            tenant_slots,
             memory_limit,
             clock,
             inner: Mutex::default(),
@@ -111,7 +125,7 @@ impl Shares {
         tenant.fuel = tenant.fuel.saturating_add(refill).min(capacity);
         tenant.capacity = capacity;
         tenant.refilled = now;
-        if tenant.running >= share.concurrency(self.slots) {
+        if tenant.running >= share.concurrent(self.tenant_slots) {
             return Err(None);
         }
         if tenant.fuel < fuel {

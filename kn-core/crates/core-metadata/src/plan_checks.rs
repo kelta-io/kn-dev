@@ -16,6 +16,8 @@ use core_model::SystemCollectionRegistry;
 use core_model::spec::audit_fields;
 use core_storage::definition::{FieldAttributes, UserCollection, UserField};
 use core_storage::naming::column_name;
+use futures::future::BoxFuture;
+use kn_db::TenantId;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -24,6 +26,13 @@ use crate::definitions::text;
 use crate::error::{FieldError, WriteError};
 use crate::graph::NodeId;
 use crate::store::Record;
+
+/// A save check that needs only the row itself, which a config plan runs as the save does: the
+/// scripts of a flow (kn-dev spec p8/42 R20).
+pub trait RowCheck: Send + Sync {
+    /// The save's own refusal of `row`, the row as the plan leaves it.
+    fn check<'a>(&'a self, tenant: TenantId, row: &'a Record) -> BoxFuture<'a, Result<(), WriteError>>;
+}
 
 /// `fields`.
 pub const FIELDS: &str = "fields";

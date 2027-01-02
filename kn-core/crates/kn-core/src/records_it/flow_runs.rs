@@ -842,4 +842,5 @@ async fn map_items_have_their_own_call_ids(pool: PgPoolOptions, connect: PgConne
 }
 
 mod connector_wait;
+mod scripts;
 mod waits;

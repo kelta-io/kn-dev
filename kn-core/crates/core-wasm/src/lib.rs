@@ -38,6 +38,7 @@ pub mod js;
 mod limits;
 mod linker;
 pub mod render;
+pub mod script;
 mod shares;
 mod state;
 mod types;
@@ -52,6 +53,7 @@ pub use limits::{Limits, Requested, Settings, Share, StaticCaps};
 pub use render::{
     RenderCall, RenderFailure, RenderKind, RenderLimits, RenderReport, RenderSettings, RenderShare, Renderer,
 };
+pub use script::{ScriptCall, ScriptFailure, ScriptRefusal, ScriptReport, ScriptSettings, Scripts, Thrown};
 pub use shares::{Clock, SystemClock};
 pub use state::{Host, NoReads};
 pub use types::{Caller, CallerKind, Failure, Level, LogLine, Operation, Problem, ReadError, Report, Verdict, Write};

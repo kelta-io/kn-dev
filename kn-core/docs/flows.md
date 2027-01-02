@@ -10,7 +10,7 @@ The operator's side is
 | Type | Table | Who writes | What it is |
 |---|---|---|---|
 | `flows` | `flow` | `MANAGE_WORKFLOWS` | A flow: `name` (natural key), `displayName`, `description`, `active` (default `false`), `trigger`, `inputSchema`, `outputSchema`, `definition`, `runAs` (a user's email; an access attribute, spec p2/31 R21: a PAT sets or changes it only with the tenant's consent), `trigger` (an access attribute while the old or the new value is a `webhook`, spec p3/14 C1), `stepLogging` (`full`, `errors`, `none`), `timeoutSeconds`, `retentionDays` (1 to 3650), `signals` (`flow-signals.v1`: the signals its waits take, spec p3/08 C7), `layout` (the designer's canvas positions, kn-protocol `flows/flow-layout.v1`: a layout outside it is `400` at `/data/attributes/layout` with the schema's code; never read by the engine, spec p3/13 C5). |
-| `flow-tools` | `flow_tool` | packages; a tenant only kind `flow` | What a `task` state calls: `key`, `kind` (`core`, `flow`, `module`; `api-operation`, `script` reserved; spec p3/10's `port` no longer runs, kn-dev spec p4/07 C30), `owner` (`core` on a `core` tool, `module:<id>` on a `module` tool, none on a `flow` tool; else `400 toolOwnerInvalid`, kn-dev spec p3/10 C2), `inputSchema`, `outputSchema`, `errors`, `triggerTypes`, `timeoutSeconds`, `maxTimeoutSeconds`, `retry`, `idempotent`, `configEditor` (a `components` key), `flow` (kind `flow`). |
+| `flow-tools` | `flow_tool` | packages; a tenant only kind `flow` | What a `task` state calls: `key`, `kind` (`core`, `flow`, `module`; `api-operation` reserved; `script` is gone, kn-dev spec p8/42 C5; spec p3/10's `port` no longer runs, kn-dev spec p4/07 C30), `owner` (`core` on a `core` tool, `module:<id>` on a `module` tool, none on a `flow` tool; else `400 toolOwnerInvalid`, kn-dev spec p3/10 C2), `inputSchema`, `outputSchema`, `errors`, `triggerTypes`, `timeoutSeconds`, `maxTimeoutSeconds`, `retry`, `idempotent`, `configEditor` (a `components` key), `flow` (kind `flow`). |
 | `trigger-types` | `trigger_type` | packages only (read-only) | What starts a flow: `key`, `configSchema`, `requiresRunAs`, `inputSchemaAllowed` (whether a flow of the type may declare `inputSchema`, spec p3/13 C10), `runState`. The core package ships `manual` and `webhook` (spec p3/14), both `inputSchemaAllowed: true`, and `event` and `record` (`false`, specs p3/09, p3/07). |
 | `flow-runs` | `flow_run` | `MANAGE_WORKFLOWS` (launch, retry, cancel); the engine; a record's readers read its runs through the record scope (below) | A run (log collection): `flow`, `flowName`, `flowDisplayName` (the pinned version's `displayName`, else `flowName`, written once at creation: kn-dev spec p3/12 C7), `flowVersion`, `status`, `test`, `trigger` (`flow-run-trigger.v1`), `input`, `output`, `error` (`flow-run-error.v1`), `actor`, `actorSource`, `queuedAt`, `startedAt`, `finishedAt`, `stepCount`, `waiting` (`{state, step, until, signal}` while `WAITING`, else `null`), `mode` and `retryOf` (a retry), `parentRun`, `jobRun`, `chainDepth` and `triggerEvent` (an event or record run, spec p3/09, p3/07), `triggerDelivery` (a webhook run's verified `webhook-id`, unique per flow), `collection` and `record` (the run's record: a polymorphic reference whose type is `collection`, spec p3/07). |
 | `flow-run-steps` | `flow_run_step` | the engine only (read-only) | One attempt of one state: `run`, `sequence`, `stateName`, `stateType`, `tool`, `status` (`RUNNING`, `WAITING`, `SUCCEEDED`, `FAILED`, `CANCELLED`), `attempt`, `caught`, `retrying`, `input`, `output`, `truncated`, `error`, `startedAt`, `finishedAt`, `durationMs`. |
@@ -651,6 +651,44 @@ the access stage refused a read by id or a create's answer; core-authz
 `read_scope::own_run_scope`, the scope's third maker): rows whose `actor` is the caller,
 `actorSource` `CALLER`, not `test`, no `parentRun`; another run is `404`. Steps, signals, `PATCH`
 and the run list stay `MANAGE_WORKFLOWS`-only.
+
+## The script tool (kn-dev spec p8/42)
+
+`script.run` `{source, input}` runs the JavaScript written in the step and returns what its default
+export returns. kn-core `scripts`, `script_tool` and `script_evaluations` (security paths) over
+core-wasm `script` ([`wasm.md`](../.claude/docs/wasm.md) → Flow scripts).
+
+```js
+export default function (state) {
+  const lines = state.input.lines;
+  return { total: lines.reduce((sum, line) => sum + line.amount, 0) };
+}
+```
+
+- **The source** is one module with a default export: a function, or an async function, of one
+  argument. It is always written in the flow: a tool property marked `x-kn-literal` refuses `.$` at
+  any depth above it (`literalOnly`). At most `wasm.script.max-source-bytes` (32 KiB).
+- **The argument** is `input` as the step resolved it, and nothing else. `"input.$": "$"` hands it the
+  whole state.
+- **The result** is the value as `JSON.stringify` writes it; nothing returned is `null`. Without a
+  `resultPath` it replaces the state, as on any task.
+- **It computes only.** No `import`, `fetch`, `require`, timers, `Intl`, records, files or secrets.
+  `console`, `Date` (UTC) and `Math.random` are there. Read records in a step before it.
+- **Errors**, each catchable by name: `Script.Failed` (it threw, its default export is no function,
+  or the source no longer compiles; the cause is the error and its place, `TypeError: … (line 3,
+  column 21)`), `Script.InvalidResult` (no JSON form, or a promise that never settles),
+  `Script.LimitExceeded` (the cause names the limit) and `Script.Disabled` (`wasm.script.enabled` is
+  `false`). Its deadline, or the task's, is `States.Timeout`. An author's error text is readable with
+  the run, by `MANAGE_WORKFLOWS`: it should hold no personal data.
+- **No free place** defers the step 1 to 3 s and spends no attempt.
+- **Every save checks every script** whose flow's definition changed, whoever writes: the API, a
+  config plan or apply, a package, Git, a revert. `422 FLOW_PARAMETERS_INVALID` at
+  `…/parameters/source` with `scriptSyntax` (`meta.line`, `meta.column`), `scriptExport` or
+  `maxBytes`. A save that leaves the definition alone is not checked, so a flow can always be
+  renamed or switched off.
+- **Trying one:** `POST /{slug}/api/flow-script-evaluations` `{source, input?}` (`MANAGE_WORKFLOWS`,
+  root only) checks the source, and with `input` runs it once. It stores nothing. A script that
+  fails is a `201` that says so; no free place is `503 SCRIPT_BUSY`.
 
 ## Reference data tools (kn-dev spec p10/05 R28)
 

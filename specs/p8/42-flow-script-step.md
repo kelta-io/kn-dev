@@ -1,6 +1,7 @@
 # P8.42 — A JavaScript step in a flow: `script.run`
 
-> **Status:** ⚪ Draft (2027-01-01), for Craig's review. Not built. §5 has four questions.
+> **Status:** 🟡 Built (2027-01-01), PR in review. Q1–Q4 are built as recommended and Craig can still change
+> them (§5). §9 says what the build decided where this spec left room.
 > **Security slice:** it runs code a tenant's admin typed, in `core-wasm` (a listed path), and adds
 > an export to the JavaScript engine (`kn-sdk-rust/crates/kn-js-engine`, `core-wasm/engine/`) and a
 > tool to `core-flow-runs`. Every PR of it waits for Craig's review (rule 10).
@@ -118,7 +119,7 @@ connection held while a script runs. It saves the author one step. See Q1.
 | R13 | **Limits per call**, each a setting with a hard cap in `core_wasm::caps`: fuel, memory and deadline (§7). Input and output are at most `flows.run.max-state-bytes`. Logs are `wasm.log.*`. Compiling takes `wasm.compile.fuel` and `wasm.compile.max-bytecode-bytes`, but does not count toward `wasm.compile.max-per-hour-per-tenant`: that protects against Cranelift compiles, and here it would stop an admin who saves often. | p4/11 (Limits) |
 | R14 | **Scripts have their own share.** The pool gets `KN_SCRIPT_SLOTS` instances beside the write hooks', as renders have theirs (p6/12 C21). A tenant runs at most `wasm.script.max-concurrent-per-tenant` at once, and never more than half the slots, on its own fuel bucket. So a flow full of scripts cannot make a user's save answer `busy`, and one tenant cannot take every place. | p6/12 C21 |
 | R15 | **No free place is not an error.** The step is deferred 1 to 3 s (random) and tries again. It holds no worker and spends no attempt. The run's own timeout bounds the wait. | p10/12 R24 |
-| R16 | **Errors**, all catchable by name: `Script.Failed` (it threw, or the default export is not a function), `Script.InvalidResult` (R6), `Script.LimitExceeded` (`cause` names which: `fuel`, `memory`, `stack`, `input` or `output`), `Script.Disabled` (R18) and `States.Timeout` (its deadline or the task's). No default retry: the same input fails the same way. | p3/03 C6 |
+| R16 | **Errors**, all catchable by name: `Script.Failed` (it threw, the default export is not a function, or the source no longer compiles), `Script.InvalidResult` (R6), `Script.LimitExceeded` (`cause` names which: `fuel`, `memory`, `stack`, `input` or `output`), `Script.Disabled` (R18) and `States.Timeout` (its deadline or the task's). No default retry: the same input fails the same way. | p3/03 C6 |
 | R17 | `Script.Failed`'s `cause` is the error's name and message, then where: `TypeError: cannot read property 'amount' of undefined (line 3, column 21)`. At most 1000 characters; the message is cut first, never the place. A name or message that is not a string is read as `Error` and empty. | changes p3/03 C5, see C3 |
 | R18 | **A switch.** `wasm.script.enabled` (default `true`; platform, tier and tenant). While `false`, every script step fails `Script.Disabled` and nothing runs. Flows still save, so a config apply does not depend on it. | p10/12 R22 |
 | R19 | `console` lines go to the process's log as a module's do, with the tenant, run and step, and count toward `wasm.log.max-lines-per-minute-per-tenant`. They are not in the run. An error's text and place are in the run only, never in the process's log. | p4/11 |
@@ -127,7 +128,7 @@ connection held while a script runs. It saves the author one step. See Q1.
 
 | # | Rule | From |
 |---|---|---|
-| R20 | **Every save checks every script**, at any depth (branches, iterators), whoever writes: the designer, the API, a config plan or apply, a package, Git, a revert. `script.compile` runs in the sandbox; the script itself does not. A problem is `422 FLOW_PARAMETERS_INVALID` at `…/states/<name>/parameters/source`, with `meta.constraint` `scriptSyntax`, `scriptExport` or `maxBytes`. A syntax problem also has `meta.line` and `meta.column`, from 1, and the engine's text is the detail. Each distinct source compiles once per save. | p3/02 C3 |
+| R20 | **Every save checks every script**, at any depth (branches, iterators), whoever writes: the designer, the API, a config plan or apply, a package, Git, a revert. `script.compile` runs in the sandbox; the script itself does not. A problem is `422 FLOW_PARAMETERS_INVALID` at `…/states/<name>/parameters/source`, with `meta.constraint` `scriptSyntax` (too complex to compile included), `scriptExport` or `maxBytes`. A save that leaves the definition as it was is not checked, so a flow can be renamed or switched off whatever a new engine thinks of its script. A syntax problem also has `meta.line` and `meta.column`, from 1, and the engine's text is the detail. Each distinct source compiles once per save. | p3/02 C3 |
 | R21 | `POST /api/flow-script-evaluations` takes `source` and, optionally, `input`. It stores nothing. Without `input` it checks the source: `VALID`, or `FAILED` with `Script.Invalid`. With `input` it checks and runs it once, under the tenant's limits and share, and answers `SUCCEEDED` with `output`, or `FAILED` with `error`. | p10/05 R31 |
 | R22 | A script that fails is a `201` with the error in it: the caller asked what happens. The answer has `line` and `column` when the engine knows them, the `console` lines and what the run used. `Cache-Control: no-store`. | p10/05 R31 |
 | R23 | With no free place within `wasm.slot-wait-ms` it answers `503 SCRIPT_BUSY` with `Retry-After: 1`. A `source` over R4's size is `422 maxBytes` at `/data/attributes/source`; an `input` over the state's size is `422 maxBytes` at `/data/attributes/input`. | — |
@@ -140,7 +141,7 @@ connection held while a script runs. It saves the author one step. See Q1.
 | R25 | The palette offers **Run JavaScript** under Scripts. The row's `configEditor` is `core.flows.script`. The designer draws the editor a literal table in its own chunk names for that key; an unknown key gets the generated form, as today. | p3/13 C8, see C4 |
 | R26 | A new script step starts with a working script, `"input.$": "$"`, and a `resultPath` of `$.` and the step's name with a small first letter. All three are one undo step. | p3/13 C8 |
 | R27 | The editor is a text field in the fixed-width font with line numbers. Tab leaves the field, as in every other. It offers no "from the run" switch (R3). `input` keeps its path field and suggestions. | p3/13 C20; Q3 |
-| R28 | **Edit and try** opens a wide dialog: the script, a sample input (JSON), Run, and the result. The sample starts as an empty state (`{"input": {}, "trigger": {}, "run": {}}`) when `input.$` is `$`. Run calls R21 on the text as it stands, saved or not. It shows the output, or the error with a control that goes to its line, then the `console` lines. The browser never evaluates the script. | p3/13 D3 |
+| R28 | **Edit and try** opens a wide dialog: the script, a sample input (JSON), Run, and the result. The sample starts as an empty state (`{"input": {}, "trigger": {}, "run": {}}`) when `input.$` is `$`. Run calls R21 on the text as it stands, saved or not. It shows the output, or the error with a control that goes to its line (a limit of R16 in words), then the `console` lines. The browser never evaluates the script. | p3/13 D3 |
 | R29 | The script is checked when the field loses focus or the dialog closes, by R21 without `input`. A problem shows at the field. It does not block the draft: Save decides (R20). | p3/13 D3 |
 | R30 | On a run's page a script step shows like any step: its input, its output or its error, by the run's `stepLogging`. | p3/13 |
 
@@ -176,12 +177,11 @@ connection held while a script runs. It saves the author one step. See Q1.
 | A separate `.js` file per script in an exported config tree | The export writes long text as a file of its own only where a field is declared so (`x-kn-sidecar`), and a task's parameters are open JSON. Scripts export and apply correctly, as one JSON string. | A follow-up in `core-config-tree` if Git review needs it |
 | Rewriting today's scripts automatically | A program cannot safely rewrite the last-expression rule (C1). The converter never guesses at a script; a person rewrites each one during the tenant's move. | p7/01 R8 |
 
-**Found while reading, not part of this slice.** The designer writes a catcher's error names under
-`errors`, but the flow language wants `errorEquals` (`Inspector.tsx`'s `Catchers`;
-`flow-definition.v1.schema.json`), so a catcher added in the designer should be refused at save.
-Catching a script's error works through the JSON tab and the API. The designer needs its own fix.
+**Found while reading, since fixed.** The designer wrote a catcher's error names under `errors`, where
+the flow language wants `errorEquals`. [kelta-io/kn-dev#1327](https://github.com/kelta-io/kn-dev/pull/1327)
+fixed it, so a catcher of a script's error can be added in the designer.
 
-**The other script rows.** This slice changes none of them. My recommendations are Q2.
+**The other script rows.** Changed as Q2 recommends.
 
 | Row | Falls out for free? | Recommendation |
 |---|---|---|
@@ -191,13 +191,16 @@ Catching a script's error works through the JSON tab and the API. The designer n
 
 ## 5. Open questions
 
+All four are built as recommended (2027-01-01). Craig has not answered them: an answer that differs
+changes this slice's PR.
+
 **Q1. Is computing on the step's input enough to start with?** Recommended: **yes**. It covers
 every working script step today. Reading records stays a step before the script. If that proves
 clumsy, a later slice can add reads as the run's actor; nothing here has to change for it.
 
 **Q2. Drop `core.scripts.scripts` and `core.scripts.script-triggers`, and leave
-`core.scripts.record-scripts` for later?** Recommended: **yes**, for the reasons in §4. Until you
-answer, the three rows stay as they are.
+`core.scripts.record-scripts` for later?** Recommended: **yes**, for the reasons in §4. The inventory has
+it so.
 
 **Q3. Is a plain code field (fixed-width, line numbers, no colors) good enough at first?**
 Recommended: **yes**. Colors and completion need an editor library, a new dependency in the setup
@@ -218,26 +221,26 @@ spec and skipped until the slice is built. The other tests are the implementer's
 | Rule | Test | Where |
 |---|---|---|
 | R1, R5, R6, R7 | `script-step › a later step uses what the script returns`, `› the script sees only the input its step names` | black-box |
-| R1, C5 | `core_flows::tests::{script_run_row_equals_its_contract, the_script_kind_is_gone}`; `flow-contract.test.mjs › script.run takes a source and any input` | kn-core unit, kn-protocol |
+| R1, C5 | `core_flows::definition::tests::{script_run_row_equals_its_contract, the_script_kind_is_gone}`; `flow-contract.test.mjs › script.run takes a source and any input` | kn-core unit, kn-protocol |
 | R2, R6 | `script-step › helpers, async functions and every JSON value work` | black-box |
 | R2, R3, R20 | `script-step › a bad script is refused at save, at its place` (syntax, no default export, `import`, `source.$`, missing `input`, inside a parallel branch) | black-box |
-| R3 | `core_flows::tests::a_literal_property_refuses_a_path_at_any_depth` | kn-core unit |
-| R4 | `core_flows::tests::source_size_is_the_setting` | kn-core unit |
+| R3 | `core_flows::definition::tests::a_literal_property_refuses_a_path_at_any_depth` | kn-core unit |
+| R4 | `core_flows::definition::tests::source_size_is_the_setting` | kn-core unit |
 | R6, R16 | `script-step › a value with no JSON form is Script.InvalidResult` | black-box |
 | R8 | `script-step › a script finds no network, records, timers or modules` | black-box |
 | R8, R9 | `core_wasm::script::tests::{no_kn_global, reads_are_refused, vectors}`; the shared vectors in `kn-protocol/wit/vectors/script.json` | kn-core and kn-sdk-rust unit |
 | R10 | `script-step › nothing stays between two calls` | black-box |
-| R11 | `records_it::flow_runs::a_script_step_runs_again_after_a_crash` | kn-core DB |
+| R11 | `records_it::flow_runs::scripts::a_script_step_runs_again_after_a_crash` | kn-core DB |
 | R12 | `core_wasm::script::tests::a_new_engine_digest_compiles_again`; `kn_core::script_tool::tests::runs_outside_the_transaction` | kn-core |
 | R13, R16 | `script-step › an endless script stops and the flow can catch it` | black-box |
 | R13 | `core_wasm::script::tests::{fuel, memory, stack, output, deadline, settings_cannot_pass_the_caps}`; `…::compiles_are_not_counted_per_hour` | kn-core unit |
 | R14 | `core_wasm::script::tests::{scripts_never_take_a_write_slot, one_tenant_gets_half}` | kn-core unit |
-| R15 | `records_it::flow_runs::a_busy_script_step_waits_without_an_attempt` | kn-core DB |
+| R15 | `records_it::flow_runs::scripts::a_busy_script_step_waits_without_an_attempt` | kn-core DB |
 | R16, R17, C3, C7 | `script-step › a thrown error names itself and its line, and a catcher takes it` | black-box |
 | R17 | `core_wasm::script::tests::{the_cause_keeps_its_place, hostile_error_objects}` | kn-core unit |
-| R18 | `records_it::flow_runs::script_switch_off_fails_the_step_and_saves_the_flow` | kn-core DB |
+| R18 | `records_it::flow_runs::scripts::script_switch_off_fails_the_step_and_saves_the_flow` | kn-core DB |
 | R19 | `kn_core::script_tool::tests::{console_lines_are_logged, error_text_is_not}` | kn-core unit |
-| R20 | `records_it::flows::{every_writer_checks_scripts, one_compile_per_source}` | kn-core DB |
+| R20 | `authz_it::flow_scripts::every_writer_checks_scripts` (DB); `kn_core::scripts::tests::one_compile_per_source` | kn-core |
 | R21, R22 | `script-step › a trial answers the output, the lines and what it used`, `› a trial reports an error as its answer`, `› a source is checked without running it`, `› a trial stores nothing to read back` | black-box |
 | R23 | `kn_core::script_evaluations::tests::{busy, too_large}` | kn-core unit |
 | R24, R31 | `script-step › a member can neither try nor save a script` | black-box |
@@ -245,11 +248,12 @@ spec and skipped until the slice is built. The other tests are the implementer's
 | R25–R27 | `script-step › an admin types a script, saves it and the flow uses it` | black-box, browser |
 | R28, R29 | `script-step › the dialog tries an unsaved script and goes to the error` | black-box, browser |
 | R25 | `flows/script.test.tsx › an unknown configEditor gets the generated form` | kn-shell |
+| R26–R29 | the rest of `flows/script.test.tsx` | kn-shell |
 | R30 | `flow-designer.spec.ts`, as it is (any step) | black-box |
 | R32 | `script-step › each save keeps the script, and a revert brings it back` | black-box |
 | R33 | `script-step › an agent can try a script` (skips unless kn-mcp is installed) | black-box |
-| R33 | `records_it::config_plan::a_bad_script_blocks_the_plan` | kn-core DB |
-| R34 | `records_it::flow_runs::a_script_runs_at_a_node` | kn-core DB |
+| R33 | `authz_it::flow_scripts::a_bad_script_blocks_the_plan` | kn-core DB |
+| R34 | `authz_it::flow_scripts::a_script_runs_at_a_node` | kn-core DB |
 | C1, C2 | `script-step › a later step uses what the script returns` | black-box |
 | C4 | R25's tests | — |
 | C6 | R13's tests | — |
@@ -321,11 +325,15 @@ code would offer a step that cannot run or turn `main` red.
   | `wasm.script.deadline-ms` | integer 10–10 000 | 5000 | P T |
   | `wasm.script.max-source-bytes` | integer 1024–262 144 | 32 768 | P T |
   | `wasm.script.max-concurrent-per-tenant` | integer 1–64 | 4 | P T |
-  | `wasm.script.fuel-per-second-per-tenant` | integer 1 000 000–100 000 000 000 | 2 000 000 000 | P T |
+  | `wasm.script.fuel-per-second-per-tenant` | integer 1 000 000–100 000 000 000 | 4 000 000 000 | P T |
 
-  Bootstrap: `KN_SCRIPT_SLOTS`, integer 2–64, default 8, because it sizes the pool at start. The
-  fuel and deadline defaults are a first guess at about a second of work. The implementer measures
-  them on the built engine and corrects this table in the same PR.
+  Bootstrap: `KN_SCRIPT_SLOTS`, integer 2–64, default 8, because it sizes the pool at start.
+
+  Measured on the built engine (an Apple M-series laptop, release build): a script that returns 1
+  burns 0.4 M fuel; grouping 500 orders 9 M in under 1 ms; an endless loop ends at 1 G in well
+  under half a second, and at the cap of 10 G after 1.8 s; a 250 KB source compiles in 29 ms. So 1 G and 5000 ms
+  stay. The rate per tenant is 4 G, not the first guess of 2 G: a call reserves its whole fuel and a
+  compile reserves 2 G, so 2 G would have let one check hold up every step behind it.
 
 ## 8. Docs to update
 
@@ -338,3 +346,20 @@ code would offer a step that cannot run or turn `main` red.
   `kn-core/crates/kn-core/src/`, then `scripts/codeowners.py`.
 - p3/README's scripts row and p4/11 §1 point here. `inventory/rows/core.scripts.invoke-script-action.yaml`,
   `acceptance/automation/README.md`, this status line.
+
+## 9. Build notes
+
+What the build decided where this spec left room.
+
+- **Memory is not counted in `KN_WASM_MEMORY_MIB`.** Scripts hold at most `KN_SCRIPT_SLOTS` times
+  `wasm.script.memory-mib` (512 MiB at the defaults), on their own threads, as renders do. Counting it in
+  the hooks' budget would have let scripts make a save answer `busy` (R14).
+- **A source that compiled at save and not at run** (a new engine, a lowered limit) is `Script.Failed`
+  with the engine's text. A fifth error name for it would say nothing an author can act on.
+- **Settings that cannot be read defer the step** (R15), since running without the tenant's limits or
+  its switch would be wrong both ways.
+- **Writers outside `serve`.** `migrate` and the operator commands write flows too (a seed, a reset), so
+  they check scripts on a small sandbox of their own, started at the first script and never before.
+- **The plan's check is a trait** (`core_metadata::plan_checks::RowCheck`): core-authz runs the plan and
+  cannot depend on kn-core, which holds the sandbox's wiring.
+- **A problem at the field** is shown for the text it was found in, and goes when the text changes (R29).

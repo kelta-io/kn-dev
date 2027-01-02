@@ -1249,7 +1249,7 @@ mod tests {
             "platform",
             false,
         ),
-        // Kn-dev spec p4/11 → Limits: the 28 wasm.* settings.
+        // Kn-dev spec p4/11 → Limits: the 28 wasm.* settings; p8/42 R13, R14, R18: the scripts' 7.
         ("wasm.write.fuel", r#"500000000"#, "P T", "admin", false),
         ("wasm.write.memory-mib", r#"64"#, "P T", "admin", false),
         ("wasm.write.deadline-ms", r#"2000"#, "P T", "admin", false),
@@ -1312,6 +1312,19 @@ mod tests {
             r#"600"#,
             "P T",
             "platform",
+            false,
+        ),
+        ("wasm.script.enabled", "true", "P T N", "admin", false),
+        ("wasm.script.fuel", r#"1000000000"#, "P T", "admin", false),
+        ("wasm.script.memory-mib", r#"64"#, "P T", "admin", false),
+        ("wasm.script.deadline-ms", r#"5000"#, "P T", "admin", false),
+        ("wasm.script.max-source-bytes", r#"32768"#, "P T", "admin", false),
+        ("wasm.script.max-concurrent-per-tenant", r#"4"#, "P T", "admin", false),
+        (
+            "wasm.script.fuel-per-second-per-tenant",
+            r#"4000000000"#,
+            "P T",
+            "admin",
             false,
         ),
         // Kn-dev spec p6/12 C21, C39: the five wasm.render.* settings.

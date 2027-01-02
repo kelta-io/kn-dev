@@ -103,12 +103,18 @@ impl Metrics {
 
     /// What a call that ran measured.
     pub fn measured(&self, kind: &'static str, measured: &Measured, pool_in_use: u32) {
-        let labels = [KeyValue::new("kind", kind)];
-        self.duration.record(millis(measured.duration), &labels);
-        self.fuel.record(measured.fuel, &labels);
-        self.memory.record(measured.memory, &labels);
+        self.used(kind, measured.duration, measured.fuel, measured.memory);
         self.pool_wait.record(millis(measured.pool_wait), &[]);
         self.pool_in_use.record(u64::from(pool_in_use), &[]);
+    }
+
+    /// What a call outside the capability pool used: a flow's script has places of its own (kn-dev
+    /// spec p8/42 R14).
+    pub fn used(&self, kind: &'static str, duration: Duration, fuel: u64, memory: u64) {
+        let labels = [KeyValue::new("kind", kind)];
+        self.duration.record(millis(duration), &labels);
+        self.fuel.record(fuel, &labels);
+        self.memory.record(memory, &labels);
     }
 
     /// The calls counted so far, in order: `(kind, outcome)`.

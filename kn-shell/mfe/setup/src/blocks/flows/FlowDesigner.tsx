@@ -74,6 +74,7 @@ import {
   storeDraft,
   undo,
 } from './draft.ts';
+import { editorOf } from './editors.ts';
 import { JsonField } from './JsonField.tsx';
 import { layoutForSave, NODE_HEIGHT, NODE_WIDTH, placeMachine, positionAfter, positionsOf } from './layout.ts';
 import {
@@ -409,7 +410,12 @@ function Editor({
 
   const add = (type: string, tool?: string, exit?: Handle) => {
     const after = selection.name !== null && machine.states[selection.name] !== undefined ? selection.name : undefined;
-    const added = addState(definition, selection.path, type, { after, tool, exit });
+    const added = addState(definition, selection.path, type, {
+      after,
+      tool,
+      exit,
+      start: editorOf((tools.data ?? []).find((candidate) => candidate.key === tool))?.start,
+    });
     const placed = placeMachine(machine, selection.path, draft.positions);
     const position = positionAfter(placed, after);
     // Let automatic layout make room when inserting into an automatically placed path.

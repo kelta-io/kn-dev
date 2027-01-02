@@ -22,15 +22,15 @@ test('the package parses, and the world `write` imports log, records and write c
   assert.deepEqual(lines(wit, 'export'), ['kn:extension/hooks@1.0.0', 'kn:extension/validators@1.0.0'])
 })
 
-test('the world `js-engine` imports log, records and write context and exports only `javascript`', async () => {
+test('the world `js-engine` imports log, records and write context and exports only `javascript` and `script`', async () => {
   const wit = await worldOf('js-engine')
   assert.deepEqual(lines(wit, 'import'), ['kn:extension/log@1.0.0', 'kn:extension/records@1.0.0', 'kn:extension/types@1.0.0', 'kn:extension/write-context@1.0.0'])
-  assert.deepEqual(lines(wit, 'export'), ['kn:extension/javascript@1.0.0'])
+  assert.deepEqual(lines(wit, 'export'), ['kn:extension/javascript@1.0.0', 'kn:extension/script@1.0.0'])
 })
 
 test('every WIT file is in the package kn:extension@1.0.0', () => {
   const files = readdirSync(WIT_DIR).sort()
-  assert.deepEqual(files, ['calculation.wit', 'calculator.wit', 'hooks.wit', 'javascript.wit', 'js-engine.wit', 'log.wit', 'records.wit', 'types.wit', 'validators.wit', 'write-context.wit', 'write.wit'])
+  assert.deepEqual(files, ['calculation.wit', 'calculator.wit', 'hooks.wit', 'javascript.wit', 'js-engine.wit', 'log.wit', 'records.wit', 'script.wit', 'types.wit', 'validators.wit', 'write-context.wit', 'write.wit'])
   for (const file of files) assert.match(readFileSync(join(WIT_DIR, file), 'utf8'), /^package kn:extension@1\.0\.0;\n/, file)
 })
 
@@ -42,7 +42,8 @@ test('the manifest schema offers exactly this world and the calculation world (k
 
 test('the vectors are what the generator builds', async () => {
   const files = await build()
-  assert.deepEqual(readdirSync(VECTORS_DIR).sort(), [...files.keys()].sort())
+  // `script.json` holds source text and values, written by hand (kn-dev spec p8/42 R9).
+  assert.deepEqual(readdirSync(VECTORS_DIR).filter((file) => file !== 'script.json').sort(), [...files.keys()].sort())
   for (const [file, bytes] of files) assert.ok(readFileSync(join(VECTORS_DIR, file)).equals(bytes), `wit/vectors/${file} drifted: run node scripts/wit-vectors.mjs`)
 })
 

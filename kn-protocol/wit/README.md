@@ -15,6 +15,7 @@ code with the result the sandbox's check gives for it.
 | `kn-extension/calculator.wit`, `calculation.wit` | the calculator export and the world `calculation` (kn-dev spec p10/06 R3): `calculate(input: string) -> calculation-verdict`, imports `log` only |
 | `kn-extension/write.wit` | the world `write`, the only world a module implements |
 | `kn-extension/javascript.wit`, `js-engine.wit` | the world of kn's JavaScript engine; not for modules |
+| `kn-extension/script.wit` | the engine's `script` export: `compile` and `run` of a flow's script step (kn-dev spec p8/42); not for modules |
 
 A manifest's `wasmComponents[].world` names the world and its version: `kn:extension/write@1.0.0`
 (`schemas/module/manifest.v2.schema.json`).
@@ -143,6 +144,12 @@ on its own engine (QuickJS). A bundle exports one or more of `beforeSave`, `befo
 - A component built against `1.x` runs on every `1.y` with `y ≥ x`.
 - A major version is a new world. The platform keeps running the old one for at least one phase.
 - A `world` the platform does not offer is refused (`WASM_WORLD_UNSUPPORTED`).
+
+## Script vectors
+
+[`vectors/script.json`](vectors/script.json) holds sources for the engine's `script` export, each with
+its input and what it answers: the value, or the error with its place. kn-js-engine's host tests and
+kn-core's `core_wasm::script` tests both run them.
 
 ## Check vectors
 

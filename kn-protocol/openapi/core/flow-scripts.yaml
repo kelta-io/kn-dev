@@ -1,0 +1,60 @@
+openapi: 3.1.0
+info:
+  title: Kelta Next flow-script evaluations
+  version: 1.0.0
+  description: |
+    A trial of a flow's JavaScript (kn-dev spec p8/42 R21-R24), for the designer, the CLI and
+    agents. It needs MANAGE_WORKFLOWS, reads no record and stores nothing. Without `input` the
+    source is only checked; with one it runs once, as the step `script.run` would, under the
+    tenant's `wasm.script.*` limits and share. A script that fails is a 201 with the error in
+    attributes.error: the caller asked what happens. A source over `wasm.script.max-source-bytes`
+    or an input over `flows.run.max-state-bytes` is 422 maxBytes at its pointer. No free place
+    within `wasm.slot-wait-ms` is 503 SCRIPT_BUSY.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/flow-script-evaluations:
+    post:
+      operationId: createFlowScriptEvaluation
+      x-kn-agent: {expose: tool, tier: read, detail: "Checks a flow script, and runs it once on a sample input; stores nothing.", gate: {system: MANAGE_WORKFLOWS}, toolset: checks}
+      x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
+      x-kn-no-location: Nonpersisted evaluation; its fresh resource id has no GET, list or retained representation.
+      summary: Check a flow script, or try it on a sample input.
+      description: |
+        `source` is one JavaScript module with a default export: a function of one argument, the
+        step's input. It has standard JavaScript and `console`; no records, network, files, timers
+        or `import`. Cache-Control is no-store. Query parameters are not supported.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/core/flow-script-evaluation.v1.schema.json' }
+      responses:
+        '201':
+          description: The independent flow-script-evaluations resource, with the output or the script's error.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/core/flow-script-evaluation.v1.schema.json#/$defs/response' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer

@@ -136,6 +136,10 @@ shell (`knShellHost` → `dist/ui/shell/`, the include, `.kn-build/shell.json`),
 - The view builder passes the enclosing record block's collection (`recordPage.ts` `recordAround`),
   the page's `sources` and the previewed record to the form, and edits `visibleWhen`.
 - The flow designer suggests `$.record.attributes.<field>` from a record trigger's literal collection.
+- A flow tool's `configEditor` names an entry of the literal table in `blocks/flows/editors.ts`: the
+  parameters it edits in place of their generated controls, and what a new step starts with. An unknown
+  key gets the generated form (kn-dev spec p8/42 C4). `core.flows.script` is `script.tsx`, the script
+  field and its Edit and try; the browser never parses or runs the script.
 - A flow catcher's error names go through `blocks/flows/catchers.ts` (`errorEquals`, and the names
   offered per type of state and kind of tool). They mirror `kn-core/crates/core-flows/src/errors.rs`:
   a name added there that a catcher can take is added here (kn-dev spec p3/13 D30).

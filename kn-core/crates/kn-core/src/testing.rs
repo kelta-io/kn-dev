@@ -1475,6 +1475,7 @@ pub(crate) fn test_wasm_bootstrap() -> core_wasm::Bootstrap {
         threads: 1,
         compile_threads: 1,
         memory_mib: 256,
+        script_slots: 2,
         ..core_wasm::Bootstrap::default()
     }
 }

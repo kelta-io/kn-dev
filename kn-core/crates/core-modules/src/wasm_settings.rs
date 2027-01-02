@@ -1,4 +1,4 @@
-//! The `wasm.*` settings (kn-dev spec p4/11 → Limits): core's package defines the 28 of them
+//! The `wasm.*` settings (kn-dev spec p4/11 → Limits): core's package defines the 35 of them
 //! with their defaults, ranges and scopes. Each reader here falls back to the seeded default when
 //! a value cannot be read, so a missing row never lifts a bound, and `core-wasm` clamps every
 //! value to its hard cap whatever a row says.
@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use core_wasm::{CacheLimits, Settings, Share, StaticCaps, caps};
+use core_wasm::{CacheLimits, ScriptSettings, Settings, Share, StaticCaps, caps};
 use kn_settings::View;
 
 /// `wasm.write.fuel`.
@@ -68,6 +68,23 @@ pub const LOG_MAX_BYTES: &str = "wasm.log.max-bytes";
 /// `wasm.log.max-lines-per-minute-per-tenant`.
 pub const LOG_MAX_LINES_PER_MINUTE_PER_TENANT: &str = "wasm.log.max-lines-per-minute-per-tenant";
 
+/// `wasm.script.enabled` (kn-dev spec p8/42 R18), the one that is no number: [`scripts_enabled`].
+pub const SCRIPT_ENABLED: &str = "wasm.script.enabled";
+/// `wasm.script.fuel`.
+pub const SCRIPT_FUEL: &str = "wasm.script.fuel";
+/// `wasm.script.memory-mib`.
+pub const SCRIPT_MEMORY_MIB: &str = "wasm.script.memory-mib";
+/// `wasm.script.deadline-ms`.
+pub const SCRIPT_DEADLINE_MS: &str = "wasm.script.deadline-ms";
+/// `wasm.script.max-source-bytes`.
+pub const SCRIPT_MAX_SOURCE_BYTES: &str = "wasm.script.max-source-bytes";
+/// `wasm.script.max-concurrent-per-tenant`.
+pub const SCRIPT_MAX_CONCURRENT_PER_TENANT: &str = "wasm.script.max-concurrent-per-tenant";
+/// `wasm.script.fuel-per-second-per-tenant`.
+pub const SCRIPT_FUEL_PER_SECOND_PER_TENANT: &str = "wasm.script.fuel-per-second-per-tenant";
+/// `flows.run.max-state-bytes`: a script's input and output are at most a run's state.
+pub const MAX_STATE_BYTES: &str = "flows.run.max-state-bytes";
+
 /// One definition, as → Limits states it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Definition {
@@ -106,8 +123,9 @@ const fn definition(
     }
 }
 
-/// The 28 `wasm.*` definitions, in → Limits' order.
-pub const DEFINITIONS: [Definition; 28] = [
+/// The `wasm.*` definitions that are numbers, in → Limits' order; the last six are kn-dev spec
+/// p8/42 R13's.
+pub const DEFINITIONS: [Definition; 34] = [
     definition(FUEL, caps::FUEL_MIN, caps::FUEL, 500_000_000, PT, "admin"),
     definition(MEMORY_MIB, 1, caps::MEMORY_MIB, 64, PT, "admin"),
     definition(DEADLINE_MS, 10, caps::DEADLINE_MS, 2000, PT, "admin"),
@@ -220,6 +238,40 @@ pub const DEFINITIONS: [Definition; 28] = [
         PT,
         "platform",
     ),
+    definition(
+        SCRIPT_FUEL,
+        caps::FUEL_MIN,
+        caps::SCRIPT_FUEL,
+        1_000_000_000,
+        PT,
+        "admin",
+    ),
+    definition(SCRIPT_MEMORY_MIB, 1, caps::SCRIPT_MEMORY_MIB, 64, PT, "admin"),
+    definition(SCRIPT_DEADLINE_MS, 10, caps::SCRIPT_DEADLINE_MS, 5000, PT, "admin"),
+    definition(
+        SCRIPT_MAX_SOURCE_BYTES,
+        1024,
+        caps::SCRIPT_SOURCE_BYTES,
+        32_768,
+        PT,
+        "admin",
+    ),
+    definition(
+        SCRIPT_MAX_CONCURRENT_PER_TENANT,
+        1,
+        caps::SCRIPT_SLOTS.1 as u64,
+        4,
+        PT,
+        "admin",
+    ),
+    definition(
+        SCRIPT_FUEL_PER_SECOND_PER_TENANT,
+        caps::FUEL_MIN,
+        caps::FUEL_PER_SECOND_PER_TENANT,
+        4_000_000_000,
+        PT,
+        "admin",
+    ),
 ];
 
 fn default_of(key: &str) -> u64 {
@@ -289,6 +341,29 @@ pub fn cache(view: &View) -> CacheLimits {
     }
 }
 
+/// `wasm.script.enabled`: whether the tenant's script steps run (kn-dev spec p8/42 R18).
+pub fn scripts_enabled(view: &View) -> bool {
+    view.get(SCRIPT_ENABLED).unwrap_or(true)
+}
+
+/// A flow script's limits and share (kn-dev spec p8/42 R13, R14).
+pub fn script(view: &View) -> ScriptSettings {
+    ScriptSettings {
+        fuel: value(view, SCRIPT_FUEL),
+        memory_mib: value(view, SCRIPT_MEMORY_MIB),
+        deadline_ms: value(view, SCRIPT_DEADLINE_MS),
+        max_concurrent: value(view, SCRIPT_MAX_CONCURRENT_PER_TENANT),
+        fuel_per_second: value(view, SCRIPT_FUEL_PER_SECOND_PER_TENANT),
+        slot_wait_ms: value(view, SLOT_WAIT_MS),
+        compile_wait_ms: value(view, COMPILE_WAIT_MS),
+        compile: bundle(view),
+        cache: cache(view),
+        max_value_bytes: view.u64_or(MAX_STATE_BYTES, ScriptSettings::default().max_value_bytes),
+        log_max_lines: value(view, LOG_MAX_LINES),
+        log_max_bytes: value(view, LOG_MAX_BYTES),
+    }
+}
+
 /// `wasm.write.budget-ms`: the wall clock of every call of one write.
 pub fn budget(view: &View) -> Duration {
     Duration::from_millis(value(view, BUDGET_MS))
@@ -324,7 +399,7 @@ mod tests {
             assert!(d.minimum <= d.default && d.default <= d.maximum, "{}", d.key);
         }
         let keys: std::collections::BTreeSet<&str> = DEFINITIONS.iter().map(|d| d.key).collect();
-        assert_eq!(keys.len(), 28);
+        assert_eq!(keys.len(), 34);
     }
 
     #[test]
@@ -339,5 +414,23 @@ mod tests {
         assert_eq!(default_of(CACHE_MAX_BYTES), cache.max_bytes);
         let share = Share::of(uuid::Uuid::nil());
         assert_eq!(default_of(FUEL_PER_SECOND_PER_TENANT), share.fuel_per_second);
+        let script = ScriptSettings::default();
+        assert_eq!(
+            [
+                SCRIPT_FUEL,
+                SCRIPT_MEMORY_MIB,
+                SCRIPT_DEADLINE_MS,
+                SCRIPT_MAX_CONCURRENT_PER_TENANT,
+                SCRIPT_FUEL_PER_SECOND_PER_TENANT
+            ]
+            .map(default_of),
+            [
+                script.fuel,
+                script.memory_mib,
+                script.deadline_ms,
+                script.max_concurrent,
+                script.fuel_per_second
+            ]
+        );
     }
 }
