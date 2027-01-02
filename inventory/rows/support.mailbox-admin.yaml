@@ -1,0 +1,71 @@
+id: support.mailbox-admin
+name: 'Support mailboxes: admin, access grants, secret rotation'
+area: support
+decision: port
+decisionSource: reviewed
+why: 2 tenants, 8 mailboxes
+target:
+  repo: kn-support
+  phase: 6
+status: complete
+owns:
+- system-collection:mailboxes
+- system-collection:mailbox-access
+- table:mailbox
+- table:mailbox_access
+- endpoint:worker:GET /api/support/mailboxes
+- endpoint:worker:POST /api/support/mailboxes
+- endpoint:worker:GET /api/support/mailboxes/{id}
+- endpoint:worker:PATCH /api/support/mailboxes/{id}
+- endpoint:worker:DELETE /api/support/mailboxes/{id}
+- endpoint:worker:GET /api/support/mailboxes/{id}/access
+- endpoint:worker:POST /api/support/mailboxes/{id}/access
+- endpoint:worker:DELETE /api/support/mailboxes/{id}/access/{accessId}
+- endpoint:worker:POST /api/support/mailboxes/{id}/rotate-secret
+- route:gateway:support
+- ui-route:/:tenantSlug/mailboxes
+- status-row:support-mailbox
+docs:
+- .claude/docs/specs/support-mailbox/README.md
+tests:
+- harness:SupportMailboxScenarioTest#mailboxRoundTrip
+- 'kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes
+  (mailbox setup) › GET /api/support/mailboxes'
+- 'kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes
+  (mailbox setup) › GET /api/support/mailboxes/{id}'
+- 'kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes
+  (mailbox setup) › GET /api/support/mailboxes/{id}/access'
+- 'kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes
+  (mailbox setup) › PATCH /api/support/mailboxes/{id}'
+- 'kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes
+  (mailbox setup) › POST /api/support/mailboxes'
+- 'kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes
+  (mailbox setup) › POST /api/support/mailboxes/{id}/access'
+- 'kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes
+  (mailbox setup) › POST /api/support/mailboxes/{id}/rotate-secret'
+- 'kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes
+  (teardown) › DELETE /api/support/mailboxes/{id}'
+- 'kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes
+  (teardown) › DELETE /api/support/mailboxes/{id}/access/{accessId}'
+- kn-acc:api/tests/harness/support-mailbox.spec.ts
+- kn-dev:acceptance/tenant-modules/kn-support/mailboxes.spec.ts
+notes: 'Craig 2026-11-19: Phase 6 Q1 — the tenants due to move use support mailboxes:
+  `port`, Phase 6.
+
+  built: slice p6/05 (kn-support v0.1.0, kelta-io/kn-support#1; compose/modules.yaml''s
+  kn-support; acceptance/tenant-modules/kn-support); green at slice p6/11''s gate.
+
+  spec: specs/p6/05-support-inbound.md (draft, 2026-11-19; reviewer bot on its PR,
+  then Craig): kn-support, a new out-of-tree tenant module
+
+  repo on kn-module; mailboxes are a tenant-edited package collection (key, address,
+  provider, limits); member access is profile grants plus
+
+  VIEW_SETUP (per-mailbox teams wait, spec Q1); the HMAC and reply-token keys are
+  vault credentials with two slots (current,
+
+  previous until a time). Security — not auto-merged.
+
+  2027-01-02: formal paired gate passing on the certified Phase 6 platform; reports/p6-support-gate.json.
+
+  '

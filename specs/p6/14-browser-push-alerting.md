@@ -1,6 +1,6 @@
 # P6.14 — Browser Web Push and consented alert delivery (security)
 
-> **Status:** 🟡 Browser enrollment (A1–A8) and delivery (R10–R16) built; see the test map below. Alerting as the first sender (R17–R19) and the gate evidence remain. Design approved by Craig on 2026-12-25; the [delivery increment](#delivery-increment-2026-12-28) follows Q4 of [P7.04](../p7/04-push-and-media-at-the-move.md).
+> **Status:** 🟡 Partly built and formally gate-tested. Browser enrollment (A1–A8) and delivery (R10–R16) passed the [Phase 6 Browser Push gate](../../reports/p6-browser-push-gate.json) on 2027-01-02. Craig approved closing Phase 6 on this gate scope and tracking the remaining Alerting push-sender integration (R8–R9, R17–R19) and its acceptance suite as required [SpotOpened / Phase 7 work](../p7/04-push-and-media-at-the-move.md) on 2027-01-02. Design approved by Craig on 2026-12-25; the [delivery increment](#delivery-increment-2026-12-28) follows Q4 of [P7.04](../p7/04-push-and-media-at-the-move.md).
 > **Repos:** kn-notify, kn-core (vault), kn-protocol, kn-alerting, kn-dev (acceptance).
 > **Reference:** `kelta-io/kelta` at `00540fe92cdcefaa7fc14b8271222197dbc1e1c8`, `PushRepository.java`, `DevicesController` and Web Push sender; KN p8/02 R52–54 and p10/13 R39–42. The currently pinned source already has the p10/13 channel architecture with APNs and FCM; this is the remaining Web Push provider and alerting consumer, not a second notification system.
 

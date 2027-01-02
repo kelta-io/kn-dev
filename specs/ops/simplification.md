@@ -1,6 +1,6 @@
 # Simplification and completeness plan: fewer mechanisms, same capabilities, and one path from idea to production
 
-> **Status:** 📝 Proposal, third version, 2027-01-01. Only Q1, Q9, Q14 and Q17 (section 8) and step C1's spec are decided. Stage 2 is built as [p8/45](../p8/45-one-authoring-system.md); its PR waits for the Phase 6 tag. Stage 1 is built (section 6, "What stage 1 did"); no other stage is.
+> **Status:** 📝 Proposal, third version, 2027-01-01. Only Q1, Q9, Q14 and Q17 (section 8) and step C1's spec are decided. Stage 2 is built as [p8/45](../p8/45-one-authoring-system.md); its PR waits for Craig's review. Stage 1 is built (section 6, "What stage 1 did"); no other stage is.
 > **Source checked:** kn-dev `main` at `5700f045f`, by reading. Nothing was built or deleted. Part two also ran
 > the published images locally.
 > **Evidence:** the first pass, eight area reviews at `9f2b65e48`, is in [`reports/simplification/`](../../reports/simplification/).
@@ -202,8 +202,8 @@ start now, and code stages should wait for it or accept another gate run.
 
 ### Stage 2. Authoring (large: one PR)
 Specified in [p8/45](../p8/45-one-authoring-system.md): A1 to A7, designed forms (p6/18 part B) included, in one PR. Decided by Craig on
-2027-01-01: blocks with a preview for mail, with HTML kept; designed forms now; a conflict offers "theirs or mine". The Phase 6 gate is
-still open and covers PDF templates and forms, so the PR merges once Phase 6 is tagged.
+2027-01-01: blocks with a preview for mail, with HTML kept; designed forms now; a conflict offers "theirs or mine". The PR
+waited for the Phase 6 tag, set on 2027-01-02, because that gate covers PDF templates and forms.
 
 **What stage 2 did:** built, 2027-01-02. What it changed in its spec is in p8/45 §9.
 

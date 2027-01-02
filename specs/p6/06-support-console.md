@@ -3,7 +3,7 @@
 > **Amended by [p4/16](../p4/16-retire-module-code-ui.md) C11** (C16): the mail body is
 > `kn.html-document`.
 >
-> **Status:** 🟡 Built, 2026-11-22. The kn-dev part: `Call::record` for direct actions
+> **Status:** ✅ Built and formally gate-tested (2027-01-02; [support gate evidence](../../reports/p6-support-gate.json), support v0.4.1). Implementation, 2026-11-22. The kn-dev part: `Call::record` for direct actions
 > (kelta-io/kn-dev#762, released as kn-sdk-rust v0.44.0), the view runtime's `module` adapter (#763),
 > the Trusted Types rule for the mail frame (#764), `kn-notify.send` version 2 (#766), view routes as
 > a collection's record page (#767), the view inputs (#768) and the server-side check of a module

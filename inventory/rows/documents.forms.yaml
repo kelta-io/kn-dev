@@ -10,9 +10,10 @@ why: 'new job (Craig, 2026-12-28): map an official PDF form, prefill it from a r
 target:
   repo: kn-core
   phase: 6
-status: planned
+status: complete
 owns: []
-docs: []
+docs:
+- kn-dev:specs/p6/17-form-documents.md
 tests:
 - kn-dev:acceptance/automation/tests/form-documents.spec.ts
 - kn-dev:acceptance/automation/tests/form-template-setup.spec.ts
@@ -20,5 +21,9 @@ tests:
 notes: 'planned: slice p6/17
 
   Not in today''s Kelta.
+
+  2027-01-02: implemented p6/17 uploaded PDF forms and template administration, certified
+  by reports/p6-documents-gate.json. The separate designed-layout PDF source belongs
+  to p6/18 part B, built under p8/45 and covered in Phase 8.
 
   '

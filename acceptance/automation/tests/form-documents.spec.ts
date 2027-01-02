@@ -353,7 +353,7 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
     });
   });
 
-  test.describe('layouts', forSlice('p6/18'), () => {
+  test.describe('layouts', forSlice('p8/45'), () => {
     let drawn: Resource;
 
     const save = async (request: APIRequestContext, attributes: Item): Promise<Resource> => {

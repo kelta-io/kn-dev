@@ -1,6 +1,6 @@
 # P8.45 — One authoring system: one edit session, one filter editor, one value format, designed forms and designed mail (security)
 
-> **Status:** 🟡 Built, 2027-01-02; the PR waits for Craig's security review and for the Phase 6 tag (Q5). §5 is decided (Craig, 2027-01-01). §9 lists what the build changed here.
+> **Status:** 🟡 Built, 2027-01-02; the PR waits for Craig's security review. The Phase 6 tag it also had to wait for (Q5) was set on 2027-01-02. §5 is decided (Craig, 2027-01-01). §9 lists what the build changed here.
 > **Security slice:** it changes the renderer every document runs on, the source of a PDF a person signs, and how a mail's HTML is
 > made. Craig reviews the spec and its PR (CLAUDE.md rule 10).
 > **Repos (directories of the kn-dev monorepo):** `kn-protocol/`, `kn-core/`, `kn-notify/`, `kn-sdk-web/`, `kn-shell/`, `kn-ui-core/`,

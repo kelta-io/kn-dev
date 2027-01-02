@@ -1,0 +1,6 @@
+{
+  "kind": "gate",
+  "date": "2027-01-02",
+  "evidence": "reports/p6-parity.md",
+  "summary": "All eleven groups passed two consecutive fresh runs on both topologies; all 47 Phase 6 inventory rows are green on the matching certified platform."
+}

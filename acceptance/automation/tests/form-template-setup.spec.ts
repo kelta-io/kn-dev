@@ -162,7 +162,7 @@ test.describe('P6.17 PDF form templates in setup', forSlice('p6/17'), () => {
   });
 });
 
-test.describe('P6.18 forms designed as a layout in setup', forSlice('p6/18'), () => {
+test.describe('P6.18 forms designed as a layout in setup', forSlice('p8/45'), () => {
   test('setup › a form designed from scratch opens in its editor', async ({ page, request }) => {
     test.setTimeout(180_000);
     let scratch: Scratch | null = null;

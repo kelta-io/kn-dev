@@ -1,6 +1,6 @@
 # P6.16 — Billing checkout and portal return to an approved customer app (security)
 
-> **Status:** Recommended design approved by Craig on 2026-12-25; implementation and gate evidence pending.
+> **Status:** ✅ Built and formally gate-tested (2027-01-02; [billing external return gate evidence](../../reports/p6-billing-external-return-gate.json), billing v0.6.2). Design approved by Craig on 2026-12-25.
 > **Repos:** kn-billing, kn-dev (acceptance, inventory), kn-protocol (if a shared schema is required).
 > **Reference:** Legacy billing module `allowedReturnOrigins` and `successUrl`, `cancelUrl`, `returnUrl`; deliberately omitted by spec p4/12 C8/C14/C33. Current `kn-billing/crates/kn-billing/src/routes/{mod,checkout,portal}.rs`, `module/package/module-settings.json`; KN p10/15 external customer app, p4/06 redirect answer and settings claim, p5/08 connected apps.
 

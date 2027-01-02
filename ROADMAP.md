@@ -1005,6 +1005,11 @@ only where the catalog cannot express it (and it then joins the catalog).
   enhancement for generating a signed form’s source PDF from a designed layout (p6/18 part B) is built with slice p8/45 and is not a case of that gate.
   Q1–Q4 wait for Craig:
   which tenants move first and which modules they use, SCIM, the per-module gate, alert channels.
+- **Status: ✅ complete on its approved gate scope (2027-01-02).** All eleven groups passed paired
+  runs on both topologies; [parity](reports/p6-parity.md) records 47 green inventory rows on each.
+  The [matching Phase 5 platform evidence](reports/p5-gate-9c8f796f2d9b.json) passed on platform
+  `a6a9c9dd5a0c2e101adb733e34270f34c724a66e`. Craig approved tracking the separate Alerting push
+  sender integration and its acceptance suite as required [Phase 7 / SpotOpened work](specs/p7/04-push-and-media-at-the-move.md).
 
 **Phase 7 — Tenant migration, one tenant at a time** (it starts once a tenant's used features
 exist, from the end of Phase 3 at the earliest)

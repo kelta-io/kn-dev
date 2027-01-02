@@ -12,7 +12,7 @@
 | Phase exit and release evidence | `reports/`, `distribution.yaml` | The gate/release owner |
 | Project-wide navigation and status | `scripts/project_docs.py` output | Automatically derived from a committed revision |
 
-Root guides and phase READMEs retain stable navigation, architecture, dependencies and historical decisions. Update an individual spec's status when implementing it. Avoid copying that status into a phase index, root roadmap, website text or another component guide. The catalog enumerates new files automatically. A spec status is a declaration and only a committed gate report provides gate evidence.
+Root guides and phase READMEs retain stable navigation, architecture, dependencies and historical decisions. Update an individual spec's status when implementing it. Avoid copying that status into a phase index, root roadmap, website text or another component guide. The catalog enumerates new files automatically. A spec status is a declaration and only a committed gate report provides gate evidence. A grouped gate records formal closure in its phase-owned `specs/p<n>/closeout.json` after full parity passes. The catalog requires every group listed in the checked gate to have a committed passing report and the committed parity report.
 
 ## Parallel worktrees
 

@@ -7,7 +7,7 @@ why: ''
 target:
   repo: kn-core
   phase: 6
-status: partial
+status: complete
 owns:
 - endpoint:worker:GET /api/environments
 - endpoint:worker:POST /api/environments
@@ -61,5 +61,7 @@ notes: 'finding: zero e2e coverage of sandboxes (ROADMAP gap list). Security —
 
   /api/admin/sandboxes, MANAGE_SANDBOXES in the core package, quota.max-sandboxes,
   sandboxes.excluded-types.
+
+  2027-01-02: formal paired gate passing on the certified Phase 6 platform; reports/p6-sandboxes-gate.json.
 
   '
