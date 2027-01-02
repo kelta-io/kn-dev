@@ -28,7 +28,7 @@ import type { BuilderStore, Diagnostic } from './store.ts';
 function Moves({ id }: { readonly id: string }): ReactNode {
   const t = useT();
   const store = useBuilderStore();
-  useBuilder((state) => state.history.present);
+  useBuilder((state) => state.view.definition);
   const move = (place: Place | null) => {
     if (place !== null) {
       store.edit((definition) => moveNode(definition, id, place), t('core.builder.moved', { name: id }));
@@ -156,12 +156,12 @@ function VisibleWhen({ node }: { readonly node: ComponentNode }): ReactNode {
   const t = useT();
   const store = useBuilderStore();
   const around = recordAround(
-    useBuilder((state) => state.history.present),
+    useBuilder((state) => state.view.definition),
     node.id,
   );
   const problem = useBuilder((state) =>
     state.diagnostics.find((item) => {
-      const target = pointerTarget(state.history.present, item.pointer);
+      const target = pointerTarget(state.view.definition, item.pointer);
       return target.node === node.id && target.field === '/visibleWhen';
     }),
   );
@@ -224,7 +224,7 @@ function VisibleWhen({ node }: { readonly node: ComponentNode }): ReactNode {
 function Events({ node, store }: { readonly node: ComponentNode; readonly store: BuilderStore }): ReactNode {
   const t = useT();
   const events = descriptorOf(store, node.type)?.events ?? [];
-  const actions = useBuilder((state) => state.history.present.actions);
+  const actions = useBuilder((state) => state.view.definition.actions);
   const wire = (event: string, ids: readonly string[]) =>
     store.edit((definition) =>
       updateNode(definition, node.id, (old) => {
@@ -318,7 +318,7 @@ function ComponentProps({ node }: { readonly node: ComponentNode }): ReactNode {
   const store = useBuilderStore();
   const diagnostics = useBuilder((state) => state.diagnostics);
   const schema = useBuilder((state) => state.catalog.find((entry) => entry.key === node.type)?.propsSchema);
-  const sources = useBuilder((state) => state.history.present.sources);
+  const sources = useBuilder((state) => state.view.definition.sources);
   const sample = useBuilder((state) => state.previewRecord);
   if (schema === undefined) {
     return null;
@@ -373,7 +373,7 @@ export function Inspector(): ReactNode {
   const schema = useBuilder((state) => state.schema);
   const t = useT();
   const node = useBuilder((state) =>
-    state.selected === null ? undefined : locate(state.history.present, state.selected)?.node,
+    state.selected === null ? undefined : locate(state.view.definition, state.selected)?.node,
   );
   return (
     <section

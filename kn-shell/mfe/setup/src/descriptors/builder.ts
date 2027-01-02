@@ -1,4 +1,5 @@
 import type { ComponentDescriptor } from '@kn/sdk';
+import { EDIT_SESSION_PARTS } from './sharedParts.ts';
 
 const NO_PROPS = { type: 'object', properties: {}, additionalProperties: false } as const;
 
@@ -36,9 +37,20 @@ function block(
 export const viewBuilderDescriptor = block(
   'kn.view-builder',
   'View builder',
-  'Edits one view. The palette, canvas, inspector and diagnostics stand in its slot and share its draft.',
+  "Edits one view. The palette, canvas, inspector and diagnostics stand in its slot and share its draft, which the tab keeps with the page's words; undo and redo, a question before unsaved changes are left, and one answer when somebody saved meanwhile. Its versions open from the toolbar.",
   null,
   {
+    version: '1.1.0',
+    testIds: {
+      root: null,
+      parts: [
+        { id: 'builder-history', description: "Opens the view's versions." },
+        { id: 'builder-preview', description: 'Shows the page as its reader sees it.' },
+        { id: 'builder-save', description: 'Saves what changed.' },
+        { id: 'builder-publish', description: 'Saves and publishes, or unpublishes.' },
+        ...EDIT_SESSION_PARTS,
+      ],
+    },
     propsSchema: {
       type: 'object',
       properties: {

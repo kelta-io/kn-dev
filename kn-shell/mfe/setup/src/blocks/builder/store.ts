@@ -1,18 +1,19 @@
 // The view builder's state (spec p2/35), outside React so a canvas of 500 nodes (R23) repaints only
 // what a selection changes: each node subscribes to its own slice. The server is the only
-// validator (R9): every edit asks it, and only the newest answer counts.
-import type { FieldSample } from '@kn/blocks';
+// validator (R9): every edit asks it, and only the newest answer counts. What is edited, its undo
+// steps, its draft and its conflicts are an `EditSession`'s (spec p8/45).
+import type { BlocksEditing, FieldSample } from '@kn/blocks';
+import { changedMembers, draftKey, EditSession, type Outcome, type SessionPort, StaleWrite } from '@kn/blocks/design';
 import type { ViewUpgradePreview } from '@kn/blocks/view-runtime';
 import {
   type ApiClient,
   type CollectionSchema,
-  classifyError,
   fetchCollectionDefinition,
   isApiError,
   records,
   type ViewDefinition,
 } from '@kn/sdk';
-import { commit, type EditHistory, redo, startHistory, undo } from './model.ts';
+import { locate } from './model.ts';
 import {
   type Assignment,
   type Audience,
@@ -72,6 +73,15 @@ export interface ViewRow extends PageFields {
   readonly etag: string | null;
 }
 
+/** What the builder edits of a view (spec p8/45 R8a): its page fields, its definition and its words. */
+export interface ViewDraft extends PageFields {
+  readonly definition: ViewDefinition;
+  /** The words edited in place, by message key: rows of their own, written before the view. */
+  readonly copy: Readonly<Record<string, string>>;
+  /** The view as the server has it, which no edit changes. */
+  readonly stored: ViewRow;
+}
+
 /** A message's text: a string, or a plural map with `other` (spec p2/41 → Copy). */
 export type MessageText = string | (Readonly<Record<string, string>> & { readonly other: string });
 
@@ -87,9 +97,9 @@ export const plainText = (text: MessageText | undefined): string | undefined =>
 
 /** The text a `$message` key shows now: the author's unsaved edit, else the catalog's. */
 export const copyText = (
-  state: { readonly messages: MessageCatalog | null; readonly copy: Readonly<Record<string, string>> },
+  state: { readonly messages: MessageCatalog | null; readonly view: Pick<ViewDraft, 'copy'> },
   key: string,
-): string | undefined => state.copy[key] ?? plainText(state.messages?.messages[key]);
+): string | undefined => state.view.copy[key] ?? plainText(state.messages?.messages[key]);
 
 export type Check = 'checking' | 'checked' | 'failed';
 /**
@@ -124,14 +134,17 @@ export type Panel = 'page' | 'history' | null;
 export interface BuilderState {
   readonly phase: 'loading' | 'ready' | 'missing' | 'failed';
   readonly row: ViewRow | null;
-  readonly page: PageFields;
-  readonly history: EditHistory;
+  /** The draft. */
+  readonly view: ViewDraft;
+  /** Whether the draft differs from what is stored. */
+  readonly dirty: boolean;
   readonly catalog: readonly Descriptor[];
   readonly selected: string | null;
   readonly diagnostics: readonly Diagnostic[];
   readonly check: Check;
   readonly saving: boolean;
-  readonly conflict: boolean;
+  /** The words of the save under way, or of the one that met another version, are written (R8a). */
+  readonly wordsSaved: boolean;
   /** Set after a publish, until the next edit (R19). */
   readonly published: boolean;
   readonly previewing: boolean;
@@ -141,10 +154,8 @@ export interface BuilderState {
   readonly announcement: string;
   /** The message key of the last refused write, for a toast. */
   readonly refusal: string | null;
-  /** The author's message catalog; null when it could not be read, and copy is then not editable. */
+  /** The author's message catalog as the builder read it; null when it could not be, and copy is then not editable. */
   readonly messages: MessageCatalog | null;
-  /** Copy edited in place, by message key, written on the next save. */
-  readonly copy: Readonly<Record<string, string>>;
   /** A refused copy write, by message key: the server's detail, or null for the generic text. */
   readonly copyErrors: Readonly<Record<string, string | null>>;
   /** The collection the view is the record page or record form of (R16), or null. */
@@ -168,7 +179,38 @@ export interface BuilderState {
 
 export const VALIDATION_DEBOUNCE_MS = 400;
 
-const NO_PAGE: PageFields = { displayName: '', description: null, requiredPermission: null, offeredToAgents: false };
+const NO_DEFINITION: ViewDefinition = { schemaVersion: 1, state: {}, sources: {}, actions: {}, nodes: [] };
+const NO_ROW: ViewRow = {
+  id: '',
+  name: '',
+  area: 'app',
+  published: false,
+  displayName: '',
+  description: null,
+  requiredPermission: null,
+  offeredToAgents: false,
+  definition: NO_DEFINITION,
+  etag: null,
+};
+
+const draftOf = (stored: ViewRow, copy: ViewDraft['copy']): ViewDraft => ({
+  displayName: stored.displayName,
+  description: stored.description,
+  requiredPermission: stored.requiredPermission,
+  offeredToAgents: stored.offeredToAgents,
+  definition: stored.definition,
+  copy,
+  stored,
+});
+
+/** A word the server refused: it shows at its field, and the view is not written. */
+class WordsRefused extends Error {}
+
+/** Where the builder keeps its draft, and for whom (spec p8/45 R3). */
+export interface DraftPlace {
+  readonly storage: NonNullable<BlocksEditing['drafts']> | null;
+  readonly user: string;
+}
 
 interface Resource {
   readonly id: string;
@@ -212,24 +254,18 @@ function refusalDetail(error: unknown): string | null {
   return item?.detail ?? item?.title ?? null;
 }
 
-const samePage = (a: PageFields, b: PageFields): boolean =>
-  a.displayName === b.displayName &&
-  a.description === b.description &&
-  a.requiredPermission === b.requiredPermission &&
-  a.offeredToAgents === b.offeredToAgents;
-
 export class BuilderStore {
   private value: BuilderState = {
     phase: 'loading',
     row: null,
-    page: NO_PAGE,
-    history: startHistory({ schemaVersion: 1, state: {}, sources: {}, actions: {}, nodes: [] }),
+    view: draftOf(NO_ROW, {}),
+    dirty: false,
     catalog: [],
     selected: null,
     diagnostics: [],
     check: 'checking',
     saving: false,
-    conflict: false,
+    wordsSaved: false,
     published: false,
     previewing: false,
     panel: null,
@@ -237,7 +273,6 @@ export class BuilderStore {
     announcement: '',
     refusal: null,
     messages: null,
-    copy: {},
     copyErrors: {},
     recordCollection: null,
     previewRecord: null,
@@ -254,11 +289,17 @@ export class BuilderStore {
   private asked = 0;
   /** The newest usage read asked for: an older answer is dropped. */
   private usageAsked = 0;
+  private usageRead: Promise<void> = Promise.resolve();
+  private editing: EditSession<ViewDraft> | null = null;
+  private unfollow: () => void = () => undefined;
+  /** What the save under way does to `published`: undefined leaves it. */
+  private publishing: boolean | undefined;
 
   constructor(
     private readonly api: ApiClient,
     private readonly viewName: string,
     private readonly timers: Timers = BROWSER_TIMERS,
+    private readonly place: DraftPlace = { storage: null, user: '' },
   ) {}
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -275,20 +316,13 @@ export class BuilderStore {
     }
   }
 
-  get definition(): ViewDefinition {
-    return this.value.history.present;
+  /** Null until the view is loaded. */
+  get session(): EditSession<ViewDraft> | null {
+    return this.editing;
   }
 
-  /** Whether the draft differs from what is stored. */
-  dirty(state: BuilderState = this.value): boolean {
-    const { row } = state;
-    return (
-      row !== null &&
-      (Object.keys(state.copy).length > 0 ||
-        !samePage(state.page, row) ||
-        (state.history.present !== row.definition &&
-          JSON.stringify(state.history.present) !== JSON.stringify(row.definition)))
-    );
+  get definition(): ViewDefinition {
+    return this.value.view.definition;
   }
 
   /** Whether publish is open: the newest answer is in, with no error (R10). */
@@ -309,32 +343,99 @@ export class BuilderStore {
         this.set({ phase: 'missing' });
         return;
       }
-      this.set({ phase: 'ready', catalog, messages });
+      this.set({ catalog, messages });
       this.open(row);
+      this.set({ phase: 'ready' });
     } catch {
       this.set({ phase: 'failed' });
     }
   }
 
   private open(row: ViewRow): void {
+    const session = new EditSession<ViewDraft>(
+      { port: this.port(row.id), storage: this.place.storage, now: () => this.timers.now() },
+      { value: draftOf(row, {}), etag: row.etag },
+      { key: draftKey('view', row.id, this.place.user) },
+    );
+    this.unfollow();
+    this.editing = session;
+    this.unfollow = session.subscribe(() => this.followed(session));
+    this.followed(session);
+  }
+
+  /** The session moved: by an edit, undo, a draft taken up, a save or somebody else's version. */
+  private followed(session: EditSession<ViewDraft>): void {
+    const before = this.value;
+    const view = session.present;
+    const row = session.state.base?.stored ?? null;
+    const { selected } = before;
     this.set({
+      view,
       row,
-      page: {
-        displayName: row.displayName,
-        description: row.description,
-        requiredPermission: row.requiredPermission,
-        offeredToAgents: row.offeredToAgents,
-      },
-      history: startHistory(row.definition),
-      selected: null,
-      conflict: false,
-      copy: {},
-      copyErrors: {},
+      dirty: session.dirty,
+      saving: session.state.saving,
+      ...(view === before.view ? {} : { published: false }),
+      ...(selected !== null && locate(view.definition, selected) === undefined ? { selected: null } : {}),
     });
-    this.followRecordPage();
-    this.validate();
-    this.closeOffer();
-    void this.loadUsage();
+    if (view.definition !== before.view.definition) {
+      this.followRecordPage();
+      this.validate();
+    }
+    if (row !== before.row) this.usageRead = this.loadUsage();
+  }
+
+  /**
+   * How a view is read and saved (R12, spec p8/45 R8a). The words are rows of their own and go first,
+   * so a view never goes live naming copy that is not written yet; but not before the view is known to
+   * be the version they were written for. A refused word stops the save, so the author fixes one field
+   * and saves again; the words that were written stay written.
+   */
+  private port(id: string): SessionPort<ViewDraft> {
+    const path = `/api/ui-views/${id}` as const;
+    const word = ({ copy }: ViewDraft, key: string): string | undefined =>
+      copyText({ messages: this.value.messages, view: { copy } }, key);
+    const read = async (): Promise<ViewRow> => {
+      const one = await this.api.get<{ readonly data: Resource }>(path);
+      return rowOf(one.data.data, one.etag);
+    };
+    return {
+      load: async () => {
+        const row = await read();
+        // The words of the last save are written whatever became of the view.
+        return { value: draftOf(row, this.editing?.state.base?.copy ?? {}), etag: row.etag };
+      },
+      changed: (now, base) => {
+        const view = changedMembers(now, base, ['copy', 'stored']);
+        const copy = Object.fromEntries(
+          [...new Set([...Object.keys(now.copy), ...Object.keys(base.copy)])]
+            .filter((key) => word(now, key) !== word(base, key))
+            .map((key) => [key, word(now, key) ?? '']),
+        );
+        return Object.keys(copy).length === 0 ? view : { ...view, copy };
+      },
+      merge: (onto, { copy, ...changes }) => ({
+        ...onto,
+        ...changes,
+        copy: copy === undefined ? onto.copy : { ...onto.copy, ...copy },
+      }),
+      save: async ({ changes: { copy, stored: _stored, ...changes }, value, etag, extra }) => {
+        if (copy !== undefined) {
+          if ((await read()).etag !== etag) throw new StaleWrite();
+          await this.saveWords(copy, value.stored.area);
+          this.set({ wordsSaved: true });
+        }
+        const attributes = { ...changes, ...(extra as { readonly published: boolean } | undefined) };
+        if (Object.keys(attributes).length === 0) return { value, etag };
+        const reply = await this.api.patch<{ readonly data: Resource }>(
+          path,
+          { data: { type: 'ui-views', id, attributes } },
+          etag === null ? {} : { ifMatch: etag },
+        );
+        // The author's own definition stays, so the canvas keeps its nodes.
+        const stored = { ...rowOf(reply.data.data, reply.etag), definition: value.definition };
+        return { value: draftOf(stored, value.copy), etag: reply.etag };
+      },
+    };
   }
 
   /**
@@ -412,37 +513,16 @@ export class BuilderStore {
    * one whole act and its own undo step; only the unannounced ones, a field typed in, merge (R11).
    */
   edit(change: (definition: ViewDefinition) => ViewDefinition, announcement = ''): void {
-    const next = change(this.definition);
-    if (next === this.definition) {
+    const definition = change(this.definition);
+    if (definition === this.definition) {
       return;
     }
-    this.set({
-      history: commit(this.value.history, next, this.timers.now(), announcement !== ''),
-      published: false,
-      announcement,
-    });
-    this.followRecordPage();
-    this.validate();
+    this.editing?.edit((view) => ({ ...view, definition }), announcement !== '');
+    this.set({ announcement });
   }
 
   setPage(page: PageFields): void {
-    this.set({ page, published: false });
-  }
-
-  undo(): void {
-    this.replay(undo(this.value.history));
-  }
-
-  redo(): void {
-    this.replay(redo(this.value.history));
-  }
-
-  private replay(history: EditHistory): void {
-    if (history !== this.value.history) {
-      this.set({ history, published: false });
-      this.followRecordPage();
-      this.validate();
-    }
+    this.editing?.edit((view) => ({ ...view, ...page }));
   }
 
   select(selected: string | null): void {
@@ -485,7 +565,8 @@ export class BuilderStore {
   /** Edits a message's text in place; the binding is untouched, and the next save writes it. */
   setCopy(key: string, text: string): void {
     const { [key]: _old, ...errors } = this.value.copyErrors;
-    this.set({ copy: { ...this.value.copy, [key]: text }, copyErrors: errors, published: false });
+    this.set({ copyErrors: errors });
+    this.editing?.edit((view) => ({ ...view, copy: { ...view.copy, [key]: text } }));
   }
 
   clearRefusal(): void {
@@ -527,68 +608,48 @@ export class BuilderStore {
     }
   }
 
-  /** One `PATCH` under `If-Match` (R12); `published` rides in the same write (R14). */
+  /** Saves what changed (R12); `published` rides in the view's one write (R14). */
   async save(published?: boolean): Promise<void> {
-    const { row, page, saving } = this.value;
-    if (row === null || saving) {
+    if (this.editing === null || this.value.saving) {
       return;
     }
-    const definition = this.definition;
-    this.set({ saving: true, refusal: null });
-    // Copy first, then the view. A view never goes live naming copy that is not written yet, and a
-    // refused copy write stops the save before the view's PATCH, so the author fixes one field and
-    // saves again. A copy write that succeeded stays written: each message is its own row.
-    if (!(await this.saveCopy(row.area))) {
-      this.set({ saving: false });
+    this.set({ refusal: null, wordsSaved: false, copyErrors: {} });
+    this.publishing = published;
+    await this.ended(await this.editing.save(published === undefined ? undefined : { published }));
+  }
+
+  /** After a save, or after the author chose theirs over another version. */
+  async ended(outcome: Outcome): Promise<void> {
+    const published = this.publishing;
+    if (outcome === 'refused' && !(this.editing?.state.refusal?.error instanceof WordsRefused)) {
+      this.set({ refusal: 'core.builder.saveRefused' });
+    }
+    if (outcome !== 'saved') {
       return;
     }
-    try {
-      const reply = await this.api.patch<{ readonly data: Resource }>(
-        `/api/ui-views/${row.id}`,
-        {
-          data: {
-            type: 'ui-views',
-            id: row.id,
-            attributes: { ...page, definition, ...(published === undefined ? {} : { published }) },
-          },
-        },
-        row.etag === null ? {} : { ifMatch: row.etag },
-      );
-      this.set({
-        saving: false,
-        row: { ...rowOf(reply.data.data, reply.etag), definition },
-        published: published === true,
-      });
-      if (published === false) {
-        this.closeOffer();
-      }
-      await this.loadUsage();
-      if (published === true) {
-        this.offerIfUnused();
-      }
-    } catch (error) {
-      const stale = classifyError(error) === 'stale-write';
-      this.set({ saving: false, conflict: stale, refusal: stale ? null : 'core.builder.saveRefused' });
+    this.set({ published: published === true });
+    if (published === false) {
+      this.closeOffer();
+    }
+    await this.usageRead;
+    if (published === true) {
+      this.offerIfUnused();
     }
   }
 
   /**
    * Writes each edited message as the `ui-messages` row of the author's locale: a `PATCH` of the
    * row when the key has one in that locale, else a new locale variant in the view's area.
-   * Answers whether every write succeeded.
    */
-  private async saveCopy(area: ViewRow['area']): Promise<boolean> {
-    const { messages, copy } = this.value;
-    const edits = Object.entries(copy);
-    if (edits.length === 0) {
-      return true;
-    }
+  private async saveWords(copy: ViewDraft['copy'], area: ViewRow['area']): Promise<void> {
+    const { messages } = this.value;
     if (messages === null) {
-      return false;
+      // A kept draft's words, in a tab that could not read the catalog they belong to.
+      throw new Error('the message catalog was not read');
     }
     const rows = records(this.api, 'ui-messages');
-    let ok = true;
-    for (const [key, text] of edits) {
+    let refused = false;
+    for (const [key, text] of Object.entries(copy)) {
       try {
         const found = await rows.list({ filter: { key: { eq: key }, locale: { eq: messages.locale } } });
         const [existing] = found.data;
@@ -599,17 +660,15 @@ export class BuilderStore {
         } else {
           await rows.update(existing.id, { attributes: { text: value } });
         }
-        const { [key]: _written, ...rest } = this.value.copy;
-        this.set({
-          copy: rest,
-          messages: { ...messages, messages: { ...this.value.messages?.messages, [key]: value } },
-        });
+        this.editing?.settle({ copy: { [key]: text } });
       } catch (error) {
-        ok = false;
+        refused = true;
         this.set({ copyErrors: { ...this.value.copyErrors, [key]: refusalDetail(error) } });
       }
     }
-    return ok;
+    if (refused) {
+      throw new WordsRefused();
+    }
   }
 
   /**
@@ -733,19 +792,8 @@ export class BuilderStore {
     }
   }
 
-  /** Drops the draft for the stored view (R12, R17). */
-  async reload(): Promise<void> {
-    const row = await this.readRow();
-    if (row !== null) {
-      this.open(row);
-    }
-  }
-
-  keepDraft(): void {
-    this.set({ conflict: false, panel: 'history' });
-  }
-
   dispose(): void {
+    this.unfollow();
     this.timers.clearTimeout(this.timer);
     this.asked += 1;
     this.usageAsked += 1;

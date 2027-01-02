@@ -24664,7 +24664,7 @@
       "bundle": "setup",
       "category": "builder",
       "codeExport": null,
-      "description": "Edits one view. The palette, canvas, inspector and diagnostics stand in its slot and share its draft.",
+      "description": "Edits one view. The palette, canvas, inspector and diagnostics stand in its slot and share its draft, which the tab keeps with the page's words; undo and redo, a question before unsaved changes are left, and one answer when somebody saved meanwhile. Its versions open from the toolbar.",
       "displayName": "View builder",
       "events": [],
       "icon": "layout-grid",
@@ -24718,10 +24718,67 @@
       ],
       "surface": "authoring",
       "testIds": {
-        "parts": [],
+        "parts": [
+          {
+            "description": "Opens the view's versions.",
+            "id": "builder-history"
+          },
+          {
+            "description": "Shows the page as its reader sees it.",
+            "id": "builder-preview"
+          },
+          {
+            "description": "Saves what changed.",
+            "id": "builder-save"
+          },
+          {
+            "description": "Saves and publishes, or unpublishes.",
+            "id": "builder-publish"
+          },
+          {
+            "description": "Takes back the last edit.",
+            "id": "kn-edit-undo"
+          },
+          {
+            "description": "Brings back the edit undone last.",
+            "id": "kn-edit-redo"
+          },
+          {
+            "description": "Says that this tab keeps no draft.",
+            "id": "kn-edit-unkept"
+          },
+          {
+            "description": "Offers the changes this tab kept.",
+            "id": "kn-edit-draft"
+          },
+          {
+            "description": "Puts the kept changes back.",
+            "id": "kn-edit-draft-restore"
+          },
+          {
+            "description": "Drops the kept changes.",
+            "id": "kn-edit-draft-discard"
+          },
+          {
+            "description": "Says that somebody saved another version meanwhile.",
+            "id": "kn-edit-conflict"
+          },
+          {
+            "description": "Takes their version; undo brings mine back.",
+            "id": "kn-edit-conflict-theirs"
+          },
+          {
+            "description": "Saves my changes over their version.",
+            "id": "kn-edit-conflict-mine"
+          },
+          {
+            "description": "Goes back to editing, with nothing saved.",
+            "id": "kn-edit-conflict-keep"
+          }
+        ],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {

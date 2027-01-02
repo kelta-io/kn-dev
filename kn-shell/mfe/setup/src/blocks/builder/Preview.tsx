@@ -170,7 +170,7 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
   const [width, setWidth] = useState<Width>('desktop');
   const collection = useBuilder((state) => state.recordCollection);
   const recordSlot = useBuilder((state) => state.recordKind?.slot);
-  const definition = useBuilder((state) => state.history.present);
+  const definition = useBuilder((state) => state.view.definition);
   const row = useBuilder((state) => state.row);
   const viewName = row?.name ?? '';
   const [kept, setKept] = useState<{ readonly view: string; readonly value: Kept } | null>(null);
@@ -204,7 +204,7 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
     store.setPreviewRecord(collection === null || shown === undefined ? null : { collection, record: shown });
   }, [store, collection, shown]);
   const catalog = useBuilder((state) => state.messages);
-  const copy = useBuilder((state) => state.copy);
+  const copy = useBuilder((state) => state.view.copy);
   const messages = useMemo(() => draftMessages(catalog, copy), [catalog, copy]);
   useEffect(() => {
     const root = surface.current;

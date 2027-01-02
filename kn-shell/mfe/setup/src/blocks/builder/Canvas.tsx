@@ -47,8 +47,8 @@ function shown(value: unknown, copyOf: CopyOf): unknown {
 /** The copy the canvas shows; it repaints only when the catalog or an edit changes. */
 function useCopyOf(): CopyOf {
   const messages = useBuilder((state) => state.messages);
-  const copy = useBuilder((state) => state.copy);
-  return useCallback((key: string) => copyText({ messages, copy }, key), [messages, copy]);
+  const copy = useBuilder((state) => state.view.copy);
+  return useCallback((key: string) => copyText({ messages, view: { copy } }, key), [messages, copy]);
 }
 
 function Gap({ place }: { readonly place: Place }): ReactNode {
@@ -172,7 +172,7 @@ const CanvasNode = memo(function CanvasNode({ node }: { readonly node: BuilderNo
   const selected = useBuilder((state) => state.selected === node.id);
   const invalid = useBuilder((state) =>
     nodesOf(
-      state.history.present,
+      state.view.definition,
       state.diagnostics.filter((item) => item.severity === 'error').map((item) => item.pointer),
     ).has(node.id),
   );
@@ -249,7 +249,7 @@ const CanvasNode = memo(function CanvasNode({ node }: { readonly node: BuilderNo
 /** The node tree by name, the author's other way to select and drop (R4). */
 export function Outline(): ReactNode {
   const t = useT();
-  const nodes = useBuilder((state) => state.history.present.nodes);
+  const nodes = useBuilder((state) => state.view.definition.nodes);
   return (
     <section data-testid="builder-outline" className="layout-outline" aria-label={t('core.flows.outlineToggle')}>
       <NodeList nodes={nodes} parent={null} slot={null} />

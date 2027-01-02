@@ -194,9 +194,10 @@ describe('the inline copy editor', () => {
     const field = within(screen.getByTestId('builder-inspector')).getByLabelText('Title') as HTMLInputElement;
     expect(field.value).toBe('Setup');
     fireEvent.change(field, { target: { value: 'Administration' } });
-    expect(store.dirty()).toBe(true);
+    expect(store.get().dirty).toBe(true);
     // The binding is untouched: the edit is copy, not structure.
     expect(store.definition.nodes[0]).toEqual(header({ $message: 'shell.setup.title' }));
+    act(() => store.edit((now) => ({ ...now, nodes: [...now.nodes, { ...header('Second'), id: 'second' }] }), 'added'));
     await act(() => store.save());
     expect(writes().map((call) => `${call.method} ${call.path}`)).toEqual([
       'PATCH /api/ui-messages/m1',
@@ -205,7 +206,7 @@ describe('the inline copy editor', () => {
     expect(writes()[0]?.body).toEqual({
       data: { type: 'ui-messages', id: 'm1', attributes: { text: 'Administration' } },
     });
-    expect(store.dirty()).toBe(false);
+    expect(store.get().dirty).toBe(false);
     expect(store.copyText('shell.setup.title')).toBe('Administration');
   });
 
@@ -230,10 +231,7 @@ describe('the inline copy editor', () => {
     await store.load();
     act(() => store.setCopy('shell.setup.title', 'Beheer'));
     await act(() => store.save());
-    expect(writes().map((call) => `${call.method} ${call.path}`)).toEqual([
-      'POST /api/ui-messages',
-      'PATCH /api/ui-views/v1',
-    ]);
+    expect(writes().map((call) => `${call.method} ${call.path}`)).toEqual(['POST /api/ui-messages']);
     expect(writes()[0]?.body).toEqual({
       data: {
         type: 'ui-messages',
@@ -283,7 +281,7 @@ describe('the inline copy editor', () => {
     expect(writes().map((call) => `${call.method} ${call.path}`)).toEqual(['PATCH /api/ui-messages/m1']);
     expect(screen.getByText('Keep the placeholders {count}')).toBeTruthy();
     expect(field.getAttribute('aria-invalid')).toBe('true');
-    expect(store.dirty()).toBe(true);
+    expect(store.get().dirty).toBe(true);
     expect(store.get().saving).toBe(false);
     // Typing again clears the refusal.
     fireEvent.change(field, { target: { value: 'Broken again' } });

@@ -172,8 +172,9 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     // The builder has the whole width: the menu button opens the menu as a panel (spec p8/36 R13).
     await page.getByRole('button', { name: 'Menu', exact: true }).click();
     await page.getByRole('navigation', { name: 'Setup', exact: true }).getByRole('link', { name: 'Views', exact: true }).click();
-    await expect(page.getByRole('alertdialog')).toBeVisible();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Stay' }).click();
+    const leaving = page.getByTestId('kn-unsaved');
+    await expect(leaving).toBeVisible();
+    await leaving.getByRole('button', { name: 'Keep editing' }).click();
     await expect(page.getByTestId('builder-stage')).toBeVisible();
   });
 
@@ -183,7 +184,7 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     await addFromPalette(page, 'Section');
     expect((await update(request, 'ui-views', view.id, { displayName: 'Changed elsewhere' })).status).toBe(200);
     await page.getByTestId('builder-save').click();
-    await expect(page.getByTestId('record-conflict-dialog')).toBeVisible();
+    await expect(page.getByTestId('kn-edit-conflict')).toBeVisible();
     expect((await stored(request, view.id)).displayName).toBe('Changed elsewhere');
     expect(JSON.stringify((await stored(request, view.id)).definition)).not.toContain('kn.section');
   });
@@ -269,7 +270,7 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     expect((await update(request, 'ui-views', view.id, { definition: definition([heading('Changed')]) })).status).toBe(200);
     await open(page, view.name);
     await page.getByTestId('builder-history').click();
-    await page.getByRole('button', { name: 'Revert' }).last().click();
+    await page.getByTestId('config-history').getByRole('button', { name: 'Revert' }).last().click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Revert' }).click();
     await expect(page.getByTestId('builder-stage')).toContainText('Original');
     expect(JSON.stringify((await stored(request, view.id)).definition)).toContain('Original');

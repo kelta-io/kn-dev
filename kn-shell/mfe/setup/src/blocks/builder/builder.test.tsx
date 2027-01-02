@@ -141,16 +141,16 @@ describe('the view builder', () => {
       </>,
     );
     expect(patches).toEqual([]);
-    expect(store.dirty()).toBe(false);
+    expect(store.get().dirty).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Upgrade' }));
     expect(screen.getByTestId('builder-upgrade-definition').textContent).toContain('"upgraded": true');
-    expect(store.dirty()).toBe(false);
+    expect(store.get().dirty).toBe(false);
     // The diagnostics are the server's answer on the upgraded definition, not a check made here.
     expect(answers).toHaveLength(1);
     await act(async () => answers[0]?.resolve([{ code: 'VIEW_PROP_INVALID', pointer: '/nodes/0/props/upgraded' }]));
     expect(screen.getByText('VIEW_PROP_INVALID /nodes/0/props/upgraded')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-    expect(store.dirty()).toBe(true);
+    expect(store.get().dirty).toBe(true);
     await act(() => store.save());
     expect(patches).toHaveLength(1);
     expect(patches[0]?.options).toEqual({ ifMatch: '"1"' });
