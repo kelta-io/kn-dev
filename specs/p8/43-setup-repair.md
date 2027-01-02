@@ -74,7 +74,7 @@ server's validator is the authority. What follows is new or finishes them.
 | R10 | The name comes from the definition's `displayName`, else from the API name by one rule, applied once when the collection is registered: split at capitals, lower case, a capital first letter (`recordEditability` is "Record editability"); known initialisms in capitals (`ID`, `URL`, `URI`, `API` and their plurals, `IP`, `TTL`, `MFA`, `OIDC`, `JWKS`, `ACR`, `AMR`, `DPoP`, `HTML`, `PDF`, `JSON`, `SQL`, `HTTP`, `LLM`, `UI`, `SMS`, `CSV`); and a reference loses a last `Id` (`collectionId` is "Collection"). Where the rule reads badly, the definition sets `displayName`. |
 | R11 | No two fields of one collection have the same display name. |
 | R12 | Every member of a schema R3 or R5 draws has a `title` in words, and an `x-kn-order`, in its source file. The server's JSON holds members by name, so without the order a form would list them by letter. |
-| R13 | A tenant's own field without a display name is served as today. The fields the platform adds to a tenant's collection (the audit fields, the org node) are the platform's: R9 names them. |
+| R13 | A tenant's own field without a display name is served as today. So are the fields the platform adds to a tenant's collection (the audit fields, the org node): naming them would change export headers and what the report assistant is sent. |
 
 ### Help text
 
@@ -89,7 +89,7 @@ server's validator is the authority. What follows is new or finishes them.
 |---|---|
 | R16 | **Calendars can be edited.** Calendars, work weeks, days, schedules and cutoffs each have a New and an edit route on `kn.record-form`, and their lists link to them. Each of the five has one form view for both its routes: a form's `routes` are literals, which the package check holds, so one view cannot serve five lists. `MANAGE_CALENDARS` still decides who may save. |
 | R17 | **Cutoffs is the fifth tab** of Calendars. `/calendars/cutoffs` keeps working. |
-| R18 | **Log rows open.** The connector request log, the orphan events and the LLM calls each get a read-only detail route, and their lists have no New or Edit. The detail routes ask for `VIEW_SETUP`, as a setup route must; the rows keep the permission of their log. |
+| R18 | **Log rows open.** The connector request log, the orphan events and the LLM calls each get a read-only detail route, and their lists have no New or Edit. The connector detail routes ask for `VIEW_SETUP` (a setup route takes only a setup permission) and the LLM call's for `MANAGE_WORKFLOWS`; the rows keep the permission of their log. |
 | R19 | A row of retention policies or erasure rules opens its editor. |
 | R20 | **Setup's home page lists only routes that open without a parameter**, by the rule the palette and the breadcrumb's home use. The two `kn-observability` routes lose their `setupCategory`. |
 | R21 | **A packaged list never leads nowhere.** Every route a packaged view names exists in the packages it ships with, and a list's `detail`, `new` and `edit` are not the list's own route. A test holds this for every package. |
@@ -149,7 +149,7 @@ For Craig. Each with a recommendation.
 | R4 | `schemaFields.test.tsx › a schema that refers to its own root stays JSON text`, `› a field without a schema stays JSON text`, `› text that does not parse is an error and is not sent` | setup unit |
 | R5 | `setup-forms.spec.ts › a job's parameters follow its type`; `schemaFields.test.tsx › keeps the members the new schema also has` | ui; setup unit |
 | R6, C4 | `setup-forms.spec.ts › saving an untouched structured value leaves it as stored`; `schemaFields.test.tsx › keeps members the schema does not name`, `› an emptied list is [] when required and null when not` | ui; setup unit |
-| R7, C2 | `setup-forms.spec.ts › the served schemas list the choices patterns hid` (and its refusal) | ui |
+| R7, C2 | `setup-forms.spec.ts › the served schemas list the choices patterns hid` (and its refusal); kn-core `authz_it::llm::a_model_names_a_protocol_of_the_catalog` | ui; kn-core database |
 | R8 | `setup-forms.spec.ts › a create form is headed in the singular`; `ConfigEditor.test.tsx › without newTitle the heading names the collection` | ui; setup unit |
 | R9, R11, C1 | `setup-words.spec.ts › every config type's fields are named in words, once each`; kn-core `core_model::registry::tests::every_system_field_has_a_unique_label_in_words` (all collections, audit fields and kernel included) | ui; kn-core unit |
 | R10 | `core_model::labels::tests::{words_from_an_api_name, initialisms_stay_capital, a_reference_loses_its_id, a_display_name_wins}` | kn-core unit |

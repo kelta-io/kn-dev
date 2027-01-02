@@ -1741,10 +1741,10 @@ fn resolve(
                 }
             })
             .collect();
-        // Kn-dev spec p8/43 R9, R13: every field the platform declares has a name in words, a user
-        // collection's audit and node fields included; a tenant's own keeps what its author gave it.
+        // Kn-dev spec p8/43 R9, R13: every field of a system or packaged collection has a name in
+        // words; a tenant's collection is served as its author wrote it.
         let mut labelled = field.clone();
-        if origin != Origin::User || audit || org_node.iter().any(|f| f.name == *fname) {
+        if origin != Origin::User {
             labelled.display_name = Some(crate::labels::label_of(field));
         }
         fields.push(Field {

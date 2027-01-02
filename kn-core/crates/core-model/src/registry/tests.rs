@@ -587,8 +587,8 @@ fn every_system_field_has_a_unique_label_in_words() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// Kn-dev spec p8/43 R13: a tenant's own field without a display name is served without one; the
-/// fields the platform adds to its collection are named as a system collection's.
+/// Kn-dev spec p8/43 R13: a field of a tenant's collection without a display name is served without
+/// one, the fields the platform adds to it included.
 #[test]
 fn a_tenant_field_without_a_display_name_is_served_without_one() {
     let registry = embedded();
@@ -610,8 +610,8 @@ fn a_tenant_field_without_a_display_name_is_served_without_one() {
     let label = |name: &str| collection.field(name).unwrap().spec.display_name.clone();
     assert_eq!(label("dueDate"), None);
     assert_eq!(label("total").as_deref(), Some("Order total"));
-    assert_eq!(label("createdAt").as_deref(), Some("Created at"));
-    assert_eq!(label(crate::tree::ORG_NODE_FIELD).as_deref(), Some("Org node"));
+    assert_eq!(label("createdAt"), None);
+    assert_eq!(label(crate::tree::ORG_NODE_FIELD), None);
 }
 
 /// Kn-dev spec p8/43 R14: what the kernel and the package say about a collection or a field is for
