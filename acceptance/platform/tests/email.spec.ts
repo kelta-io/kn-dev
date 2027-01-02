@@ -506,7 +506,8 @@ test.describe('Designed mail', forSlice('p8/45'), () => {
     created.push(await createTemplate(request, admin, template));
     const variables = { item: 'a <drill>', late: true, link: 'https://example.com/loans/7' };
 
-    // What the preview shows is what arrives.
+    // What the preview shows is what arrives, but for a value left out: the preview shows a sample of it,
+    // the mail the block's fallback.
     const preview = await call(request, admin, 'POST', '/api/message-template-previews', {
       data: {
         type: 'message-template-previews',
@@ -530,7 +531,7 @@ test.describe('Designed mail', forSlice('p8/45'), () => {
       'Hi there, please return a <drill>. {{ item }} is only text here.\n\nIt is overdue.\n\nSee the loan: https://example.com/loans/7',
     );
     expect(shown.subject).toBe(mail.subject);
-    expect(String(shown.text).trimEnd()).toBe(text);
+    expect(String(shown.text).trimEnd()).toBe(text.replace('Hi there,', 'Hi [firstName],'));
 
     const denied = await call(request, member, 'POST', '/api/message-template-previews', {
       data: { type: 'message-template-previews', attributes: { template: { subject: 'Hi', html: '<p>x</p>', variables: { type: 'object' } } } },

@@ -25,7 +25,7 @@ value shows a sample. For a `body` it also answers `source`, the `html` and `tex
 stores and sends nothing.
 
 Setup's mail template editor shows this preview beside the blocks, at a phone's and a desktop's width.
-Remote images load only when asked. **Write HTML instead** starts from `source`; going back to blocks
+Remote images load only when asked, and only from the origins in `edge.image-origins`. **Write HTML instead** starts from `source`; going back to blocks
 starts empty. **Send a test** sends the saved version with the sample values on the screen.
 
 ## When a mail does not arrive

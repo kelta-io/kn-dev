@@ -215,7 +215,7 @@ Each was decided as recommended.
 ## 6. Test map
 
 Black-box cases of part A go in `acceptance/automation/tests/documents.spec.ts` (`D ›`), those of part B in
-`form-documents.spec.ts` (`F ›`), both `forSlice('p6/18')`. Fixtures are small made-up layouts; no official form is committed.
+`form-documents.spec.ts` (`F ›`), part A `forSlice('p6/18')`, part B `forSlice('p8/45')`, so that the Phase 6 gate keeps its cases. Fixtures are small made-up layouts; no official form is committed.
 
 | Rule | Test |
 |---|---|

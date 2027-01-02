@@ -141,7 +141,7 @@ test.describe('P8.45 the mail template editor', forSlice('p8/45'), () => {
       id = await made(request, {});
       await page.goto(tenantPath(`/message-templates/${id}`));
       await page.getByTestId('mail-editor-write-html').click();
-      await expect(page.getByTestId('mail-editor-html')).toHaveValue(/Hello \{\{ firstName/);
+      await expect(page.getByTestId('mail-editor-html')).toHaveValue(/Hello \{% if firstName is defined/);
       const source = await page.getByTestId('mail-editor-html').inputValue();
       await page.getByTestId('mail-editor-save').click();
       await expect(page.getByTestId('mail-editor-dirty')).toHaveCount(0);
@@ -194,8 +194,14 @@ test.describe('P8.45 the mail template editor', forSlice('p8/45'), () => {
       await expect(frame.contentFrame().getByText('Hello')).toBeVisible();
       expect(asked).toEqual([]);
       expect(await page.title()).not.toBe('ran');
+      await expect(frame).not.toHaveAttribute('srcdoc', /img-src[^;"]*https:/);
+      // The button opens the frame's own policy. Which origins then load is also the shell's:
+      // the operator's `edge.image-origins`, which this stack leaves empty.
       await page.getByTestId('mail-editor-preview-html-load-images').click();
-      await expect.poll(() => asked.length).toBeGreaterThan(0);
+      await expect(frame).toHaveAttribute('srcdoc', /img-src[^;"]*https:/);
+      await expect(frame).toHaveAttribute('sandbox', '');
+      await expect(frame.contentFrame().getByText('Hello')).toBeVisible();
+      expect(await page.title()).not.toBe('ran');
     } finally {
       await remove(request, id);
     }

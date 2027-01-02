@@ -56,8 +56,22 @@ const EDITORS: readonly Editor[] = [
     testId: 'form-editor',
     title: ['label', 'Label'],
     content: async (data) => ({
-      ...(await ofCollection(data)),
+      collection: (
+        await data.defineCollection(
+          {
+            displayField: 'title',
+            fields: [
+              { name: 'title', displayName: 'Title', type: 'STRING', required: true },
+              { name: 'signer', displayName: 'Signer', type: 'LOOKUP', referenceTarget: 'users' },
+            ],
+          },
+          { recordAccess: { canRead: true } },
+        )
+      ).name,
+      active: false,
       source: formPdf(),
+      signer: 'signer',
+      signature: { statement: 'I confirm this form.', place: { page: 1, x: 180, y: 320, width: 240, height: 24 } },
       fields: [{ name: 'fullName', label: 'Name', type: 'text', place: { page: 1, x: 180, y: 100, width: 240, height: 18 } }],
     }),
   },

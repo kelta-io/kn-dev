@@ -370,6 +370,16 @@ test.describe('P6.17 form documents', () => {
       return errorsOf(answered);
     };
     const IMAGES = '/api/document-assets';
+    /** A preview for each record, one after the other: a person's newer preview ends their older one. */
+    const previews = async (request: APIRequestContext, of: Item, ...records: Resource[]): Promise<ApiResult[]> => {
+      const pages: ApiResult[] = [];
+      for (const { id } of records) {
+        const page = await preview(request, { ...of, record: id });
+        expect(page.status, show(page)).toBe(201);
+        pages.push(page);
+      }
+      return pages;
+    };
 
     test.beforeAll(async ({ request }) => {
       if (member !== null) drawn = await save(request, designed());
@@ -459,8 +469,7 @@ test.describe('P6.17 form documents', () => {
       expect(valuesOf(shown).taxNumber).toMatchObject({ hint: NUMBER.slice(-4) });
       // Two numbers of one length draw one page: nothing of the value is in the image.
       const [one, two] = [await person(request), await person(request, { taxNumber: '111-22-3333' })];
-      const pages = await Promise.all([one, two].map((who) => preview(request, { template: keyOf(drawn), record: who.id })));
-      for (const page of pages) expect(page.status, show(page)).toBe(201);
+      const pages = await previews(request, { template: keyOf(drawn) }, one, two);
       expect(firstPage(pages[0]) === firstPage(pages[1])).toBe(true);
       const other = await preview(request, { template: keyOf(drawn), record: (await person(request, { title: 'Bo' })).id });
       expect(firstPage(other) === firstPage(pages[0]), 'a plain value is drawn').toBe(false);
@@ -540,7 +549,8 @@ test.describe('P6.17 form documents', () => {
         expect(redrawn.status, show(redrawn)).toBe(200);
         expect(await current()).toBe(true);
       } finally {
-        await deleted(request, admin, `${FORM_TEMPLATES}/${on.id}`);
+        // The template keeps its image.
+        await deleted(request, admin, `${FORM_TEMPLATES}/${templates.splice(templates.indexOf(on.id), 1)[0]}`);
         await deleted(request, admin, `${IMAGES}/${resourceOf(image).id}`);
       }
     });
@@ -549,9 +559,8 @@ test.describe('P6.17 form documents', () => {
       signer();
       const definition = designed();
       const [one, two] = [await person(request), await person(request, { taxNumber: '111-22-3333' })];
-      const pages = await Promise.all([one, two].map((who) => preview(request, { definition, record: who.id })));
+      const pages = await previews(request, { definition }, one, two);
       for (const page of pages) {
-        expect(page.status, show(page)).toBe(201);
         expect(JSON.stringify(page.body)).not.toContain(NUMBER);
         expect(resourceOf(page).attributes).not.toHaveProperty('drawingCurrent');
       }
