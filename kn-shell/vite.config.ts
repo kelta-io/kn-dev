@@ -170,6 +170,9 @@ export default defineConfig(({ command }) => ({
     proxy: {
       '^/[^/]+/api(/|$)': { target: edge, changeOrigin: false, xfwd: true },
       '^/api(/|$)': { target: edge, changeOrigin: false, xfwd: true },
+      // The realtime socket (spec p2/02): an app view draws only once its watch is acknowledged
+      // there (kn-dev spec p2/46 R40). Vite leaves an upgrade it does not proxy unanswered.
+      '^/[^/]+/ws/realtime$': { target: edge, changeOrigin: false, xfwd: true, ws: true },
     },
   },
   preview: {

@@ -439,6 +439,37 @@ export interface CoreViewProps {
   readonly failed?: ((failure: RootFailure) => ReactNode) | undefined;
 }
 
+/**
+ * Development only: says in the console why a session's root draws no view, each time its error
+ * changes. It names what was opened, never a parameter or a definition: they may hold record values.
+ */
+function warnRootFailures(target: OpenTarget, store: TreeStore): void {
+  const opened =
+    'view' in target
+      ? `view '${target.view}'`
+      : 'route' in target
+        ? `route '${target.route}'`
+        : 'component' in target
+          ? `component '${target.component.key}'`
+          : (Object.keys(target).find((key) => key !== 'params') ?? 'view');
+  let last: string | undefined;
+  const check = (): void => {
+    const root = store.node('$root');
+    const code = root?.status === 'error' ? (root.error?.code ?? 'no code') : undefined;
+    if (code !== undefined && code !== last) {
+      const hint =
+        code === 'VIEW_UNAVAILABLE'
+          ? ': a read failed, or the realtime socket (/{slug}/ws/realtime) did not acknowledge the view in time'
+          : '';
+      console.warn(`@kn/blocks: ${opened} was not drawn, ${code}${hint}`);
+    }
+    last = code;
+  };
+  // The store ends with its session, and the listener with it.
+  store.subscribe('$root', check);
+  check();
+}
+
 /** The core's names of the size classes, as the Apple app maps them. */
 const CORE_SIZES = { compact: 'compact', medium: 'regular', expanded: 'wide' } as const;
 
@@ -480,6 +511,7 @@ export function CoreView({
     sent.current = queryKey;
     told.current = size;
     const next = runtime.open(target, { sizeClass: size, ...options });
+    if (import.meta.env.DEV) warnRootFailures(target, next.store);
     const stopQuery = runtime.onRouteQuery(next.session, (written, history) =>
       queryListener.current?.(written, history),
     );
