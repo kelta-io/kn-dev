@@ -507,7 +507,7 @@ do not improve the old one.
 | Step | Contents | When |
 |---|---|---|
 | **C0** | Direction on paper: Q14 to Q20, the "from idea to production" page, the which-tool guide, the runbook fixes (O8), entry pages that still promise module micro-frontends | now |
-| **C1. Nothing lost** | O1, O2, O3, O4, G5, G6, G7, G13; the plan prints what it already counts; a warning before "required" | **before any real data** |
+| **C1. Nothing lost** ([p8/44](../p8/44-data-safety.md)) | O1, O2, O3, O4, G5, G6, G7, G13; the plan prints what it already counts; a warning before "required" | **before any real data** |
 | **C2. Usable by people** | G1, G2, G3; Setup repair (section 14, step 1) | before the first tenant moves |
 | **C3. One path** | G4, save from the sandbox's commit, `requires` with modules, seed data beside the tree, affected rows in the plan | before a tenant has two environments |
 | **C4. Setup** | Objects and Integrations, then the rest; where used; search | with stage 4 |

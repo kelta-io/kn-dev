@@ -1,0 +1,18 @@
+id: platform-ops.scheduled-backups
+name: Scheduled backups
+area: platform-ops
+decision: later
+decisionSource: reviewed
+why: ⚪ planned (data export itself ships); ROADMAP Phase 7 rehearsal relies on CNPG
+  backups
+target:
+  repo: kn-dev
+  phase: 7
+status: planned
+owns:
+- status-row:scheduled-backups-data-export-itself-ships
+docs:
+- kn-dev:specs/p8/44-data-safety.md
+tests:
+- kn-dev:acceptance/operate/tests/restore.spec.ts
+notes: Spec p8/44 slice 44a makes a restored backup safe to use. Taking the backups stays the operator's.

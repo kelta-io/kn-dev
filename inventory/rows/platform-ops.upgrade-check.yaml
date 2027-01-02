@@ -1,0 +1,16 @@
+id: platform-ops.upgrade-check
+name: Upgrade compatibility check (seed → upgrade → verify)
+area: platform-ops
+decision: port
+decisionSource: reviewed
+why: 'Kelta Next had no such check: the two scripts this row named are today''s Kelta''s (found 2027-01-01)'
+target:
+  repo: kn-dev
+  phase: 8
+status: planned
+owns: []
+docs:
+- kn-dev:specs/p8/44-data-safety.md
+tests:
+- kn-dev:acceptance/operate/tests/upgrade.spec.ts
+notes: Spec p8/44 slice 44b builds it, as an upgrade and a rollback of a real stack.
