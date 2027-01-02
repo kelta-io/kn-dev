@@ -1168,3 +1168,28 @@ fn the_served_rows_and_linkages_carry_wire_ids() {
     );
     assert_eq!(kn_jsonapi::check::document(&document), Vec::new());
 }
+
+/// Kn-dev spec p11/07 R10: the view Home opens, through its redirects.
+#[test]
+fn the_home_view_is_where_home_lands() {
+    let to =
+        |id: u8, name: &str, kind: &str, to: &str| route(id, name, &[], json!({"target": {"kind": kind, "ref": to}}));
+    let rows = [
+        to(1, APP_HOME, "redirect", "core.app.home"),
+        to(2, "core.app.home", "view", "core.home"),
+        to(3, "acme.start", "view", "acme.welcome"),
+        to(4, "acme.round", "redirect", "acme.and-round"),
+        to(5, "acme.and-round", "redirect", "acme.round"),
+        to(6, "acme.list", "component", "kn.record-list"),
+    ];
+    assert_eq!(home_view(&rows, None, "INTERNAL"), Some("core.home"));
+    assert_eq!(home_view(&rows, Some("acme.start"), "INTERNAL"), Some("acme.welcome"));
+    assert_eq!(home_view(&rows, Some("acme.round"), "INTERNAL"), None, "a loop");
+    assert_eq!(home_view(&rows, Some("acme.list"), "INTERNAL"), None, "no view");
+    assert_eq!(home_view(&rows, None, "PORTAL"), None);
+    assert_eq!(
+        home_view(&rows[..1], None, "INTERNAL"),
+        None,
+        "a target that is not there"
+    );
+}

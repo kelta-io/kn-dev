@@ -567,6 +567,7 @@ export const blocksMessages: Messages = {
   'blocks.list.report.go': 'Continue',
   'blocks.list.report.leftOut': 'The new report begins without these:',
   'blocks.list.report.leftOutTitle': 'Some of this list stays behind',
+  'blocks.list.report.money': 'The sum of {name}: amounts in different currencies cannot be added up',
   'blocks.list.report.month': 'The month shown: the report counts every month',
   'blocks.list.report.search': 'The search for “{name}”',
   'blocks.list.report.selection': 'The rows you selected: the report counts the whole list',

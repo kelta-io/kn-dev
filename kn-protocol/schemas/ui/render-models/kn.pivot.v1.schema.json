@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.pivot.v1.schema.json",
   "title": "kn.pivot render model v1",
-  "description": "The `model` of a `kn.pivot` node (kn-dev spec p11/02 R37, R38): a grouped dataset of a report as a grid, every text already formatted. In `grid` mode the renderer draws the header rows, then `rows`, as an ARIA grid whose Enter sends `drill {row, column}` (`row` a row's `key`, `column` an index of `columns`); past 200 rows it draws only those in view. In `outline` mode (a compact size class) it draws `outline`: a row that is `expandable` sends `toggle {row}`, its figure sends `drill {row, column}`. While `data` is not `ready` nothing else but `label` is present.",
+  "description": "The `model` of a `kn.pivot` node (kn-dev spec p11/02 R37, R38): a grouped dataset of a report as a grid, every text already formatted. In `grid` mode the renderer draws the header rows, then `rows`, as an ARIA grid whose Enter sends `drill {row, column}` (`row` a row's `key`, `column` an index of `columns`); past 200 rows it draws only those in view. In `outline` mode (a compact size class) it draws `outline`: a row that is `expandable` sends `toggle {row}`, each of its figures sends `drill {row, column}`. While `data` is not `ready` nothing else but `label` is present.",
   "oneOf": [
     {
       "type": "object",
@@ -138,17 +138,15 @@
               "kind",
               "level",
               "label",
-              "text",
-              "change",
-              "column",
+              "figures",
               "expandable",
-              "open",
-              "drill"
+              "open"
             ],
             "additionalProperties": false,
             "properties": {
               "key": {
-                "type": "string"
+                "type": "string",
+                "description": "Names it in `toggle` and `drill`."
               },
               "kind": {
                 "$ref": "#/$defs/kind"
@@ -158,37 +156,58 @@
                 "minimum": 0
               },
               "label": {
-                "type": "string"
+                "type": "string",
+                "description": "A group of the rows, or of the columns under an open row."
               },
-              "text": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "The first value, or `null` when an outer row has no subtotal."
-              },
-              "change": {
-                "oneOf": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "$ref": "#/$defs/change"
+              "figures": {
+                "type": "array",
+                "description": "Every value of it. Empty for an outer row without a subtotal and for a row whose columns have no total: opening it shows them.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "label",
+                    "text",
+                    "change",
+                    "column",
+                    "drill"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The value's name, when the table has several."
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "change": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "$ref": "#/$defs/change"
+                        }
+                      ]
+                    },
+                    "column": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The column it is of, for `drill`."
+                    },
+                    "drill": {
+                      "type": "boolean"
+                    }
                   }
-                ]
-              },
-              "column": {
-                "type": "integer",
-                "minimum": 0,
-                "description": "The column its figure is of."
+                }
               },
               "expandable": {
                 "type": "boolean"
               },
               "open": {
-                "type": "boolean"
-              },
-              "drill": {
                 "type": "boolean"
               }
             }

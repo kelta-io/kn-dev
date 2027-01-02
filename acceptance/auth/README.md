@@ -209,6 +209,7 @@ relative to `acceptance/auth/`; kn-dev's `extract_acceptance.py` reads this tabl
 | `tests/headless-portal.spec.ts` | `identity.headless-portal-auth`, `identity.portal-signup`, `identity.bot-challenge` |
 | `tests/sandbox-admin.spec.ts` | `environments.sandboxes` |
 | `tests/mcp-oauth.spec.ts` | `mcp.oauth-discovery`, `identity.consent` |
+| `tests/sandbox-delivery.spec.ts` | `environments.sandboxes`, `notify.channels` |
 
 The Phase 5 gate (slice 23) sets every optional token and issuer above, so no p5/08 case skips
 there. The p5/08 code-flow cases use the redirect URI `http://127.0.0.1:53682/p508/callback`, which

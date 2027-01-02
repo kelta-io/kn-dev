@@ -156,6 +156,8 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/search.spec.ts` | `core.search.full-text`, `core.search.search-settings` |
 | `tests/push-devices.spec.ts` | `notify.push` |
 | `tests/web-push.spec.ts` | `notify.push` (browsers, spec p6/14) |
+| `tests/erasure-report.spec.ts` | `core.erasure.anonymize`, `core.erasure.subject-request` |
+| `tests/clean-ups.spec.ts` | `core.retention.policies` |
 
 ## Cases
 

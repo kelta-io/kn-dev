@@ -976,13 +976,21 @@ def render_grouped(rows: list[Row], maps: list[Mapping], mapping_ref: str | None
 GIT_TIMEOUT = 60
 
 
-def find_distribution(root: Path, sha256: str | None) -> dict | None:
-    """The `distribution.yaml` whose bytes hash to `sha256`: the working tree's, or one from git history."""
+def find_distribution(root: Path, sha256: str | None, commit: str | None = None) -> dict | None:
+    """The distribution whose bytes hash to `sha256`, from the tree, tests commit or Git history."""
     if not sha256:
         return None
     current = root / "distribution.yaml"
     if current.is_file() and hashlib.sha256(current.read_bytes()).hexdigest() == sha256:
         return yaml.safe_load(current.read_bytes())
+    if commit:
+        # The acceptance commit can be retained by a tag outside main's ancestry after a squash merge.
+        try:
+            pinned = git_show(root, commit, "distribution.yaml")
+        except InputError:
+            pinned = None
+        if pinned is not None and hashlib.sha256(pinned).hexdigest() == sha256:
+            return yaml.safe_load(pinned)
     try:
         log = subprocess.run(["git", "-C", str(root), "log", "--format=%H", "--", "distribution.yaml"],
                              capture_output=True, check=True, timeout=GIT_TIMEOUT, text=True)
@@ -1042,7 +1050,7 @@ def phase5_problems(root: Path, exits: list[tuple[str, dict]]) -> list[str]:
 
     def hash_of(result: dict, what: str) -> tuple[str | None, str | None]:
         sha = (result.get("distribution") or {}).get("sha256")
-        data = find_distribution(root, sha)
+        data = find_distribution(root, sha, tests_commit(result.get("commits") or {}))
         if data is None:
             return None, f"{what}'s distribution.yaml (sha256 {short(sha)}) is not in this checkout's history"
         try:
@@ -1227,13 +1235,13 @@ def phase5_coverage(root: Path, phase: int, rows: list[Row], groups: dict[str, G
     if newest is None or phase5_problems(root, [("earlier-phase row coverage", newest)]):
         return Phase5Coverage(pending)
     platform_hash, _ = load_platform_hash(root)
-    data = find_distribution(root, newest["distribution"]["sha256"])
+    data = find_distribution(root, newest["distribution"]["sha256"], tests_commit(newest["commits"]))
     wanted = platform_hash(data, root, 5)
     for path in phase5_reports(root):
         gate = read_json(path, "the Phase 5 gate result")
         if not gate.get("passed"):
             continue
-        distribution = find_distribution(root, gate["distribution"]["sha256"])
+        distribution = find_distribution(root, gate["distribution"]["sha256"], tests_commit(gate["commits"]))
         if platform_hash(distribution, root, 5) != wanted:
             continue
         runs = gate_runs(gate, root=root)

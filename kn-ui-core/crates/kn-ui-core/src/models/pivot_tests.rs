@@ -89,6 +89,110 @@ fn a_narrow_page_has_an_outline_whose_rows_open() {
     );
 }
 
+/// What the fixture locale puts around a whole number.
+const FORMATTED: [char; 12] = [
+    '⟦', '⟧', ':', 'i', 'n', 't', 'e', 'g', 'r', ' ', '\u{a0}', '\u{202f}',
+];
+
+/// Each row's label with its figures as `name text @column`.
+fn lines(model: &Value) -> Vec<String> {
+    let figure = |it: &Value| {
+        let name = it["label"].as_str().unwrap_or("-");
+        format!(
+            "{name} {} @{}",
+            it["text"]
+                .as_str()
+                .unwrap_or_default()
+                .trim_matches(FORMATTED),
+            it["column"]
+        )
+    };
+    let rows = model["outline"].as_array().expect("an outline").iter();
+    rows.map(|row| {
+        let figures = row["figures"].as_array().expect("figures");
+        let figures: Vec<String> = figures.iter().map(figure).collect();
+        format!(
+            "{}: {}",
+            row["label"].as_str().unwrap_or_default(),
+            figures.join(", ")
+        )
+    })
+    .collect()
+}
+
+#[test]
+fn an_outline_shows_every_value() {
+    let one = model_of(&harness::dataset(), json!({"source": "sales"}), true, &[]);
+    assert_eq!(
+        lines(&one),
+        ["North: - 35 @2", "South: - 41 @2", "Total: - 76 @2"]
+    );
+    let two = model_of(
+        &harness::two_values(),
+        json!({"source": "sales"}),
+        true,
+        &[],
+    );
+    assert_eq!(
+        lines(&two),
+        [
+            "North: Amount 35 @4, Number of records 70 @5",
+            "South: Amount 41 @4, Number of records 82 @5",
+            "Total: Amount 76 @4, Number of records 152 @5"
+        ]
+    );
+}
+
+#[test]
+fn an_outlines_last_rows_open_their_columns() {
+    let north = canonical(&json!([{"value": "North"}]));
+    let member = |kind: &str, keys: Value| split_id(&json!({"kind": kind, "keys": keys}));
+    let bremen = member("group", json!([{"value": "North"}, {"value": "Bremen"}]));
+    let total = member("total", json!([]));
+    let opened = [north.as_str(), bremen.as_str(), total.as_str()];
+    let model = model_of(
+        &harness::dataset(),
+        json!({"source": "sales"}),
+        true,
+        &opened,
+    );
+    assert_eq!(
+        lines(&model),
+        [
+            "North: - 35 @2",
+            "Kiel: - 15 @2",
+            "Bremen: - 20 @2",
+            // A pair the data never had is left out.
+            "Open: - 20 @0",
+            "South: - 41 @2",
+            "Total: - 76 @2",
+            "Open: - 70 @0",
+            "Won: - 6 @1"
+        ]
+    );
+    let column = &model["outline"][3];
+    assert_eq!(
+        (&column["key"], &column["level"]),
+        (&json!("r1.0"), &json!(2))
+    );
+    assert_eq!(column["expandable"], false);
+    let (row, column, value, _) =
+        figure_of(&harness::dataset(), &json!({"row": "r1.0", "column": 0})).expect("a figure");
+    assert_eq!((row, column, value), (1, 0, 0));
+}
+
+#[test]
+fn an_outline_without_a_total_hides_no_column() {
+    let mut dataset = harness::dataset();
+    dataset["columns"].as_array_mut().expect("columns").pop();
+    for row in dataset["cells"].as_array_mut().expect("rows") {
+        row.as_array_mut().expect("cells").pop();
+    }
+    let model = model_of(&dataset, json!({"source": "sales"}), true, &[]);
+    assert_eq!(lines(&model), ["North: ", "South: ", "Total: "]);
+    assert_eq!(model["outline"][2]["expandable"], true);
+}
+
 #[test]
 fn no_group_says_so() {
     let mut empty = harness::dataset();

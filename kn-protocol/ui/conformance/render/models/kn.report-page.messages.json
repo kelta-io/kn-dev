@@ -1206,11 +1206,6 @@
                               "place": "bar"
                             },
                             {
-                              "key": "addToHome",
-                              "label": "blocks.report.action.addToHome",
-                              "place": "menu"
-                            },
-                            {
                               "key": "rename",
                               "label": "blocks.report.action.rename",
                               "place": "menu"

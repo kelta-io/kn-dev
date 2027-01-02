@@ -905,7 +905,7 @@
     "timeZone": "Europe/Berlin",
     "weekStart": 1
   },
-  "description": "A report's page in a compact size (kn-dev spec p11/02 R38): the parameter chips and their sheet, and the pivot as a list whose rows open.",
+  "description": "A report's page in a compact size (kn-dev spec p11/02 R38): the parameter chips and their sheet, and the pivot as a list with every value, whose rows open the next level and then their columns.",
   "manifest": {
     "messages": {},
     "principal": {
@@ -1195,11 +1195,6 @@
                               "key": "copy",
                               "label": "blocks.report.action.copy",
                               "place": "bar"
-                            },
-                            {
-                              "key": "addToHome",
-                              "label": "blocks.report.action.addToHome",
-                              "place": "menu"
                             },
                             {
                               "key": "rename",
@@ -2162,15 +2157,27 @@
                 "value": [
                   {
                     "kind": "group",
-                    "label": "Open"
+                    "label": "Open, Amount"
                   },
                   {
                     "kind": "group",
-                    "label": "Won"
+                    "label": "Open, Number of records"
+                  },
+                  {
+                    "kind": "group",
+                    "label": "Won, Amount"
+                  },
+                  {
+                    "kind": "group",
+                    "label": "Won, Number of records"
                   },
                   {
                     "kind": "total",
-                    "label": "blocks.report.key.total"
+                    "label": "blocks.report.key.total, Amount"
+                  },
+                  {
+                    "kind": "total",
+                    "label": "blocks.report.key.total, Number of records"
                   }
                 ]
               },
@@ -2194,18 +2201,50 @@
                   [
                     {
                       "depth": 1,
-                      "span": 1,
+                      "span": 2,
                       "text": "Open"
                     },
                     {
                       "depth": 1,
-                      "span": 1,
+                      "span": 2,
                       "text": "Won"
                     },
                     {
                       "depth": 1,
-                      "span": 1,
+                      "span": 2,
                       "text": "blocks.report.key.total"
+                    }
+                  ],
+                  [
+                    {
+                      "depth": 1,
+                      "span": 1,
+                      "text": "Amount"
+                    },
+                    {
+                      "depth": 1,
+                      "span": 1,
+                      "text": "Number of records"
+                    },
+                    {
+                      "depth": 1,
+                      "span": 1,
+                      "text": "Amount"
+                    },
+                    {
+                      "depth": 1,
+                      "span": 1,
+                      "text": "Number of records"
+                    },
+                    {
+                      "depth": 1,
+                      "span": 1,
+                      "text": "Amount"
+                    },
+                    {
+                      "depth": 1,
+                      "span": 1,
+                      "text": "Number of records"
                     }
                   ]
                 ]
@@ -2222,52 +2261,88 @@
                 "path": "/model/outline",
                 "value": [
                   {
-                    "change": {
-                      "text": "⟦percent:-0.079|digits=1⟧",
-                      "tone": "neutral",
-                      "trend": "down"
-                    },
-                    "column": 2,
-                    "drill": true,
                     "expandable": true,
+                    "figures": [
+                      {
+                        "change": {
+                          "text": "⟦percent:-0.079|digits=1⟧",
+                          "tone": "neutral",
+                          "trend": "down"
+                        },
+                        "column": 4,
+                        "drill": true,
+                        "label": "Amount",
+                        "text": "⟦integer:35⟧"
+                      },
+                      {
+                        "change": null,
+                        "column": 5,
+                        "drill": true,
+                        "label": "Number of records",
+                        "text": "⟦integer:70⟧"
+                      }
+                    ],
                     "key": "g0.0",
                     "kind": "group",
                     "label": "North",
                     "level": 0,
-                    "open": false,
-                    "text": "⟦integer:35⟧"
+                    "open": false
                   },
                   {
-                    "change": {
-                      "text": "+⟦percent:19.5|digits=1⟧",
-                      "tone": "neutral",
-                      "trend": "up"
-                    },
-                    "column": 2,
-                    "drill": true,
                     "expandable": true,
+                    "figures": [
+                      {
+                        "change": {
+                          "text": "+⟦percent:19.5|digits=1⟧",
+                          "tone": "neutral",
+                          "trend": "up"
+                        },
+                        "column": 4,
+                        "drill": true,
+                        "label": "Amount",
+                        "text": "⟦integer:41⟧"
+                      },
+                      {
+                        "change": null,
+                        "column": 5,
+                        "drill": true,
+                        "label": "Number of records",
+                        "text": "⟦integer:82⟧"
+                      }
+                    ],
                     "key": "g3.0",
                     "kind": "group",
                     "label": "South",
                     "level": 0,
-                    "open": false,
-                    "text": "⟦integer:41⟧"
+                    "open": false
                   },
                   {
-                    "change": {
-                      "text": "+⟦percent:0.9|digits=1⟧",
-                      "tone": "neutral",
-                      "trend": "up"
-                    },
-                    "column": 2,
-                    "drill": true,
-                    "expandable": false,
+                    "expandable": true,
+                    "figures": [
+                      {
+                        "change": {
+                          "text": "+⟦percent:0.9|digits=1⟧",
+                          "tone": "neutral",
+                          "trend": "up"
+                        },
+                        "column": 4,
+                        "drill": true,
+                        "label": "Amount",
+                        "text": "⟦integer:76⟧"
+                      },
+                      {
+                        "change": null,
+                        "column": 5,
+                        "drill": true,
+                        "label": "Number of records",
+                        "text": "⟦integer:152⟧"
+                      }
+                    ],
                     "key": "r5",
                     "kind": "total",
                     "label": "blocks.report.key.total",
                     "level": 0,
-                    "open": false,
-                    "text": "⟦integer:76⟧"
+                    "open": false
                   }
                 ]
               },
@@ -2341,18 +2416,27 @@
                             {
                               "previous": 8,
                               "value": 10
+                            },
+                            {
+                              "value": 20
                             }
                           ],
                           [
                             {
                               "previous": 5,
                               "value": 5
+                            },
+                            {
+                              "value": 10
                             }
                           ],
                           [
                             {
                               "previous": 13,
                               "value": 15
+                            },
+                            {
+                              "value": 30
                             }
                           ]
                         ],
@@ -2361,6 +2445,9 @@
                             {
                               "previous": 25,
                               "value": 20
+                            },
+                            {
+                              "value": 40
                             }
                           ],
                           null,
@@ -2368,6 +2455,9 @@
                             {
                               "previous": 25,
                               "value": 20
+                            },
+                            {
+                              "value": 40
                             }
                           ]
                         ],
@@ -2376,18 +2466,27 @@
                             {
                               "previous": 33,
                               "value": 30
+                            },
+                            {
+                              "value": 60
                             }
                           ],
                           [
                             {
                               "previous": 5,
                               "value": 5
+                            },
+                            {
+                              "value": 10
                             }
                           ],
                           [
                             {
                               "previous": 38,
                               "value": 35
+                            },
+                            {
+                              "value": 70
                             }
                           ]
                         ],
@@ -2396,18 +2495,27 @@
                             {
                               "previous": 0,
                               "value": 40
+                            },
+                            {
+                              "value": 80
                             }
                           ],
                           [
                             {
                               "previous": 2,
                               "value": 1
+                            },
+                            {
+                              "value": 2
                             }
                           ],
                           [
                             {
                               "previous": 2,
                               "value": 41
+                            },
+                            {
+                              "value": 82
                             }
                           ]
                         ],
@@ -2416,18 +2524,27 @@
                             {
                               "previous": 0,
                               "value": 40
+                            },
+                            {
+                              "value": 80
                             }
                           ],
                           [
                             {
                               "previous": 2,
                               "value": 1
+                            },
+                            {
+                              "value": 2
                             }
                           ],
                           [
                             {
                               "previous": 2,
                               "value": 41
+                            },
+                            {
+                              "value": 82
                             }
                           ]
                         ],
@@ -2436,18 +2553,27 @@
                             {
                               "previous": 33,
                               "value": 70
+                            },
+                            {
+                              "value": 140
                             }
                           ],
                           [
                             {
                               "previous": 7,
                               "value": 6
+                            },
+                            {
+                              "value": 12
                             }
                           ],
                           [
                             {
                               "previous": 40,
                               "value": 76
+                            },
+                            {
+                              "value": 152
                             }
                           ]
                         ]
@@ -2570,6 +2696,14 @@
                           "key": "amount",
                           "label": "Amount",
                           "type": "number"
+                        },
+                        {
+                          "format": {
+                            "kind": "integer"
+                          },
+                          "key": "count",
+                          "label": "Number of records",
+                          "type": "number"
                         }
                       ]
                     }
@@ -2682,84 +2816,144 @@
                 "path": "/model/outline",
                 "value": [
                   {
-                    "change": {
-                      "text": "⟦percent:-0.079|digits=1⟧",
-                      "tone": "neutral",
-                      "trend": "down"
-                    },
-                    "column": 2,
-                    "drill": true,
                     "expandable": true,
+                    "figures": [
+                      {
+                        "change": {
+                          "text": "⟦percent:-0.079|digits=1⟧",
+                          "tone": "neutral",
+                          "trend": "down"
+                        },
+                        "column": 4,
+                        "drill": true,
+                        "label": "Amount",
+                        "text": "⟦integer:35⟧"
+                      },
+                      {
+                        "change": null,
+                        "column": 5,
+                        "drill": true,
+                        "label": "Number of records",
+                        "text": "⟦integer:70⟧"
+                      }
+                    ],
                     "key": "g0.0",
                     "kind": "group",
                     "label": "North",
                     "level": 0,
-                    "open": true,
-                    "text": "⟦integer:35⟧"
+                    "open": true
                   },
                   {
-                    "change": {
-                      "text": "+⟦percent:0.154|digits=1⟧",
-                      "tone": "neutral",
-                      "trend": "up"
-                    },
-                    "column": 2,
-                    "drill": true,
-                    "expandable": false,
+                    "expandable": true,
+                    "figures": [
+                      {
+                        "change": {
+                          "text": "+⟦percent:0.154|digits=1⟧",
+                          "tone": "neutral",
+                          "trend": "up"
+                        },
+                        "column": 4,
+                        "drill": true,
+                        "label": "Amount",
+                        "text": "⟦integer:15⟧"
+                      },
+                      {
+                        "change": null,
+                        "column": 5,
+                        "drill": true,
+                        "label": "Number of records",
+                        "text": "⟦integer:30⟧"
+                      }
+                    ],
                     "key": "r0",
                     "kind": "group",
                     "label": "Kiel",
                     "level": 1,
-                    "open": false,
-                    "text": "⟦integer:15⟧"
+                    "open": false
                   },
                   {
-                    "change": {
-                      "text": "⟦percent:-0.2|digits=1⟧",
-                      "tone": "neutral",
-                      "trend": "down"
-                    },
-                    "column": 2,
-                    "drill": true,
-                    "expandable": false,
+                    "expandable": true,
+                    "figures": [
+                      {
+                        "change": {
+                          "text": "⟦percent:-0.2|digits=1⟧",
+                          "tone": "neutral",
+                          "trend": "down"
+                        },
+                        "column": 4,
+                        "drill": true,
+                        "label": "Amount",
+                        "text": "⟦integer:20⟧"
+                      },
+                      {
+                        "change": null,
+                        "column": 5,
+                        "drill": true,
+                        "label": "Number of records",
+                        "text": "⟦integer:40⟧"
+                      }
+                    ],
                     "key": "r1",
                     "kind": "group",
                     "label": "Bremen",
                     "level": 1,
-                    "open": false,
-                    "text": "⟦integer:20⟧"
+                    "open": false
                   },
                   {
-                    "change": {
-                      "text": "+⟦percent:19.5|digits=1⟧",
-                      "tone": "neutral",
-                      "trend": "up"
-                    },
-                    "column": 2,
-                    "drill": true,
                     "expandable": true,
+                    "figures": [
+                      {
+                        "change": {
+                          "text": "+⟦percent:19.5|digits=1⟧",
+                          "tone": "neutral",
+                          "trend": "up"
+                        },
+                        "column": 4,
+                        "drill": true,
+                        "label": "Amount",
+                        "text": "⟦integer:41⟧"
+                      },
+                      {
+                        "change": null,
+                        "column": 5,
+                        "drill": true,
+                        "label": "Number of records",
+                        "text": "⟦integer:82⟧"
+                      }
+                    ],
                     "key": "g3.0",
                     "kind": "group",
                     "label": "South",
                     "level": 0,
-                    "open": false,
-                    "text": "⟦integer:41⟧"
+                    "open": false
                   },
                   {
-                    "change": {
-                      "text": "+⟦percent:0.9|digits=1⟧",
-                      "tone": "neutral",
-                      "trend": "up"
-                    },
-                    "column": 2,
-                    "drill": true,
-                    "expandable": false,
+                    "expandable": true,
+                    "figures": [
+                      {
+                        "change": {
+                          "text": "+⟦percent:0.9|digits=1⟧",
+                          "tone": "neutral",
+                          "trend": "up"
+                        },
+                        "column": 4,
+                        "drill": true,
+                        "label": "Amount",
+                        "text": "⟦integer:76⟧"
+                      },
+                      {
+                        "change": null,
+                        "column": 5,
+                        "drill": true,
+                        "label": "Number of records",
+                        "text": "⟦integer:152⟧"
+                      }
+                    ],
                     "key": "r5",
                     "kind": "total",
                     "label": "blocks.report.key.total",
                     "level": 0,
-                    "open": false,
-                    "text": "⟦integer:76⟧"
+                    "open": false
                   }
                 ]
               }
@@ -2775,6 +2969,232 @@
         "node": "cross",
         "payload": {
           "row": "g0.0"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "cross",
+                "op": "replace",
+                "path": "/model/outline",
+                "value": [
+                  {
+                    "expandable": true,
+                    "figures": [
+                      {
+                        "change": {
+                          "text": "⟦percent:-0.079|digits=1⟧",
+                          "tone": "neutral",
+                          "trend": "down"
+                        },
+                        "column": 4,
+                        "drill": true,
+                        "label": "Amount",
+                        "text": "⟦integer:35⟧"
+                      },
+                      {
+                        "change": null,
+                        "column": 5,
+                        "drill": true,
+                        "label": "Number of records",
+                        "text": "⟦integer:70⟧"
+                      }
+                    ],
+                    "key": "g0.0",
+                    "kind": "group",
+                    "label": "North",
+                    "level": 0,
+                    "open": true
+                  },
+                  {
+                    "expandable": true,
+                    "figures": [
+                      {
+                        "change": {
+                          "text": "+⟦percent:0.154|digits=1⟧",
+                          "tone": "neutral",
+                          "trend": "up"
+                        },
+                        "column": 4,
+                        "drill": true,
+                        "label": "Amount",
+                        "text": "⟦integer:15⟧"
+                      },
+                      {
+                        "change": null,
+                        "column": 5,
+                        "drill": true,
+                        "label": "Number of records",
+                        "text": "⟦integer:30⟧"
+                      }
+                    ],
+                    "key": "r0",
+                    "kind": "group",
+                    "label": "Kiel",
+                    "level": 1,
+                    "open": true
+                  },
+                  {
+                    "expandable": false,
+                    "figures": [
+                      {
+                        "change": {
+                          "text": "+⟦percent:0.25|digits=1⟧",
+                          "tone": "neutral",
+                          "trend": "up"
+                        },
+                        "column": 0,
+                        "drill": true,
+                        "label": "Amount",
+                        "text": "⟦integer:10⟧"
+                      },
+                      {
+                        "change": null,
+                        "column": 1,
+                        "drill": true,
+                        "label": "Number of records",
+                        "text": "⟦integer:20⟧"
+                      }
+                    ],
+                    "key": "r0.0",
+                    "kind": "group",
+                    "label": "Open",
+                    "level": 2,
+                    "open": false
+                  },
+                  {
+                    "expandable": false,
+                    "figures": [
+                      {
+                        "change": {
+                          "text": "⟦percent:0|digits=1⟧",
+                          "tone": "neutral",
+                          "trend": "flat"
+                        },
+                        "column": 2,
+                        "drill": true,
+                        "label": "Amount",
+                        "text": "⟦integer:5⟧"
+                      },
+                      {
+                        "change": null,
+                        "column": 3,
+                        "drill": true,
+                        "label": "Number of records",
+                        "text": "⟦integer:10⟧"
+                      }
+                    ],
+                    "key": "r0.1",
+                    "kind": "group",
+                    "label": "Won",
+                    "level": 2,
+                    "open": false
+                  },
+                  {
+                    "expandable": true,
+                    "figures": [
+                      {
+                        "change": {
+                          "text": "⟦percent:-0.2|digits=1⟧",
+                          "tone": "neutral",
+                          "trend": "down"
+                        },
+                        "column": 4,
+                        "drill": true,
+                        "label": "Amount",
+                        "text": "⟦integer:20⟧"
+                      },
+                      {
+                        "change": null,
+                        "column": 5,
+                        "drill": true,
+                        "label": "Number of records",
+                        "text": "⟦integer:40⟧"
+                      }
+                    ],
+                    "key": "r1",
+                    "kind": "group",
+                    "label": "Bremen",
+                    "level": 1,
+                    "open": false
+                  },
+                  {
+                    "expandable": true,
+                    "figures": [
+                      {
+                        "change": {
+                          "text": "+⟦percent:19.5|digits=1⟧",
+                          "tone": "neutral",
+                          "trend": "up"
+                        },
+                        "column": 4,
+                        "drill": true,
+                        "label": "Amount",
+                        "text": "⟦integer:41⟧"
+                      },
+                      {
+                        "change": null,
+                        "column": 5,
+                        "drill": true,
+                        "label": "Number of records",
+                        "text": "⟦integer:82⟧"
+                      }
+                    ],
+                    "key": "g3.0",
+                    "kind": "group",
+                    "label": "South",
+                    "level": 0,
+                    "open": false
+                  },
+                  {
+                    "expandable": true,
+                    "figures": [
+                      {
+                        "change": {
+                          "text": "+⟦percent:0.9|digits=1⟧",
+                          "tone": "neutral",
+                          "trend": "up"
+                        },
+                        "column": 4,
+                        "drill": true,
+                        "label": "Amount",
+                        "text": "⟦integer:76⟧"
+                      },
+                      {
+                        "change": null,
+                        "column": 5,
+                        "drill": true,
+                        "label": "Number of records",
+                        "text": "⟦integer:152⟧"
+                      }
+                    ],
+                    "key": "r5",
+                    "kind": "total",
+                    "label": "blocks.report.key.total",
+                    "level": 0,
+                    "open": false
+                  }
+                ]
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "toggle",
+        "node": "cross",
+        "payload": {
+          "row": "r0"
         },
         "session": "s1"
       }

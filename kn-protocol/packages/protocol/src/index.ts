@@ -1422,9 +1422,9 @@ export type ReportResult = {
 };
 
 /**
- * Report options v1 (kn-dev specs p11/03 R18, p11/06 R2)
+ * Report options v1 (kn-dev specs p11/03 R18, p11/06 R2, p11/07 R10)
  *
- * What works for the caller now: the two uses of a model, and sending a report on a schedule. A page shows a control only when it does something.
+ * What works for the caller now: the two uses of a model, sending a report on a schedule, and keeping one on Home. A page shows a control only when it does something.
  *
  * Source: `schemas/reporting/report-options.v1.schema.json`.
  */
@@ -1449,6 +1449,8 @@ export type ReportOptions = {
         /** The setting's key; for `MODEL_OUTPUT_SMALL` the model row's member. */
         setting: string;
       })[];
+      /** The page the caller's Home opens draws the reports they add to it (kn-dev spec p11/07 R10). */
+      home: boolean;
       /** What the caller may do with a schedule (kn-dev spec p11/06). */
       delivery: {
         /** The caller may send a report to themself. */
@@ -3571,7 +3573,7 @@ export type RenderModelOrgNodeUsage = ({
 /**
  * kn.pivot render model v1
  *
- * The `model` of a `kn.pivot` node (kn-dev spec p11/02 R37, R38): a grouped dataset of a report as a grid, every text already formatted. In `grid` mode the renderer draws the header rows, then `rows`, as an ARIA grid whose Enter sends `drill {row, column}` (`row` a row's `key`, `column` an index of `columns`); past 200 rows it draws only those in view. In `outline` mode (a compact size class) it draws `outline`: a row that is `expandable` sends `toggle {row}`, its figure sends `drill {row, column}`. While `data` is not `ready` nothing else but `label` is present.
+ * The `model` of a `kn.pivot` node (kn-dev spec p11/02 R37, R38): a grouped dataset of a report as a grid, every text already formatted. In `grid` mode the renderer draws the header rows, then `rows`, as an ARIA grid whose Enter sends `drill {row, column}` (`row` a row's `key`, `column` an index of `columns`); past 200 rows it draws only those in view. In `outline` mode (a compact size class) it draws `outline`: a row that is `expandable` sends `toggle {row}`, each of its figures sends `drill {row, column}`. While `data` is not `ready` nothing else but `label` is present.
  *
  * Source: `schemas/ui/render-models/kn.pivot.v1.schema.json`.
  */
@@ -3604,18 +3606,24 @@ export type RenderModelPivot = ({
   rows: RenderModelPivotRow[];
   /** Empty in `grid` mode. */
   outline: ({
+    /** Names it in `toggle` and `drill`. */
     key: string;
     kind: RenderModelPivotKind;
     level: number;
+    /** A group of the rows, or of the columns under an open row. */
     label: string;
-    /** The first value, or `null` when an outer row has no subtotal. */
-    text: string | null;
-    change: (null | RenderModelPivotChange);
-    /** The column its figure is of. */
-    column: number;
+    /** Every value of it. Empty for an outer row without a subtotal and for a row whose columns have no total: opening it shows them. */
+    figures: ({
+      /** The value's name, when the table has several. */
+      label: string | null;
+      text: string;
+      change: (null | RenderModelPivotChange);
+      /** The column it is of, for `drill`. */
+      column: number;
+      drill: boolean;
+    })[];
     expandable: boolean;
     open: boolean;
-    drill: boolean;
   })[];
 });
 

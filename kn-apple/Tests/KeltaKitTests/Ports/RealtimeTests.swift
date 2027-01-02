@@ -75,14 +75,7 @@ final class FakeTransport: RealtimeTransport {
         var waits: [Duration] = []
     }
 
-    static func until(_ done: () -> Bool) async -> Bool {
-        let end = ContinuousClock.now + .seconds(60)
-        while ContinuousClock.now < end {
-            if done() { return true }
-            try? await Task.sleep(for: .milliseconds(5))
-        }
-        return done()
-    }
+    static func until(_ done: () -> Bool) async -> Bool { await CoreRuntimeTests.until(60, done) }
 
     static func make(_ auth: StubAuth, _ transport: FakeTransport, _ heard: Heard) -> RealtimeSocket {
         return RealtimeSocket(

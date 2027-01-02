@@ -77,7 +77,7 @@
   "core.reports.library.audience": "Who can open it",
   "core.reports.library.empty": "No reports yet",
   "core.reports.library.emptyAsk": "Ask for one above.",
-  "core.reports.library.emptyHint": "Ask an assistant for one, or save one from the API.",
+  "core.reports.library.emptyHint": "Build one with New report on a wide screen, or ask a connected assistant for one.",
   "core.reports.library.everyone": "For everyone",
   "core.reports.library.folder": "Folder",
   "core.reports.library.lastRun": "Last run",

@@ -8,7 +8,8 @@ use serde_json::{Map, Value};
 use crate::controller::Env;
 use crate::display::message;
 use crate::fields::{
-    FieldTypes, collection_label, field_label, field_named, is_sortable, name_of, renderer_of,
+    FieldTypes, collection_label, field_label, field_named, is_sortable, money_rule, name_of,
+    renderer_of,
 };
 use crate::json::{object, str_of};
 use crate::record_view::stage_field_of;
@@ -21,9 +22,14 @@ const VALUES: usize = 200;
 const LEVELS: usize = 5;
 /// How many of the shown number columns are added up.
 const SUMS: usize = 3;
-const NUMBERS: [&str; 2] = ["integer", "number"];
+/// What is added up. A whole number is as often a version, a year or a rank as an amount, and nothing
+/// in its field says which, so it is listed and the person adds the sums that mean something.
+const NUMBER: &str = "number";
+/// Amounts: added up when the field has one currency. Otherwise a report does so only once it is
+/// split by currency.
+const MONEY: &str = "money";
 /// Kinds no report splits its rows by.
-const WHOLE: [&str; 3] = ["currency", "json", "rich_text"];
+const WHOLE: [&str; 3] = [MONEY, "json", "rich_text"];
 /// A branch of a tree: a report has no such filter.
 const WALKS: [&str; 2] = ["ancestorsOf", "descendantOf"];
 
@@ -138,13 +144,21 @@ pub(crate) fn report_from_list(
     ])];
     let numbers = columns
         .iter()
-        .filter(|(_, field)| NUMBERS.contains(&renderer_of(field, types)));
+        .filter(|(_, field)| match renderer_of(field, types) {
+            MONEY => money_rule(field).fixed.is_some(),
+            renderer => renderer == NUMBER,
+        });
     for (at, (path, _)) in numbers.take(SUMS).enumerate() {
         values.push(object([
             ("key", Value::from(format!("sum{}", at + 1))),
             ("fn", Value::from("sum")),
             ("field", Value::from(path.as_str())),
         ]));
+    }
+    for (_, field) in &columns {
+        if renderer_of(field, types) == MONEY && money_rule(field).fixed.is_none() {
+            left_out.push(say("money", &field_label(field)));
+        }
     }
     groups["values"] = Value::Array(values);
     let mut datasets = vec![groups];

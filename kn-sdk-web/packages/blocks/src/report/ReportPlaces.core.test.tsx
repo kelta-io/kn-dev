@@ -98,7 +98,7 @@ describe('the reports of a record', () => {
     if (request.path === '/api/items/r1') return answer(record, 3);
     if (request.path === '/api/reports') return answer(record, 4);
     if (request.path === '/api/report-options') {
-      return { data: { type: 'report-options', id: 'mine', attributes: { ask: false } } };
+      return { data: { type: 'report-options', id: 'mine', attributes: { ask: false, home: true } } };
     }
     return undefined;
   };

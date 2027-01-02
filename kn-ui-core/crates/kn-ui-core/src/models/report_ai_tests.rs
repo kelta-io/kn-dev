@@ -880,6 +880,24 @@ fn what_changed_opens_from_a_figure() {
     );
 }
 
+/// A figure with no earlier one beside it has no change to explain.
+#[test]
+fn what_changed_needs_an_earlier_figure() {
+    let mut page = page();
+    let mut alone = dataset();
+    alone["cells"][0][0] = json!([{"value": 10}]);
+    page.server.insert(
+        "POST /api/report-runs".to_owned(),
+        crate::models::report_harness::ran(vec![alone]),
+    );
+    page.event(KEY, "action", json!({"key": "refresh"}));
+    page.event("kn.pivot", "drill", json!({"row": "r0", "column": 0}));
+    assert_eq!(page.model(KEY)["drill"]["changed"], Value::Null);
+    page.event(KEY, "close", json!({}));
+    page.event("kn.pivot", "drill", json!({"row": "r0", "column": 1}));
+    assert_eq!(page.model(KEY)["drill"]["changed"]["status"], "idle");
+}
+
 #[test]
 fn a_moved_figure_with_no_field_left_never_says_nothing_changed() {
     let mut page = page();

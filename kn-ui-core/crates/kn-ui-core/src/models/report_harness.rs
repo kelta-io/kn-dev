@@ -154,6 +154,23 @@ pub(crate) fn dataset() -> Value {
         "hidden": {"rows": 0, "columns": 1, "values": 0}, "notes": ["COMPARISON_LEFT_OUT"]})
 }
 
+/// [`dataset`] with a second value, twice the first.
+pub(crate) fn two_values() -> Value {
+    let mut out = dataset();
+    let count = json!({"key": "count", "label": "Number of records", "type": "number",
+        "format": {"kind": "integer"}});
+    out["values"].as_array_mut().expect("values").push(count);
+    for row in out["cells"].as_array_mut().expect("rows") {
+        for cell in row.as_array_mut().expect("cells") {
+            if let Some(values) = cell.as_array_mut() {
+                let twice = values[0]["value"].as_i64().expect("a figure") * 2;
+                values.push(json!({"value": twice}));
+            }
+        }
+    }
+    out
+}
+
 pub(crate) fn result(datasets: Vec<Value>) -> Value {
     json!({"ranAt": NOW, "timeZone": "Europe/Berlin",
         "parameters": {"period": {"preset": "this-month"}, "stage": null, "above": null},
@@ -169,6 +186,15 @@ pub(crate) fn ran(datasets: Vec<Value>) -> (u16, Value) {
             "relationships": {"result": {"data": {"type": "report-results", "id": "run1"}}}},
             "included": [{"type": "report-results", "id": "run1", "attributes": result(datasets)}]}),
     )
+}
+
+/// [`server`] with `report-options` that say nothing but whether their Home draws reports.
+pub(crate) fn with_home(actions: &[&str], home: bool) -> Server {
+    let options = json!({"data": {"type": "report-options", "id": "mine",
+        "attributes": {"ask": false, "summaries": false, "home": home}}});
+    let mut out = server(actions);
+    out.insert("GET /api/report-options".to_owned(), (200, options));
+    out
 }
 
 pub(crate) fn server(actions: &[&str]) -> Server {

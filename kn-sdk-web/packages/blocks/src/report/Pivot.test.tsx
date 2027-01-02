@@ -138,12 +138,39 @@ describe('the outline of a narrow page', () => {
     fireEvent.click(north as HTMLElement);
     expect(dispatch).toHaveBeenLastCalledWith('toggle', { row: 'g0.0' });
     fireEvent.click(screen.getAllByTestId('kn-pivot-cell')[0] as HTMLElement);
-    expect(dispatch).toHaveBeenLastCalledWith('drill', { row: 'g0.0', column: 2 });
+    expect(dispatch).toHaveBeenLastCalledWith('drill', { row: 'g0.0', column: 4 });
+  });
+
+  it('shows every value of a row under its own name', () => {
+    const model = fixtureNode(compact, 'cross', 4).model as Ready;
+    const dispatch = draw(model);
+    const [amount, count] = screen.getAllByTestId('kn-pivot-cell');
+    expect(amount?.getAttribute('aria-label')).toMatch(/^North, Amount: /);
+    expect(count?.getAttribute('aria-label')).toMatch(/^North, Number of records: /);
+    fireEvent.click(count as HTMLElement);
+    expect(dispatch).toHaveBeenLastCalledWith('drill', { row: 'g0.0', column: 5 });
+  });
+
+  it('names a figure with the words it shows', () => {
+    draw(fixtureNode(compact, 'cross', 4).model as Ready);
+    for (const figure of screen.getAllByTestId('kn-pivot-cell')) {
+      // The name sets a colon after the label. Colons aside, the words shown stand in it as they are.
+      const words = (text: string | null) => (text ?? '').replaceAll(':', '').split(/\s+/).filter(Boolean).join(' ');
+      expect(words(figure.getAttribute('aria-label'))).toContain(words(figure.textContent));
+    }
   });
 
   it('draws an open row above its own', () => {
     draw(fixtureNode(compact, 'cross').model as Ready);
-    expect(screen.getAllByRole('listitem').map((item) => item.dataset.level)).toEqual(['0', '1', '1', '0', '0']);
+    expect(screen.getAllByRole('listitem').map((item) => item.dataset.level)).toEqual([
+      '0',
+      '1',
+      '2',
+      '2',
+      '1',
+      '0',
+      '0',
+    ]);
   });
 });
 

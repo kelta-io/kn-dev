@@ -1,6 +1,6 @@
 # Simplification and completeness plan: fewer mechanisms, same capabilities, and one path from idea to production
 
-> **Status:** 📝 Proposal, third version, 2027-01-01. Nothing here is approved or built.
+> **Status:** 📝 Proposal, third version, 2027-01-01. Only Q9, Q14 and Q17 (section 8) and step C1's spec are decided. Nothing is built.
 > **Source checked:** kn-dev `main` at `5700f045f`, by reading. Nothing was built or deleted. Part two also ran
 > the published images locally.
 > **Evidence:** the first pass, eight area reviews at `9f2b65e48`, is in [`reports/simplification/`](../../reports/simplification/).
@@ -304,15 +304,15 @@ record browser (about 100 lines over the normal list).
 | Q6 | JavaScript extensions stay (decided 1 January). When is the tenant scripts slice built, so that one can be added without a module? | **Write one spec for it now and schedule it with the next phase.** Until then the engine is kept and no tenant can use it without a module. Let that spec decide which of the four script rows it covers |
 | Q7 | Squash the 247 migrations and delete one-off repair steps? | **Yes, once, just before the first tenant moves.** Staging and dev databases must be reset |
 | Q8 | Should a node purge and an expired signup also redact audit rows, write a tombstone and delete stored report data (D1)? | **Yes to all three** |
-| Q9 | Calculation runs: does the out-of-tree module adopt them, or do they go, with data snapshots? | **Remove both**, unless that module will adopt them or you want "as of" reports. Decide before its run phase starts |
+| Q9 | Calculation runs: does the out-of-tree module adopt them, or do they go, with data snapshots? | **Decided 2027-01-01, as recommended** ([p8/44](../p8/44-data-safety.md) §5). **Remove both**, before any tenant's real data moves in |
 | Q10 | Take the tenant database and the 22 rows off the list (7.3)? | **Yes** |
 | Q11 | Will a tenant or your own team use the Apple app in the next six months? | If yes, keep it. If not, **pause it**: keep the code, stop requiring each screen change to reach it |
 | Q12 | Build F1 and F2 before the next large feature, or after it? | **Before.** They are what make the next feature cheaper, and each later feature adds tables and screens to convert |
 | Q13 | Move built reporting code onto the generic routes (F4), or only new code? | **Only new code**, and reporting when it is open anyway. It is a security path and the gain is modest |
-| Q14 | Finish steps C1 and C2 (section 15) before any tenant's real data moves in? | **Yes.** They cover data loss on restore, an unproven upgrade, and lifecycles and approvals people cannot use |
+| Q14 | Finish steps C1 and C2 (section 15) before any tenant's real data moves in? | **Decided 2027-01-01, as recommended** ([p8/44](../p8/44-data-safety.md) §5). **Yes.** They cover data loss on restore, an unproven upgrade, and lifecycles and approvals people cannot use |
 | Q15 | Redesign Setup around objects, people, flows, connections and releases? | **Yes, in two PRs first:** repair the generated form, then prove Objects and Integrations |
 | Q16 | Is a feature "a git branch and a sandbox", with no change-set object of our own? | **Yes.** It is also what the git connector and sandboxes already assume |
-| Q17 | When does "no expand/contract before production" end? | **The day the first tenant's data is imported.** From then on a check refuses a one-step breaking migration |
+| Q17 | When does "no expand/contract before production" end? | **Decided 2027-01-01, as recommended** ([p8/44](../p8/44-data-safety.md) §5). **The day the first tenant's data is imported.** From then on a check refuses a one-step breaking migration |
 | Q18 | Should a sandbox get realistic data? | **Seed data now, masked copies later.** Masking is what other platforms value most, but it needs G5 first and a tenant that asks |
 | Q19 | How far do approvals go now? | **Notice and reassign now.** Deadlines, groups and stand-ins when a tenant needs them |
 | Q20 | Build whole-tenant export and deletion (O6) before a contract asks for it? | **Specify it now, build it with the first contract that needs it.** It is large |
@@ -507,7 +507,7 @@ do not improve the old one.
 | Step | Contents | When |
 |---|---|---|
 | **C0** | Direction on paper: Q14 to Q20, the "from idea to production" page, the which-tool guide, the runbook fixes (O8), entry pages that still promise module micro-frontends | now |
-| **C1. Nothing lost** | O1, O2, O3, O4, G5, G6, G7, G13; the plan prints what it already counts; a warning before "required" | **before any real data** |
+| **C1. Nothing lost** ([p8/44](../p8/44-data-safety.md)) | O1, O2, O3, O4, G5, G6, G7, G13; the plan prints what it already counts; a warning before "required" | **before any real data** |
 | **C2. Usable by people** | G1, G2, G3; Setup repair (section 14, step 1) | before the first tenant moves |
 | **C3. One path** | G4, save from the sandbox's commit, `requires` with modules, seed data beside the tree, affected rows in the plan | before a tenant has two environments |
 | **C4. Setup** | Objects and Integrations, then the rest; where used; search | with stage 4 |
