@@ -2,6 +2,7 @@ import { CoreRuntime } from '@kn/ui-core';
 import { act, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { component, renderCoreView, text } from '../testing/coreView.tsx';
+import { jsonResponse } from '../testing/fakeServer.ts';
 
 describe('CoreView', () => {
   const width = window.innerWidth;
@@ -46,5 +47,26 @@ describe('CoreView', () => {
     expect(screen.getByTestId('view-runtime')).toBeTruthy();
     expect(screen.getByText('Hello')).toBeTruthy();
     expect(screen.getByTestId('view-node-t').textContent).toBe('Plain');
+  });
+
+  it('a failed root says why in the dev console, without its parameters', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await renderCoreView({
+      definition: { nodes: [] },
+      target: { view: 'acme.refused', params: { id: 'secret-id' } },
+      server: {
+        collections: [],
+        fieldTypes: [],
+        intercept: (request) =>
+          request.path === '/api/ui-views/acme.refused/render'
+            ? jsonResponse(400, { errors: [{ status: '400', code: 'INVALID' }] })
+            : undefined,
+      },
+    });
+    expect(screen.getByTestId('view-error')).toBeTruthy();
+    const said = warn.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('was not drawn'));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("view 'acme.refused' was not drawn, VIEW_UNAVAILABLE");
+    expect(said[0]).not.toContain('secret-id');
   });
 });

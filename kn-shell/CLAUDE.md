@@ -125,7 +125,7 @@ pnpm install --frozen-lockfile   # at the kn-dev root
 pnpm run test            # Vitest (jsdom) with coverage, check-bundles.test.mjs, docker/entrypoint.test.sh
 pnpm run typecheck
 pnpm exec biome check --write .
-pnpm dev                 # builds the setup bundle once, then Vite on :5173; API to the dev stack's edge (KN_SHELL_DEV_EDGE)
+pnpm dev                 # builds the setup bundle once, then Vite on :5173; the API and the realtime socket go to the dev stack's edge (KN_SHELL_DEV_EDGE)
 pnpm run build           # dist/ui/{shell,setup}/ and dist/nginx/, the checks, .gz files
 docker build -f kn-shell/Dockerfile -t kn-shell .   # at the kn-dev root
 ```
