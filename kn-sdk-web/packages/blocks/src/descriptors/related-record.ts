@@ -10,7 +10,7 @@ export const relatedRecordDescriptor: ComponentDescriptor = {
     "The record that one of the page's reference fields points at, as a card with its key fields, or as a chip that opens that card on hover or focus. Read as the caller: a record the caller cannot read shows as unavailable. Must be inside a record detail.",
   category: 'data',
   icon: 'link',
-  version: '1.1.0',
+  version: '1.2.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],

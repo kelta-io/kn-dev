@@ -1,0 +1,14 @@
+{
+  "blocks": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "x",
+          "link": "https://example.com"
+        }
+      ]
+    }
+  ]
+}

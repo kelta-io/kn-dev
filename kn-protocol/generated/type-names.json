@@ -43,6 +43,8 @@
   "https://schemas.kelta.io/kn-protocol/schemas/modules/tenant-module-apply.v1.schema.json": "TenantModuleApply",
   "https://schemas.kelta.io/kn-protocol/schemas/modules/tenant-module-plan.v1.schema.json": "TenantModulePlan",
   "https://schemas.kelta.io/kn-protocol/schemas/modules/tenant-module.v1.schema.json": "TenantModule",
+  "https://schemas.kelta.io/kn-protocol/schemas/notify/message-body.v1.schema.json": "MessageBody",
+  "https://schemas.kelta.io/kn-protocol/schemas/notify/message-template.v1.schema.json": "MessageTemplate",
   "https://schemas.kelta.io/kn-protocol/schemas/realtime/realtime-client-message.v1.schema.json": "RealtimeClientMessage",
   "https://schemas.kelta.io/kn-protocol/schemas/realtime/realtime-server-message.v1.schema.json": "RealtimeServerMessage",
   "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-check.v1.schema.json": "ReportCheckRequest",

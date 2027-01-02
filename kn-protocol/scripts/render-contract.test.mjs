@@ -1,5 +1,5 @@
 // The document renderer's contract (kn-dev spec p6/12 C17, C18; spec p6/17 R27): the WIT package
-// `kn:render@1.3.0` parses, its world `renderer` imports nothing (no WASI, no host function, not
+// `kn:render@1.4.0` parses, its world `renderer` imports nothing (no WASI, no host function, not
 // even a types interface) and exports exactly `render`, `render-form`, `render-report` (spec
 // p11/05 R3) and `inspect`; the values of a request, the items of a form request and the pages of a
 // report request validate.
@@ -27,10 +27,10 @@ test('the world `renderer` imports nothing and exports its four functions', asyn
   ])
 })
 
-test('every WIT file is in the package kn:render@1.3.0', () => {
+test('every WIT file is in the package kn:render@1.4.0', () => {
   const files = readdirSync(WIT_DIR).sort()
   assert.deepEqual(files, ['render.wit'])
-  for (const file of files) assert.match(readFileSync(join(WIT_DIR, file), 'utf8'), /^package kn:render@1\.3\.0;\n/, file)
+  for (const file of files) assert.match(readFileSync(join(WIT_DIR, file), 'utf8'), /^package kn:render@1\.4\.0;\n/, file)
 })
 
 test('the error kinds are closed and carry no text', () => {
@@ -65,6 +65,7 @@ test('the values vectors validate, and a float or an unknown type does not', () 
 
 test('the form item vectors validate, and an item of another shape does not', () => {
   const ajv = new Ajv({ strict: false, allErrors: true })
+  ajv.addSchema(read('schemas/ui/value-format.v1.schema.json'))
   for (const name of ['document-template', 'form-template', 'render-values']) {
     ajv.addSchema(read(`schemas/documents/${name}.v1.schema.json`))
   }
@@ -91,6 +92,7 @@ test('the form item vectors validate, and an item of another shape does not', ()
 
 test('the pages of four reports validate, and a block or a tone nobody draws does not', () => {
   const ajv = new Ajv({ strict: false, allErrors: true })
+  ajv.addSchema(read('schemas/documents/render-values.v1.schema.json'))
   const validate = ajv.compile(read('schemas/documents/report-render.v1.schema.json'))
   const dir = 'schemas/documents/examples/report-render'
   const files = readdirSync(join(root, dir)).sort()
@@ -100,6 +102,9 @@ test('the pages of four reports validate, and a block or a tone nobody draws doe
   }
   const overview = read(`${dir}/overview.json`)
   assert.equal(validate({ ...overview, blocks: [{ kind: 'source', text: '#panic()' }] }), false)
+  const link = (href) => ({ kind: 'text', blocks: [{ type: 'paragraph', content: [{ type: 'link', href, content: [{ type: 'text', text: 'x' }] }] }] })
+  assert.equal(validate({ ...overview, blocks: [link('https://example.com/')] }), true, ajv.errorsText(validate.errors))
+  assert.equal(validate({ ...overview, blocks: [link('javascript:x')] }), false)
   const mark = { kind: 'rect', x: 0, y: 0, width: 1, height: 1, tone: 'red' }
   assert.equal(validate({ ...overview, blocks: [{ kind: 'chart', alt: '', width: 1, height: 1, marks: [mark] }] }), false)
 })

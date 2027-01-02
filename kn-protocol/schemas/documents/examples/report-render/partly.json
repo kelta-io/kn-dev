@@ -13,10 +13,12 @@
     },
     {
       "kind": "text",
-      "paragraphs": [
+      "blocks": [
         {
-          "spans": [
+          "type": "paragraph",
+          "content": [
             {
+              "type": "text",
               "text": "The south grew by 10%."
             }
           ]

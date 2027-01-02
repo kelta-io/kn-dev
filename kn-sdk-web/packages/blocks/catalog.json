@@ -719,7 +719,9 @@
                   "dateForm": {
                     "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                     "enum": [
+                      "short",
                       "medium",
+                      "long",
                       "full",
                       "time",
                       "monthDay",
@@ -731,7 +733,7 @@
                   },
                   "digits": {
                     "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                    "maximum": 6,
+                    "maximum": 10,
                     "minimum": 0,
                     "type": "integer"
                   },
@@ -758,7 +760,7 @@
                   },
                   "minDigits": {
                     "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                    "maximum": 6,
+                    "maximum": 10,
                     "minimum": 0,
                     "type": "integer"
                   },
@@ -788,6 +790,11 @@
                       "negative"
                     ],
                     "type": "string"
+                  },
+                  "time": {
+                    "default": false,
+                    "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                    "type": "boolean"
                   },
                   "unit": {
                     "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -1118,7 +1125,7 @@
       ],
       "root": "kn-chart"
     },
-    "version": "1.4.0"
+    "version": "1.5.0"
   },
   {
     "a11y": {
@@ -1645,7 +1652,9 @@
                       "dateForm": {
                         "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                         "enum": [
+                          "short",
                           "medium",
+                          "long",
                           "full",
                           "time",
                           "monthDay",
@@ -1657,7 +1666,7 @@
                       },
                       "digits": {
                         "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                        "maximum": 6,
+                        "maximum": 10,
                         "minimum": 0,
                         "type": "integer"
                       },
@@ -1684,7 +1693,7 @@
                       },
                       "minDigits": {
                         "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                        "maximum": 6,
+                        "maximum": 10,
                         "minimum": 0,
                         "type": "integer"
                       },
@@ -1714,6 +1723,11 @@
                           "negative"
                         ],
                         "type": "string"
+                      },
+                      "time": {
+                        "default": false,
+                        "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                        "type": "boolean"
                       },
                       "unit": {
                         "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -2002,7 +2016,7 @@
       ],
       "root": "data-table"
     },
-    "version": "1.4.1"
+    "version": "1.5.0"
   },
   {
     "a11y": {
@@ -3032,7 +3046,9 @@
                     "dateForm": {
                       "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                       "enum": [
+                        "short",
                         "medium",
+                        "long",
                         "full",
                         "time",
                         "monthDay",
@@ -3044,7 +3060,7 @@
                     },
                     "digits": {
                       "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                      "maximum": 6,
+                      "maximum": 10,
                       "minimum": 0,
                       "type": "integer"
                     },
@@ -3071,7 +3087,7 @@
                     },
                     "minDigits": {
                       "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                      "maximum": 6,
+                      "maximum": 10,
                       "minimum": 0,
                       "type": "integer"
                     },
@@ -3101,6 +3117,11 @@
                         "negative"
                       ],
                       "type": "string"
+                    },
+                    "time": {
+                      "default": false,
+                      "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                      "type": "boolean"
                     },
                     "unit": {
                       "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -3253,7 +3274,7 @@
       ],
       "root": "field-display-editor"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -5598,7 +5619,9 @@
             "dateForm": {
               "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
               "enum": [
+                "short",
                 "medium",
+                "long",
                 "full",
                 "time",
                 "monthDay",
@@ -5610,7 +5633,7 @@
             },
             "digits": {
               "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-              "maximum": 6,
+              "maximum": 10,
               "minimum": 0,
               "type": "integer"
             },
@@ -5637,7 +5660,7 @@
             },
             "minDigits": {
               "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-              "maximum": 6,
+              "maximum": 10,
               "minimum": 0,
               "type": "integer"
             },
@@ -5667,6 +5690,11 @@
                 "negative"
               ],
               "type": "string"
+            },
+            "time": {
+              "default": false,
+              "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+              "type": "boolean"
             },
             "unit": {
               "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -5815,7 +5843,7 @@
       ],
       "root": "kn-progress"
     },
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "a11y": {
@@ -6513,7 +6541,9 @@
                 "dateForm": {
                   "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                   "enum": [
+                    "short",
                     "medium",
+                    "long",
                     "full",
                     "time",
                     "monthDay",
@@ -6525,7 +6555,7 @@
                 },
                 "digits": {
                   "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                  "maximum": 6,
+                  "maximum": 10,
                   "minimum": 0,
                   "type": "integer"
                 },
@@ -6552,7 +6582,7 @@
                 },
                 "minDigits": {
                   "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                  "maximum": 6,
+                  "maximum": 10,
                   "minimum": 0,
                   "type": "integer"
                 },
@@ -6582,6 +6612,11 @@
                     "negative"
                   ],
                   "type": "string"
+                },
+                "time": {
+                  "default": false,
+                  "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                  "type": "boolean"
                 },
                 "unit": {
                   "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -6746,7 +6781,7 @@
       ],
       "root": null
     },
-    "version": "1.2.0"
+    "version": "1.3.0"
   },
   {
     "a11y": {
@@ -7095,7 +7130,9 @@
                       "dateForm": {
                         "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                         "enum": [
+                          "short",
                           "medium",
+                          "long",
                           "full",
                           "time",
                           "monthDay",
@@ -7107,7 +7144,7 @@
                       },
                       "digits": {
                         "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                        "maximum": 6,
+                        "maximum": 10,
                         "minimum": 0,
                         "type": "integer"
                       },
@@ -7134,7 +7171,7 @@
                       },
                       "minDigits": {
                         "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                        "maximum": 6,
+                        "maximum": 10,
                         "minimum": 0,
                         "type": "integer"
                       },
@@ -7164,6 +7201,11 @@
                           "negative"
                         ],
                         "type": "string"
+                      },
+                      "time": {
+                        "default": false,
+                        "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                        "type": "boolean"
                       },
                       "unit": {
                         "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -7240,7 +7282,9 @@
                       "dateForm": {
                         "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                         "enum": [
+                          "short",
                           "medium",
+                          "long",
                           "full",
                           "time",
                           "monthDay",
@@ -7252,7 +7296,7 @@
                       },
                       "digits": {
                         "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                        "maximum": 6,
+                        "maximum": 10,
                         "minimum": 0,
                         "type": "integer"
                       },
@@ -7279,7 +7323,7 @@
                       },
                       "minDigits": {
                         "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                        "maximum": 6,
+                        "maximum": 10,
                         "minimum": 0,
                         "type": "integer"
                       },
@@ -7309,6 +7353,11 @@
                           "negative"
                         ],
                         "type": "string"
+                      },
+                      "time": {
+                        "default": false,
+                        "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                        "type": "boolean"
                       },
                       "unit": {
                         "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -7409,7 +7458,9 @@
                       "dateForm": {
                         "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                         "enum": [
+                          "short",
                           "medium",
+                          "long",
                           "full",
                           "time",
                           "monthDay",
@@ -7421,7 +7472,7 @@
                       },
                       "digits": {
                         "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                        "maximum": 6,
+                        "maximum": 10,
                         "minimum": 0,
                         "type": "integer"
                       },
@@ -7448,7 +7499,7 @@
                       },
                       "minDigits": {
                         "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                        "maximum": 6,
+                        "maximum": 10,
                         "minimum": 0,
                         "type": "integer"
                       },
@@ -7478,6 +7529,11 @@
                           "negative"
                         ],
                         "type": "string"
+                      },
+                      "time": {
+                        "default": false,
+                        "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                        "type": "boolean"
                       },
                       "unit": {
                         "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -7554,7 +7610,9 @@
                       "dateForm": {
                         "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                         "enum": [
+                          "short",
                           "medium",
+                          "long",
                           "full",
                           "time",
                           "monthDay",
@@ -7566,7 +7624,7 @@
                       },
                       "digits": {
                         "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                        "maximum": 6,
+                        "maximum": 10,
                         "minimum": 0,
                         "type": "integer"
                       },
@@ -7593,7 +7651,7 @@
                       },
                       "minDigits": {
                         "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                        "maximum": 6,
+                        "maximum": 10,
                         "minimum": 0,
                         "type": "integer"
                       },
@@ -7623,6 +7681,11 @@
                           "negative"
                         ],
                         "type": "string"
+                      },
+                      "time": {
+                        "default": false,
+                        "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                        "type": "boolean"
                       },
                       "unit": {
                         "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -7735,7 +7798,9 @@
                       "dateForm": {
                         "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                         "enum": [
+                          "short",
                           "medium",
+                          "long",
                           "full",
                           "time",
                           "monthDay",
@@ -7747,7 +7812,7 @@
                       },
                       "digits": {
                         "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                        "maximum": 6,
+                        "maximum": 10,
                         "minimum": 0,
                         "type": "integer"
                       },
@@ -7774,7 +7839,7 @@
                       },
                       "minDigits": {
                         "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                        "maximum": 6,
+                        "maximum": 10,
                         "minimum": 0,
                         "type": "integer"
                       },
@@ -7804,6 +7869,11 @@
                           "negative"
                         ],
                         "type": "string"
+                      },
+                      "time": {
+                        "default": false,
+                        "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                        "type": "boolean"
                       },
                       "unit": {
                         "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -7880,7 +7950,9 @@
                       "dateForm": {
                         "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                         "enum": [
+                          "short",
                           "medium",
+                          "long",
                           "full",
                           "time",
                           "monthDay",
@@ -7892,7 +7964,7 @@
                       },
                       "digits": {
                         "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                        "maximum": 6,
+                        "maximum": 10,
                         "minimum": 0,
                         "type": "integer"
                       },
@@ -7919,7 +7991,7 @@
                       },
                       "minDigits": {
                         "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                        "maximum": 6,
+                        "maximum": 10,
                         "minimum": 0,
                         "type": "integer"
                       },
@@ -7949,6 +8021,11 @@
                           "negative"
                         ],
                         "type": "string"
+                      },
+                      "time": {
+                        "default": false,
+                        "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                        "type": "boolean"
                       },
                       "unit": {
                         "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -8031,7 +8108,7 @@
       ],
       "root": "record-header"
     },
-    "version": "1.4.0"
+    "version": "1.5.0"
   },
   {
     "a11y": {
@@ -9623,7 +9700,9 @@
                       "dateForm": {
                         "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                         "enum": [
+                          "short",
                           "medium",
+                          "long",
                           "full",
                           "time",
                           "monthDay",
@@ -9635,7 +9714,7 @@
                       },
                       "digits": {
                         "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                        "maximum": 6,
+                        "maximum": 10,
                         "minimum": 0,
                         "type": "integer"
                       },
@@ -9662,7 +9741,7 @@
                       },
                       "minDigits": {
                         "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                        "maximum": 6,
+                        "maximum": 10,
                         "minimum": 0,
                         "type": "integer"
                       },
@@ -9692,6 +9771,11 @@
                           "negative"
                         ],
                         "type": "string"
+                      },
+                      "time": {
+                        "default": false,
+                        "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                        "type": "boolean"
                       },
                       "unit": {
                         "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -9768,7 +9852,9 @@
                       "dateForm": {
                         "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                         "enum": [
+                          "short",
                           "medium",
+                          "long",
                           "full",
                           "time",
                           "monthDay",
@@ -9780,7 +9866,7 @@
                       },
                       "digits": {
                         "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                        "maximum": 6,
+                        "maximum": 10,
                         "minimum": 0,
                         "type": "integer"
                       },
@@ -9807,7 +9893,7 @@
                       },
                       "minDigits": {
                         "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                        "maximum": 6,
+                        "maximum": 10,
                         "minimum": 0,
                         "type": "integer"
                       },
@@ -9837,6 +9923,11 @@
                           "negative"
                         ],
                         "type": "string"
+                      },
+                      "time": {
+                        "default": false,
+                        "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                        "type": "boolean"
                       },
                       "unit": {
                         "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -9975,7 +10066,7 @@
       ],
       "root": "related-record"
     },
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "a11y": {
@@ -11462,7 +11553,9 @@
             "dateForm": {
               "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
               "enum": [
+                "short",
                 "medium",
+                "long",
                 "full",
                 "time",
                 "monthDay",
@@ -11474,7 +11567,7 @@
             },
             "digits": {
               "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-              "maximum": 6,
+              "maximum": 10,
               "minimum": 0,
               "type": "integer"
             },
@@ -11501,7 +11594,7 @@
             },
             "minDigits": {
               "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-              "maximum": 6,
+              "maximum": 10,
               "minimum": 0,
               "type": "integer"
             },
@@ -11531,6 +11624,11 @@
                 "negative"
               ],
               "type": "string"
+            },
+            "time": {
+              "default": false,
+              "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+              "type": "boolean"
             },
             "unit": {
               "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -11655,7 +11753,7 @@
       ],
       "root": "kn-slider-input"
     },
-    "version": "1.2.1"
+    "version": "1.3.0"
   },
   {
     "a11y": {
@@ -12029,7 +12127,9 @@
             "dateForm": {
               "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
               "enum": [
+                "short",
                 "medium",
+                "long",
                 "full",
                 "time",
                 "monthDay",
@@ -12041,7 +12141,7 @@
             },
             "digits": {
               "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-              "maximum": 6,
+              "maximum": 10,
               "minimum": 0,
               "type": "integer"
             },
@@ -12068,7 +12168,7 @@
             },
             "minDigits": {
               "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-              "maximum": 6,
+              "maximum": 10,
               "minimum": 0,
               "type": "integer"
             },
@@ -12098,6 +12198,11 @@
                 "negative"
               ],
               "type": "string"
+            },
+            "time": {
+              "default": false,
+              "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+              "type": "boolean"
             },
             "unit": {
               "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -12230,7 +12335,7 @@
       ],
       "root": "kn-stat"
     },
-    "version": "1.5.0"
+    "version": "1.6.0"
   },
   {
     "a11y": {

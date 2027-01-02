@@ -1,0 +1,13 @@
+{
+  "blocks": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "field",
+          "path": "name"
+        }
+      ]
+    }
+  ]
+}

@@ -2,14 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/notify/message-template.v1.schema.json",
   "title": "Message template v1 (a message-templates record)",
-  "description": "The attributes of one `message-templates` record, a core config type from kn-notify's package (kn-dev spec p2/07 \u2192 Templates): natural key `<key>:<locale>`, read with `VIEW_SETUP`, written with `CUSTOMIZE_APPLICATION`. `subject`, `html` and `text` are `kn-template` (minijinja) sources: `html` renders with HTML escaping, `subject` and `text` without, and no name that is not passed renders (strict). `variables` is a JSON Schema in the setting definition subset (`../settings/definition-schema.v1.schema.json`) with `type` `object`; a property with `\"x-kn-secret\": true` is a secret variable (a claim or reset link): never in `subject`, the log or an answer. The names `tenant` (`{name, slug, appUrl, brand}`) and `recipient` (`{email}`) are reserved: every render has them. `tenant.appUrl` is `{platform.ui-base-url, else platform.public-base-url}/{slug}` with no trailing slash, empty when both are blank (kn-dev spec p6/07 C16), so a template can link into the tenant's app. Core's validator refuses, as `400` `VALIDATION_FAILED`: a part that does not parse (`templateSyntax`), a part that names an undeclared variable (`undeclaredVariable`), a subject that names a secret variable (`secretVariable`), a declared `tenant` or `recipient` (`reserved`). The package's rows are installed in every tenant with provenance `module:kn-notify`; a tenant's edit is its override and a revert restores the package's text. Packaged keys have an immutable secret-root lower bound derived from compiled package schemas across all locales. Tenant schemas may add secrecy but cannot downgrade or remove those classifications; subject validation always uses the union, including runtime reads of previously stored overrides.",
+  "description": "The attributes of one `message-templates` record, a core config type from kn-notify's package (kn-dev spec p2/07 → Templates): natural key `<key>:<locale>`, read with `VIEW_SETUP`, written with `CUSTOMIZE_APPLICATION`. A template has a `body`, a mail designed from blocks (`message-body.v1`), or `html`, never both (`messageSourceRequired`); with a `body` there is no `text`, which is made from the same blocks (`messageTextDerived`, kn-dev spec p8/45 R27). `subject`, `html` and `text` are `kn-template` (minijinja) sources: `html` renders with HTML escaping, `subject` and `text` without, and no name that is not passed renders (strict). `variables` is a JSON Schema in the setting definition subset (`../settings/definition-schema.v1.schema.json`) with `type` `object`; a property with `\"x-kn-secret\": true` is a secret variable (a claim or reset link): never in `subject`, the log or an answer. The names `tenant` (`{name, slug, appUrl, brand}`) and `recipient` (`{email}`) are reserved: every render has them. `tenant.appUrl` is `{platform.ui-base-url, else platform.public-base-url}/{slug}` with no trailing slash, empty when both are blank (kn-dev spec p6/07 C16), so a template can link into the tenant's app. Core's validator refuses, as `400` `VALIDATION_FAILED`: a part that does not parse (`templateSyntax`), a part that names an undeclared variable (`undeclaredVariable`), a subject that names a secret variable (`secretVariable`), a declared `tenant` or `recipient` (`reserved`). The package's rows are installed in every tenant with provenance `module:kn-notify`; a tenant's edit is its override and a revert restores the package's text. Packaged keys have an immutable secret-root lower bound derived from compiled package schemas across all locales. Tenant schemas may add secrecy but cannot downgrade or remove those classifications; subject validation always uses the union, including runtime reads of previously stored overrides.",
   "type": "object",
   "required": [
     "key",
     "locale",
     "name",
     "subject",
-    "html",
     "variables"
   ],
   "additionalProperties": false,
@@ -37,8 +36,21 @@
       "minLength": 1,
       "maxLength": 500
     },
+    "body": {
+      "oneOf": [
+        {
+          "$ref": "message-body.v1.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "html": {
-      "type": "string",
+      "type": [
+        "string",
+        "null"
+      ],
       "minLength": 1,
       "maxLength": 524288,
       "description": "At most 512 KiB of UTF-8 template source or compact JSON, enforced by the service."
@@ -143,6 +155,115 @@
             "maxLength": 100
           }
         }
+      }
+    },
+    {
+      "key": "loan.reminder",
+      "locale": "en",
+      "name": "Loan reminder",
+      "subject": "Please return {{ item }}",
+      "variables": {
+        "type": "object",
+        "required": [
+          "item",
+          "dueOn",
+          "link"
+        ],
+        "properties": {
+          "firstName": {
+            "type": "string"
+          },
+          "item": {
+            "type": "string"
+          },
+          "dueOn": {
+            "type": "string"
+          },
+          "late": {
+            "type": "boolean"
+          },
+          "link": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      },
+      "body": {
+        "blocks": [
+          {
+            "type": "logo"
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Hi "
+              },
+              {
+                "type": "variable",
+                "name": "firstName",
+                "fallback": "there"
+              },
+              {
+                "type": "text",
+                "text": ","
+              }
+            ]
+          },
+          {
+            "type": "if",
+            "when": {
+              "variable": "late"
+            },
+            "then": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "This is overdue.",
+                    "marks": [
+                      "bold"
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Please return "
+              },
+              {
+                "type": "variable",
+                "name": "item"
+              },
+              {
+                "type": "text",
+                "text": " by "
+              },
+              {
+                "type": "variable",
+                "name": "dueOn"
+              },
+              {
+                "type": "text",
+                "text": "."
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "label": "See the loan",
+            "href": {
+              "variable": "link"
+            }
+          }
+        ]
       }
     }
   ]

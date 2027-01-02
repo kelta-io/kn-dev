@@ -124,6 +124,7 @@ test('flow mail names its run on the log and filters by it (C12)', () => {
   assert.ok(flowRun, 'the flowRun relationship')
   assert.ok(message.$defs.complete.properties.relationships.required.includes('flowRun'))
   ajv.addSchema(read('schemas/jsonapi/document.schema.json'))
+  ajv.addSchema(read('schemas/notify/message-body.v1.schema.json'))
   ajv.addSchema(read('schemas/notify/message-template.v1.schema.json'))
   ajv.addSchema(message)
   const check = ajv.getSchema(message.$id)

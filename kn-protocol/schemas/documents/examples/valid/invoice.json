@@ -44,8 +44,8 @@
       "columns": 2,
       "rows": [
         { "label": [{ "type": "text", "text": "Customer" }], "value": [{ "type": "field", "path": "customer.name" }] },
-        { "label": [{ "type": "text", "text": "Date" }], "value": [{ "type": "field", "path": "issuedOn", "format": { "style": "date", "length": "long" } }] },
-        { "label": [{ "type": "text", "text": "Generated" }], "value": [{ "type": "generatedAt", "format": { "style": "datetime", "length": "short" } }] }
+        { "label": [{ "type": "text", "text": "Date" }], "value": [{ "type": "field", "path": "issuedOn", "format": { "kind": "date", "dateForm": "long" } }] },
+        { "label": [{ "type": "text", "text": "Generated" }], "value": [{ "type": "generatedAt", "format": { "kind": "datetime", "dateForm": "short", "time": true } }] }
       ]
     },
     {
@@ -55,7 +55,7 @@
       "columns": [
         { "header": [{ "type": "text", "text": "Product" }], "cell": [{ "type": "field", "path": "product.name" }], "width": 3 },
         { "header": [{ "type": "text", "text": "Qty" }], "cell": [{ "type": "field", "path": "quantity" }], "align": "end" },
-        { "header": [{ "type": "text", "text": "Amount" }], "cell": [{ "type": "field", "path": "amount", "format": { "style": "currency", "display": "symbol" } }], "align": "end" }
+        { "header": [{ "type": "text", "text": "Amount" }], "cell": [{ "type": "field", "path": "amount", "format": { "kind": "currency", "currencyDisplay": "symbol" } }], "align": "end" }
       ],
       "sort": [{ "path": "position", "direction": "asc" }],
       "where": { "not": { "path": "quantity", "op": "eq", "value": 0 } },
@@ -74,8 +74,8 @@
     { "type": "list", "ordered": true, "items": [{ "content": [{ "type": "text", "text": "Pay by bank transfer." }] }] },
     { "type": "spacer", "height": 5 },
     { "type": "divider" },
-    { "type": "paragraph", "content": [{ "type": "field", "path": "approved", "format": { "style": "boolean", "true": "Approved", "false": "Not approved" } }] },
+    { "type": "paragraph", "content": [{ "type": "field", "path": "approved", "labels": { "true": "Approved", "false": "Not approved" } }] },
     { "type": "pageBreak" },
-    { "type": "paragraph", "content": [{ "type": "field", "path": "discount", "format": { "style": "percent", "maxFractionDigits": 1 }, "empty": "none" }] }
+    { "type": "paragraph", "content": [{ "type": "field", "path": "discount", "format": { "kind": "percent", "scale": "points", "digits": 1 }, "empty": "none" }] }
   ]
 }

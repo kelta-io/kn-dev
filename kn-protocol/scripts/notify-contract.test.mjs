@@ -8,6 +8,7 @@ const read = path => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.u
 const ajv = new Ajv({ strict: false })
 addFormats(ajv)
 const templateSchema = read('schemas/notify/message-template.v1.schema.json')
+ajv.addSchema(read('schemas/notify/message-body.v1.schema.json'))
 const template = ajv.compile(templateSchema)
 const collectionSchema = read('schemas/metadata/package.v1.schema.json')
 ajv.addSchema(read('schemas/metadata/picklist-options.v1.schema.json'))
@@ -180,6 +181,7 @@ test('notification work carries only the message ID and rejects mail content', (
 test('internal template responses are limited to three bounded variants', () => {
   const responseSchema = read('schemas/internal/message-template-variants.v1.schema.json')
   const internalAjv = new Ajv({ strict: false }); addFormats(internalAjv)
+  internalAjv.addSchema(read('schemas/notify/message-body.v1.schema.json'))
   internalAjv.addSchema(read('schemas/notify/message-template.v1.schema.json'))
   const response = internalAjv.compile(responseSchema)
   const example = structuredClone(responseSchema.examples[0])
@@ -313,7 +315,7 @@ test('push: the apns credential is platform-only and bound to its app id (kn-dev
 test('push: a device registration and the APNs payload match their schemas (kn-dev spec p8/02 R52, R53)', () => {
   const push = new Ajv({ strict: false })
   addFormats(push)
-  for (const path of ['schemas/jsonapi/document.schema.json', 'schemas/notify/message-template.v1.schema.json', 'schemas/notify/push-device.v1.schema.json', 'schemas/notify/push-message.v1.schema.json']) push.addSchema(read(path))
+  for (const path of ['schemas/jsonapi/document.schema.json', 'schemas/notify/message-body.v1.schema.json', 'schemas/notify/message-template.v1.schema.json', 'schemas/notify/push-device.v1.schema.json', 'schemas/notify/push-message.v1.schema.json']) push.addSchema(read(path))
   const create = push.getSchema('https://schemas.kelta.io/kn-protocol/schemas/notify/push-device.v1.schema.json#/$defs/create')
   const body = { data: { type: 'push-devices', attributes: { platform: 'apple', token: 'a'.repeat(64), environment: 'sandbox', appId: 'ABCDE12345.io.example.app', locale: 'en-US' } } }
   assert.equal(create(body), true, JSON.stringify(create.errors))
@@ -337,7 +339,7 @@ test('push: a device registration and the APNs payload match their schemas (kn-d
 test('port version 5: notify takes report files to attach, by id alone (kn-dev spec p11/05 R20)', () => {
   const port = new Ajv({ strict: false })
   addFormats(port)
-  for (const path of ['jsonapi/document', 'notify/message-template.v1', 'notify/email-message.v1', 'notify/notification.v1']) port.addSchema(read(`schemas/${path}.schema.json`))
+  for (const path of ['jsonapi/document', 'notify/message-body.v1', 'notify/message-template.v1', 'notify/email-message.v1', 'notify/notification.v1']) port.addSchema(read(`schemas/${path}.schema.json`))
   for (const version of [1, 2, 3, 4, 5]) port.addSchema(read(`schemas/ports/kn-notify.send.v${version}.schema.json`))
   const notify = port.getSchema('https://schemas.kelta.io/kn-protocol/schemas/ports/kn-notify.send.v5.schema.json#/$defs/notifyInput')
   const file = { kind: 'report-file', id: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0e01', name: 'Won deals 2026-12-30.pdf' }
@@ -364,7 +366,7 @@ test('the two stop pages have no variables and say that only this report stops (
 test('port version 6: a delivery of a report, and the states of own notifications (kn-dev spec p11/06 R11, R14, R19, R20, R25)', () => {
   const port = new Ajv({ strict: false })
   addFormats(port)
-  for (const path of ['jsonapi/document', 'notify/message-template.v1', 'notify/email-message.v1', 'notify/notification.v1']) port.addSchema(read(`schemas/${path}.schema.json`))
+  for (const path of ['jsonapi/document', 'notify/message-body.v1', 'notify/message-template.v1', 'notify/email-message.v1', 'notify/notification.v1']) port.addSchema(read(`schemas/${path}.schema.json`))
   for (const version of [1, 2, 3, 4, 5, 6]) port.addSchema(read(`schemas/ports/kn-notify.send.v${version}.schema.json`))
   const schema = name => port.getSchema(`https://schemas.kelta.io/kn-protocol/schemas/ports/kn-notify.send.v6.schema.json#/$defs/${name}`)
   const notify = schema('notifyInput')

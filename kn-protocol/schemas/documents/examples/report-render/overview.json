@@ -897,54 +897,61 @@
     },
     {
       "kind": "text",
-      "paragraphs": [
+      "blocks": [
         {
-          "depth": 0,
-          "spans": [
+          "type": "paragraph",
+          "content": [
             {
-              "marks": [],
+              "type": "text",
               "text": "Amounts are in "
             },
             {
+              "type": "text",
+              "text": "euros",
               "marks": [
                 "bold"
-              ],
-              "text": "euros"
+              ]
             },
             {
-              "marks": [],
+              "type": "text",
               "text": ". "
             },
             {
-              "marks": [],
+              "type": "text",
               "text": "Terms"
             }
-          ],
-          "style": "body"
+          ]
         },
         {
-          "depth": 1,
-          "marker": "•",
-          "spans": [
-            {
-              "marks": [],
-              "text": "Won deals count once."
-            }
-          ],
-          "style": "body"
-        },
-        {
-          "depth": 1,
-          "marker": "•",
-          "spans": [
-            {
-              "marks": [
-                "italic"
-              ],
-              "text": "Lost deals stay in the total."
-            }
-          ],
-          "style": "body"
+          "type": "list",
+          "ordered": false,
+          "items": [
+            [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Won deals count once."
+                  }
+                ]
+              }
+            ],
+            [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Lost deals stay in the total.",
+                    "marks": [
+                      "italic"
+                    ]
+                  }
+                ]
+              }
+            ]
+          ]
         }
       ]
     },

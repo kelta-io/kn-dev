@@ -16,7 +16,7 @@ export const recordHeaderDescriptor: ComponentDescriptor = {
     "The page's h1 from chosen fields, with an avatar, a status badge beside it, a strip of key fields and meta values.",
   category: 'data',
   icon: 'file',
-  version: '1.4.0',
+  version: '1.5.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],

@@ -1,0 +1,14 @@
+{
+  "blocks": [
+    {
+      "type": "table",
+      "source": "lines",
+      "columns": [
+        {
+          "header": [],
+          "cell": []
+        }
+      ]
+    }
+  ]
+}

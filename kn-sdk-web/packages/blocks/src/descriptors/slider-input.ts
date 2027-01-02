@@ -10,7 +10,7 @@ export const sliderInputDescriptor: ComponentDescriptor = {
     'A slider that writes a number in a range to an integer view state entry, or to a number field inside a record form. Values snap to the step.',
   category: 'data',
   icon: 'sliders-horizontal',
-  version: '1.2.1',
+  version: '1.3.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web'],

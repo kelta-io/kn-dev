@@ -3143,6 +3143,24 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/message-template-previews",
+      "operationId": "previewMessageTemplate",
+      "caller": "admin",
+      "file": "openapi/core/message-template-previews.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Renders a mail with sample values; sends and stores nothing.",
+        "gate": {
+          "system": "CUSTOMIZE_APPLICATION"
+        },
+        "toolset": "checks",
+        "about": "Render an unsaved email template with the workspace's brand and sample values, and send and store nothing. Give template with a subject, its variables and either body, blocks, or html. values replaces samples by variable name. The template is checked as a save checks it: each problem names its pointer under /attributes/template. Answers the subject, the HTML, the plain text and the values used. 422 TEMPLATE_RENDER_FAILED names the part that did not render."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/metric-definitions",
       "operationId": "listMetricDefinitions",

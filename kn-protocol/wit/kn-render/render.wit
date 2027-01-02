@@ -1,7 +1,8 @@
-package kn:render@1.3.0;
+package kn:render@1.4.0;
 
 /// The world of the document renderer `documents-render` (kn-dev spec p6/12 C17, C18; spec p6/17
-/// R27 adds the two exports for form PDFs, spec p11/05 R3 the one for reports): four exports and no
+/// R27 adds the two exports for form PDFs, spec p11/05 R3 the one for reports, spec p6/18 part B the
+/// answer boxes and overflows of a layout): four exports and no
 /// import at all, not even a types interface, so kn-core instantiates it through an empty linker. A
 /// render is a pure function of its request: the same request gives the same bytes.
 world renderer {
@@ -48,7 +49,10 @@ world renderer {
         /// The template item, valid against kn-protocol's `document-template.v1` and kn-core's
         /// save validator, with every colour token replaced by its theme's light `#rrggbb`, the
         /// theme's `fg` set as `style.color` when the template sets none, and a `fileName` set
-        /// when the template sets none (its label and the record's display value).
+        /// when the template sets none (its label and the record's display value). Or a form's
+        /// layout (`form-template.v1` `$defs/layout`) as a template whose `body` may hold answer
+        /// boxes (kn-dev spec p6/18 R16), with no value in it; its PDF is then a `form-request`'s
+        /// `source`.
         template: json,
         /// The snapshot, shaped by kn-core: `schemas/documents/render-values.v1.schema.json`.
         values: json,
@@ -91,6 +95,32 @@ world renderer {
         cell-overflow,
     }
 
+    /// Where a layout's answer box stands (kn-dev spec p6/18 R14): an `answer`, an `answerMark`,
+    /// the `signature` or `signedOn`. Points from the page's top left, as `form-render.v1` places
+    /// its items.
+    record answer-box {
+        /// The node's JSON pointer in the template item (`/body/0/rows/0/cells/1/blocks/0`).
+        pointer: string,
+        /// 1-based.
+        page: u32,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+    }
+
+    /// What a node's drawn extent leaves (kn-dev spec p6/18 R3, R16).
+    enum overflow-reason {
+        cell,
+        margin,
+        page,
+    }
+
+    record node-overflow {
+        pointer: string,
+        reason: overflow-reason,
+    }
+
     record warning {
         code: warning-code,
         count: u32,
@@ -105,6 +135,11 @@ world renderer {
         /// document's name (C22).
         values: list<placed-value>,
         warnings: list<warning>,
+        /// Every answer box of a form's layout, in its order; none for a document.
+        boxes: list<answer-box>,
+        /// Each node that leaves its cell, its margin or its page, once: a document's blocks and
+        /// cells of a grid, and every node of a form's layout, static text included.
+        overflows: list<node-overflow>,
     }
 
     /// Why a render failed. Closed, and never with text: a Typst diagnostic can quote input

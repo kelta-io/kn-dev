@@ -163,132 +163,27 @@
       "description": "A paragraph's or heading's alignment."
     },
     "format": {
-      "description": "How a value is formatted, by the document's locale with CLDR data (kn-dev spec p6/12 C12). Checked against the field's type at save (`documentFormatInvalid`). Absent: the type's default.",
-      "oneOf": [
-        {
-          "type": "object",
-          "required": [
-            "style"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "style": {
-              "const": "decimal"
-            },
-            "minFractionDigits": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10
-            },
-            "maxFractionDigits": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10
-            },
-            "grouping": {
-              "type": "boolean"
-            }
-          }
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json",
+      "description": "How a value is formatted, by the document's locale with CLDR data (kn-dev spec p6/12 C12, p8/45 R16): the platform's one format language. Checked against the value's type at save: a member or a kind the type does not take, and `age`, are `documentFormatInvalid` at the member. Absent: the type's default."
+    },
+    "labels": {
+      "type": "object",
+      "description": "The two words of a boolean (kn-dev spec p8/45 R18): required for one, and refused for every other type (`documentFormatInvalid`).",
+      "required": [
+        "true",
+        "false"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "true": {
+          "type": "string",
+          "maxLength": 100
         },
-        {
-          "type": "object",
-          "required": [
-            "style"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "style": {
-              "const": "percent"
-            },
-            "minFractionDigits": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10
-            },
-            "maxFractionDigits": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10
-            },
-            "grouping": {
-              "type": "boolean"
-            }
-          }
-        },
-        {
-          "type": "object",
-          "required": [
-            "style"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "style": {
-              "const": "currency"
-            },
-            "display": {
-              "type": "string",
-              "enum": [
-                "symbol",
-                "code",
-                "name"
-              ]
-            },
-            "currency": {
-              "type": "string",
-              "pattern": "^[A-Z]{3}$",
-              "description": "An ISO 4217 code; absent: the field's `<field>_currency_code`."
-            }
-          }
-        },
-        {
-          "type": "object",
-          "required": [
-            "style"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "style": {
-              "type": "string",
-              "enum": [
-                "date",
-                "datetime",
-                "time"
-              ]
-            },
-            "length": {
-              "type": "string",
-              "enum": [
-                "short",
-                "medium",
-                "long",
-                "full"
-              ]
-            }
-          }
-        },
-        {
-          "type": "object",
-          "required": [
-            "style",
-            "true",
-            "false"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "style": {
-              "const": "boolean"
-            },
-            "true": {
-              "type": "string",
-              "maxLength": 100
-            },
-            "false": {
-              "type": "string",
-              "maxLength": 100
-            }
-          }
+        "false": {
+          "type": "string",
+          "maxLength": 100
         }
-      ]
+      }
     },
     "condition": {
       "description": "A condition on raw values (never formatted ones) with the record API's filter operators (kn-dev spec p2/03); each operator is checked against the path's field type at save (`documentConditionInvalid`).",
@@ -447,6 +342,9 @@
         "format": {
           "$ref": "#/$defs/format"
         },
+        "labels": {
+          "$ref": "#/$defs/labels"
+        },
         "empty": {
           "type": "string",
           "maxLength": 1000,
@@ -491,7 +389,7 @@
     },
     "generatedAt": {
       "type": "object",
-      "description": "The generation time in the document's time zone; `format` a `date`, `datetime` or `time` style.",
+      "description": "The generation time in the document's time zone; `format` of the kind `datetime` or `date`.",
       "required": [
         "type"
       ],

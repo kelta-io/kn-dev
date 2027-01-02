@@ -14,14 +14,14 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 116 | 47 | 29 | 201 | 4 | 397 |
+| core | 116 | 47 | 29 | 202 | 4 | 398 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 16 | 8 | 29 | 60 |
 | kn-notify | 0 | 9 | 0 | 7 | 4 | 20 |
 | module:kn-files | 7 | 0 | 0 | 5 | 4 | 16 |
 | module:kn-mcp | 4 | 0 | 0 | 0 | 0 | 4 |
 | module:kn-observability | 0 | 0 | 0 | 9 | 0 | 9 |
-| **All** | **127** | **63** | **45** | **230** | **42** | **507** |
+| **All** | **127** | **63** | **45** | **231** | **42** | **508** |
 
 ## What a non-root binding reaches today
 
@@ -327,6 +327,12 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | PATCH | `/{slug}/api/me` | updateMe | self |  |
 | GET | `/{slug}/api/me/org-assignments` | listMyOrgAssignments | self |  |
 | GET | `/{slug}/api/me/permissions` | getMyPermissions | self |  |
+
+#### `openapi/core/message-template-previews.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| POST | `/{slug}/api/message-template-previews` | previewMessageTemplate | root-only |  |
 
 #### `openapi/core/metrics.yaml`
 

@@ -1,0 +1,141 @@
+{
+  "blocks": [
+    {
+      "type": "logo"
+    },
+    {
+      "type": "heading",
+      "level": 1,
+      "content": [
+        {
+          "type": "text",
+          "text": "Hello"
+        }
+      ]
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "type": "text",
+          "text": "News"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "Read ",
+          "marks": [
+            "italic"
+          ]
+        },
+        {
+          "type": "link",
+          "text": "the page",
+          "href": "https://example.com/a"
+        },
+        {
+          "type": "lineBreak"
+        },
+        {
+          "type": "link",
+          "text": {
+            "variable": "name"
+          },
+          "href": {
+            "variable": "tenant.appUrl"
+          }
+        },
+        {
+          "type": "text",
+          "text": " or "
+        },
+        {
+          "type": "link",
+          "text": "write to us",
+          "href": "mailto:help@example.com"
+        }
+      ]
+    },
+    {
+      "type": "list",
+      "ordered": true,
+      "items": [
+        {
+          "content": [
+            {
+              "type": "text",
+              "text": "One"
+            }
+          ]
+        },
+        {
+          "content": [
+            {
+              "type": "variable",
+              "name": "name"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "divider"
+    },
+    {
+      "type": "image",
+      "src": "https://example.com/a.png",
+      "alt": "A picture",
+      "width": 300
+    },
+    {
+      "type": "if",
+      "when": {
+        "variable": "kind",
+        "equals": "late"
+      },
+      "then": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Late"
+            }
+          ]
+        }
+      ],
+      "else": [
+        {
+          "type": "if",
+          "when": {
+            "variable": "count",
+            "equals": 0
+          },
+          "then": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "None"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "button",
+      "label": "Open",
+      "href": {
+        "variable": "link"
+      }
+    }
+  ]
+}

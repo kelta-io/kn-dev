@@ -1,0 +1,15 @@
+{
+  "blocks": [
+    {
+      "type": "if",
+      "when": {
+        "all": [
+          {
+            "variable": "a"
+          }
+        ]
+      },
+      "then": []
+    }
+  ]
+}

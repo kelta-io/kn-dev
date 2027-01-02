@@ -26,8 +26,11 @@
   "heading-level-4": {
     "pointer": "/body/0/level"
   },
-  "boolean-format-without-labels": {
+  "format-of-another-language": {
     "pointer": "/body/0/content/0/format"
+  },
+  "boolean-with-one-label": {
+    "pointer": "/body/0/content/0/labels"
   },
   "page-number-in-file-name": {
     "pointer": "/fileName/0"

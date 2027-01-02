@@ -1,0 +1,156 @@
+{
+  "description": "The profiles of the block tree (kn-dev spec p8/45 R25): which of `document-template.v1`'s blocks and inlines each use takes, the members it drops or narrows, and its own. `scripts/document-profiles.mjs` writes each profile's closed definitions into its `target` between the definitions written by hand, and `npm run check` fails when they are not its output. Never edit those definitions by hand.",
+  "source": "schemas/documents/document-template.v1.schema.json",
+  "profiles": {
+    "form": {
+      "description": "A form's layout (kn-dev spec p6/18 R13, R14): nothing that depends on a record, a reader or the time, and no link, which a signed form cannot carry.",
+      "target": "schemas/documents/form-template.v1.schema.json",
+      "prefix": "layout",
+      "blocks": ["headingBlock", "paragraphBlock", "listBlock", "columnsBlock", "imageBlock", "spacerBlock", "dividerBlock", "pageBreakBlock", "gridBlock"],
+      "inlines": ["text", "pageNumber", "pageCount", "lineBreak", "leader"],
+      "drop": { "text": ["link"] },
+      "ownBlocks": {
+        "answer": {
+          "type": "object",
+          "description": "The box of a form field: every type but a `checkbox` and a `choice`. Never split across pages.",
+          "required": ["type", "field", "height"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "answer" },
+            "field": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]{0,62}$", "description": "The form field's name." },
+            "height": { "type": "number", "minimum": 1, "maximum": 1000, "description": "Millimetres." },
+            "width": { "type": "number", "minimum": 1, "maximum": 1000, "description": "Millimetres; default as wide as its cell." },
+            "border": { "type": "string", "enum": ["none", "box", "comb"], "default": "none", "description": "`box` draws a frame, `comb` one cell per character of the field's `maxLength` (`combNeedsLength`)." }
+          }
+        },
+        "signature": {
+          "type": "object",
+          "description": "Where the signature goes: exactly once.",
+          "required": ["type", "height"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "signature" },
+            "height": { "type": "number", "minimum": 1, "maximum": 1000, "description": "Millimetres." },
+            "width": { "type": "number", "minimum": 1, "maximum": 1000, "description": "Millimetres; default as wide as its cell." }
+          }
+        },
+        "signedOn": {
+          "type": "object",
+          "description": "Where the date of signing goes: at most once.",
+          "required": ["type", "height"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "signedOn" },
+            "height": { "type": "number", "minimum": 1, "maximum": 1000, "description": "Millimetres." },
+            "width": { "type": "number", "minimum": 1, "maximum": 1000, "description": "Millimetres; default as wide as its cell." }
+          }
+        }
+      },
+      "ownInlines": {
+        "answerMark": {
+          "type": "object",
+          "description": "A drawn square, crossed when its `checkbox` is ticked or its option of a `choice` is chosen.",
+          "required": ["type", "field"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "answerMark" },
+            "field": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]{0,62}$", "description": "The form field's name." },
+            "option": { "type": "string", "minLength": 1, "maxLength": 100, "description": "A `choice`'s option, by its `value`." },
+            "size": { "type": "number", "minimum": 4, "maximum": 40, "description": "The square's side in points; default 8." }
+          }
+        },
+        "statement": {
+          "type": "object",
+          "description": "The template's `signature.statement`, so the page and the evidence hold the same words: exactly once.",
+          "required": ["type"],
+          "additionalProperties": false,
+          "properties": { "type": { "const": "statement" } }
+        }
+      }
+    },
+    "email": {
+      "description": "A mail's body (kn-dev spec p8/45 R28): no raw HTML, no style, no page and no loop.",
+      "target": "schemas/notify/message-body.v1.schema.json",
+      "selfContained": true,
+      "prefix": "",
+      "blocks": ["headingBlock", "paragraphBlock", "listBlock", "dividerBlock"],
+      "inlines": ["text", "lineBreak"],
+      "drop": { "text": ["link", "color", "size"], "headingBlock": ["align"], "paragraphBlock": ["align"] },
+      "narrow": { "headingBlock": { "level": { "maximum": 2 } } },
+      "ownBlocks": {
+        "button": {
+          "type": "object",
+          "description": "A link drawn as a button in the brand's primary colour, and as a plain link without a brand. Left out, label and all, when its address is absent or empty (R32).",
+          "required": ["type", "label", "href"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "button" },
+            "label": { "type": "string", "minLength": 1, "maxLength": 200 },
+            "href": { "$ref": "#/$defs/href" }
+          }
+        },
+        "logo": {
+          "type": "object",
+          "description": "The brand's logo, when the workspace has one.",
+          "required": ["type"],
+          "additionalProperties": false,
+          "properties": { "type": { "const": "logo" } }
+        },
+        "image": {
+          "type": "object",
+          "description": "An image at a public address. Many mail apps show it only when asked, so `alt` is required.",
+          "required": ["type", "src", "alt"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "image" },
+            "src": { "type": "string", "minLength": 1, "maxLength": 2048, "description": "An `https:` URL without user information (`messageLinkInvalid`)." },
+            "alt": { "type": "string", "minLength": 1, "maxLength": 500 },
+            "width": { "type": "integer", "minimum": 1, "maximum": 600, "description": "Pixels; default the image's own, at most the mail's width." }
+          }
+        },
+        "if": {
+          "type": "object",
+          "description": "One branch, by one variable (R33).",
+          "required": ["type", "when", "then"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "if" },
+            "when": { "$ref": "#/$defs/when" },
+            "then": { "$ref": "#/$defs/blocks" },
+            "else": { "$ref": "#/$defs/blocks" }
+          }
+        }
+      },
+      "ownInlines": {
+        "link": {
+          "type": "object",
+          "description": "A link; its text alone when its address is absent or empty (R32).",
+          "required": ["type", "text", "href"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "link" },
+            "text": {
+              "description": "The words, or the value of a variable.",
+              "oneOf": [
+                { "type": "string", "minLength": 1, "maxLength": 1000 },
+                { "$ref": "#/$defs/variableRef" }
+              ]
+            },
+            "href": { "$ref": "#/$defs/href" }
+          }
+        },
+        "variable": {
+          "type": "object",
+          "description": "A variable's value; `fallback`, else nothing, when it is absent or null (R29).",
+          "required": ["type", "name"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "variable" },
+            "name": { "$ref": "#/$defs/variableName" },
+            "fallback": { "type": "string", "minLength": 1, "maxLength": 1000 }
+          }
+        }
+      }
+    }
+  }
+}
