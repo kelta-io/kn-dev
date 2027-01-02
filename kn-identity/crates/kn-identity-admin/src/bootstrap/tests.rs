@@ -472,10 +472,12 @@ async fn the_app_url_is_written_when_blank_or_loopback(pool: PgPoolOptions, conn
     let tdb = migrated(pool, connect).await;
     let queued = async || -> i64 {
         let mut admin = tdb.admin().await;
-        sqlx::query_scalar("SELECT count(*) FROM outbox WHERE kind LIKE 'kn.config.%setting%'")
-            .fetch_one(&mut admin)
-            .await
-            .unwrap()
+        sqlx::query_scalar(
+            "SELECT count(*) FROM platform_outbox WHERE kind = 'kn.config.setting-platform-values.changed'",
+        )
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
     };
     assert_eq!(bootstrap_with_url(&tdb, None).await, AppUrl::NotGiven);
     assert_eq!(public_base_url(&tdb).await, None);
