@@ -1002,7 +1002,7 @@ only where the catalog cannot express it (and it then joins the catalog).
   order and design calls. Sandboxes, bulk jobs, API operations and documents are core features, not modules;
   alerting, support and campaigns are out-of-tree module repos. The existing document templates, PDF forms,
   and layout blocks join the Phase 6 gate by Craig’s 2026-12-30 decision. The separate planned
-  enhancement for generating a signed form’s source PDF from a designed layout (p6/18 part B) is deferred.
+  enhancement for generating a signed form’s source PDF from a designed layout (p6/18 part B) is built with slice p8/45 and is not a case of that gate.
   Q1–Q4 wait for Craig:
   which tenants move first and which modules they use, SCIM, the per-module gate, alert channels.
 
