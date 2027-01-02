@@ -2,15 +2,16 @@
 //
 // - New (`mode: new`, C3): name, display name and trigger; posts the flow inactive with the
 //   smallest valid definition and opens it.
-// - The draft (C4, C6 g, C11, D9): the flow's editable attributes and canvas positions, with undo
-//   and redo, kept among the tab's drafts (sign-out clears them) and offered back after a reload.
+// - The draft (C4, C6 g, C11, D9): an edit session (spec p8/45) of the flow's editable attributes
+//   and canvas positions: undo and redo, kept in the tab and offered back after a reload, and a
+//   `409` that asks before replacing the other version.
 // - Save (C11): one `PATCH` of the changed attributes with `If-Match`; the server is the only
-//   validator, and its errors mark their state and field. `409` asks before replacing the other
-//   version.
+//   validator, and its errors mark their state and field.
 // - The header: unsaved marker, the Active switch (C12), Test (C15), More (copy, delete).
 // - Tabs: Design, Settings, JSON (C13), Runs (C17), History (C14).
 // - Keyboard (C20): Ctrl/Cmd+Z, Shift+Z or Y, S, C and V.
 import { RecordList, type RecordListProps, useBlocks } from '@kn/blocks';
+import { draftKey, EditSession, EditSessionParts, same, UndoRedo, useEditSession } from '@kn/blocks/design';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { useApi, useCollectionDefinition } from '@kn/sdk/react';
 import { useNavigation } from '@kn/shell-api';
@@ -33,8 +34,7 @@ import {
   useT,
 } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
-import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useBlocker } from 'react-router';
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { FLOW_RUNS, FLOWS } from '../../api.ts';
 import { ConfigHistory } from '../config/ConfigHistory.tsx';
 import { routeOf, text } from '../pages/props.ts';
@@ -58,25 +58,10 @@ import {
   setStart,
   statePointer,
 } from './document.ts';
-import {
-  canonical,
-  change,
-  changedAttributes,
-  clearDraft,
-  type Draft,
-  draftKey,
-  EDITABLE,
-  type History,
-  historyOf,
-  readDraft,
-  redo,
-  sameDraft,
-  storeDraft,
-  undo,
-} from './draft.ts';
+import { type Activation, type Draft, EDITABLE, flowPort, readOf } from './draft.ts';
 import { editorOf } from './editors.ts';
 import { JsonField } from './JsonField.tsx';
-import { layoutForSave, NODE_HEIGHT, NODE_WIDTH, placeMachine, positionAfter, positionsOf } from './layout.ts';
+import { NODE_HEIGHT, NODE_WIDTH, placeMachine, positionAfter } from './layout.ts';
 import {
   detailOf,
   errorsOf,
@@ -87,7 +72,6 @@ import {
   loadTriggerTypes,
   objectOr,
   type Row,
-  statusOf,
 } from './model.ts';
 import { usableFrom } from './parameters.ts';
 import { suggestions as pathSuggestions, recordCollectionOf } from './paths.ts';
@@ -109,13 +93,6 @@ interface Routes {
 const isEditable = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement &&
   (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
-
-const draftOf = (attributes: JsonObject): Draft => ({
-  attributes: Object.fromEntries(
-    EDITABLE.filter((name) => attributes[name] !== undefined).map((name) => [name, attributes[name]]),
-  ),
-  positions: positionsOf(attributes.layout ?? null),
-});
 
 function NewFlow({ routes }: { readonly routes: Routes }): ReactNode {
   const t = useT();
@@ -214,30 +191,6 @@ function NewFlow({ routes }: { readonly routes: Routes }): ReactNode {
   );
 }
 
-function LeaveGuard({ dirty }: { readonly dirty: boolean }): ReactNode {
-  const t = useT();
-  const blocker = useBlocker(dirty);
-  useEffect(() => {
-    if (!dirty) return;
-    const onUnload = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener('beforeunload', onUnload);
-    return () => window.removeEventListener('beforeunload', onUnload);
-  }, [dirty]);
-  return (
-    <AlertDialog
-      open={blocker.state === 'blocked'}
-      onOpenChange={(open) => {
-        if (!open) blocker.reset?.();
-      }}
-      title={t('core.flows.leaveTitle')}
-      description={t('core.flows.leaveBody')}
-      confirmLabel={t('core.flows.leave')}
-      cancelLabel={t('core.flows.stay')}
-      onConfirm={() => blocker.proceed?.()}
-    />
-  );
-}
-
 interface Selection {
   readonly path: MachinePath;
   readonly name: string | null;
@@ -247,29 +200,28 @@ function Editor({
   flowId,
   routes,
   initial,
-  user,
 }: {
   readonly flowId: string;
   readonly routes: Routes;
   readonly initial: Loaded;
-  readonly user: string;
 }): ReactNode {
   const t = useT();
   const api = useApi();
   const navigation = useNavigation();
-  const storage = useBlocks().editing?.drafts ?? null;
-  const key = draftKey(flowId, user);
-  const [saved, setSaved] = useState<Loaded>(initial);
-  const [history, setHistory] = useState<History>(() => historyOf(draftOf(initial.attributes)));
-  const [offer, setOffer] = useState<Draft | null>(() => {
-    const stored = readDraft(storage, key);
-    return stored !== null && !sameDraft(stored.draft, draftOf(initial.attributes)) ? stored.draft : null;
-  });
+  const { editing, userId } = useBlocks();
+  const [session] = useState(
+    () =>
+      new EditSession<Draft>(
+        { port: flowPort(api, flowId), storage: editing?.drafts ?? null, now: () => Date.now() },
+        readOf(initial),
+        { key: draftKey('flow', flowId, userId ?? '') },
+      ),
+  );
+  const { base, etag, history, saving, refusal: refused } = useEditSession(session);
   const [selection, setSelection] = useState<Selection>({ path: [], name: null });
   const [tab, setTab] = useState('design');
-  const [problems, setProblems] = useState<readonly Problem[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [conflict, setConflict] = useState(false);
+  const [working, setBusy] = useState(false);
+  const busy = working || saving;
   const [confirmDelete, setConfirmDelete] = useState<readonly string[] | null>(null);
   const [deletingFlow, setDeletingFlow] = useState(false);
   const [copying, setCopying] = useState(false);
@@ -279,8 +231,12 @@ function Editor({
   const clip = useRef<Clip | null>(null);
   const draft = history.present;
   const definition = objectOr(draft.attributes.definition, FIRST_DEFINITION);
-  const savedDraft = useMemo(() => draftOf(saved.attributes), [saved]);
-  const dirty = !sameDraft(draft, savedDraft);
+  const saved = (base ?? draft).stored;
+  const { dirty } = session;
+  const problems = useMemo(
+    () => (refused === null ? [] : problemsOf(errorsOf(refused.error), objectOr(refused.sent.attributes.definition))),
+    [refused],
+  );
   const machine = machineAt(definition, selection.path);
   const tools = useQuery({ queryKey: ['flow-designer', 'tools'], queryFn: ({ signal }) => loadTools(api, signal) });
   const triggerTypes = useQuery({
@@ -304,99 +260,23 @@ function Editor({
   );
   const problemPointers = useMemo(() => problemStates(problems), [problems]);
 
-  // The draft stays in the tab while it differs from the saved version (C11, D9).
-  useEffect(() => {
-    if (offer !== null) return;
-    if (dirty) storeDraft(storage, key, draft, saved.etag);
-    else clearDraft(storage, key);
-  }, [dirty, draft, key, offer, saved.etag, storage]);
-
-  const edit = useCallback(
-    (next: Draft, typing?: string) => setHistory((current) => change(current, next, typing)),
-    [],
-  );
+  /** `typing` names the field a change was typed in; any other change is a step of its own. */
+  const edit = (next: Pick<Draft, 'attributes' | 'positions'>, typing?: string) =>
+    session.edit((now) => {
+      const made = { ...now, ...next };
+      return same(made, now) ? now : made;
+    }, typing === undefined);
   const setDefinition = (next: JsonObject, typing?: string, positions: Positions = draft.positions) =>
     edit({ attributes: { ...draft.attributes, definition: next }, positions }, typing);
   const setAttribute = (name: string, value: unknown, typing?: string) => {
     const { [name]: _old, ...rest } = draft.attributes;
     edit({ attributes: value === undefined ? rest : { ...rest, [name]: value }, positions: draft.positions }, typing);
   };
-  const reset = (loaded: Loaded) => {
-    setSaved(loaded);
-    setHistory(historyOf(draftOf(loaded.attributes)));
-    setProblems([]);
+  const discard = () => {
+    session.discard();
     setSelection((current) => ({ path: [], name: current.path.length === 0 ? current.name : null }));
-    clearDraft(storage, key);
   };
-
-  const save = async (etag: string | null = saved.etag) => {
-    if (busy) return;
-    const attributes: Record<string, unknown> = { ...changedAttributes(draft.attributes, saved.attributes) };
-    const layout = layoutForSave(definition, draft.positions);
-    if (canonical(layout) !== canonical(saved.attributes.layout ?? null) && Object.keys(layout.positions).length > 0) {
-      attributes.layout = layout;
-    }
-    if (Object.keys(attributes).length === 0) return;
-    setBusy(true);
-    setProblems([]);
-    try {
-      const answer = await api.patch<{ readonly data: Row }>(
-        `/api/${FLOWS}/${encodeURIComponent(flowId)}`,
-        { data: { type: FLOWS, id: flowId, attributes } },
-        etag === null ? {} : { ifMatch: etag },
-      );
-      const loaded = { id: flowId, attributes: answer.data.data.attributes, etag: answer.etag };
-      setSaved(loaded);
-      // The draft equals what was saved; undo keeps its steps.
-      setHistory((current) => ({ ...current, present: draftOf(loaded.attributes) }));
-      setConflict(false);
-      clearDraft(storage, key);
-    } catch (error) {
-      if (statusOf(error) === 409) {
-        setConflict(true);
-      } else {
-        setProblems(problemsOf(errorsOf(error), definition));
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const overwrite = async () => {
-    try {
-      const current = await loadFlow(api, flowId);
-      await save(current.etag);
-    } catch (error) {
-      setRefusal(detailOf(error));
-    }
-  };
-
-  const reload = async () => {
-    setConflict(false);
-    try {
-      reset(await loadFlow(api, flowId));
-    } catch (error) {
-      setRefusal(detailOf(error));
-    }
-  };
-
-  const toggleActive = async () => {
-    setBusy(true);
-    setProblems([]);
-    try {
-      const answer = await api.patch<{ readonly data: Row }>(
-        `/api/${FLOWS}/${encodeURIComponent(flowId)}`,
-        { data: { type: FLOWS, id: flowId, attributes: { active: saved.attributes.active !== true } } },
-        saved.etag === null ? {} : { ifMatch: saved.etag },
-      );
-      setSaved({ id: flowId, attributes: answer.data.data.attributes, etag: answer.etag });
-    } catch (error) {
-      if (statusOf(error) === 409) setConflict(true);
-      else setProblems(problemsOf(errorsOf(error), definition));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const toggleActive = () => session.save({ active: saved.active !== true } satisfies Activation);
 
   const add = (type: string, tool?: string, exit?: Handle) => {
     const after = selection.name !== null && machine.states[selection.name] !== undefined ? selection.name : undefined;
@@ -464,16 +344,7 @@ function Editor({
     if (event.target instanceof Element && event.target.closest('[role="dialog"],[role="alertdialog"]') !== null)
       return;
     const key = event.key.toLowerCase();
-    if (key === 's') {
-      event.preventDefault();
-      void save();
-    } else if (key === 'z') {
-      event.preventDefault();
-      setHistory((current) => (event.shiftKey ? redo(current) : undo(current)));
-    } else if (key === 'y') {
-      event.preventDefault();
-      setHistory(redo);
-    } else if (key === 'c' && !isEditable(event.target) && selection.name !== null && tab === 'design') {
+    if (key === 'c' && !isEditable(event.target) && selection.name !== null && tab === 'design') {
       clip.current = copyStates(machine, [selection.name]);
     } else if (key === 'v' && !isEditable(event.target) && clip.current !== null && tab === 'design') {
       event.preventDefault();
@@ -490,7 +361,8 @@ function Editor({
     }
   };
 
-  // The shortcuts listen on the window: focus may be on the page after a dialog closes (C20).
+  // Copy and paste of a state listen on the window: focus may be on the page after a dialog closes
+  // (C20). Undo, redo and save are the session's.
   const shortcuts = useRef(onKeyDown);
   shortcuts.current = onKeyDown;
   useEffect(() => {
@@ -503,7 +375,7 @@ function Editor({
     setBusy(true);
     setRefusal(null);
     try {
-      const { name: _name, active: _active, ...rest } = saved.attributes;
+      const { name: _name, active: _active, ...rest } = saved;
       const attributes = Object.fromEntries(
         Object.entries(rest).filter(([key]) => [...EDITABLE, 'layout'].includes(key as (typeof EDITABLE)[number])),
       );
@@ -523,11 +395,10 @@ function Editor({
     setBusy(true);
     setRefusal(null);
     try {
-      await api.delete(
-        `/api/${FLOWS}/${encodeURIComponent(flowId)}`,
-        saved.etag === null ? {} : { ifMatch: saved.etag },
-      );
-      clearDraft(storage, key);
+      await api.delete(`/api/${FLOWS}/${encodeURIComponent(flowId)}`, etag === null ? {} : { ifMatch: etag });
+      // Nothing is left to keep, or to ask about when leaving.
+      session.discard();
+      session.abandon();
       setDeletingFlow(false);
       if (routes.list !== undefined) navigation.navigate(routes.list);
     } catch (error) {
@@ -538,7 +409,7 @@ function Editor({
     }
   };
 
-  const savedName = String(saved.attributes.name ?? '');
+  const savedName = String(saved.name ?? '');
   const displayName = typeof draft.attributes.displayName === 'string' ? draft.attributes.displayName : savedName;
   const suggestions =
     selection.name === null
@@ -558,18 +429,18 @@ function Editor({
   const allBanners = banners(problems);
   return (
     <div className="grid gap-4" data-testid="flow-designer">
-      <LeaveGuard dirty={dirty} />
+      <EditSessionParts session={session} onSave={() => void session.save()} />
       <PageHeader
         title={displayName}
         actions={
           <div className="flex flex-wrap items-center gap-3">
             {dirty ? (
               <Badge testId="flow-designer-dirty">
-                {t(saved.attributes.active === true ? 'core.flows.unsavedActive' : 'core.flows.unsaved')}
+                {t(saved.active === true ? 'core.flows.unsavedActive' : 'core.flows.unsaved')}
               </Badge>
             ) : null}
-            <span className="flow-status" data-active={saved.attributes.active === true}>
-              {t(saved.attributes.active === true ? 'core.flows.active' : 'core.flows.inactive')}
+            <span className="flow-status" data-active={saved.active === true}>
+              {t(saved.active === true ? 'core.flows.active' : 'core.flows.inactive')}
             </span>
             <Button
               type="button"
@@ -581,12 +452,18 @@ function Editor({
             >
               {t('core.flows.test')}
             </Button>
+            <UndoRedo of={session} />
             {dirty ? (
-              <Button type="button" variant="secondary" onClick={() => reset(saved)}>
+              <Button type="button" variant="secondary" onClick={discard}>
                 {t('core.flows.discard')}
               </Button>
             ) : null}
-            <Button type="button" disabled={!dirty || busy} testId="flow-designer-save" onClick={() => void save()}>
+            <Button
+              type="button"
+              disabled={!dirty || busy}
+              testId="flow-designer-save"
+              onClick={() => void session.save()}
+            >
               {t('core.flows.save')}
             </Button>
             <Menu
@@ -598,7 +475,7 @@ function Editor({
               items={[
                 {
                   key: 'activation',
-                  label: t(saved.attributes.active === true ? 'core.flows.deactivate' : 'core.flows.activate'),
+                  label: t(saved.active === true ? 'core.flows.deactivate' : 'core.flows.activate'),
                   disabled: dirty || busy,
                   testId: 'flow-designer-active',
                   onSelect: () => void toggleActive(),
@@ -624,36 +501,6 @@ function Editor({
           </div>
         }
       />
-      {offer === null ? null : (
-        <section
-          aria-label={t('core.flows.restoreTitle')}
-          className="flex flex-wrap items-center gap-3 rounded-md border border-warning p-3 text-sm"
-          data-testid="flow-draft-restore"
-        >
-          <span>{t('core.flows.restoreBody')}</span>
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => {
-              edit(offer);
-              setOffer(null);
-            }}
-          >
-            {t('core.flows.restore')}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              clearDraft(storage, key);
-              setOffer(null);
-            }}
-          >
-            {t('core.flows.discardDraft')}
-          </Button>
-        </section>
-      )}
       {refusal === null ? null : <ErrorMessage title={refusal} testId="flow-designer-error" />}
       {allBanners.map((problem) => (
         <ErrorMessage key={`${problem.code}-${problem.message}`} title={problem.message} />
@@ -741,7 +588,7 @@ function Editor({
         </TabsPanel>
         <TabsPanel value="history">
           {dirty ? <p className="text-warning text-sm">{t('core.flows.revertReplaces')}</p> : null}
-          <ConfigHistory configType={FLOWS} id={flowId} readOnly={false} onReverted={() => void reload()} />
+          <ConfigHistory configType={FLOWS} id={flowId} readOnly={false} onReverted={() => void session.reload()} />
         </TabsPanel>
       </TabList>
       <AlertDialog
@@ -759,38 +606,6 @@ function Editor({
         testId="flow-confirm"
         onConfirm={() => confirmDelete !== null && remove(confirmDelete)}
       />
-      <Dialog
-        open={conflict}
-        onOpenChange={setConflict}
-        title={t('core.flows.conflictTitle')}
-        description={t('core.flows.conflictBody')}
-        testId="flow-conflict"
-        footer={
-          <>
-            <Button type="button" variant="secondary" testId="flow-conflict-load" onClick={() => void reload()}>
-              {t('core.flows.conflictLoad')}
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              disabled={busy}
-              testId="flow-conflict-overwrite"
-              onClick={() => void overwrite()}
-            >
-              {t('core.flows.conflictOverwrite')}
-            </Button>
-          </>
-        }
-      >
-        <JsonField
-          id="flow-conflict-draft"
-          label={t('core.flows.conflictDraft')}
-          value={definition}
-          readOnly
-          rows={8}
-          onChange={() => undefined}
-        />
-      </Dialog>
       <AlertDialog
         open={deletingFlow}
         onOpenChange={setDeletingFlow}
@@ -819,7 +634,7 @@ function Editor({
         open={testing}
         onOpenChange={setTesting}
         flowId={flowId}
-        inputSchema={saved.attributes.inputSchema}
+        inputSchema={saved.inputSchema}
         onStarted={(runId) => routes.run !== undefined && navigation.navigate(routes.run, { id: runId })}
       />
     </div>
@@ -836,7 +651,7 @@ function JsonTab({
   const t = useT();
   const [value, setValue] = useState<unknown>(definition);
   useEffect(() => setValue(definition), [definition]);
-  const applicable = isObject(value) && canonical(value) !== canonical(definition);
+  const applicable = isObject(value) && !same(value, definition);
   return (
     <div className="grid gap-2">
       <JsonField
@@ -880,17 +695,10 @@ export function FlowDesigner({ props }: ViewComponentProps): ReactNode {
     gcTime: 0,
     refetchOnWindowFocus: false,
   });
-  const me = useQuery({
-    queryKey: ['flow-designer', 'me'],
-    enabled: props.mode !== 'new',
-    queryFn: async ({ signal }) =>
-      (await api.get<{ readonly data: { readonly id: string } }>('/api/me', { signal })).data.data.id,
-    staleTime: Number.POSITIVE_INFINITY,
-  });
   if (props.mode === 'new' || flowId === null) return <NewFlow routes={routes} />;
-  if (loaded.isPending || me.isPending) return <Skeleton />;
+  if (loaded.isPending) return <Skeleton />;
   if (loaded.isError || loaded.data === undefined) {
     return <ErrorMessage title={t('core.flows.loadError')} onRetry={() => void loaded.refetch()} />;
   }
-  return <Editor key={flowId} flowId={flowId} routes={routes} initial={loaded.data} user={me.data ?? 'unknown'} />;
+  return <Editor key={flowId} flowId={flowId} routes={routes} initial={loaded.data} />;
 }

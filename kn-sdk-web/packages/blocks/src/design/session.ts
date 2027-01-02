@@ -306,7 +306,9 @@ export class EditSession<T extends object> {
   /** Goes back to what the server has, as one step that can be undone. */
   discard(): void {
     const { base } = this.value;
-    if (base !== null && this.dirty) this.edit(base, true);
+    if (base === null) return;
+    this.set({ refusal: null });
+    if (this.dirty) this.edit(base, true);
   }
 
   // ---- saving (R6–R9) ----
@@ -391,6 +393,7 @@ export class EditSession<T extends object> {
     this.set({
       base: theirs.value,
       etag: theirs.etag,
+      refusal: null,
       conflict: null,
       history: {
         present: over(history.present),

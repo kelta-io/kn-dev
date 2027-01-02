@@ -263,6 +263,14 @@ describe('saving', () => {
     expect(session.state.refusal).toBeNull();
   });
 
+  it('what a refusal said goes with the changes it was about', async () => {
+    const { session, later } = open({ port: { save: () => Promise.reject(invalid()) } });
+    later({ title: 'Two' });
+    await session.save();
+    session.discard();
+    expect(session.state.refusal).toBeNull();
+  });
+
   it('a save over a change this editor does not show is sent again in silence (R6)', async () => {
     const { session, sent, other, later } = open();
     later({ title: 'Two' });

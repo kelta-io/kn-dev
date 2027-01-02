@@ -1,3 +1,4 @@
+import { canonical } from '@kn/blocks/design';
 import { describe, expect, it } from 'vitest';
 import corpus from '../../../../../test/fixtures/flow-corpus.v1.json' with { type: 'json' };
 import {
@@ -23,7 +24,6 @@ import {
   statePointer,
   statePointers,
 } from './document.ts';
-import { canonical, change, type Draft, historyOf, redo, undo } from './draft.ts';
 import { layoutForSave, positionsOf } from './layout.ts';
 
 const pass = (next: string): JsonObject => ({ type: 'pass', next });
@@ -163,22 +163,6 @@ describe('document', () => {
     expect(states.A1).toEqual({ type: 'pass', next: 'B' });
     expect(states.B).toEqual({ type: 'pass', end: true });
     expect(states.A).toEqual({ type: 'pass', end: true });
-  });
-
-  it('undo and redo restore the draft', () => {
-    const first: Draft = { attributes: { definition: choiceFlow, description: 'one' }, positions: {} };
-    const second: Draft = { attributes: { definition: choiceFlow, description: 'two' }, positions: {} };
-    let history = change(historyOf(first), second);
-    expect(change(history, second)).toBe(history);
-    history = undo(history);
-    expect(history.present).toBe(first);
-    history = redo(history);
-    expect(history.present).toBe(second);
-    let deep = historyOf(first);
-    for (let n = 0; n < 150; n += 1) {
-      deep = change(deep, { attributes: { description: String(n) }, positions: {} });
-    }
-    expect(deep.past).toHaveLength(100);
   });
 
   it('branches and iterators are edited at their pointers', () => {

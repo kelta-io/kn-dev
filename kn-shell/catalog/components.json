@@ -8722,7 +8722,7 @@
             "keys": "Delete"
           },
           {
-            "action": "Undoes the last change of the draft; Shift+Z or Y redoes it.",
+            "action": "Undoes the last change of the draft; Shift+Z or Y redoes it. A text field undoes its own typing.",
             "keys": "Ctrl/Cmd+Z"
           },
           {
@@ -8948,20 +8948,44 @@
             "id": "flow-json-apply"
           },
           {
-            "description": "The stale-save dialog.",
-            "id": "flow-conflict"
+            "description": "Takes back the last edit.",
+            "id": "kn-edit-undo"
           },
           {
-            "description": "Loads the saved version, dropping the draft.",
-            "id": "flow-conflict-load"
+            "description": "Brings back the edit undone last.",
+            "id": "kn-edit-redo"
           },
           {
-            "description": "Saves the draft over the newer version.",
-            "id": "flow-conflict-overwrite"
+            "description": "Says that this tab keeps no draft.",
+            "id": "kn-edit-unkept"
           },
           {
-            "description": "Offers back the draft kept in the tab.",
-            "id": "flow-draft-restore"
+            "description": "Offers the changes this tab kept.",
+            "id": "kn-edit-draft"
+          },
+          {
+            "description": "Puts the kept changes back.",
+            "id": "kn-edit-draft-restore"
+          },
+          {
+            "description": "Drops the kept changes.",
+            "id": "kn-edit-draft-discard"
+          },
+          {
+            "description": "Says that somebody saved another version meanwhile.",
+            "id": "kn-edit-conflict"
+          },
+          {
+            "description": "Takes their version; undo brings mine back.",
+            "id": "kn-edit-conflict-theirs"
+          },
+          {
+            "description": "Saves my changes over their version.",
+            "id": "kn-edit-conflict-mine"
+          },
+          {
+            "description": "Goes back to editing, with nothing saved.",
+            "id": "kn-edit-conflict-keep"
           },
           {
             "description": "Confirms deleting states, naming the states that lead to them.",
