@@ -841,11 +841,15 @@ list-views on Delete: list-views.collectionId
 list-views on Delete: list-views.name
 ui-themes on write name: document-templates.key
 ui-themes on write name: document-templates.theme
+ui-themes on write name: form-templates.key
+ui-themes on write name: form-templates.layout
 ui-themes on write name: ui-themes.name
 ui-themes on AnyUpdate: ui-themes.logo
 ui-themes on AnyUpdate: ui-themes.tokens
 ui-themes on Delete: document-templates.key
 ui-themes on Delete: document-templates.theme
+ui-themes on Delete: form-templates.key
+ui-themes on Delete: form-templates.layout
 ui-themes on Delete: ui-themes.name
 ui-hierarchies on write levels: collections.name
 ui-hierarchies on write levels: ui-hierarchies.levels
@@ -1725,24 +1729,33 @@ document-assets on write key: document-templates.body
 document-assets on write key: document-templates.footer
 document-assets on write key: document-templates.header
 document-assets on write key: document-templates.key
+document-assets on write key: form-templates.key
+document-assets on write key: form-templates.layout
 document-assets on Delete: document-assets.key
 document-assets on Delete: document-templates.body
 document-assets on Delete: document-templates.footer
 document-assets on Delete: document-templates.header
 document-assets on Delete: document-templates.key
+document-assets on Delete: form-templates.key
+document-assets on Delete: form-templates.layout
 form-templates on write collection: collections.name
 form-templates on write key: form-templates.key
+form-templates on write layout: document-assets.key
+form-templates on write layout: ui-themes.name
 form-templates on write permission: permissions.name
 form-templates on write readPermission: permissions.name
 form-templates on write writes: collections.name
 form-templates on AnyCreate: users.email
 form-templates on AnyCreate: users.status
 form-templates on AnyUpdate: collections.name
+form-templates on AnyUpdate: document-assets.key
 form-templates on AnyUpdate: form-templates.collection
+form-templates on AnyUpdate: form-templates.layout
 form-templates on AnyUpdate: form-templates.permission
 form-templates on AnyUpdate: form-templates.readPermission
 form-templates on AnyUpdate: form-templates.writes
 form-templates on AnyUpdate: permissions.name
+form-templates on AnyUpdate: ui-themes.name
 form-templates on AnyUpdate: users.email
 form-templates on AnyUpdate: users.status
 form-templates on Delete: form-templates.key

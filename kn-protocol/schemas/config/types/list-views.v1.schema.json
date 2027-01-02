@@ -468,7 +468,7 @@
     "value-format.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json",
       "additionalProperties": false,
-      "description": "The format object of kn-dev spec p2/43 R33 and p8/14 R14: how one value is printed, by the one pure formatter (`@kn/blocks/src/format/value.ts`, kn-ui-core `format`) in the host's locale, with the vectors in `kn-protocol/ui/conformance/format/`. `kind` `percent` reads a fraction (or points, with `scale: points`), `duration` reads `unit`, `bytes` shows decimal units, `currency` takes an ISO 4217 code, `unit` names one of ECMA-402's sanctioned simple units (`kn-protocol/ui/units.json`) and `date` a calendar date. Each optional member fits only some kinds; kn-core refuses one that does not, and `minDigits` above `digits`, with `formatMismatch` at its pointer (p8/14 R16). There is no `style` member (ops/ui-portability R15). The blocks' `format` prop (`@kn/blocks` `descriptors/format-prop.ts`, served in the component catalog under `kn.stat`, `kn.chart` and the others) is this object; in a block the `currency` member may also be a binding (`x-kn-bindable`), which this literal form does not take. A metric's `format` (kn-dev spec p8/09 R3), a field's `display.format` and a list view column's (p8/14 R17, R24) `$ref` this file. `scripts/metric-contract.test.mjs` fails when the copies drift.",
+      "description": "The format object of kn-dev spec p2/43 R33 and p8/14 R14: how one value is printed, by the one pure formatter (`@kn/blocks/src/format/value.ts`, kn-ui-core `format`) in the host's locale, with the vectors in `kn-protocol/ui/conformance/format/`. `kind` `percent` reads a fraction (or points, with `scale: points`), `duration` reads `unit`, `bytes` shows decimal units, `currency` takes an ISO 4217 code, `unit` names one of ECMA-402's sanctioned simple units (`kn-protocol/ui/units.json`) and `date` a calendar date. Each optional member fits only some kinds; kn-core refuses one that does not, and `minDigits` above `digits`, with `formatMismatch` at its pointer (p8/14 R16). There is no `style` member (ops/ui-portability R15). A document's and a form's `format` is this object too, without `age` (kn-dev spec p8/45 R16). The blocks' `format` prop (`@kn/blocks` `descriptors/format-prop.ts`, served in the component catalog under `kn.stat`, `kn.chart` and the others) is this object; in a block the `currency` member may also be a binding (`x-kn-bindable`), which this literal form does not take. A metric's `format` (kn-dev spec p8/09 R3), a field's `display.format` and a list view column's (p8/14 R17, R24) `$ref` this file. `scripts/metric-contract.test.mjs` fails when the copies drift.",
       "properties": {
         "accounting": {
           "default": false,
@@ -496,9 +496,11 @@
           "type": "string"
         },
         "dateForm": {
-          "description": "datetime, date: the date's form (medium is the default; `time` is a datetime's hour and minute).",
+          "description": "datetime, date: the date's form (medium is the default, and a datetime's medium shows its time too; `time` is a datetime's hour and minute alone).",
           "enum": [
+            "short",
             "medium",
+            "long",
             "full",
             "time",
             "monthDay",
@@ -510,7 +512,7 @@
         },
         "digits": {
           "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-          "maximum": 6,
+          "maximum": 10,
           "minimum": 0,
           "type": "integer"
         },
@@ -537,7 +539,7 @@
         },
         "minDigits": {
           "description": "At least this many fractional digits, at most `digits` (number, currency, percent, unit).",
-          "maximum": 6,
+          "maximum": 10,
           "minimum": 0,
           "type": "integer"
         },
@@ -567,6 +569,11 @@
             "negative"
           ],
           "type": "string"
+        },
+        "time": {
+          "default": false,
+          "description": "datetime only, with `dateForm` `short`, `medium`, `long`, `full` or `monthDay`: the date in that form with hours and minutes (kn-dev spec p8/45 R17).",
+          "type": "boolean"
         },
         "unit": {
           "description": "duration: the value's unit, `ms`, `s`, `min` or `h`. unit: one of ECMA-402's sanctioned simple units, listed in `kn-protocol/ui/units.json` (`kilogram`, `kilometer-per-hour` is not one).",

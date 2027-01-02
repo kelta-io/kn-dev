@@ -10,12 +10,12 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-461 operations, 126 system collections.
+462 operations, 126 system collections.
 
 | Agent path | Operations |
 |---|---|
 | never (refused) | 117 |
-| tool read | 112 |
+| tool read | 113 |
 | never (platform) | 60 |
 | tool plan | 40 |
 | never (caller-credential) | 32 |
