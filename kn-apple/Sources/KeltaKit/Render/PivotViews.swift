@@ -456,7 +456,7 @@ struct PivotShade: Equatable {
 
 // MARK: The outline
 
-/// A narrow page (R38): the outer rows with one figure each; a row opens the next level.
+/// A narrow page (R38): the outer rows with every value; a row opens the next level, the last its columns.
 struct PivotOutline: View {
     let model: JSONValue
     let copy: RendererCopy
@@ -499,17 +499,10 @@ struct PivotOutline: View {
             } else {
                 name(label)
             }
-            if row["text"]?.string != nil {
-                if row["drill"]?.bool == true {
-                    Button { send("drill", ["row": key, "column": row["column"] ?? 0]) } label: {
-                        figure(row).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(copy.format("blocks.report.figure", ["name": label, "value": PivotCell.said(row)]))
-                    .accessibilityIdentifier("kn-pivot-cell")
-                } else {
-                    figure(row)
-                }
+            // Values that do not fit beside each other stand under each other.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) { figures(row) }
+                VStack(alignment: .trailing, spacing: 0) { figures(row) }
             }
         }
         .font(.subheadline.weight(total ? .semibold : .regular))
@@ -525,12 +518,36 @@ struct PivotOutline: View {
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
 
-    private func figure(_ row: JSONValue) -> some View {
+    private func figures(_ row: JSONValue) -> some View {
+        ForEach(Array((row["figures"]?.array ?? []).enumerated()), id: \.offset) { _, value in
+            if value["drill"]?.bool == true {
+                Button { send("drill", ["row": row["key"] ?? .null, "column": value["column"] ?? 0]) } label: {
+                    figure(value).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(copy.format("blocks.report.figure", ["name": Self.named(row, value), "value": PivotCell.said(value)]))
+                .accessibilityIdentifier("kn-pivot-cell")
+            } else {
+                figure(value)
+            }
+        }
+    }
+
+    /// The row's name, and the value's when the table has several.
+    static func named(_ row: JSONValue, _ value: JSONValue) -> String {
+        [row["label"]?.string, value["label"]?.string].compactMap(\.self).joined(separator: ", ")
+    }
+
+    private func figure(_ value: JSONValue) -> some View {
         VStack(alignment: .trailing, spacing: 0) {
-            Text(row["text"]?.string ?? "").fontWeight(.medium).foregroundStyle(ThemeColor(.fg))
-            if let change = row["change"], change.object != nil { ChangeText(change: change) }
+            if let label = value["label"]?.string {
+                Text(label).font(.caption).fontWeight(.regular).foregroundStyle(ThemeColor(.mutedFg))
+            }
+            Text(value["text"]?.string ?? "").fontWeight(.medium).foregroundStyle(ThemeColor(.fg))
+            if let change = value["change"], change.object != nil { ChangeText(change: change) }
         }
         .monospacedDigit()
+        .lineLimit(1)
         .frame(minHeight: 44)
     }
 }

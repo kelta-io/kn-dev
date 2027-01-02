@@ -368,7 +368,7 @@ Shallow checkout history is fetched explicitly or verification fails, never gues
 
 - `kn.report-page` 1.2.0 (`src/report/ReportPage.tsx`, its dialogs, Share and drill drawer in `ReportDialogs.tsx`)
   and `kn.pivot` 1.0.0 (`src/report/Pivot.tsx`): both draw a core model only, with no standalone form. `kn.pivot`
-  is a `role="grid"` with a roving tab stop (arrows, Home, End; Enter opens the drill), or an outline at compact;
+  is a `role="grid"` with a roving tab stop (arrows, Home, End; Enter opens the drill), or an outline with every value at compact;
   a shade never carries a meaning alone, since the figure stays in the cell. Both are allowed only in a report's
   layout or page (`view-runtime/check.ts`, core-views `REPORT_NODES`); the MCP view app draws both for `show_report` (kn-dev
   spec p11/03 R6).

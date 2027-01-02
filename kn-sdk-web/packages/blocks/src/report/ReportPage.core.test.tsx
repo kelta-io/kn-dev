@@ -21,7 +21,7 @@ const RUN = answer(2);
 const DRILL = answer(5);
 
 const options = (on: boolean) => ({
-  data: { type: 'report-options', id: 'mine', attributes: { ask: on, summaries: on } },
+  data: { type: 'report-options', id: 'mine', attributes: { ask: on, summaries: on, home: true } },
 });
 
 function body(request: FakeRequest): { parameters?: Record<string, unknown>; mode?: string } {

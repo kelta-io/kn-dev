@@ -495,6 +495,24 @@ pub fn home(
     }
 }
 
+/// The view the caller's [`home`] opens, after its redirects as the shell follows them (kn-dev spec
+/// p8/35 R3): `routes` are the rows they may open. `None` for a home that is no view.
+pub fn home_view<'a>(routes: &'a [Map<String, Value>], preferred: Option<&str>, user_type: &str) -> Option<&'a str> {
+    let start = home(routes, preferred, user_type, |_| true);
+    let mut name = start.as_str()?;
+    // As many steps as rows: more is a loop.
+    for _ in routes {
+        let target = routes.iter().find(|row| text(row, "name") == name)?.get("target")?;
+        let to = target.get("ref")?.as_str()?;
+        match target.get("kind")?.as_str()? {
+            "view" => return Some(to),
+            "redirect" => name = to,
+            _ => return None,
+        }
+    }
+    None
+}
+
 /// Whether a route path has a `:param` or `*` segment.
 fn has_path_parameters(path: &str) -> bool {
     path.split('/')

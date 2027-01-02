@@ -22,7 +22,7 @@ import { Picture } from './Picture.tsx';
 import { isGone, type SchedulePort } from './port.ts';
 import { SendPart } from './SendPart.tsx';
 import type { Options, ReportInfo, Schedule } from './types.ts';
-import { chosen } from './values.ts';
+import { carried, chosen } from './values.ts';
 import { WhenPart } from './WhenPart.tsx';
 import { WhoPart } from './WhoPart.tsx';
 
@@ -105,6 +105,8 @@ function Editor({
         )
       : formOf(stored),
   );
+  /** The report as it was left: with the values its reader had chosen. */
+  const back = carried(about.page.parameters, (name) => navigation.query?.(name) ?? null);
   const [tried, setTried] = useState(false);
   const [asking, setAsking] = useState(false);
   const asked = useAsked(asking);
@@ -302,7 +304,7 @@ function Editor({
           </Button>
           <Button asChild variant="ghost">
             {stored === null ? (
-              <RouteLink route={REPORT} params={{ id: about.id }}>
+              <RouteLink route={REPORT} params={{ id: about.id }} query={back}>
                 {t('blocks.reportSchedule.cancel')}
               </RouteLink>
             ) : (

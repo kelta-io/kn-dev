@@ -671,7 +671,8 @@ paths:
       x-kn-tree: {scope: reach}
       summary: 'Whether Ask and summaries work for the caller (kn-dev spec p11/03 R18).'
       description: |
-        `ask` and `summaries` say what works for this caller now. A holder of `MANAGE_LLM_MODELS` also
+        `ask` and `summaries` say what works for this caller now, and `home` whether the page their
+        Home opens draws the reports they add to it (kn-dev spec p11/07 R10). A holder of `MANAGE_LLM_MODELS` also
         gets `missing`: what is still to set, and whether the workspace or the platform sets it.
       responses:
         '200':

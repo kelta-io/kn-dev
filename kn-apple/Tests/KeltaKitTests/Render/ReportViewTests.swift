@@ -201,10 +201,13 @@ final class Sent {
         #expect(snapshot.find("kn-pivot-toggle")?.value == "expanded")
         #expect(Pressing.press("kn-pivot-toggle", in: view, size: CGSize(width: 390, height: 844)))
         #expect(Pressing.press("kn-pivot-cell", in: view, size: CGSize(width: 390, height: 844)))
-        let first = try #require(rows.first { $0["drill"]?.bool == true })
+        let figures = rows.flatMap { row in (row["figures"]?.array ?? []).map { (row, $0) } }
+        #expect(Self.labels(snapshot, "kn-pivot-cell").count == figures.count, "\(snapshot)")
+        let (first, value) = try #require(figures.first { $0.1["drill"]?.bool == true })
+        #expect(PivotOutline.named(first, value).contains(", "), "several values each say their name")
         #expect(sent.events == [
             event("cross", "toggle", ["row": expandable[0]["key"] ?? .null]),
-            event("cross", "drill", ["row": first["key"] ?? .null, "column": first["column"] ?? 0]),
+            event("cross", "drill", ["row": first["key"] ?? .null, "column": value["column"] ?? 0]),
         ])
     }
 
@@ -289,7 +292,8 @@ final class Sent {
             #expect(snapshot.find(store.node(item["node"]?.string ?? "")?.testId ?? "-") == nil)
         }
         #expect(Pressing.press("kn-report-chip", in: view, size: CGSize(width: 390, height: 2000)))
-        #expect(sent.events == [event("report-page", "sheet", ["open": true])])
+        // The page's own events, as above: the pointer can select a bar of its chart.
+        #expect(sent.events.filter { $0["node"] == "report-page" } == [event("report-page", "sheet", ["open": true])])
     }
 
     @Test func neighbouringStatsShareARow() {

@@ -707,6 +707,28 @@ async fn a_stand_in_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
     assert_eq!(w.f.api.seen().len(), 2);
 }
 
+/// Kn-dev spec p11/07 R10: whether the page their Home opens draws the reports they add.
+#[sqlx::test(migrations = false)]
+async fn options_say_whether_home_draws_reports(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = World::new(pool, connect, &[]).await;
+    let home = async || {
+        let (status, body) = w.call(Method::GET, "report-options", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["data"]["attributes"]["home"].clone()
+    };
+    assert_eq!(home().await, true, "the Home every workspace starts with");
+    let admin = w.f.tenant().admin;
+    let (status, body) = w.set(admin, "oidc", "ui.home.route", json!("core.app.reports")).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    for n in 0..=200 {
+        if home().await == false {
+            break;
+        }
+        assert!(n < 200, "the workspace's own Home draws none");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 /// R19, R30: an assistant, through an app the workspace lets build reports, asks in its own words
 /// and reads the figures itself.
 #[sqlx::test(migrations = false)]

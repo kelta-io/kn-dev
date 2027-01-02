@@ -1,5 +1,5 @@
 //! What a new report begins with (kn-dev spec p11/04 R2): one figure over a collection, by month of
-//! its default date over this year. The route adds it to a card once that is made; no card a
+//! its default date, over all of its records. The route adds it to a card once that is made; no card a
 //! question sends has it, so nothing a model is asked changes. **Security path.**
 
 use core_model::tree::ERASED_AT_FIELD;
@@ -53,7 +53,6 @@ fn sound(
             "values": [value],
         });
         if let Some(date) = date {
-            dataset["filter"] = json!({"all": [{"field": date, "op": "within", "value": {"preset": "this-year"}}]});
             dataset["rows"] = json!([{"key": "month", "field": date, "bucket": "month"}]);
         }
         json!({"schemaVersion": 1, "datasets": [dataset]})

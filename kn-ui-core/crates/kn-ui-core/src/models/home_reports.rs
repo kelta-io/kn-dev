@@ -650,9 +650,15 @@ pub(crate) fn model(controller: &Controller, node: &str, env: &Env<'_>) -> Value
 
 // ---- "Add to Home" on the report's own page ----
 
-/// Whether the page offers it: a saved report's own page, of a person with a Home.
+/// Whether the page offers it: a saved report's own page, of a person whose Home draws them (R10).
 pub(crate) fn adds(controller: &Controller, env: &Env<'_>) -> bool {
-    !env.read_only && controller.area != "portal"
+    let options = controller
+        .report
+        .as_ref()
+        .and_then(|it| it.options.as_ref());
+    !env.read_only
+        && controller.area != "portal"
+        && options.is_some_and(|options| options["home"] == true)
 }
 
 /// Adds the report with the values now chosen.

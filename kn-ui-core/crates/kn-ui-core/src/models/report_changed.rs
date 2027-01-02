@@ -15,16 +15,13 @@ use crate::models::report_page::write;
 use crate::report::{datum_text, key_label, number_of};
 
 const PATH: &str = "/api/report-drivers";
-/// The comparison of a figure whose dataset has none.
-const COMPARE: &str = "previous";
 
 /// Keeps what the drawer's figure is asked for with it.
-pub(crate) fn keep(drill: &mut Value, attributes: &Value, compared: bool) {
-    let mut request = attributes.clone();
-    if !compared {
-        request["compare"] = Value::from(COMPARE);
-    }
-    drill["changed"] = object([("request", request), ("status", Value::from("idle"))]);
+pub(crate) fn keep(drill: &mut Value, attributes: &Value) {
+    drill["changed"] = object([
+        ("request", attributes.clone()),
+        ("status", Value::from("idle")),
+    ]);
 }
 
 fn drill_of(controller: &Controller, node: &str) -> Option<Value> {

@@ -788,6 +788,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/reports/drafts.rs",
             "kn-core/src/reports/summaries.rs",
             "kn-core/src/reports/summarizing.rs",
+            // Kn-dev spec p11/07 R10: the routes the caller may open and one fact about the page their
+            // Home opens, whether it holds the block of reports. Configuration, no record.
+            "kn-core/src/reports/home.rs",
             // Kn-dev spec p11/05: a person's own files of reports (`report_file`, always with their
             // user id, the bytes sealed), the name of the report one is of, and the messages its
             // words come from. A record's figures are read through the report engine.

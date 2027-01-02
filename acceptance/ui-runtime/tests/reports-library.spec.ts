@@ -58,7 +58,7 @@ test.describe('P11.02 the report library', forSlice('p11/02'), () => {
     await expect(page.getByText(first)).toHaveCount(0);
     // Nobody shares with the fixture's administrator, who may create reports: the hint is theirs.
     await expect(page.getByText('No reports yet')).toBeVisible();
-    await expect(page.getByText('Ask an assistant for one, or save one from the API.')).toBeVisible();
+    await expect(page.getByText('Build one with New report on a wide screen, or ask a connected assistant for one.')).toBeVisible();
     const axe = await new AxeBuilder({ page }).analyze();
     expect(axe.violations.filter((each) => each.impact === 'serious' || each.impact === 'critical')).toEqual([]);
 

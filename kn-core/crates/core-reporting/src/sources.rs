@@ -30,7 +30,8 @@ pub struct Wanted<'a> {
     pub metrics: &'a [String],
     /// How many references a path may follow; never more than the limit of a report's paths.
     pub depth: usize,
-    /// Follow a reference further when its target has no card of its own, such as a person.
+    /// The card is for a question: it follows a reference further when its target has no card of its
+    /// own, such as a person, and says the fields every record has by their stored names.
     pub through: bool,
     /// Leave out what is personal (R16).
     pub leave_out_personal: bool,
@@ -160,7 +161,8 @@ fn made(asking: &Asking<'_>, root: &Scoped, wanted: Wanted<'_>) -> Card {
                 }
                 let mut out = Map::new();
                 out.insert("path".into(), json!(path));
-                out.insert("label".into(), json!(found.label));
+                let label = if wanted.through { &found.stored } else { &found.label };
+                out.insert("label".into(), json!(label));
                 out.insert("type".into(), json!(found.kind.as_str()));
                 out.insert("use".into(), json!(uses));
                 if let Some(help) = short(field.spec.description.as_ref()) {
@@ -222,7 +224,7 @@ fn made(asking: &Asking<'_>, root: &Scoped, wanted: Wanted<'_>) -> Card {
     out.insert("fields".into(), Value::Array(fields));
     let mut served = Vec::new();
     for metric in metrics {
-        served.push(described(asking, root, metric, wanted.leave_out_personal, &mut card));
+        served.push(described(asking, root, metric, wanted, &mut card));
     }
     out.insert("metrics".into(), Value::Array(served));
     card.attributes = Value::Object(out);
@@ -263,19 +265,20 @@ fn ordered(dates: Vec<(bool, String)>, metrics: &[&Metric]) -> Vec<String> {
     dates.into_iter().map(|(_, path)| path).collect()
 }
 
-fn described(asking: &Asking<'_>, root: &Scoped, metric: &Metric, leave_out: bool, card: &mut Card) -> Value {
+fn described(asking: &Asking<'_>, root: &Scoped, metric: &Metric, wanted: Wanted<'_>, card: &mut Card) -> Value {
     let mut dimensions = Vec::new();
     for dimension in &metric.dimensions {
         let Ok(found) = access::resolve(asking, root, &dimension.field) else {
             continue;
         };
-        if leave_out && personal::found(asking, root, &found) {
+        if wanted.leave_out_personal && personal::found(asking, root, &found) {
             card.personal_left_out = true;
             continue;
         }
         let label = match &dimension.label {
             Some(Label::Text(text)) => text.clone(),
             Some(Label::Message(key)) => asking.text(key),
+            None if wanted.through => found.stored,
             None => found.label,
         };
         dimensions.push(json!({"field": dimension.field, "label": label}));
