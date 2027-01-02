@@ -203,7 +203,7 @@ start now, and code stages should wait for it or accept another gate run.
 ### Stage 2. Authoring (large: one PR)
 Specified in [p8/45](../p8/45-one-authoring-system.md): A1 to A7, designed forms (p6/18 part B) included, in one PR. Decided by Craig on
 2027-01-01: blocks with a preview for mail, with HTML kept; designed forms now; a conflict offers "theirs or mine". The Phase 6 gate is
-still open and covers PDF templates and forms, so when this merges is p8/45's Q5.
+still open and covers PDF templates and forms, so the build may start now and merges once Phase 6 is tagged.
 
 ### Stage 3. Simpler authorization (medium, every PR reviewed by Craig)
 S2, then S3, then S4, and S7. Afterwards, split the security crate so that review covers security code: about 24,000 of its

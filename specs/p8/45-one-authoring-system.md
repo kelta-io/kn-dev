@@ -1,6 +1,6 @@
 # P8.45 — One authoring system: one edit session, one filter editor, one value format, designed forms and designed mail (security)
 
-> **Status:** ⚪ Draft, 2027-01-01. Q1 to Q4 of §5 are decided (Craig, 2027-01-01); Q5 is open.
+> **Status:** ⚪ Draft, 2027-01-01. §5 is decided (Craig, 2027-01-01). The build merges once Phase 6 is tagged (Q5).
 > **Security slice:** it changes the renderer every document runs on, the source of a PDF a person signs, and how a mail's HTML is
 > made. Craig reviews the spec and its PR (CLAUDE.md rule 10).
 > **Repos (directories of the kn-dev monorepo):** `kn-protocol/`, `kn-core/`, `kn-notify/`, `kn-sdk-web/`, `kn-shell/`, `kn-ui-core/`,
@@ -195,9 +195,9 @@ and only the saving is lost.
 - **Q2. What do admins get for mail?** **Decided: blocks with a preview, and HTML kept.**
 - **Q3. Designed forms now or later?** **Decided: now.** This replaces the 2026-12-30 decision to build them in a later phase.
 - **Q4. What does a conflict offer?** **Decided: theirs or mine;** a report keeps the copy.
-- **Q5. When does it merge? Open.** The Phase 6 gate is not finished, and it covers PDF templates and forms (ROADMAP). This PR
-  rebuilds the renderer and changes the forms' save, so merging it first means the gate must certify the new renderer.
-  **Recommended:** build it now, and merge it once Phase 6 is tagged.
+- **Q5. When does it merge?** **Decided (Craig, 2027-01-01): once Phase 6 is tagged.** The Phase 6 gate covers PDF templates and forms
+  (ROADMAP) and is not finished, and this PR rebuilds the renderer and changes the forms' save. The build may start before the tag; its
+  PR waits for it.
 
 ## 6. Test map
 
