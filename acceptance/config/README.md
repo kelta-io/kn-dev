@@ -83,6 +83,7 @@ to `config/`; `extract_acceptance.py` reads this table as `kn-dev:acceptance/con
 | `tests/packages-page.spec.ts` | `core.tenancy.packages` |
 | `tests/sandboxes.spec.ts` | `environments.sandboxes` |
 | `tests/ui-hierarchies.spec.ts` | `shell.tree` |
+| `tests/plan-warnings.spec.ts` | `core.storage.schema-migrations`, `cli.metadata-commands` |
 
 Slice p2/37 has no inventory row of its own (its spec, §1), so `tests/git-workflow.spec.ts` and
 `tests/managed-by-git.spec.ts` are not in this table.

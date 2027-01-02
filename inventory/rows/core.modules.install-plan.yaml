@@ -1,0 +1,44 @@
+id: core.modules.install-plan
+name: 'Module install by URL: plan, consent, install, upgrade, uninstall plan'
+area: core.modules
+decision: change
+decisionSource: reviewed
+why: manifest v1 → protocol v2 (scope + tier, per-capability runtime native|wasm|http,
+  catalogs, settings definitions)
+target:
+  repo: kn-core
+  phase: 4
+status: complete
+owns:
+- endpoint:worker:POST /api/modules/plan
+- endpoint:worker:POST /api/modules/install
+- endpoint:worker:POST /api/modules/{moduleId}/upgrade
+- endpoint:worker:GET /api/modules/{moduleId}/uninstall-plan
+docs:
+- .claude/docs/specs/module-platform/9-external-modules.md
+- .claude/docs/specs/module-platform/3-lifecycle.md
+- docs/module-protocol/openapi.yaml
+- kn-dev:specs/p8/44-data-safety.md
+tests:
+- harness:ExternalModuleInstallScenarioTest#installUseAndUninstall
+- harness:ExternalModuleInstallScenarioTest#staleHashIsRefused
+- e2e:admin/integrations/modules.spec.ts › Modules › installs an external module by
+  URL after reviewing its plan
+- 'kn-acc:api/tests/endpoints/modules-modules.spec.ts › Endpoints: /api/modules (install,
+  plan, platform keys) › POST /api/modules/install'
+- 'kn-acc:api/tests/endpoints/modules-modules.spec.ts › Endpoints: /api/modules (install,
+  plan, platform keys) › POST /api/modules/plan'
+- 'kn-acc:api/tests/endpoints/modules-modules.spec.ts › Endpoints: /api/modules (installed
+  modules) › GET /api/modules/{moduleId}/uninstall-plan'
+- 'kn-acc:api/tests/endpoints/modules-modules.spec.ts › Endpoints: /api/modules (installed
+  modules) › POST /api/modules/{moduleId}/upgrade'
+- kn-acc:ui/tests/admin/integrations/modules.spec.ts › Modules › installs an external
+  module by URL after reviewing its plan
+- kn-dev:acceptance/modules/tests/install-consent.spec.ts
+- kn-dev:acceptance/modules/tests/packaged-flows.spec.ts
+notes: 'built: slice p4/03 (kn-core `core-modules`: the install plan with its consent
+  and the caller''s bound, the apply through spec p2/31''s engine with provenance
+  `module:<id>`, the upgrade that keeps tenant edits and asks consent again on widening,
+  the uninstall plan).
+
+  '

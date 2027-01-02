@@ -1,0 +1,49 @@
+id: cli.metadata-commands
+name: CLI metadata, promotion and sandbox commands
+area: cli
+decision: port
+decisionSource: reviewed
+why: ''
+target:
+  repo: kn-cli
+  phase: 5
+status: complete
+owns:
+- cli-command:metadata apply
+- cli-command:metadata diff
+- cli-command:metadata export
+- cli-command:promote approve
+- cli-command:promote create
+- cli-command:promote execute
+- cli-command:promote preview
+- cli-command:promote rollback
+- cli-command:promote status
+- cli-command:sandbox create
+- cli-command:sandbox delete
+- cli-command:sandbox list
+- cli-command:sandbox refresh
+- cli-command:sandbox status
+docs:
+- kn-dev:specs/p8/44-data-safety.md
+tests:
+- e2e:admin/cli-smoke.spec.ts › kelta CLI smoke › metadata export -> diff -> apply
+  --dry-run round-trips against the tenant
+- e2e:admin/cli-smoke.spec.ts › kelta CLI smoke › metadata export never carries seed
+  records and --exclude drops list views and dashboards
+- kn-acc:ui/tests/admin/cli-smoke.spec.ts › kelta CLI smoke › metadata export -> diff
+  -> apply --dry-run round-trips against the tenant
+- kn-acc:ui/tests/admin/cli-smoke.spec.ts › kelta CLI smoke › metadata export never
+  carries seed records and --exclude drops list views and dashboards
+- kn-dev:acceptance/config/tests/cli.spec.ts
+- kn-dev:acceptance/config/tests/plan-warnings.spec.ts
+notes: 'planned: slice p5/20
+
+  building: slice p5/20 (2026-11-17): no kelta command does this row''s jobs; per-item
+  edits are `kelta config <type> apply|delete`, whole trees stay `kn config` (export,
+  plan, apply, bundle pack).
+
+  spec p5/20 D1: export, diff and apply are `kn config export|plan|apply` and `kn
+  config bundle pack` (specs p2/20, p2/31, p2/36); kelta has no metadata group. Promote
+  and sandbox move to kn-environments (Phase 6).
+
+  '

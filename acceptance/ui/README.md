@@ -137,6 +137,7 @@ form, so it is an entry too.
 | `tests/tree/select.spec.ts` | `shell.tree` |
 | `tests/tree/reparent.spec.ts` | `shell.tree` |
 | `tests/tree/tree-select.spec.ts` | `shell.tree-select` |
+| `tests/admin/clean-ups.spec.ts` | `core.retention.policies` | @p8-44d |
 
 `tests/shell/setup-mfe.spec.ts` has no row: slice p2/09a has none (its spec §1), and the module
 half of bundle loading stays with `core.modules.ui-bundles` (Phase 4).

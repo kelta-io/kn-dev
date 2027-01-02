@@ -1,0 +1,19 @@
+id: core.erasure.subject-request
+name: Erasure, retention and legal hold (subject-request)
+area: core.erasure
+decision: change
+decisionSource: reviewed
+why: 'Kelta Next only (2026-12-15): slice p10/08'
+target:
+  repo: kn-core
+  phase: 10
+status: complete
+owns: []
+docs:
+- kn-dev:specs/p10/08-erasure-retention-legal-hold.md
+- kn-dev:specs/p8/44-data-safety.md
+tests:
+- kn-dev:acceptance/api/tests/erasure.spec.ts
+- kn-dev:kn-core/crates/kn-core/src/records_it/erasure.rs
+- kn-dev:acceptance/api/tests/erasure-copies.spec.ts
+notes: 'Built (2026-12-16): spec p10/08 Status and section 9.'

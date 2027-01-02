@@ -447,6 +447,7 @@ reads this table as `kn-dev:acceptance/modules/<test>`.
 | `tests/modules-pages.spec.ts` | `core.modules.registry` |
 | `tests/billing.spec.ts` | `billing.plans-checkout`, `billing.stripe-webhook` |
 | `tests/entitlements.spec.ts` | `billing.entitlements-passes` |
+| `tests/packaged-flows.spec.ts` | `core.modules.install-plan` |
 
 ## The module SDK (slice p4/10)
 

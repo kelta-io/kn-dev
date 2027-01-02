@@ -1,0 +1,59 @@
+id: core.storage.schema-migrations
+name: 'Schema migration planner: snapshot, plan, execute, rollback'
+area: core.storage
+decision: change
+decisionSource: reviewed
+why: 'no planner of its own: the plan of slice p2/31 lists every DDL step and flags
+  the destructive ones, and apply runs them through reconcile (core.storage.physical-ddl)'
+target:
+  repo: kn-core
+  phase: 2
+status: complete
+owns:
+- endpoint:worker:GET /api/migrations/versions
+- endpoint:worker:POST /api/migrations/execute
+- endpoint:worker:POST /api/migrations/plan
+- endpoint:worker:POST /api/migrations/snapshot
+- endpoint:worker:POST /api/migrations/{runId}/rollback
+- system-collection:migration-runs
+- system-collection:migration-steps
+- table:migration_run
+- table:migration_step
+- table:metadata_snapshot
+- route:gateway:migrations
+- route:gateway:migration-runs
+- ui-route:/:tenantSlug/migrations
+- status-row:schema-migration-planner
+docs:
+- kn-dev:specs/p8/44-data-safety.md
+tests:
+- e2e:admin/building/migrations.spec.ts › *
+- harness:SchemaMigrationScenarioTest#*
+- 'kn-acc:api/tests/endpoints/config-migrations.spec.ts › Endpoint index: schema migrations
+  › GET /api/migrations/versions'
+- 'kn-acc:api/tests/endpoints/config-migrations.spec.ts › Endpoint index: schema migrations
+  › POST /api/migrations/execute'
+- 'kn-acc:api/tests/endpoints/config-migrations.spec.ts › Endpoint index: schema migrations
+  › POST /api/migrations/plan'
+- 'kn-acc:api/tests/endpoints/config-migrations.spec.ts › Endpoint index: schema migrations
+  › POST /api/migrations/snapshot'
+- 'kn-acc:api/tests/endpoints/config-migrations.spec.ts › Endpoint index: schema migrations
+  › POST /api/migrations/{runId}/rollback'
+- kn-acc:api/tests/harness/schema-migration.spec.ts
+- kn-acc:ui/tests/admin/building/migrations.spec.ts
+- kn-dev:acceptance/config/tests/apply.spec.ts
+- kn-dev:acceptance/config/tests/plan.spec.ts
+- kn-dev:acceptance/config/tests/plan-warnings.spec.ts
+notes: 'planned: slice p2/31
+
+  Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged;
+  `change` in Phase 2: Decisions Q1b, Craig, 2026-11-02): slice p2/31: a plan lists
+  every DDL step and flags the destructive ones.
+
+  Security — destructive execute (`ALTER`/`DROP COLUMN`); never auto-merge.
+
+  Built by spec specs/p2/31-plan-apply.md (2026-11-07): plan and apply in kn-core,
+  `kn config plan|apply|approve` in kn-dev. A7 (a 10 000-step apply inside the deadline)
+  was dropped (Craig, 2026-12-24): see the spec''s §10.
+
+  '

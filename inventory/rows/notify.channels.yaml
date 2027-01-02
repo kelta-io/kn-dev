@@ -1,0 +1,21 @@
+id: notify.channels
+name: Notification channels (channels)
+area: notify
+decision: change
+decisionSource: reviewed
+why: 'Kelta Next only (2026-12-15): slice p10/13'
+target:
+  repo: kn-core
+  phase: 10
+status: partial
+owns: []
+docs:
+- kn-dev:specs/p10/13-notification-channels.md
+- kn-dev:specs/p8/44-data-safety.md
+tests:
+- kn-dev:acceptance/api/tests/notify-channels.spec.ts
+- kn-dev:acceptance/platform-modules/tests/notify-providers.spec.ts
+- kn-dev:kn-notify/crates/kn-notify/src/notifications/tests.rs
+- kn-dev:acceptance/auth/tests/sandbox-delivery.spec.ts
+notes: 'built 2026-12-16 (slice p10/13, kn-notify 3.0.0): see the spec''s status line
+  for what remains (acceptance runs against the stand-in stack).'
