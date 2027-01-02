@@ -159,12 +159,12 @@ expression: to_canonical_pretty(schema)
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-view-templates.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A composed screen to start a view or a record page from, as data (kn-dev spec p8/33): a view definition that names no collection and no field, filled against one collection into an ordinary view. A filled view keeps no link to its template.",
+  "description": "A composed screen to start a view or a record page from, as data: a view definition that names no collection and no field, filled against one collection into an ordinary view. A filled view keeps no link to its template.",
   "properties": {
     "active": {
       "default": true,
       "description": "False keeps the row without offering it.",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 6
@@ -172,14 +172,14 @@ expression: to_canonical_pretty(schema)
     "definition": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/view-template.v1.schema.json",
       "description": "The template (kn-protocol ui/view-template.v1): a view definition with `$fill`, `$nodes`, `when`, `unless` and `optional`.",
-      "title": "definition",
+      "title": "Definition",
       "x-kn-field-type": "JSON",
       "x-kn-order": 4
     },
     "description": {
       "description": "What it makes: a text, or a `setup` message key.",
       "maxLength": 500,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -190,7 +190,7 @@ expression: to_canonical_pretty(schema)
         "view",
         "detail.page"
       ],
-      "title": "kind",
+      "title": "Kind",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 3
@@ -199,7 +199,7 @@ expression: to_canonical_pretty(schema)
       "description": "What the chooser calls it: a text, or a `setup` message key.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "label",
+      "title": "Label",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -208,7 +208,7 @@ expression: to_canonical_pretty(schema)
       "description": "The natural key. A tenant's own rows start `tenant.`. Immutable.",
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -220,7 +220,7 @@ expression: to_canonical_pretty(schema)
       "description": "The order in the chooser, then name.",
       "maximum": 2147483647,
       "minimum": -2147483648,
-      "title": "sortOrder",
+      "title": "Sort order",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 5

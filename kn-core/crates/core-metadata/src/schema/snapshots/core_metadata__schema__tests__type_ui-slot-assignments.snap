@@ -1,5 +1,5 @@
 ---
-source: crates/core-metadata/src/schema/tests.rs
+source: kn-core/crates/core-metadata/src/schema/tests.rs
 expression: to_canonical_pretty(schema)
 ---
 {
@@ -150,12 +150,12 @@ expression: to_canonical_pretty(schema)
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Which view or component renders in a slot, per collection and profile (spec p2/34): a record page, a form, a tab, the rail, actions, the list toolbar, a form section, a shell header item or overlay. Members get only the rows that apply to them, through the manifest; this collection is the authors' surface.",
+  "description": "Which view or component renders in a slot, per collection and profile: a record page, a form, a tab, the rail, actions, the list toolbar, a form section, a shell header item or overlay. Members get only the rows that apply to them, through the manifest; this collection is the authors' surface.",
   "properties": {
     "active": {
       "default": true,
       "description": "False keeps the row without applying it.",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 8
@@ -167,7 +167,7 @@ expression: to_canonical_pretty(schema)
         "app",
         "setup"
       ],
-      "title": "area",
+      "title": "Area",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -175,7 +175,7 @@ expression: to_canonical_pretty(schema)
     "collection": {
       "description": "The collection of a record slot. A shell slot has none.",
       "maxLength": 100,
-      "title": "collection",
+      "title": "Collection",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 3,
@@ -190,7 +190,7 @@ expression: to_canonical_pretty(schema)
       "description": "The natural key. A tenant's own rows start `tenant.`. Immutable.",
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -200,7 +200,7 @@ expression: to_canonical_pretty(schema)
     "profile": {
       "description": "The one profile the row applies to; absent means every profile.",
       "maxLength": 100,
-      "title": "profile",
+      "title": "Profile",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 4,
@@ -224,7 +224,7 @@ expression: to_canonical_pretty(schema)
         "shell.header",
         "shell.overlay"
       ],
-      "title": "slot",
+      "title": "Slot",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -234,7 +234,7 @@ expression: to_canonical_pretty(schema)
       "description": "The order within a slot, then name.",
       "maximum": 2147483647,
       "minimum": -2147483648,
-      "title": "sortOrder",
+      "title": "Sort order",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 7
@@ -242,14 +242,14 @@ expression: to_canonical_pretty(schema)
     "target": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-slot-target.v1.schema.json",
       "description": "The view or component (kn-protocol ui/ui-slot-target.v1).",
-      "title": "target",
+      "title": "Target",
       "x-kn-field-type": "JSON",
       "x-kn-order": 5
     },
     "title": {
       "description": "The tab's label; `detail.tab` needs one.",
       "maxLength": 100,
-      "title": "title",
+      "title": "Title",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 6

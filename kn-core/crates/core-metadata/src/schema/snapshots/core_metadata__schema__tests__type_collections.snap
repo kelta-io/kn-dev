@@ -413,21 +413,21 @@ expression: to_canonical_pretty(schema)
     "active": {
       "default": true,
       "description": "Whether the record is active; inactive rows are ignored by the runtime.",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 10
     },
     "adapterConfig": {
       "description": "JSON storage-adapter configuration.",
-      "title": "adapterConfig",
+      "title": "Adapter config",
       "x-kn-field-type": "JSON",
       "x-kn-order": 14
     },
     "captureGeo": {
       "default": false,
       "description": "Whether request-origin geo is stamped onto records.",
-      "title": "captureGeo",
+      "title": "Capture geo",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 16
@@ -436,7 +436,7 @@ expression: to_canonical_pretty(schema)
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/composer.v1.schema.json",
       "default": [],
       "description": "What the collection's records take from the composer: `note`, `task` and `file`, each at most once. An entry of a type that is not listed is refused; existing entries stay readable.",
-      "title": "composer",
+      "title": "Composer",
       "x-kn-field-type": "JSON",
       "x-kn-order": 23
     },
@@ -446,7 +446,7 @@ expression: to_canonical_pretty(schema)
       "maximum": 2147483647,
       "minimum": -2147483648,
       "readOnly": true,
-      "title": "currentVersion",
+      "title": "Current version",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 12
@@ -454,7 +454,7 @@ expression: to_canonical_pretty(schema)
     "deprecated": {
       "default": false,
       "description": "Whether the collection is deprecated: its operations are marked deprecated in the tenant's OpenAPI document and the definition serves the flag. Nothing else changes.",
-      "title": "deprecated",
+      "title": "Deprecated",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 5
@@ -462,14 +462,14 @@ expression: to_canonical_pretty(schema)
     "description": {
       "description": "Free-text description of what this record is for.",
       "maxLength": 500,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 3
     },
     "displayFieldId": {
       "description": "Field used as the record's display label.",
-      "title": "displayFieldId",
+      "title": "Display field",
       "type": "string",
       "x-kn-field-type": "LOOKUP",
       "x-kn-order": 13,
@@ -483,7 +483,7 @@ expression: to_canonical_pretty(schema)
     "displayName": {
       "description": "Label shown in the UI instead of the raw name.",
       "maxLength": 100,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -491,7 +491,7 @@ expression: to_canonical_pretty(schema)
     "erasureDeleteAllowed": {
       "default": true,
       "description": "Whether an erasure may delete the collection's records; false anonymizes them instead. A ledger is always false.",
-      "title": "erasureDeleteAllowed",
+      "title": "Erasure delete allowed",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 20
@@ -505,7 +505,7 @@ expression: to_canonical_pretty(schema)
         "none"
       ],
       "maxLength": 5,
-      "title": "flowAccess",
+      "title": "Flow access",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -514,7 +514,7 @@ expression: to_canonical_pretty(schema)
     "icon": {
       "description": "The collection's icon, a name of the icon set: drawn beside its records' header, reference chips, related lists and menu links without an icon of their own.",
       "maxLength": 50,
-      "title": "icon",
+      "title": "Icon",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-icon": true,
@@ -524,7 +524,7 @@ expression: to_canonical_pretty(schema)
       "description": "The prefix of the collection's wire ids (`<prefix>_<22 characters>`): three lowercase letters, unique in the tenant over every collection, set at creation, never changed.",
       "maxLength": 3,
       "pattern": "^[a-z]{3}$",
-      "title": "idPrefix",
+      "title": "ID prefix",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -534,7 +534,7 @@ expression: to_canonical_pretty(schema)
     "inNewMenu": {
       "default": false,
       "description": "Whether the collection is offered in the app's New menu: a button beside search that opens the create page. Off unless an admin turns it on; a system collection cannot be on.",
-      "title": "inNewMenu",
+      "title": "In new menu",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 6
@@ -543,21 +543,21 @@ expression: to_canonical_pretty(schema)
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/key-fields.v1.schema.json",
       "default": [],
       "description": "The fields the default record page's header shows after the title and the stage badge, in order: at most 6 active fields of the collection that are not of a long type.",
-      "title": "keyFields",
+      "title": "Key fields",
       "x-kn-field-type": "JSON",
       "x-kn-order": 22
     },
     "ledger": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/ledger.v1.schema.json",
       "description": "Ledger: {\"account\", \"amount\", \"effectiveDate\", \"dimensions\"} names the fields of an append-only ledger of entries posted in balanced groups; empty when the collection is not a ledger.",
-      "title": "ledger",
+      "title": "Ledger",
       "x-kn-field-type": "JSON",
       "x-kn-order": 19
     },
     "name": {
       "description": "API name of the collection; it forms the path /api/<name>.",
       "maxLength": 100,
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 0,
@@ -566,7 +566,7 @@ expression: to_canonical_pretty(schema)
     "ownerField": {
       "description": "Field holding the owning user's id (a lookup to users, or createdBy); empty when records are not owned.",
       "maxLength": 100,
-      "title": "ownerField",
+      "title": "Owner field",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -581,7 +581,7 @@ expression: to_canonical_pretty(schema)
         "ALL"
       ],
       "maxLength": 10,
-      "title": "ownerScope",
+      "title": "Owner scope",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
@@ -590,7 +590,7 @@ expression: to_canonical_pretty(schema)
     "ownerScopeReads": {
       "default": true,
       "description": "Whether owner scoping also hides other people's records from reads; false keeps reads open and limits only writes.",
-      "title": "ownerScopeReads",
+      "title": "Owner scope reads",
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
@@ -600,7 +600,7 @@ expression: to_canonical_pretty(schema)
       "description": "API path the collection's records are served at.",
       "maxLength": 255,
       "readOnly": true,
-      "title": "path",
+      "title": "Path",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 9
@@ -609,7 +609,7 @@ expression: to_canonical_pretty(schema)
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/range-keys.v1.schema.json",
       "default": [],
       "description": "Range keys: a list of {\"key\": [names], \"from\": name, \"to\": name} whose records may not cover overlapping dates.",
-      "title": "rangeKeys",
+      "title": "Range keys",
       "x-kn-field-type": "JSON",
       "x-kn-order": 18
     },
@@ -617,7 +617,7 @@ expression: to_canonical_pretty(schema)
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/related-lists.v1.schema.json",
       "default": [],
       "description": "The related lists of the collection's default record page, in order: each a reference field of a child collection that targets this one, with its columns, sort and row limit. A reverse reference is no related list until it is listed here.",
-      "title": "relatedLists",
+      "title": "Related lists",
       "x-kn-field-type": "JSON",
       "x-kn-order": 21
     },
@@ -625,15 +625,15 @@ expression: to_canonical_pretty(schema)
       "default": false,
       "description": "Whether the collection is platform metadata rather than tenant data.",
       "readOnly": true,
-      "title": "systemCollection",
+      "title": "System collection",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 11
     },
     "trackHistory": {
       "default": false,
-      "description": "Whether each write of a record of this collection also writes a version (spec p2/30). Turning it off keeps the versions already written.",
-      "title": "trackHistory",
+      "description": "Whether each write of a record of this collection also writes a version. Turning it off keeps the versions already written.",
+      "title": "Track history",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 15
@@ -645,7 +645,7 @@ expression: to_canonical_pretty(schema)
         "down-and-up"
       ],
       "maxLength": 20,
-      "title": "treeReads",
+      "title": "Tree reads",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-filled": true,
@@ -661,7 +661,7 @@ expression: to_canonical_pretty(schema)
         "root-write"
       ],
       "maxLength": 10,
-      "title": "treeScope",
+      "title": "Tree scope",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 7
@@ -670,18 +670,18 @@ expression: to_canonical_pretty(schema)
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json",
       "default": [],
       "description": "Composite unique keys: a list of {\"fields\": [names]} whose values together must be unique.",
-      "title": "uniqueConstraints",
+      "title": "Unique constraints",
       "x-kn-field-type": "JSON",
       "x-kn-order": 17
     },
     "writableBy": {
-      "description": "Who may write the collection's records beyond the grants: module (only the install principals of the module whose package created the collection). Set by a module's package only. modules is core's own package's (kn-dev spec p4/13 C2) and is refused here whoever writes.",
+      "description": "Who may write the collection's records beyond the grants: module (only the install principals of the module whose package created the collection). Set by a module's package only. modules is core's own package's and is refused here whoever writes.",
       "enum": [
         "module",
         "modules"
       ],
       "maxLength": 10,
-      "title": "writableBy",
+      "title": "Writable by",
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",

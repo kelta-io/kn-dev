@@ -601,6 +601,38 @@ pub(crate) mod bodies {
         assert_eq!(f.api.seen().len(), 3);
     }
 
+    /// Kn-dev spec p8/43 R7: a model's protocol is a reference by key to the catalog, so an unknown
+    /// one is refused at the field, and a protocol a model names cannot be deleted.
+    pub(crate) async fn a_model_names_a_protocol_of_the_catalog(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = fixture(pool, connect, &[]).await;
+        let h = &f.h;
+        let t = f.tenant();
+        let base = format!("https://{HOST}:{}", f.api.port);
+        let model = |protocol: &str| {
+            json!({"name": "m2", "displayName": "M2", "protocol": protocol, "baseUrl": base,
+                "model": "x", "credential": "llm-key"})
+        };
+        let (status, refused) = h.post(t, t.admin, MODELS, model("no-such-protocol")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert_eq!(
+            refused["errors"][0]["source"]["pointer"], "/data/attributes/protocol",
+            "{refused}"
+        );
+        let (status, created) = h.post(t, t.admin, MODELS, model("chat-completions")).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        // The row a model names is kept.
+        let (_, rows) = h.get(&api_path(t, "llm-protocols"), t, t.admin).await;
+        let rows = rows["data"].as_array().unwrap();
+        let used = rows
+            .iter()
+            .find(|row| row["attributes"]["key"] == "chat-completions")
+            .unwrap();
+        let (status, body) = h
+            .delete(t, t.admin, "llm-protocols", used["id"].as_str().unwrap())
+            .await;
+        assert!(status.is_client_error(), "{status} {body}");
+    }
+
     /// R15: a PAT creates or repoints a model only with the tenant's consent to destructive PAT
     /// writes; a session needs none.
     pub(crate) async fn a_pat_manages_models_only_with_consent(pool: PgPoolOptions, connect: PgConnectOptions) {
@@ -639,6 +671,7 @@ cases!(
     an_invalid_answer_fails_after_the_repair_attempts,
     the_per_run_limit_stops_a_loop,
     a_model_save_is_audited,
+    a_model_names_a_protocol_of_the_catalog,
     a_pat_manages_models_only_with_consent,
     a_host_or_credential_a_model_uses_is_kept,
     a_flow_naming_a_missing_prompt_is_refused,

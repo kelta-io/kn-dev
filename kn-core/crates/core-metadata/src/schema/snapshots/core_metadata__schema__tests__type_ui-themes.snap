@@ -489,7 +489,7 @@ expression: to_canonical_pretty(schema)
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A tenant's colors, logo and density per mode (spec p2/23). The caller's effective ui.theme.active names the row the manifest serves; members get a theme only through the manifest.",
+  "description": "A tenant's colors, logo and density per mode. The caller's effective ui.theme.active names the row the manifest serves; members get a theme only through the manifest.",
   "properties": {
     "defaultMode": {
       "default": "system",
@@ -499,20 +499,20 @@ expression: to_canonical_pretty(schema)
         "dark",
         "system"
       ],
-      "title": "defaultMode",
+      "title": "Default mode",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 6
     },
     "density": {
       "default": "normal",
-      "description": "The density when the caller's ui.density is null (normal by default, kn-dev spec ops/ui-ledger R20).",
+      "description": "The density when the caller's ui.density is null (normal by default).",
       "enum": [
         "compact",
         "normal",
         "comfortable"
       ],
-      "title": "density",
+      "title": "Density",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 5
@@ -520,7 +520,7 @@ expression: to_canonical_pretty(schema)
     "description": {
       "description": "What the theme is for.",
       "maxLength": 500,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -529,7 +529,7 @@ expression: to_canonical_pretty(schema)
       "description": "The editor's label.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -537,7 +537,7 @@ expression: to_canonical_pretty(schema)
     "logo": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-theme-logo.v1.schema.json",
       "description": "Optional https:// logo URLs per mode (kn-protocol ui-theme-logo.v1); dark defaults to light. Its origin must be in edge.image-origins, or the shell shows the product mark.",
-      "title": "logo",
+      "title": "Logo",
       "x-kn-field-type": "JSON",
       "x-kn-order": 4
     },
@@ -545,7 +545,7 @@ expression: to_canonical_pretty(schema)
       "description": "The natural key, and what ui.theme.active names. Immutable.",
       "maxLength": 100,
       "pattern": "^[a-z][a-z0-9-]*$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -555,7 +555,7 @@ expression: to_canonical_pretty(schema)
     "tokens": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-theme-tokens.v1.schema.json",
       "description": "Complete light and dark color maps (kn-protocol ui-theme-tokens.v1). Every contrast pair must reach its minimum in each mode; a hook checks it, one error per pair.",
-      "title": "tokens",
+      "title": "Tokens",
       "x-kn-field-type": "JSON",
       "x-kn-order": 3
     }

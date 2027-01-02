@@ -6,12 +6,12 @@ expression: to_canonical_pretty(schema)
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "The record actions a profile has on one collection (spec p2/04 → Grants). Each flag is false unless set; at most one row per profile and collection.",
+  "description": "The record actions a profile has on one collection. Each flag is false unless set; at most one row per profile and collection.",
   "properties": {
     "canCreate": {
       "default": false,
       "description": "Create records.",
-      "title": "canCreate",
+      "title": "Can create",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 2
@@ -19,7 +19,7 @@ expression: to_canonical_pretty(schema)
     "canDelete": {
       "default": false,
       "description": "Delete records.",
-      "title": "canDelete",
+      "title": "Can delete",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 5
@@ -27,7 +27,7 @@ expression: to_canonical_pretty(schema)
     "canEdit": {
       "default": false,
       "description": "Edit records.",
-      "title": "canEdit",
+      "title": "Can edit",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 4
@@ -35,14 +35,14 @@ expression: to_canonical_pretty(schema)
     "canRead": {
       "default": false,
       "description": "Read records.",
-      "title": "canRead",
+      "title": "Can read",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 3
     },
     "collectionId": {
       "description": "The collection.",
-      "title": "collectionId",
+      "title": "Collection",
       "type": "string",
       "x-kn-field-type": "MASTER_DETAIL",
       "x-kn-immutable": true,
@@ -56,14 +56,14 @@ expression: to_canonical_pretty(schema)
     },
     "ownerCustodian": {
       "description": "For an ALL owner-scoped data collection, applies the profile’s granted CRUD actions without the owner predicate; organization scope and record guards still apply.",
-      "title": "ownerCustodian",
+      "title": "Owner custodian",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 6
     },
     "profileId": {
       "description": "The profile.",
-      "title": "profileId",
+      "title": "Profile",
       "type": "string",
       "x-kn-field-type": "MASTER_DETAIL",
       "x-kn-immutable": true,

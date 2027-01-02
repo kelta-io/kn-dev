@@ -25,19 +25,19 @@ expression: to_canonical_pretty(schema)
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-types.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "The kinds of node a tenant's org tree holds (kn-dev spec p9/01 R1-R5): each type names the types a node of it may sit under. Core's package seeds `root`, the root node's type, which lists none. Members read them; MANAGE_ORG_TREE writes them. A type a node has, or another type lists, cannot be deleted.",
+  "description": "The kinds of node a tenant's org tree holds: each type names the types a node of it may sit under. Core's package seeds `root`, the root node's type, which lists none. Members read them; MANAGE_ORG_TREE writes them. A type a node has, or another type lists, cannot be deleted.",
   "properties": {
     "allowedParents": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/config/org-node-type-parents.v1.schema.json",
       "description": "The types a node of this type may sit under (kn-protocol org-node-type-parents.v1): 1-50 distinct type names, `root` to sit directly under the root; `root` itself lists none. A change judges only later node writes.",
-      "title": "allowedParents",
+      "title": "Allowed parents",
       "x-kn-field-type": "JSON",
       "x-kn-order": 3
     },
     "description": {
       "description": "What a node of the type stands for.",
       "maxLength": 500,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -46,7 +46,7 @@ expression: to_canonical_pretty(schema)
       "description": "The type's label.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "displayName",
+      "title": "Display name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -56,7 +56,7 @@ expression: to_canonical_pretty(schema)
       "maxLength": 63,
       "minLength": 1,
       "pattern": "^[a-z][a-z0-9-]{0,62}$",
-      "title": "name",
+      "title": "Name",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,

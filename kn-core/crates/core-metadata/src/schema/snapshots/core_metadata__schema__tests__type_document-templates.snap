@@ -1562,12 +1562,12 @@ expression: to_canonical_pretty(schema)
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A PDF layout of one data collection's records (kn-dev spec p6/12 C3, C4): page setup, header, body and footer as a block tree (kn-protocol document-template.v1). A save checks every path, format, condition and asset against the collection (C6). Only an active template generates; any template previews.",
+  "description": "A PDF layout of one data collection's records: page setup, header, body and footer as a block tree (kn-protocol document-template.v1). A save checks every path, format, condition and asset against the collection. Only an active template generates; any template previews.",
   "properties": {
     "active": {
       "default": false,
       "description": "Only an active template generates; any template previews.",
-      "title": "active",
+      "title": "Active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 4
@@ -1575,14 +1575,14 @@ expression: to_canonical_pretty(schema)
     "body": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/properties/body",
       "description": "The document's blocks: at least one.",
-      "title": "body",
+      "title": "Body",
       "x-kn-field-type": "JSON",
       "x-kn-order": 15
     },
     "collection": {
       "description": "The root collection, by name: a collection of kind data (documentCollectionNotAllowed). It cannot be deleted while a template names it.",
       "maxLength": 63,
-      "title": "collection",
+      "title": "Collection",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 3,
@@ -1595,7 +1595,7 @@ expression: to_canonical_pretty(schema)
     },
     "description": {
       "maxLength": 500,
-      "title": "description",
+      "title": "Description",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
@@ -1603,28 +1603,28 @@ expression: to_canonical_pretty(schema)
     "fileName": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/fileName",
       "description": "The document's name: text and fields, no page numbers. Absent: the label and the record's display value.",
-      "title": "fileName",
+      "title": "File name",
       "x-kn-field-type": "JSON",
       "x-kn-order": 6
     },
     "firstPage": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/firstPage",
       "description": "Whether page 1 shows the header and the footer. Absent: both.",
-      "title": "firstPage",
+      "title": "First page",
       "x-kn-field-type": "JSON",
       "x-kn-order": 14
     },
     "footer": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/blocks",
       "description": "Blocks repeated at the bottom of every page.",
-      "title": "footer",
+      "title": "Footer",
       "x-kn-field-type": "JSON",
       "x-kn-order": 13
     },
     "header": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/blocks",
       "description": "Blocks repeated at the top of every page.",
-      "title": "header",
+      "title": "Header",
       "x-kn-field-type": "JSON",
       "x-kn-order": 12
     },
@@ -1632,7 +1632,7 @@ expression: to_canonical_pretty(schema)
       "description": "The natural key; a module's keys carry its <moduleId>. prefix. Immutable.",
       "maxLength": 127,
       "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$",
-      "title": "key",
+      "title": "Key",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
@@ -1643,7 +1643,7 @@ expression: to_canonical_pretty(schema)
       "description": "Shown in the template picker, and the default file name's first part.",
       "maxLength": 100,
       "minLength": 1,
-      "title": "label",
+      "title": "Label",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
@@ -1651,14 +1651,14 @@ expression: to_canonical_pretty(schema)
     "locale": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/locale",
       "description": "Where the document's locale comes from (tenant, generator, field or fixed). Absent: the tenant's.",
-      "title": "locale",
+      "title": "Locale",
       "x-kn-field-type": "JSON",
       "x-kn-order": 7
     },
     "page": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/page",
       "description": "Size, orientation and margins in millimetres. Absent: A4 portrait, 20 mm margins.",
-      "title": "page",
+      "title": "Page",
       "x-kn-field-type": "JSON",
       "x-kn-order": 10
     },
@@ -1666,7 +1666,7 @@ expression: to_canonical_pretty(schema)
       "description": "A permission the generator must hold besides GENERATE_DOCUMENTS; a generator without it is answered as if the template did not exist.",
       "maxLength": 100,
       "pattern": "^[A-Z][A-Z0-9_]*$",
-      "title": "permission",
+      "title": "Permission",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 5,
@@ -1680,14 +1680,14 @@ expression: to_canonical_pretty(schema)
     "style": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/style",
       "description": "Font, size, colour and line height. Absent: Noto Sans 10 pt in the text colour.",
-      "title": "style",
+      "title": "Style",
       "x-kn-field-type": "JSON",
       "x-kn-order": 11
     },
     "theme": {
       "description": "The ui-themes item whose light colour map the template's tokens name. Absent: the tenant's ui.theme.active.",
       "maxLength": 100,
-      "title": "theme",
+      "title": "Theme",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 9,
@@ -1701,7 +1701,7 @@ expression: to_canonical_pretty(schema)
     "timeZone": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/timeZone",
       "description": "Where the document's time zone comes from (tenant, generator, field or fixed). Absent: the tenant's.",
-      "title": "timeZone",
+      "title": "Time zone",
       "x-kn-field-type": "JSON",
       "x-kn-order": 8
     }

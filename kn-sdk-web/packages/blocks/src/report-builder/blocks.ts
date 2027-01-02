@@ -31,7 +31,7 @@ interface BlockFacts {
 export const BLOCKS: Readonly<Record<BlockType, BlockFacts>> = {
   'kn.stat': { version: '1.5.0', icon: 'hash', inline: 'label' },
   'kn.chart': { version: '1.4.0', icon: 'chart-column' },
-  'kn.data-table': { version: '1.4.0', icon: 'table' },
+  'kn.data-table': { version: '1.4.1', icon: 'table' },
   'kn.pivot': { version: '1.0.0', icon: 'table-2' },
   'kn.text': { version: '1.0.0', icon: 'text' },
   'kn.grid': { version: '1.1.0', icon: 'columns-2', slot: 'children' },
