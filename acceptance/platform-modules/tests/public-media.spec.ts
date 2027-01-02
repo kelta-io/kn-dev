@@ -283,6 +283,13 @@ async function afterGuestConvergence(send: () => Promise<ApiResult>): Promise<Ap
   }, 30_000);
 }
 
+/** Admit an upload after the explicit edge pre-admission convergence refusal, retaining the strict
+ * 201 and capability checks in pending(). A public read becoming ready does not certify intake. */
+async function admittedIntake(request: APIRequestContext, f: Fixture, bytes: Buffer = PNG,
+  attributes: Record<string, unknown> = {}, client: Client = anonymous): Promise<Pending> {
+  return pending(await afterGuestConvergence(() => intake(request, f, bytes, attributes, client)));
+}
+
 async function expectRefusedAfterConvergence(send: () => Promise<ApiResult>): Promise<void> {
   const settled = await afterGuestConvergence(async () => {
     const response = await send();
@@ -304,7 +311,7 @@ async function automatic(request: APIRequestContext, f: Fixture): Promise<string
   await policy(request, f, { publicationMode: 'automatic' });
   await policy(request, f, { guestReadEnabled: true, guestIntakeEnabled: true });
   await readyForPublicRead(request, f);
-  const p = pending(await intake(request, f));
+  const p = await admittedIntake(request, f);
   expect(await put(request, p.upload, PNG)).toBe(200);
   return published(await complete(request, p));
 }
@@ -336,7 +343,7 @@ test.describe('P6.15 public media', forSlice('p6/15'), () => {
       await readyForPublicRead(request, f);
       // A valid supplied member credential has no effect on the public route. The record
       // still has guest provenance after finalization with the scoped completion secret.
-      const p = pending(await intake(request, f, PNG_WITH_METADATA, {}, admin));
+      const p = await admittedIntake(request, f, PNG_WITH_METADATA, {}, admin);
       expect(await mediaCount(request, f)).toBe(0);
       expect(resourcesOf(await list(request, f))).toHaveLength(0);
       await expectRefusedAfterConvergence(() => complete(request, p, otherGuest()));
@@ -461,16 +468,16 @@ test.describe('P6.15 public media', forSlice('p6/15'), () => {
       await policy(request, f, { publicationMode: 'automatic' });
       await policy(request, f, { guestReadEnabled: true, guestIntakeEnabled: true });
       await readyForPublicRead(request, f);
-      const p = pending(await intake(request, f, HTML));
+      const p = await admittedIntake(request, f, HTML);
       expect(await put(request, p.upload, HTML)).toBe(200);
       expect((await complete(request, p)).status).toBeGreaterThanOrEqual(400);
-      const mismatch = pending(await intake(request, f, PNG, { contentType: 'image/jpeg' }));
+      const mismatch = await admittedIntake(request, f, PNG, { contentType: 'image/jpeg' });
       expect(await put(request, mismatch.upload, PNG)).toBe(200);
       expect((await complete(request, mismatch)).status).toBeGreaterThanOrEqual(400);
-      const truncated = pending(await intake(request, f, PNG.subarray(0, 12)));
+      const truncated = await admittedIntake(request, f, PNG.subarray(0, 12));
       expect(await put(request, truncated.upload, PNG.subarray(0, 12))).toBe(200);
       expect((await complete(request, truncated)).status).toBeGreaterThanOrEqual(400);
-      const valid = pending(await intake(request, f));
+      const valid = await admittedIntake(request, f);
       expect(await put(request, valid.upload, Buffer.from('wrong-length'))).not.toBe(200);
       const altered = Buffer.from(PNG);
       altered[altered.length - 1] ^= 1;
@@ -492,7 +499,7 @@ test.describe('P6.15 public media', forSlice('p6/15'), () => {
       await policy(request, f, { allowCaption: true });
       await policy(request, f, { guestReadEnabled: true, guestIntakeEnabled: true });
       await readyForPublicRead(request, f);
-      const p = pending(await intake(request, f, PNG, { caption: 'Synthetic public caption' }));
+      const p = await admittedIntake(request, f, PNG, { caption: 'Synthetic public caption' });
       expect(await put(request, p.upload, PNG)).toBe(200);
       const awaiting = await complete(request, p);
       expect(awaiting.status).toBe(200);
@@ -663,7 +670,7 @@ test.describe('P6.15 public media', forSlice('p6/15'), () => {
       await policy(request, f, { allowCaption: true, moderationTtlSeconds: 1209600, maxPending: 200 });
       await policy(request, f, { guestReadEnabled: true, guestIntakeEnabled: true });
       await readyForPublicRead(request, f);
-      const p = pending(await intake(request, f, PNG, { caption: 'A visitor photo' }));
+      const p = await admittedIntake(request, f, PNG, { caption: 'A visitor photo' });
       expect(await put(request, p.upload, PNG)).toBe(200);
       expect(resourceOf(await complete(request, p)).attributes.status).toBe('AWAITING_APPROVAL');
       await signIn(page);
@@ -687,7 +694,7 @@ test.describe('P6.15 public media', forSlice('p6/15'), () => {
     try {
       await policy(request, f, { guestReadEnabled: true, guestIntakeEnabled: true });
       await readyForPublicRead(request, f);
-      const p = pending(await intake(request, f));
+      const p = await admittedIntake(request, f);
       expect(await put(request, p.upload, PNG)).toBe(200);
       expect(resourceOf(await complete(request, p)).attributes.status).toBe('AWAITING_APPROVAL');
       expect((await call(request, required(member, 'ordinary member'), 'GET', `${UPLOADS}?collection=${f.media}&status=pending`)).status).toBe(403);
@@ -706,7 +713,7 @@ test.describe('P6.15 public media', forSlice('p6/15'), () => {
       await readyForPublicRead(request, f);
       const ids: string[] = [];
       for (const caption of ['First visitor', 'Second visitor', 'Third visitor']) {
-        const p = pending(await intake(request, f, PNG, { caption }));
+        const p = await admittedIntake(request, f, PNG, { caption });
         ids.push(p.id);
         expect(await put(request, p.upload, PNG)).toBe(200);
         expect(resourceOf(await complete(request, p)).attributes.status).toBe('AWAITING_APPROVAL');
