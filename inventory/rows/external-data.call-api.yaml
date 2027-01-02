@@ -1,0 +1,31 @@
+id: external-data.call-api
+name: Call-API flow action (idempotent)
+area: external-data
+decision: port
+decisionSource: reviewed
+why: 18 active steps in 2 tenants; a tenant due to move runs 12 (Craig, Phase 6 Q1,
+  2026-11-19)
+target:
+  repo: kn-core
+  phase: 6
+status: complete
+owns:
+- flow-handler:CALL_API
+- table:api_call_idempotency
+docs: []
+tests:
+- kn-dev:acceptance/automation/tests/api-operations.spec.ts
+- kn-dev:acceptance/automation/tests/connectors.spec.ts
+notes: '`api_call_idempotency` backs JdbcIdempotencyStore for CALL_API; API operations
+  become `flow-tools` entries in Kelta Next.
+
+  spec: specs/p6/10-api-operations.md (apis, egress-hosts, the api-operation tool;
+  no replay cache, C9).
+
+  built: slice p6/10 (kn-core apis, egress-hosts and the api tools; core-vault api-key,
+  basic-auth, bearer-token and flows.api-operation; kn-egress secret query pairs).
+  Status turns green at slice 11''s gate.
+
+  2027-01-02: formal paired gate passing on the certified Phase 6 platform; reports/p6-api-calls-gate.json.
+
+  '

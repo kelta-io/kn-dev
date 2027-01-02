@@ -1,0 +1,27 @@
+id: documents.e-signature
+name: E-signature of a form document
+area: documents
+decision: change
+decisionSource: reviewed
+why: 'new job (Craig, 2026-12-28): the named signer reviews the exact PDF, then signs
+  it in person with a one-time challenge; core draws the signed PDF, keeps sealed
+  evidence and writes the answers in one transaction (spec p6/17 R15-R24). Signing
+  a generated document (a contract), several signers and an outside provider are later
+  seams (spec p6/17 §4)'
+target:
+  repo: kn-core
+  phase: 6
+status: complete
+owns: []
+docs:
+- kn-dev:specs/p6/17-form-documents.md
+tests:
+- kn-dev:acceptance/automation/tests/form-documents.spec.ts
+notes: 'planned: slice p6/17
+
+  Not in today''s Kelta; asked for with documents (Craig, 2026-11-23).
+
+  2027-01-02: implemented p6/17 form signing, signed PDF linkage and access controls,
+  certified by reports/p6-documents-gate.json.
+
+  '

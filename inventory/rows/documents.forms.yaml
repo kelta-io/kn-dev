@@ -1,0 +1,28 @@
+id: documents.forms
+name: PDF form templates and form documents
+area: documents
+decision: change
+decisionSource: reviewed
+why: 'new job (Craig, 2026-12-28): map an official PDF form, prefill it from a record,
+  fill it through the public API in the tenant''s own app and keep the signed PDF;
+  `form-templates` is a core config type with a setup editor in the shell (spec p6/17
+  R1-R14, R25-R39)'
+target:
+  repo: kn-core
+  phase: 6
+status: complete
+owns: []
+docs:
+- kn-dev:specs/p6/17-form-documents.md
+tests:
+- kn-dev:acceptance/automation/tests/form-documents.spec.ts
+- kn-dev:acceptance/automation/tests/form-template-setup.spec.ts
+notes: 'planned: slice p6/17
+
+  Not in today''s Kelta.
+
+  2027-01-02: implemented p6/17 uploaded PDF forms and template administration, certified
+  by reports/p6-documents-gate.json. The separate designed-layout PDF source remains
+  deferred under p6/18 part B.
+
+  '
