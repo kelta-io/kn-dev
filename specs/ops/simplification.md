@@ -257,6 +257,8 @@ tables, defined fields, the LLM step, connectors, analytics extraction, key mana
 
 ### 7.1 Built, recommend removing
 
+The removal of both is specified in [p8/46](../p8/46-remove-calculation-runs-and-snapshots.md).
+
 | Feature | Why | Lines (estimate) | What stays |
 |---|---|---|---|
 | **Calculation runs** (p10/06) | The one module that would use them keeps its own runs. Reporting does not use them | about 6,000 | Flows, jobs, the module protocol |
@@ -325,7 +327,7 @@ record browser (about 100 lines over the normal list).
 | Q6 | JavaScript extensions stay (decided 1 January). When is the tenant scripts slice built, so that one can be added without a module? | **Write one spec for it now and schedule it with the next phase.** Until then the engine is kept and no tenant can use it without a module. Let that spec decide which of the four script rows it covers |
 | Q7 | Squash the 247 migrations and delete one-off repair steps? | **Yes, once, just before the first tenant moves.** Staging and dev databases must be reset |
 | Q8 | Should a node purge and an expired signup also redact audit rows, write a tombstone and delete stored report data (D1)? | **Yes to all three** |
-| Q9 | Calculation runs: does the out-of-tree module adopt them, or do they go, with data snapshots? | **Decided 2027-01-01, as recommended** ([p8/44](../p8/44-data-safety.md) §5). **Remove both**, before any tenant's real data moves in |
+| Q9 | Calculation runs: does the out-of-tree module adopt them, or do they go, with data snapshots? | **Decided 2027-01-01, as recommended** ([p8/44](../p8/44-data-safety.md) §5). **Remove both**, before any tenant's real data moves in. Spec: [p8/46](../p8/46-remove-calculation-runs-and-snapshots.md) |
 | Q10 | Take the tenant database and the 22 rows off the list (7.3)? | **Yes** |
 | Q11 | Will a tenant or your own team use the Apple app in the next six months? | If yes, keep it. If not, **pause it**: keep the code, stop requiring each screen change to reach it |
 | Q12 | Build F1 and F2 before the next large feature, or after it? | **Before.** They are what make the next feature cheaper, and each later feature adds tables and screens to convert |

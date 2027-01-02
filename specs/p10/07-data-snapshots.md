@@ -1,5 +1,6 @@
 # P10.07 — Data snapshots: pin the settings, configuration and records a run, flow or document used
 
+> **To be removed** (Craig, 2027-01-01): [p8/46](../p8/46-remove-calculation-runs-and-snapshots.md) says how. Build nothing more from this file.
 > **Status:** 🟡 Built in part (2026-12-16; security slice, waits for Craig's review). Built in
 > kn-dev branch `feature/p10-all`: the contracts, `snapshot-specs` and `data-snapshots`, capture,
 > reads, `_verify`, `_diff`, retention with the lookup hold, the audit events, the settings, and the

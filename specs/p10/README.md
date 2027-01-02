@@ -9,8 +9,8 @@ Specs drafted 2026-12-15, each from [`../_template.md`](../_template.md), writte
 | p10/03 | [MONEY](03-money.md) | yes |
 | p10/04 | [Ledger](04-ledger.md) | yes |
 | p10/05 | [Lookups over dated reference data, and decision tables](05-lookups-and-decision-tables.md) | yes |
-| p10/06 | [Calculation runs](06-calculation-runs.md) | yes |
-| p10/07 | [Data snapshots](07-data-snapshots.md) | yes |
+| p10/06 | [Calculation runs](06-calculation-runs.md): to be removed, [p8/46](../p8/46-remove-calculation-runs-and-snapshots.md) | yes |
+| p10/07 | [Data snapshots](07-data-snapshots.md): to be removed, [p8/46](../p8/46-remove-calculation-runs-and-snapshots.md) | yes |
 | p10/08 | [Erasure, retention and legal hold](08-erasure-retention-legal-hold.md) | yes |
 | p10/09 | [Wire ids](09-wire-ids.md) | yes |
 | p10/10 | [Relationship-based reach](10-relationship-reach.md) | yes |

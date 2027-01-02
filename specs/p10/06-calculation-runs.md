@@ -1,5 +1,6 @@
 # P10.06 — Calculation runs: deterministic fan-out over a set of subjects, versioned and replayable
 
+> **To be removed** (Craig, 2027-01-01): [p8/46](../p8/46-remove-calculation-runs-and-snapshots.md) says how. Build nothing more from this file.
 > **Status:** 🟡 Mostly built (2026-12-16): the run engine, collections, routes, VERIFY, purge, retention, quota, the flow tools and durable waiting, the wasm and pure-action engines, the module-host checks, the guest SDK, R4 and R5 are built; snapshot reuse and retained WASM engine versions now have black-box coverage (2026-12-17). Tenant-defined review stages can hold close until approval. Calculation stage changes publish record events in their write transactions. Originally ⚪ Draft (2026-12-15). Security slice: it adds a platform writer (`PlatformWriter::CALCULATIONS`,
 > `core-metadata/src/actor.rs`), a capability kind in the wasm sandbox (`core-wasm`, `kn:extension`) and a
 > run that writes records as a user who is not on the request (as spec p6/09). Craig reviews the spec; the
