@@ -781,14 +781,8 @@ mod tests {
     #[tokio::test]
     async fn policy_catch_up_has_one_budget_and_other_errors_do_not_retry() {
         use std::sync::atomic::{AtomicUsize, Ordering};
-        for status in [
-            http::StatusCode::UNAUTHORIZED,
-            http::StatusCode::FORBIDDEN,
-            http::StatusCode::NOT_FOUND,
-            http::StatusCode::INTERNAL_SERVER_ERROR,
-            http::StatusCode::SERVICE_UNAVAILABLE,
-            http::StatusCode::OK,
-        ] {
+        /// A server that answers every read with `status`, a client of it, and its count of reads.
+        async fn counted(status: http::StatusCode) -> (testing::TestServer, CoreClient, Arc<AtomicUsize>) {
             let calls = Arc::new(AtomicUsize::new(0));
             let seen = calls.clone();
             let app = Router::new().route(
@@ -805,6 +799,17 @@ mod tests {
                 Live::fixed(Duration::from_millis(150)),
                 Live::fixed(Duration::from_millis(10)),
             );
+            (server, core, calls)
+        }
+        for status in [
+            http::StatusCode::UNAUTHORIZED,
+            http::StatusCode::FORBIDDEN,
+            http::StatusCode::NOT_FOUND,
+            http::StatusCode::INTERNAL_SERVER_ERROR,
+            http::StatusCode::SERVICE_UNAVAILABLE,
+            http::StatusCode::OK,
+        ] {
+            let (_server, core, calls) = counted(status).await;
             let started = std::time::Instant::now();
             assert!(core.tenant_edge_route_policies(Uuid::now_v7(), 7).await.is_err());
             if status == http::StatusCode::SERVICE_UNAVAILABLE {
@@ -820,7 +825,9 @@ mod tests {
                     "auth,404,other errors and malformed200 must not retry"
                 );
             }
-            calls.store(0, Ordering::SeqCst);
+            // Its own server and counter: the 503 round's budget can end with a retry already sent,
+            // and the first server may count that one late.
+            let (_server, core, calls) = counted(status).await;
             assert!(core.edge_routes().await.is_err());
             assert_eq!(
                 calls.load(Ordering::SeqCst),
