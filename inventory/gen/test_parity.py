@@ -1153,6 +1153,27 @@ class Phase9Test(unittest.TestCase):
         with self.assertRaises(parity.InputError):
             parity.phase5_problems(f.root, [("the Phase 9 gate", nine)])
 
+    def test_phase_5_lookup_uses_the_retained_tests_commit_for_an_older_pin(self) -> None:
+        f = self.fixture()
+        main_tests = f.tests
+        git = ["git", "-C", str(f.root)]
+        old_pin = f.commit_distribution(distribution_text(DEV))
+        old_tests = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+        subprocess.run([*git, "tag", "phase-5-acceptance", old_tests], check=True)
+        # The evidence's acceptance commit is retained by a tag but is outside main's ancestry.
+        subprocess.run([*git, "switch", "--detach", main_tests], check=True, capture_output=True)
+        new_text = distribution_text("e" * 40)
+        new_pin = f.commit_distribution(new_text)
+        f.tests = old_tests
+        f.pass_phase_5(old_pin)
+        f.tests = main_tests
+        name = f"reports/p5-gate-{f.platform_hash(new_text)[:12]}.json"
+        f.pass_phase_5(new_pin, name=name)
+        self.assertIsNone(parity.find_distribution(f.root, old_pin))
+        self.assertIsNone(parity.find_distribution(f.root, old_pin, main_tests))
+        self.assertIsNone(parity.find_distribution(f.root, "9" * 64, old_tests))
+        self.assertEqual(parity.phase5_problems(f.root, [("new group", {"distribution": {"sha256": new_pin}})]), [])
+
     def test_the_workflow_accepts_per_hash_phase_5_reports(self) -> None:
         root = Path(__file__).resolve().parents[2]
         workflow = yaml.safe_load((root / ".github/workflows/parity.yml").read_text())
