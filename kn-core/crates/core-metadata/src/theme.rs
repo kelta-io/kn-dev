@@ -253,8 +253,20 @@ pub fn shape(field: &str, id: &str, value: &Value) -> Vec<FieldError> {
     let resources = core_catalogs::document_schema::Resources::new(
         std::iter::once(&schema.document).chain(core_model::protocol::schemas().iter().map(|s| &s.document)),
     );
+    failures(&resources, field, &schema.id, node, value)
+}
+
+/// One error per failing keyword of `value` against `node` of the document `base` in `resources`,
+/// at `field`, as [`shape`] reports them.
+pub(crate) fn failures(
+    resources: &core_catalogs::document_schema::Resources,
+    field: &str,
+    base: &str,
+    node: &Value,
+    value: &Value,
+) -> Vec<FieldError> {
     let mut errors: Vec<FieldError> = Vec::new();
-    for failure in core_catalogs::document_schema::validate(&resources, &schema.id, node, value) {
+    for failure in core_catalogs::document_schema::validate(resources, base, node, value) {
         let (path, message) = if failure.keyword == "required" {
             let (parent, member) = failure.path.rsplit_once('/').unwrap_or(("", failure.path.as_str()));
             (parent.to_owned(), format!("{member} is required"))
