@@ -1,89 +1,43 @@
 //! `core.llm-calls.retention` (kn-dev spec p10/12 R26): deletes `llm-calls` rows older than
-//! `llm.calls.keep-days`, never one still `STARTED` (its answer may yet settle), and the
-//! `llm-recordings` older than the same window, in bounded batches.
+//! `llm.calls.keep-days`, never one still `STARTED` (its answer may yet settle) or whose review a
+//! live run waits for, and the `llm-recordings` older than the same window. It runs on the shared
+//! engine ([`core_jobs::retention`]).
 
-use std::sync::Arc;
-
-use core_jobs::run::{TypeFailure, TypeHandler, TypeOutput, TypeRun};
-use futures::FutureExt as _;
-use futures::future::BoxFuture;
-use kn_db::{Db, NodeBinding, TenantScope};
-use kn_settings::Settings;
-use serde_json::json;
+use core_jobs::aged_table;
+use core_jobs::retention::{Keys, Log, Table};
 
 /// The job type.
 pub const RETENTION_TYPE: &str = "core.llm-calls.retention";
-const BATCH: i64 = 500;
 
-/// The type's handler.
-pub(crate) struct Retention {
-    db: Db,
-    settings: Settings,
-}
+const TABLES: &[Table] = &[
+    aged_table!(
+        "llm_call",
+        older "created_at",
+        " AND t.status <> 'STARTED' AND (t.status <> 'PENDING_REVIEW' OR NOT EXISTS (SELECT 1 FROM flow_run r \
+          WHERE r.tenant_id = t.tenant_id AND r.id = t.run_id AND r.status IN ('QUEUED', 'RUNNING', 'WAITING')))"
+    ),
+    aged_table!("llm_recording", older "created_at", ""),
+];
 
-impl Retention {
-    /// The handler over the process's database and settings.
-    pub(crate) fn new(db: Db, settings: Settings) -> Arc<Self> {
-        Arc::new(Self { db, settings })
+/// Old model calls and recordings.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct LlmCalls;
+
+impl Log for LlmCalls {
+    fn key(&self) -> &'static str {
+        RETENTION_TYPE
     }
 
-    pub(crate) async fn sweep(&self, tenant: &TenantScope) -> Result<TypeOutput, TypeFailure> {
-        let transient = |e: &dyn std::fmt::Display| TypeFailure::Transient(format!("llm retention: {e}"));
-        let days = self
-            .settings
-            .tenant(tenant.id())
-            .await
-            .map_or(365, |v| v.u64_or("llm.calls.keep-days", 365));
-        let days = i64::try_from(days).unwrap_or(365);
-        let cutoff = jiff::Timestamp::now();
-        let mut tx = self
-            .db
-            .begin_tenant(tenant, NodeBinding::root("kn-core:llm/retention"))
-            .await
-            .map_err(|e| transient(&e))?;
-        let calls = sqlx::query(
-            "DELETE FROM llm_call WHERE id IN (SELECT id FROM llm_call WHERE tenant_id = $1 \
-             AND status <> 'STARTED' AND created_at < now() - make_interval(days => $2::int) \
-             AND (status <> 'PENDING_REVIEW' OR NOT EXISTS ( \
-                 SELECT 1 FROM flow_run WHERE tenant_id = $1 AND id = llm_call.run_id \
-                 AND status IN ('QUEUED', 'RUNNING', 'WAITING'))) \
-             ORDER BY created_at LIMIT $3)",
-        )
-        .bind(tenant.id().as_uuid())
-        .bind(days)
-        .bind(BATCH)
-        .execute(tx.conn())
-        .await
-        .map_err(|e| transient(&e))?
-        .rows_affected();
-        let recordings = sqlx::query(
-            "DELETE FROM llm_recording WHERE id IN (SELECT id FROM llm_recording WHERE tenant_id = $1 \
-             AND created_at < now() - make_interval(days => $2::int) ORDER BY created_at LIMIT $3)",
-        )
-        .bind(tenant.id().as_uuid())
-        .bind(days)
-        .bind(BATCH)
-        .execute(tx.conn())
-        .await
-        .map_err(|e| transient(&e))?
-        .rows_affected();
-        tx.commit().await.map_err(|e| transient(&e))?;
-        let deleted = i64::try_from(calls + recordings).unwrap_or(i64::MAX);
-        Ok(TypeOutput {
-            output: json!({
-                "dryRun": false,
-                "cutoff": cutoff.to_string(),
-                "matched": deleted,
-                "deleted": deleted,
-                "remaining": i64::try_from(calls).unwrap_or(0) >= BATCH || i64::try_from(recordings).unwrap_or(0) >= BATCH,
-            }),
-            dry_run: Some(false),
-        })
+    fn keys(&self) -> Keys {
+        Keys {
+            max_age: "llm.calls.keep-days",
+            max_age_default: 365,
+            max_age_min: 1,
+            dry_run: None,
+        }
     }
-}
 
-impl TypeHandler for Retention {
-    fn run<'a>(&'a self, run: TypeRun<'a>) -> BoxFuture<'a, Result<TypeOutput, TypeFailure>> {
-        async move { self.sweep(run.tenant).await }.boxed()
+    fn tables(&self) -> &[Table] {
+        TABLES
     }
 }

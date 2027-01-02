@@ -65,25 +65,31 @@ fn served(report: &ReportState) -> bool {
 }
 
 /// The draft as `report.rs` reads a report: its title is the name, and a draft with no page yet has
-/// an empty one.
+/// an empty one. An answer that is no resource is a draft with nothing in it.
 fn dressed(resource: &Value, env: &Env<'_>) -> Value {
-    let mut out = resource.clone();
+    let members = |value: &Value| value.as_object().cloned().unwrap_or_default();
+    let mut out = members(resource);
+    let mut attributes = members(&resource["attributes"]);
     let title = str_of(&resource["attributes"], "title")
         .filter(|title| !title.is_empty())
         .map_or_else(
             || message(env, "blocks.report.draft.title", &[]),
             str::to_owned,
         );
-    out["attributes"]["displayName"] = Value::from(title);
+    attributes.insert("displayName".to_owned(), Value::from(title));
     if !resource["attributes"]["page"].is_object() {
-        out["attributes"]["page"] = object([
-            ("parameters", Value::Array(Vec::new())),
-            ("datasets", Value::Array(Vec::new())),
-            ("actions", Value::Array(Vec::new())),
-            ("layout", object([("nodes", Value::Array(Vec::new()))])),
-        ]);
+        attributes.insert(
+            "page".to_owned(),
+            object([
+                ("parameters", Value::Array(Vec::new())),
+                ("datasets", Value::Array(Vec::new())),
+                ("actions", Value::Array(Vec::new())),
+                ("layout", object([("nodes", Value::Array(Vec::new()))])),
+            ]),
+        );
     }
-    out
+    out.insert("attributes".to_owned(), Value::Object(attributes));
+    Value::Object(out)
 }
 
 /// [`crate::report::open`] for a draft.

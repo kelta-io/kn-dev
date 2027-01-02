@@ -36,7 +36,6 @@ export {
 } from './data-table/DataTable.tsx';
 export { type CellFormat, formatBytes, formatCell, formatDuration } from './data-table/format.ts';
 export { DateRangeInput, type DateRangeInputProps } from './date-range/DateRangeInput.tsx';
-export { dateRangeEntries, initDateRange, rangeEntries, type ViewClock } from './date-range/init.ts';
 export {
   type CustomRange,
   customRangeValid,
@@ -223,12 +222,6 @@ export { TagInputNode as TagInput } from './tags/TagInput.tsx';
 export { TextNode as Text } from './text/Text.tsx';
 export { TimelineNode as Timeline } from './timeline/Timeline.tsx';
 export { ToggleInputNode as ToggleInput } from './toggle/ToggleInput.tsx';
-export {
-  type AvailableTransition,
-  firableTransitions,
-  type TransitionSet,
-  transitionSets,
-} from './transitions.ts';
 export type { TreeLevel } from './tree/levels.ts';
 export { UploadPickContext } from './upload-button/pick.ts';
 export { UploadButtonNode as UploadButton, type UploadButtonProps } from './upload-button/UploadButton.tsx';

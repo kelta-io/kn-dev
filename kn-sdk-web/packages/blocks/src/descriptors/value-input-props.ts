@@ -5,7 +5,7 @@ import { STATE_NAME } from './format-prop.ts';
  * The props every value input of kn-dev spec p2/45 R5 shares: exactly one of `state` (a view
  * state entry of type `writes`) and `field` (a field of the enclosing `kn.record-form`), `label`,
  * `description`, `required` and `disabled`. Both or neither, or a `field` outside a form, is
- * `VIEW_PROP_INVALID` at the prop (core-views and `check.ts`); a field of a type the input does not
+ * `VIEW_PROP_INVALID` at the prop (core-views); a field of a type the input does not
  * take is too, once the collection resolves.
  */
 export function valueInputProps(

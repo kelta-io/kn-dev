@@ -357,7 +357,7 @@ after a crash between activation and redemption). Missing or anonymized: `404`. 
 `portal-signup.completed` (actor `system`, target the user, `clientId`) is recorded on the first
 `200`.
 
-**Cleanup** (review finding 2). p5/10's hourly `sign-in link cleanup`, which already visits every
+**Cleanup** (review finding 2). The hourly `link cleanup`, which already visits every
 tenant, calls core's `POST /internal/tenants/{tenantId}/portal-signups/expired` (the same caller
 rule) once per tenant. Core anonymizes up to `identity.portal-signup.cleanup-batch` of the tenant's
 expired signups, oldest first: status `ANONYMIZED`, the email and names cleared (the anonymization
@@ -473,7 +473,7 @@ binds the purpose, p2/17 R11).
   expired link, neither spending nor revoking it.
 - `claim::mint` takes the token's prefix from the purpose and the request: `ksl_` for a link-code,
   none otherwise (p5/10's 43-character token is unchanged).
-- **Retention.** p5/10's `sign-in link cleanup` deletes ended `PORTAL_SIGNUP` links with their final
+- **Retention.** The task `link cleanup` deletes ended `PORTAL_SIGNUP` links with their final
   intents, as it does sign-in links.
 
 ### Settings

@@ -25,13 +25,10 @@ pub const FIELD_TYPE_SCHEMA: &str = "field-type.v1.schema.json";
 /// are dropped, because a strict validator refuses unknown formats.
 const STANDARD_FORMATS: [&str; 6] = ["date", "date-time", "email", "uri", "uuid", "regex"];
 
-/// `package.v1.schema.json`, pretty-printed with a trailing newline.
+/// `package.v1.schema.json`, pretty-printed with a trailing newline. It carries no example: the core
+/// package itself is one, and kn-protocol's `validate.mjs` checks every file of it against this schema.
 pub fn package_schema() -> String {
-    let examples: Vec<Value> = CORE_FILES
-        .iter()
-        .filter_map(|(_, contents)| serde_json::from_str(contents).ok())
-        .collect();
-    render::<PackageDocument>(PACKAGE_SCHEMA, examples)
+    render::<PackageDocument>(PACKAGE_SCHEMA, Vec::new())
 }
 
 /// `field-type.v1.schema.json`, pretty-printed with a trailing newline.

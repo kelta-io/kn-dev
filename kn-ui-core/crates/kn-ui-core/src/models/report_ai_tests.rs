@@ -548,6 +548,19 @@ fn change_answers_and_suggestions_ask_again_from_this_draft() {
     );
 }
 
+/// Found by the nightly's fuzzing: writing into an answer whose attributes are not an object panics.
+#[test]
+fn an_answer_that_is_no_draft_does_not_stop_the_core() {
+    for bad in [
+        json!({"data": "text"}),
+        json!({"data": 7}),
+        json!({"data": {"type": "report-drafts", "id": "d1", "attributes": "text"}}),
+        json!({"data": {"type": "report-drafts", "id": "d1", "attributes": [1]}}),
+    ] {
+        open_draft(bad, "regular");
+    }
+}
+
 #[test]
 fn a_draft_stops_and_every_reason_says_what_to_do() {
     let mut page = open_draft(

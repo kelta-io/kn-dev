@@ -408,13 +408,30 @@ pub(crate) mod bodies {
         .execute(&mut admin)
         .await
         .unwrap();
-        let handler = crate::llm::retention::Retention::new(
+        let handler = core_jobs::retention::Retention::new(
             f.h.db.clone(),
             crate::settings::over(&f.h.db, &TenantRegistry::new(f.h.db.clone())),
+            crate::llm::retention::LlmCalls,
         );
         let scope = f.h.scope(f.tenant()).await;
-        let out = handler.sweep(&scope).await.unwrap();
-        assert_eq!(out.output["deleted"], 1, "{}", out.output);
+        let (bounds, extra) = handler.bounds(&scope).await;
+        assert!(!bounds.dry_run, "this type always deletes");
+        // More old rows than one batch takes: a run goes on until none is left.
+        sqlx::query(
+            "INSERT INTO llm_recording (id, tenant_id, request_hash, protocol, provider_model, response, created_at) \
+             SELECT gen_random_uuid(), $1, lpad(n::text, 64, '0'), 'messages', 'm', '{}', now() - interval '400 days' \
+             FROM generate_series(1, 7) n",
+        )
+        .bind(f.tenant().uuid())
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        let bounds = core_jobs::retention::Bounds {
+            batch_size: 3,
+            ..bounds
+        };
+        let out = handler.sweep(&scope, bounds, &extra).await.unwrap();
+        assert_eq!((out.deleted, out.remaining), (8, false));
         assert_eq!(rows(&f).await.len(), 1);
     }
 

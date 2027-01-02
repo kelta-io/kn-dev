@@ -316,11 +316,46 @@ async fn retention_deletes_old_runs(pool: PgPoolOptions, connect: PgConnectOptio
         .unwrap();
         runs.insert(id, name);
     }
+    // What is left of a deleted schedule: kept for the window, and while somebody's stop names it.
+    for (name, days, stopped) in [
+        ("gone lately", 89, false),
+        ("gone", 91, false),
+        ("gone and stopped", 91, true),
+    ] {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO report_schedule_gone (id, tenant_id, report_id, owner_id, created_at) \
+             VALUES ($1, $2, $3, $4, now() - make_interval(days => $5))",
+        )
+        .bind(id)
+        .bind(t.uuid())
+        .bind(mine)
+        .bind(w.owner)
+        .bind(days)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        if stopped {
+            sqlx::query(
+                "INSERT INTO report_delivery_stop (id, tenant_id, schedule_id, report_id, owner_id, user_id) \
+                 VALUES ($1, $2, $3, $4, $5, $5)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(t.uuid())
+            .bind(id)
+            .bind(mine)
+            .bind(w.owner)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        }
+        runs.insert(id, name);
+    }
     let tenants = core_tenancy::TenantRegistry::new(w.h.db.clone());
     tenants.load().await.unwrap();
     let settings = crate::settings::over(&w.h.db, &tenants);
     settings.load().await.unwrap();
-    let handler = crate::reports::retention::ReportsRetention::new(w.h.db.clone(), settings);
+    let handler = core_jobs::retention::Retention::new(w.h.db.clone(), settings, crate::reports::retention::Reports);
     let (scope, parameters) = (w.h.scope(t).await, json!({}));
     let run = TypeRun {
         tenant: &scope,
@@ -335,7 +370,7 @@ async fn retention_deletes_old_runs(pool: PgPoolOptions, connect: PgConnectOptio
     let answer = handler.run(run).await.map_err(|error| format!("{error:?}")).unwrap();
     assert_eq!(
         (&answer.output["deleted"], &answer.output["remaining"]),
-        (&json!(3), &json!(false))
+        (&json!(4), &json!(false))
     );
     let mut names = async |sql: &'static str| {
         let ids: Vec<Uuid> = sqlx::query_scalar(sql)
@@ -356,5 +391,9 @@ async fn retention_deletes_old_runs(pool: PgPoolOptions, connect: PgConnectOptio
     assert_eq!(
         names("SELECT id FROM report_file WHERE tenant_id = $1").await,
         BTreeSet::from(["kept file"])
+    );
+    assert_eq!(
+        names("SELECT id FROM report_schedule_gone WHERE tenant_id = $1").await,
+        BTreeSet::from(["gone lately", "gone and stopped"])
     );
 }

@@ -38,6 +38,7 @@ export type { BundleKeys };
 
 import { RealtimeRegistryProvider, Registry } from '../realtime/provider.tsx';
 import type { ViewWatchListener } from '../realtime/viewFrames.ts';
+import { shellEditing } from '../router/editing.tsx';
 import { PAGE_REGISTRY } from '../router/registry.ts';
 import { RouteError, ShellRoot } from '../router/ShellRoot.tsx';
 import { createRouteTable } from '../router/table.ts';
@@ -640,6 +641,7 @@ export function renderWithShell(
             userId={harness.shell.principal.userId}
             orgNodeId={harness.shell.principal.bindingNodeId}
             files={options.files ?? NO_FILES}
+            editing={shellEditing(harness.shell.workspace.slug, window.sessionStorage)}
           >
             <CoreRuntimeProvider>{ui}</CoreRuntimeProvider>
           </BlocksProvider>

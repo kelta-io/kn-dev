@@ -56,8 +56,8 @@ fn core_files_are_the_directory() {
 }
 
 /// C10, check 1: every core file is one of the four documents, with no unknown key, and the
-/// published schemas are the generated ones (kn-protocol validates the same files, its
-/// `examples`, with a JSON Schema validator).
+/// published schemas are the generated ones (kn-protocol's `validate.mjs` checks the
+/// same files with a JSON Schema validator).
 #[test]
 fn files_match_schema() {
     for (path, contents) in CORE_FILES {

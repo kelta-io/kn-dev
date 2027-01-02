@@ -128,6 +128,22 @@ describe('FieldBinder (kn-dev spec p8/40)', () => {
     expect(rows()).not.toContain('pin');
   });
 
+  it('a reference to an unreadable collection has nothing to open', async () => {
+    const user = userEvent.setup();
+    const none = {
+      canCreate: false,
+      canRead: false,
+      canEdit: false,
+      canDelete: false,
+      canViewAll: false,
+      canModifyAll: false,
+    };
+    renderBlock(<Host hops={2} />, { permissions: { ...ALL_ALLOWED, objectPermissions: { people: none } } });
+    await user.click(await screen.findByTestId('field-binder-chip'));
+    await screen.findByTestId('field-binder-row-owner');
+    expect(screen.queryByTestId('field-binder-toggle-owner')).not.toBeInTheDocument();
+  });
+
   it('no sample request without a record; one with include', async () => {
     const user = userEvent.setup();
     const without = renderBlock(<Host hops={2} />);

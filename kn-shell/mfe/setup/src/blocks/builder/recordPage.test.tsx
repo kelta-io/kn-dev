@@ -243,7 +243,7 @@ describe('the builder on a record page', () => {
     await waitFor(async () => expect(within(await outline).getByTestId('builder-node-record2')).toBeInTheDocument());
   });
 
-  // Spec p2/35 R27: the record the author previews is kept for the tab, by workspace and view.
+  // Spec p2/35 R27: the record the author previews is kept for the tab, by workspace and view, where sign-out clears it.
   it('keeps the previewed record for the tab', async () => {
     sessionStorage.clear();
     renderBuilder({
@@ -251,7 +251,7 @@ describe('the builder on a record page', () => {
     });
     await screen.findByTestId('builder-fields');
     await waitFor(() => {
-      const key = Object.keys(sessionStorage).find((name) => name.startsWith('kelta_builder_samples:'));
+      const key = Object.keys(sessionStorage).find((name) => /^kelta_draft:[^:]+:builder-samples:/.test(name));
       expect(key).toBeDefined();
       expect(JSON.parse(sessionStorage.getItem(key ?? '') ?? '{}')).toMatchObject({ record: 'o1' });
     });

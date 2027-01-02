@@ -497,8 +497,6 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:calculations/admission", BACKGROUND),
     ("kn-core:calculations/retention", BACKGROUND),
     ("kn-core:calculations/wasm_engine", FLOW),
-    ("kn-core:reports/retention", BACKGROUND),
-    ("kn-core:llm/retention", BACKGROUND),
     ("kn-core:llm", FLOW),
     ("kn-core:connectors/doors", FLOW),
     ("kn-core:connectors/flow-tool", FLOW),

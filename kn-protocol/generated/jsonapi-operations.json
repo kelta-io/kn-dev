@@ -4890,51 +4890,6 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
-      "path": "/api/metric-definitions/{name}/drivers",
-      "operationId": "listMetricDrivers",
-      "caller": "member",
-      "body": false,
-      "families": [
-        "filter"
-      ],
-      "familyParameters": [
-        "filter[{dimension}][{op}]"
-      ],
-      "parameters": [
-        {
-          "name": "compareTo",
-          "required": false
-        },
-        {
-          "name": "rangeFrom",
-          "required": false
-        },
-        {
-          "name": "rangePreset",
-          "required": false
-        },
-        {
-          "name": "rangeTo",
-          "required": false
-        },
-        {
-          "name": "timeZone",
-          "required": false
-        }
-      ],
-      "success": 200,
-      "file": "openapi/core/metrics.yaml",
-      "agent": {
-        "expose": "tool",
-        "tier": "read",
-        "gate": "none",
-        "toolset": "metrics",
-        "about": "What moved a metric between a range and an earlier one: for each of its dimensions, the values with the largest change, each with its share of the total change. Use it to answer why a number changed. Takes the range, timeZone, dimension filters and compareTo (default previous) of get_metric_results, and no groupBy or timeBucket. Only a count or a sum metric with a time field has drivers."
-      }
-    },
-    {
-      "server": "/{tenantSlug}",
-      "method": "GET",
       "path": "/api/metric-definitions/{name}/results",
       "operationId": "getMetricResults",
       "caller": "member",

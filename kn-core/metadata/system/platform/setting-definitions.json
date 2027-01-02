@@ -458,8 +458,8 @@
     },
     {
       "key": "query.metrics.max-driver-dimensions",
-      "label": "Most metric driver dimensions",
-      "description": "The most of a metric's dimensions, in declared order, that its drivers read: each is two aggregates in one snapshot.",
+      "label": "Most driver fields",
+      "description": "The most fields, in order, that \"what moved this figure\" reads when the question names none: each is two aggregates in one snapshot.",
       "category": "query",
       "schema": {
         "type": "integer",
@@ -476,8 +476,8 @@
     },
     {
       "key": "query.metrics.drivers-top",
-      "label": "Metric drivers per dimension",
-      "description": "The values per dimension a metric's drivers keep, ranked by the absolute change.",
+      "label": "Drivers per field",
+      "description": "The values per field that \"what moved this figure\" keeps, ranked by the absolute change.",
       "category": "query",
       "schema": {
         "type": "integer",
@@ -10883,6 +10883,7 @@
     {"key": "connectors.poll.min-seconds", "label": "Shortest poll interval", "description": "The shortest everySeconds of an operation's poll.", "category": "connectors", "schema": {"type": "integer", "minimum": 1, "maximum": 3600}, "default": 5, "allowedScopes": ["platform"], "exposure": "platform"},
     {"key": "connectors.callback.max-timeout-seconds", "label": "Longest callback wait", "description": "The longest callbackTimeoutSeconds a connector may set.", "category": "connectors", "schema": {"type": "integer", "minimum": 60, "maximum": 31536000}, "default": 2592000, "allowedScopes": ["platform"], "exposure": "platform"},
     {"key": "connectors.inbound.max-body-bytes", "label": "Inbound body limit", "description": "The largest body the connector-events route reads.", "category": "connectors", "schema": {"type": "integer", "minimum": 1024, "maximum": 8388608}, "default": 262144, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "connectors.inbound.max-concurrent-verifications", "label": "Inbound deliveries in flight", "description": "How many of a tenant's inbound connector deliveries each core replica reads and verifies at once, counted from before the body is read; over it a delivery is 503 with Retry-After 1, before any lookup. The limit is per replica.", "category": "connectors", "schema": {"type": "integer", "minimum": 1, "maximum": 256}, "default": 16, "allowedScopes": ["platform"], "exposure": "platform"},
     {"key": "connectors.inbound.max-tolerance-seconds", "label": "Inbound clock tolerance", "description": "The largest toleranceSeconds a connector may set.", "category": "connectors", "schema": {"type": "integer", "minimum": 1, "maximum": 3600}, "default": 900, "allowedScopes": ["platform"], "exposure": "platform"},
     {"key": "connectors.inbound.audit-window-seconds", "label": "Refused delivery audit window", "description": "Refused inbound deliveries of one connector are one audit event per window, with a count.", "category": "connectors", "schema": {"type": "integer", "minimum": 10, "maximum": 86400}, "default": 300, "allowedScopes": ["platform"], "exposure": "platform"},
     {"key": "connectors.oauth2.skew-seconds", "label": "Token refresh skew", "description": "A stored OAuth 2.0 token expiring within this many seconds is replaced.", "category": "connectors", "schema": {"type": "integer", "minimum": 0, "maximum": 600}, "default": 60, "allowedScopes": ["platform"], "exposure": "platform"},

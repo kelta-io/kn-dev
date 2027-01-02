@@ -4,7 +4,8 @@
 > 2026-11-28 and 2026-11-29. §5 answered by Craig (2026-11-28): "Yes to all", each as recommended
 > (Q1 no fallback switch, Q2 the WASM budget of R56, Q3 the host's ICU, R33). The unchanged
 > black-box suites `acceptance/ui-runtime` and `acceptance/ui` run at the next gate (C2, C6); the
-> open gaps are listed under §7 → What PR 3 recorded.
+> open gaps are listed under §7 → What PR 3 recorded. `check.ts`, left behind by PR 3, was deleted
+> 2027-01-01 (ops/simplification stage 1): R3 and C1 hold.
 > **Repos:** kn-dev (new `kn-ui-core/`, `kn-protocol/`, `kn-sdk-web/`, `kn-shell/`, `kn-apple/`
 > as the first native consumer, `scripts/`, `monorepo/`, `.github/`) ·
 > **Extractor session:** this PR's (started by the UI portability planning session, plan W3) ·

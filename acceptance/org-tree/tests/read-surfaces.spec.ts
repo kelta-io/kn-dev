@@ -144,10 +144,10 @@ test.describe('P9.05 read surfaces', forSlice('p9/05'), () => {
       expect(await metricTotal(request, admin, name)).toBe(5);
       expect(await metricTotal(request, s().atA, name)).toBe(3);
       expect(await metricTotal(request, s().atA1, name)).toBe(1);
-      // drivers rank the name dimension's values: at A1 only A1's record is a value
-      const drivers = await call(request, s().atA1, 'GET', `/api/metric-definitions/${name}/drivers?${aroundNow()}`);
-      expect(drivers.status, JSON.stringify(drivers.body)).toBe(200);
-      const text = JSON.stringify(drivers.body);
+      // broken down by name, with a comparison: at A1 only A1's record is a group
+      const groups = await call(request, s().atA1, 'GET', `/api/metric-definitions/${name}/results?${aroundNow()}&groupBy=name&compareTo=previous`);
+      expect(groups.status, JSON.stringify(groups.body)).toBe(200);
+      const text = JSON.stringify(groups.body);
       expect(text).toContain(`${s().word} A1`);
       for (const node of ['root', 'A', 'A2', 'B']) {
         expect(text, `${node}'s record is out of A1's reach`).not.toContain(`"${s().word} ${node}"`);

@@ -1,8 +1,8 @@
 //! Pure tenant record Cedar compiler (p2/14). No SQL, transport or request-side cache fill.
 //!
 //! Every identifier/value enters Cedar through typed JSON constructors. Metadata names map
-//! injectively to resource type names; no record fields are exposed. `access::allowed` is
-//! solely the unit-test oracle, never a runtime decision path in this compiler.
+//! injectively to resource type names; no record fields are exposed. Whether a grant
+//! counts is `access::decides` and `CollectionAccess::may_write`, the rule `access::allowed` asks too.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr as _;
@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use crate::access::{Action, CatalogEntry, CollectionAccess, Crud, Visibility};
+use crate::access::{self, Action, CatalogEntry, CollectionAccess, Crud, Visibility};
 use crate::snapshot::{Generation, InputHash, MetadataVersion};
 
 /// A profile's compiler inputs; user membership and platform-admin status are separate
@@ -99,20 +99,6 @@ pub struct CollectionInput {
     /// A stored owner configuration that cannot hold (spec p2/25 C17): every action is forbidden
     /// on this collection alone, and the rest of the tenant keeps working.
     pub closed: bool,
-    /// `writableBy: module` (kn-dev spec p4/12 C32): the profiles that may create, edit or delete
-    /// its records, the service profiles of the owning module's installs. Every other profile's
-    /// grant is clamped to read, whatever it holds. `None`: the grants decide.
-    pub writers: Option<BTreeSet<Uuid>>,
-}
-
-/// Whether `collection` lets `profile` hold `action` at all: a read always, a write unless the
-/// collection is its module's alone (kn-dev spec p4/12 C32).
-pub(crate) fn may_write(collection: &CollectionInput, profile: &Uuid, action: Action) -> bool {
-    action == Action::Read
-        || collection
-            .writers
-            .as_ref()
-            .is_none_or(|writers| writers.contains(profile))
 }
 
 /// Complete pure compiler input. The loader must read all of these plus the revision in one
@@ -410,8 +396,7 @@ fn schema_json(resources: impl Iterator<Item = String>) -> Value {
     json!({"": {"entityTypes": types, "actions": actions}})
 }
 
-// This is policy generation logic, not a second request-time authorization path. False
-// object flags add no grant; read-only prevents its identity entering any write set.
+// Policy generation, by the access model's one rule (`access::decides`).
 pub(crate) fn grants_action(
     profile: &ProfileInput,
     catalog: &[CatalogEntry],
@@ -419,52 +404,19 @@ pub(crate) fn grants_action(
     action: Action,
     platform_admin: bool,
 ) -> bool {
-    if collection.access.read_only && action != Action::Read {
-        return false;
-    }
-    if profile
-        .objects
-        .get(&collection.id)
-        .is_some_and(|grant| grant.allows(action))
-    {
-        return true;
-    }
-    // Kn-dev spec p5/14 C5: every user collection, the ones created later included.
-    if !collection.access.system && profile.user_collections.allows(action) {
-        return true;
-    }
-    // A system collection `writableBy: modules` (kn-dev spec p4/13 C2) is written only under an
-    // object grant: no permission list or catalog action opens a write the consent did not give.
-    if collection.access.system && collection.writers.is_some() && action != Action::Read {
-        return false;
-    }
-    let holds = |name: &str| {
-        if name == MANAGE_TENANTS {
-            platform_admin
-        } else {
-            profile.permissions.contains(name)
-        }
+    let holder = access::Holder {
+        object: profile.objects.get(&collection.id).copied(),
+        user_collections: profile.user_collections,
+        holds: &|name| {
+            if name == MANAGE_TENANTS {
+                platform_admin
+            } else {
+                profile.permissions.contains(name)
+            }
+        },
+        reads: &|name| profile.read_only.contains(name),
     };
-    if collection.access.system {
-        // Kn-dev spec p11/02 R8: the rows a person owns; `sharing::judge` decides which row.
-        if action != Action::Read && collection.access.create_permission.as_deref().is_some_and(holds) {
-            return true;
-        }
-        let list = if action == Action::Read {
-            &collection.access.read_permission
-        } else {
-            &collection.access.write_permission
-        };
-        // Kn-dev spec p8/06 R4: a delegation profile's read-only grant passes a read permission
-        // only, never a write permission.
-        let read_only = |name: &str| action == Action::Read && profile.read_only.contains(name);
-        list.as_ref()
-            .is_none_or(|names| names.iter().any(|name| holds(name) || read_only(name)))
-    } else {
-        catalog
-            .iter()
-            .any(|entry| holds(&entry.name) && entry.data_actions.contains(&action))
-    }
+    access::decides(catalog, &collection.access, &holder, action)
 }
 
 /// Whether only step 3 of p2/14, an absent permission list, grants `action`: the part a `PORTAL`
@@ -532,7 +484,7 @@ fn fingerprint(
             let mut entry = json!({"id": c.id, "name": c.access.name,
             "system": c.access.system, "readOnly": c.access.read_only,
             "readPermission": c.access.read_permission, "writePermission": c.access.write_permission,
-            "config": c.config, "closed": c.closed, "writers": c.writers,
+            "config": c.config, "closed": c.closed, "writers": c.access.writers,
             "owner": c.owner.as_ref().map(|o| {
                 let mut owner = json!({"field": o.field, "scope": format!("{:?}", o.scope), "reads": o.reads});
                 // Kn-dev spec p6/02 C7b: only on a rule that has custodians, so every other bundle's
@@ -865,7 +817,7 @@ impl Compiled {
                     let identities = collections
                         .iter()
                         .filter(|collection| {
-                            if !may_write(collection, id, action) {
+                            if !collection.access.may_write(Some(id), action) {
                                 return false;
                             }
                             if guest {
@@ -888,7 +840,7 @@ impl Compiled {
                     .iter()
                     .filter(|collection| {
                         !guest
-                            && may_write(collection, id, action)
+                            && collection.access.may_write(Some(id), action)
                             && grants_action(profile, &input.catalog, collection, action, false)
                             && absent_only(profile, collection, action)
                     })
@@ -1465,11 +1417,11 @@ mod tests {
                 read_permission: permissions.clone(),
                 write_permission: permissions,
                 create_permission: None,
+                writers: None,
             },
             owner: None,
             config: false,
             closed: false,
-            writers: None,
         }
     }
 
@@ -1568,6 +1520,7 @@ mod tests {
             for (profile_id, profile) in &input.profiles {
                 let principal = principal(input.tenant, Some(*profile_id));
                 let grants = Grants {
+                    profile: Some(*profile_id),
                     held: profile.permissions.clone(),
                     objects: input
                         .collections

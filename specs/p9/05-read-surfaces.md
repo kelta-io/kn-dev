@@ -38,7 +38,7 @@ every operation. The other reads a person needs are still `root-only`, with `unt
 | Search | `GET /api/_search` | its own statement over `search_document`, restricted per collection by `record_id IN (<the list's filtered statement>)`, then a label re-read of each hit (`core-search/src/backend.rs:174-215`, `api.rs:307-334`) |
 | Realtime | the `/ws/realtime` handshake | the hub checks each event's images in memory against the subscription's `ReadScope`, re-reads a record it cannot decide, and decides once per user (`core-realtime/src/hub.rs:712-843`) |
 | `_aggregate` | `GET /api/{collection}/_aggregate` | the list's access stage, then one `GROUP BY` with `sql::narrow` (`core-query/src/aggregate.rs:431-500`) |
-| Metrics | `GET /api/metric-definitions[/{name}[/results\|/drivers]]` | `Engine::aggregate` under the caller's read decision per collection, labels through `Engine::labels` (`kn-core/src/metric_definitions.rs`) |
+| Metrics | `GET /api/metric-definitions[/{name}[/results]]` | `Engine::aggregate` under the caller's read decision per collection, labels through `Engine::labels` (`kn-core/src/metric_definitions.rs`) |
 | History | `GET /api/{collection}/_history`, `…/{id}/_history[/{version}]`, `…/{id}/_diff`, `POST …/{id}/_revert` | a user collection's versions after a `readable()` check of the live record; a system collection's through `Scoped`, which checks id exclusions only (`core-query/src/engine.rs:944-970, 1117-1139`) |
 | Collection definitions | `GET /api/collection-definitions[/{name}]` | definitions only, no record data |
 | View renders | `GET /api/ui-views/{name}/render` | the definition only; the view's sources run as the caller through the record, aggregate and metric routes (spec p2/29 C5) |
@@ -135,7 +135,7 @@ otherwise, the slice built second adapts.
 | # | Rule | Reference |
 |---|---|---|
 | R9 | **`_aggregate` counts only reach.** At a node, `total`, every group's `count` and every measure are over the rows `GET /api/<collection>` would list to the caller with the same filters (p2/03 C16): `sql::narrow` adds the scope's reach condition. A hierarchy walk (`descendantOf`, `ancestorsOf`) is bound to `scope.conditions()` at each step (p2/42), so it walks only rows in reach. A time-bucketed answer fills its empty buckets the same way at every node. A reference key is the bare id (p2/03): no other table is read, and no label. An ancestor's answer includes its descendants' rows (design call 12). | p2/03 C16, p2/42, p2/43 |
-| R10 | **Metric results and drivers count only reach.** At a node, every `Engine::aggregate` of `results` and `drivers` (current and previous range, each group, each driver) runs under the caller's one read decision per collection (p8/09 R12), so its values are R9's. A dimension's reference label is read under the target collection's scope at the same binding (p8/09 R14); a target outside reach falls back to the id, as a hidden target does today. Until slice 07 opens `users` to a node, every reference label to `users` (an owner or `createdBy` dimension) is the bare id at a node: `users` is `root` (A4). | p8/09 R12, R14 |
+| R10 | **Metric results count only reach.** At a node, every `Engine::aggregate` of `results` (current and previous range, each group) runs under the caller's one read decision per collection (p8/09 R12), so its values are R9's. A dimension's reference label is read under the target collection's scope at the same binding (p8/09 R14); a target outside reach falls back to the id, as a hidden target does today. Until slice 07 opens `users` to a node, every reference label to `users` (an owner or `createdBy` dimension) is the bare id at a node: `users` is `root` (A4). | p8/09 R12, R14 |
 | R11 | **Metric definitions at a node** list and answer the metrics whose collection and fields the caller reads, decided at that binding (p8/09 R7). Every metric names a user collection (p8/09 R5), which is `node` or `tenant` (03 R13), so a profile that reads it at the root reads it at a node too; only the results differ (R10). A definition carries no record data, and its base filter is withheld as today (p8/09 R7). | p8/09 R7, R8 |
 
 ### History
@@ -194,7 +194,7 @@ and `asyncapi/realtime.v1.yaml`, and `generated/tree-operations.json` follows.
 |---|---|---|
 | `GET /api/_search` | `reach` | R5–R7 |
 | `GET /api/{collection}/_aggregate` | `reach` | R9 |
-| `GET /api/metric-definitions/{name}/results`, `…/drivers` | `reach` | R10 |
+| `GET /api/metric-definitions/{name}/results` | `reach` | R10 |
 | `GET /api/metric-definitions`, `…/{name}` | `self` | R11 |
 | `GET /api/{collection}/{id}/_history`, `…/_history/{version}`, `…/_diff` | `reach` | R12, R15, R16 |
 | `GET /api/{collection}/_history` | `root-only`, no `until`, detail "needs an all-row read (spec p2/30 C15)" | R13 |
@@ -281,7 +281,7 @@ history on (`support/surfaces.ts`). DB tests are `#[sqlx::test]` in the crate th
 | R7 | cases "a moved record leaves search at once" (no wait for the indexer), "a node move changes every surface's reach at once" (A2 moved under B: A loses A2's hits, counts and history in the next request, and has them again once A2 is back); kn-core DB `records_it::search::a_move_needs_no_reindex` (no `search_document` row changes on a node or record move) | black-box; DB |
 | R8 | case `tagging.spec.ts` "every root-only operation is refused off the root" (04's sweep, from the table) | black-box |
 | R9 | cases "_aggregate counts only reach" (A: 3, A1: 1, root: 5; `down-and-up` at A1: A1 + A + root), "an ancestor's aggregate rolls up its subtree"; kn-core DB `records_it::aggregate::hierarchy_walk_stays_in_reach`, `time_buckets_count_only_reach` | black-box; DB |
-| R10 | case "metric results count only reach" (A1's total is its own, A's its subtree's; A1's drivers name only A1's rows); kn-core DB `records_it::metrics::drivers_count_only_reach`, `out_of_reach_label_is_the_id` | black-box; DB |
+| R10 | case "metric results count only reach" (A1's total is its own, A's its subtree's); kn-core DB `records_it::metrics::out_of_reach_label_is_the_id` | black-box; DB |
 | R11 | case "metric definitions at a node answer as at the root" (a metric with a base filter: the filter is not served); kn-core DB `records_it::metrics::definitions_decided_at_the_binding` | black-box; DB |
 | R12 | cases "record history at a node: in reach readable, sibling and ancestor 404", "history follows a moved record" (§5 Q1, decided) | black-box |
 | R13 | case "collection history and revert are root-only" (`403 ORG_NODE_NOT_ENFORCED` at A; the root unchanged) | black-box |

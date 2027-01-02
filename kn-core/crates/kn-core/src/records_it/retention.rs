@@ -219,6 +219,8 @@ async fn every_type(h: &Harness) -> Vec<(&'static str, Vec<&'static str>, Vec<&'
         of(h, Invitations).await,
         of(h, Idempotency).await,
         of(h, Transitions).await,
+        of(h, crate::reports::retention::Reports).await,
+        of(h, crate::llm::retention::LlmCalls).await,
     ]
 }
 
@@ -252,6 +254,16 @@ fn index_of(table: &str) -> &'static str {
         "org_node_invitation" => "org_node_invitation_created",
         "idempotency_key" => "idempotency_key_created",
         "record_transition" => "record_transition_age",
+        "report_run_result" => "report_run_result_old",
+        "report_draft" => "report_draft_old",
+        "report_summary" => "report_summary_old",
+        "report_file" => "report_file_old",
+        "report_delivery_part" => "report_delivery_part_old",
+        "report_run" => "report_run_old",
+        "report_schedule_run" => "report_schedule_run_old",
+        "report_schedule_gone" => "report_schedule_gone_old",
+        "llm_call" => "llm_call_old",
+        "llm_recording" => "llm_recording_old",
         other => panic!("no index named for {other}"),
     }
 }
@@ -278,6 +290,8 @@ async fn each_predicate_uses_its_index(pool: PgPoolOptions, connect: PgConnectOp
         (Invitations.tables().to_vec(), Extra::None),
         (Idempotency.tables().to_vec(), Extra::None),
         (Transitions.tables().to_vec(), Extra::None),
+        (crate::reports::retention::Reports.tables().to_vec(), Extra::None),
+        (crate::llm::retention::LlmCalls.tables().to_vec(), Extra::None),
     ];
     for (tables, extra) in logs {
         for table in tables {
@@ -291,6 +305,14 @@ async fn each_predicate_uses_its_index(pool: PgPoolOptions, connect: PgConnectOp
                     .execute(tx.conn())
                     .await
                     .unwrap();
+                // These tables are empty here, so every index of the tenant costs the same: only the
+                // age index also gives the order.
+                if table.name.starts_with("report_") || table.name.starts_with("llm_") {
+                    sqlx::query("SET LOCAL enable_sort = off")
+                        .execute(tx.conn())
+                        .await
+                        .unwrap();
+                }
                 let query = sqlx::query_scalar::<_, String>(explain)
                     .bind(h.scope.id().as_uuid())
                     .bind(cutoff)

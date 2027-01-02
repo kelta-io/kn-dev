@@ -168,34 +168,10 @@ async fn results_parameters_are_checked(pool: PgPoolOptions, connect: PgConnectO
     }
 }
 
-/// R15: the drivers rank each dimension's values by the change against the previous range.
-#[sqlx::test(migrations = false)]
-async fn drivers_rank_what_moved(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let h = Harness::new(pool, connect).await;
-    deals(&h).await;
-    let (status, body) = h
-        .call(
-            Method::GET,
-            &format!("metric-definitions/deal-amount/drivers?{JANUARY}"),
-            None,
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let attributes = &body["data"]["attributes"];
-    assert_eq!(body["data"]["type"], "metric-drivers");
-    assert_eq!(attributes["total"]["delta"], "11", "{body}");
-    let stage = &attributes["dimensions"][0];
-    assert_eq!(stage["field"], "stage", "{body}");
-    assert_eq!(stage["label"], "Stage", "{body}");
-    let first = &stage["values"][0];
-    assert_eq!(first["key"], "open", "{body}");
-    assert_eq!(first["delta"], "6", "{body}");
-}
-
-/// Kn-dev spec p9/05 R10: at an org node a metric's results and drivers count only the records
+/// Kn-dev spec p9/05 R10: at an org node a metric's results count only the records
 /// in the binding's reach; the root counts every one.
 #[sqlx::test(migrations = false)]
-async fn drivers_count_only_reach(pool: PgPoolOptions, connect: PgConnectOptions) {
+async fn results_count_only_reach(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     deals(&h).await;
     let t = h.tree().await;
@@ -208,7 +184,7 @@ async fn drivers_count_only_reach(pool: PgPoolOptions, connect: PgConnectOptions
         .await;
     }
     let results = format!("metric-definitions/deal-amount/results?{JANUARY}");
-    let drivers = format!("metric-definitions/deal-amount/drivers?{JANUARY}");
+    let grouped = format!("{results}&groupBy=stage&compareTo=previous");
     let (status, body) = h.call(Method::GET, &results, None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["attributes"]["total"]["value"], "1135", "{body}");
@@ -216,15 +192,12 @@ async fn drivers_count_only_reach(pool: PgPoolOptions, connect: PgConnectOptions
     let (status, body) = h.call(Method::GET, &results, None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["attributes"]["total"]["value"], "120", "{body}");
-    let (status, body) = h.call(Method::GET, &drivers, None).await;
+    let (status, body) = h.call(Method::GET, &grouped, None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     // The root's December deal is out of reach: nothing to compare with.
-    assert_eq!(body["data"]["attributes"]["total"]["value"], "120", "{body}");
-    assert_eq!(body["data"]["attributes"]["total"]["previous"], Value::Null, "{body}");
-    assert_eq!(
-        body["data"]["attributes"]["dimensions"][0]["values"][0]["value"], "120",
-        "{body}"
-    );
+    let answer = &body["data"]["attributes"];
+    assert_eq!(answer["total"]["previous"], Value::Null, "{body}");
+    assert_eq!(answer["groups"][0]["value"], "120", "{body}");
     h.bind(Some(t.b));
     let (_, body) = h.call(Method::GET, &results, None).await;
     assert_eq!(body["data"]["attributes"]["total"]["value"], "1000", "{body}");

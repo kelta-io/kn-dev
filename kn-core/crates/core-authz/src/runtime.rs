@@ -873,7 +873,7 @@ impl TenantAuthorization {
                         .input
                         .collections
                         .iter()
-                        .any(|input| input.id == *id && input.writers.is_some()),
+                        .any(|input| input.id == *id && input.access.writers.is_some()),
                 )
             })
             .flatten()

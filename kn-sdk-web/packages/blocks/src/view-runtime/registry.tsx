@@ -80,7 +80,6 @@ import { TimelineNode } from '../timeline/Timeline.tsx';
 import { ToggleInputNode } from '../toggle/ToggleInput.tsx';
 import { UploadButtonNode } from '../upload-button/UploadButton.tsx';
 import { WizardNode, WizardStepNode } from '../wizard/Wizard.tsx';
-import type { ViewComponentContract } from './check.ts';
 import compiled from './compiled.json' with { type: 'json' };
 import type { ValueSchema } from './values.ts';
 
@@ -104,6 +103,26 @@ const LazyRecordReports = lazy(async () => ({
   default: (await import('../report/RecordReports.tsx')).RecordReportsNode,
 }));
 const LazyHomeReports = lazy(async () => ({ default: (await import('../report/HomeReports.tsx')).HomeReportsNode }));
+
+/** A component's contract: the compiled table's shape (`compiled.json`). */
+export interface ViewComponentContract {
+  readonly key: string;
+  readonly version: string;
+  readonly props: ValueSchema;
+  readonly slots: readonly {
+    readonly name: string;
+    readonly multiple: boolean;
+    /** The keys a node in the slot may have (kn-dev spec p2/44 R3); absent takes any. */
+    readonly accepts?: readonly string[] | undefined;
+  }[];
+  readonly events: readonly string[];
+  /** Where it runs (kn-dev spec ops/ui-portability R1); absent reads as `runtime` (R4a). */
+  readonly surface?: 'runtime' | 'authoring' | null;
+  /** The renderers that draw it (R2); absent reads as web only (R4a). */
+  readonly renderers?: readonly string[] | null;
+  /** Its state initializer (kn-dev spec p2/43 R31); absent is none. */
+  readonly stateInit?: string | null | undefined;
+}
 
 /** Where a table part may stand. Anything else in a table gets the cells it needs (`Fit`). */
 export type TableRole = 'section' | 'row' | 'cell';

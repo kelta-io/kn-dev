@@ -55,8 +55,10 @@ fn inputs(fields: BTreeMap<String, BTreeMap<String, Visibility>>, read: bool) ->
             read_permission: Some(vec!["NOT_HELD".to_owned()]),
             write_permission: None,
             create_permission: None,
+            writers: None,
         }],
         grants: Grants {
+            profile: None,
             held: BTreeSet::new(),
             objects: BTreeMap::from([("profiles".to_owned(), crud)]),
             fields,

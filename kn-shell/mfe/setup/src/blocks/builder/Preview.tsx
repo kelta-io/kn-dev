@@ -5,7 +5,7 @@
 // show (R16), from the first records the author may read, and binds its id as the route's. The
 // stage is never blank (R26): a route value or a record the author has not given stays missing, as
 // the runtime treats it, and the page draws; what the author gives is kept for the tab (R27).
-import { displayValue, type FieldSample } from '@kn/blocks';
+import { type BlocksEditing, displayValue, type FieldSample, useBlocks } from '@kn/blocks';
 import { CoreView } from '@kn/blocks/view-runtime';
 import { type ApiClient, type CollectionSchema, records } from '@kn/sdk';
 import { useApi } from '@kn/sdk/react';
@@ -32,17 +32,19 @@ function draftMessages(catalog: MessageCatalog | null, copy: Readonly<Record<str
   return messages;
 }
 
-/** The sample route values and the previewed record of one view, kept in the tab (R27). */
+/** The sample route values and the previewed record of one view, kept among the tab's drafts, which sign-out clears (R27). */
 interface Kept {
   readonly samples: Readonly<Record<string, string>>;
   readonly record: string;
 }
 
-const keptKey = (slug: string, view: string): string => `kelta_builder_samples:${slug}:${view}`;
+type Drafts = BlocksEditing['drafts'];
 
-function readKept(slug: string, view: string): Kept {
+const keptKey = (view: string): string => `builder-samples:${view}`;
+
+function readKept(drafts: Drafts, view: string): Kept {
   try {
-    const value: unknown = JSON.parse(sessionStorage.getItem(keptKey(slug, view)) ?? 'null');
+    const value: unknown = JSON.parse(drafts?.getItem(keptKey(view)) ?? 'null');
     if (typeof value === 'object' && value !== null) {
       const { samples, record } = value as { samples?: unknown; record?: unknown };
       const named = Object.entries(typeof samples === 'object' && samples !== null ? samples : {}).filter(
@@ -56,9 +58,9 @@ function readKept(slug: string, view: string): Kept {
   return { samples: {}, record: '' };
 }
 
-function writeKept(slug: string, view: string, kept: Kept): void {
+function writeKept(drafts: Drafts, view: string, kept: Kept): void {
   try {
-    sessionStorage.setItem(keptKey(slug, view), JSON.stringify(kept));
+    drafts?.setItem(keptKey(view), JSON.stringify(kept));
   } catch {
     // A storage that refuses writes keeps nothing; the stage still draws.
   }
@@ -164,6 +166,7 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
   const t = useT();
   const api = useApi();
   const workspace = useWorkspace();
+  const drafts = useBlocks().editing?.drafts ?? null;
   const [width, setWidth] = useState<Width>('desktop');
   const collection = useBuilder((state) => state.recordCollection);
   const recordSlot = useBuilder((state) => state.recordKind?.slot);
@@ -171,14 +174,14 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
   const row = useBuilder((state) => state.row);
   const viewName = row?.name ?? '';
   const [kept, setKept] = useState<{ readonly view: string; readonly value: Kept } | null>(null);
-  const current = kept?.view === viewName ? kept.value : readKept(workspace.slug, viewName);
+  const current = kept?.view === viewName ? kept.value : readKept(drafts, viewName);
   const { samples, record } = current;
   const keep = useCallback(
     (value: Kept) => {
-      writeKept(workspace.slug, viewName, value);
+      writeKept(drafts, viewName, value);
       setKept({ view: viewName, value });
     },
-    [workspace.slug, viewName],
+    [drafts, viewName],
   );
   const setSamples = (next: Record<string, string>) => keep({ samples: next, record });
   const setRecord = useCallback((id: string) => keep({ samples, record: id }), [keep, samples]);

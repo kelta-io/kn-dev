@@ -57,10 +57,10 @@ tickets, 1 to 30 November (UTC): 42, up 7 from October."
 
 ## Why did it change?
 
-`list_metric_drivers` takes the same range, `timeZone`, `filter` and `compareTo` (default
-`previous`) and answers, for each dimension, the values that moved the metric most, ranked by the
-size of their `delta`, each with its `share` of the total change. Use it when the person asks
-"why". Only a `count` or `sum` metric has drivers; others answer `400 INVALID_QUERY`.
+Call `get_metric_results` with `compareTo` (`previous` or `previous-year`) and `groupBy` one of the
+metric's dimensions, then again for the next dimension: each group carries its `delta`, and the
+largest ones moved the metric. For one figure of a report, `explain_report_change` ranks the groups
+for you.
 
 ## Show it
 

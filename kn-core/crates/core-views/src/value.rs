@@ -136,7 +136,7 @@ pub(crate) fn check(
             let closed = additional == Some(&Value::Bool(false));
             // Kn-dev spec p8/18 R5: a member `properties` does not name is checked against an
             // `additionalProperties` schema, so a map-typed prop's members are walked like any
-            // other position (the client checks `check.rs` and `check.ts` already do).
+            // other position (as the UI core's client check `check.rs` does).
             let rest = additional.filter(|rest| rest.is_object());
             for (name, entry) in members {
                 match properties.and_then(|known| known.get(name)).or(rest) {

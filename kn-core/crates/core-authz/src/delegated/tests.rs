@@ -41,11 +41,11 @@ fn collection(id: Uuid, owner: Option<OwnerRule>) -> CollectionInput {
             read_permission: None,
             write_permission: None,
             create_permission: None,
+            writers: None,
         },
         owner,
         config: false,
         closed: false,
-        writers: None,
     }
 }
 

@@ -377,7 +377,7 @@ those), a base filter of literals, an optional `timeField`, declared `dimensions
 below.
 
 **At an org node** (kn-dev spec p9/05 R10, R11): the routes bind the caller's node, so the
-catalog and a metric are decided at that binding (`self`), and every result and driver is an
+catalog and a metric are decided at that binding (`self`), and every result is an
 `_aggregate` read through the scope with the reach (`reach`): a record out of reach counts
 nowhere, and a dimension label it would read is the referenced id.
 
@@ -387,7 +387,7 @@ nowhere, and a dimension label it would read is the referenced id.
   `422 METRIC_INVALID`, one error per problem with `source.pointer` into the item. The normalize hook
   `metric-format-default` fills `format` (`percent` for a ratio, else `number`).
 - **The routes** are `kn-core/src/metric_definitions.rs`: `GET /{slug}/api/metric-definitions`,
-  `/{name}`, `/{name}/results`, `/{name}/drivers`. Each request is one `begin_tenant_read`
+  `/{name}`, `/{name}/results`. Each request is one `begin_tenant_read`
   (`REPEATABLE READ READ ONLY`) transaction: the rows are read in it (no cache, so nothing to
   broadcast), the metric's collection gets one `core_api::read_decision_in`, and every read is
   `core_api::aggregate_read` (the `_aggregate` route's own preparation: refused, guest and hidden
@@ -398,13 +398,13 @@ nowhere, and a dimension label it would read is the referenced id.
   `kn-protocol/ui/date-range-presets.json` presets (the link `core-query/date-range-presets.json`,
   tested on `ui/conformance/date-range/`), `previous` and `previous-year`; `results` pairs buckets by
   position and keys by value, checks `query.aggregate.max-groups` on each read and on the union, and
-  serves bucket keys as instants in `timeZone`; `drivers` ranks each dimension's values by
-  `abs(delta)` (at most `2 × query.metrics.max-driver-dimensions` reads; `count` and `sum` only).
+  serves bucket keys as instants in `timeZone`. What moved a figure is
+  `POST /{slug}/api/report-drivers` (kn-dev spec p11/03 R38).
 - **Visibility** (R7, R8): a metric is listed, and answers, only when it is active, its collection
   reads for the caller, and every field it names is admitted by the caller's scope; otherwise
   `404 METRIC_NOT_FOUND`. The base filter and a ratio side's filter are never served.
-- **Settings**: `query.metrics.max-dimensions`, `query.metrics.max-driver-dimensions`,
-  `query.metrics.drivers-top`; every other bound is `_aggregate`'s.
+- **Settings**: `query.metrics.max-dimensions` (`query.metrics.max-driver-dimensions` and
+  `query.metrics.drivers-top` bound the report drivers); every other bound is `_aggregate`'s.
 - **R1a**: the migrate step `check-system-name-collisions` (before `load-core-metadata-package`) and
   serve's startup task `system name collisions` refuse a tenant whose user collection has the name of
   a system collection of the package (`kn-core/src/collections.rs`).

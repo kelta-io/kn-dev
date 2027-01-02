@@ -1574,6 +1574,21 @@ async fn a_module_mirror_collection_is_written_only_by_its_module(pool: PgPoolOp
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert_eq!(read.0, StatusCode::OK, "{}", read.1);
+    // What the admin is told they may do is what the gate decides.
+    let (status, told) =
+        f.h.call(
+            Method::GET,
+            &api_path(&f.h.b, "me/permissions"),
+            &f.h.b,
+            Some(f.h.b.admin),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{told}");
+    let objects = &told["data"]["attributes"]["objectPermissions"];
+    let may = |name: &str| (objects[name]["canRead"].clone(), objects[name]["canCreate"].clone());
+    assert_eq!(may("acc_mirror_items"), (json!(true), json!(false)), "{objects}");
+    assert_eq!(may("acc_mirror_notes"), (json!(true), json!(true)), "{objects}");
     let body = |kind: &str| json!({ "data": { "type": kind, "attributes": {} } });
     let (status, answer) =
         f.h.call(

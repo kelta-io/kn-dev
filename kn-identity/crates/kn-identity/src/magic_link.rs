@@ -16,9 +16,8 @@
 //!   CSRF, C8); then it redeems the link, revokes the user's other open links, replaces the
 //!   browser's session with a new one and redirects (C7).
 //!
-//! `cleanup` is the background task `sign-in link cleanup` (Retention); `store` the SQL.
+//! `store` is the SQL. Ended links go with every other kind of link ([`crate::link_cleanup`]).
 
-pub mod cleanup;
 pub mod store;
 
 use std::time::Duration;
