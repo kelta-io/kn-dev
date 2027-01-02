@@ -972,6 +972,7 @@ mod tests {
                 crate::node_usage::BUILD_QUOTA_METERS,
                 crate::collections::RESERVED_NAMES_STEP,
                 CLEAR_UNKNOWN_ICONS,
+                DOCUMENT_VALUE_FORMATS,
                 crate::tenancy::WARN_EDGE_SEGMENTS,
                 crate::tenancy::WARN_UI_ROUTE_SEGMENTS,
                 crate::edge::RETIRE_ISOLATED_UI_STEP,

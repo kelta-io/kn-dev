@@ -236,7 +236,7 @@ test.describe('P11.07 reports in other places', forSlice('p11/07'), () => {
     await page.waitForTimeout(1_500);
     await page.goto(shellPath(`/app/o/${deals.name}`));
     await begin.click();
-    await expect(builder.part('resume')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('kn-edit-draft')).toBeVisible({ timeout: 30_000 });
   });
 
   test('save as metric', async ({ page, request }) => {
