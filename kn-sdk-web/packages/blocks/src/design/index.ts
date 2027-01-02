@@ -27,6 +27,14 @@ export {
 } from './edits.ts';
 export { COALESCE_MS, commit, type EditHistory, redo, startHistory, UNDO_DEPTH, undo } from './history.ts';
 export type { StageComponent, StageHost, StageSlot, StageText } from './host.ts';
+export {
+  type DrawnPages,
+  PageImage,
+  PagePreview,
+  type PagePreviewProps,
+  usePagePictures,
+} from './PagePreview.tsx';
+export { PAGES_AFTER_MS, type PagePicture, PagePictures, type Pictures, type PicturesState } from './pages.ts';
 export { StageOverlay } from './StageOverlay.tsx';
 export {
   canonical,

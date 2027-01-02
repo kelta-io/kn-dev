@@ -269,32 +269,6 @@ export function blockPaths(item: JsonObject): Path[] {
   return found;
 }
 
-/** The attributes that differ from `saved`: the save's `PATCH` sends only these. */
-export function changedMembers(draft: JsonObject, saved: JsonObject): JsonObject {
-  const changed: Record<string, Json> = {};
-  for (const key of new Set([...Object.keys(draft), ...Object.keys(saved)])) {
-    if (key === 'key') continue;
-    // Plain values are never serialized: a form template's `source` is megabytes long.
-    const [now, was] = [draft[key] ?? null, saved[key] ?? null];
-    if (now === was) continue;
-    if (typeof now !== 'object' || typeof was !== 'object' || canonical(now) !== canonical(was)) changed[key] = now;
-  }
-  return changed;
-}
-
-/** A deterministic serialization (sorted keys) for comparing two trees. */
-export function canonical(value: Json | undefined): string {
-  if (value === undefined) return 'undefined';
-  if (Array.isArray(value)) return `[${(value as readonly Json[]).map(canonical).join(',')}]`;
-  if (isObject(value)) {
-    return `{${Object.keys(value)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`)
-      .join(',')}}`;
-  }
-  return JSON.stringify(value);
-}
-
 /** The inline lists of a block (each with its path), for the inline editor and the field hover. */
 export function inlineLists(block: JsonObject, path: Path): readonly Path[] {
   switch (block.type) {

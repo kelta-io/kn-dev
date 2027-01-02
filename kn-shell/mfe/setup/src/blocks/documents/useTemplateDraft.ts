@@ -1,16 +1,25 @@
 // One config item edited in place, for the document and form template editors (kn-dev specs p6/12
-// C32, p6/17 R37): the draft over the loaded version, a save of the changed members with
-// `If-Match`, and the reload or overwrite a `409` offers.
+// C32, p6/17 R37): its edit session (p8/45 R1), whose save is one `PATCH` of the changed members
+// with `If-Match`, and a refusal's problems by pointer.
+import { useBlocks } from '@kn/blocks';
+import { changedMembers, draftKey, EditSession, type Loaded, useEditSession } from '@kn/blocks/design';
 import { useApi } from '@kn/sdk/react';
 import { useCallback, useMemo, useState } from 'react';
-import { detailOf, statusOf } from '../flows/model.ts';
-import { changedMembers, type Json, type JsonObject, type Path, setAt } from './model.ts';
+import { detailOf } from '../flows/model.ts';
+import { type Json, type JsonObject, type Path, setAt } from './model.ts';
 import { type Problem, problemsOfError } from './Preview.tsx';
 
-export interface Loaded {
-  readonly id: string;
-  readonly attributes: JsonObject;
-  readonly etag: string | null;
+/** What the server writes itself, or never changes after the first save: no edit, and no conflict. */
+const NOT_EDITED = ['key', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'] as const;
+
+/** What a save of `now` sends; null for nothing. */
+export const templateChanges = (now: JsonObject, base: JsonObject): Partial<JsonObject> | null =>
+  changedMembers(now, base, NOT_EDITED);
+
+export type LoadedTemplate = Loaded<JsonObject>;
+
+interface Answer {
+  readonly data: { readonly attributes: JsonObject };
 }
 
 export async function loadTemplate(
@@ -18,85 +27,75 @@ export async function loadTemplate(
   type: string,
   id: string,
   signal?: AbortSignal,
-): Promise<Loaded> {
-  const answer = await api.get<{ readonly data: { readonly id: string; readonly attributes: JsonObject } }>(
+): Promise<LoadedTemplate> {
+  const answer = await api.get<Answer>(
     `/api/${type}/${encodeURIComponent(id)}`,
     signal === undefined ? {} : { signal },
   );
-  return { id: answer.data.data.id, attributes: answer.data.data.attributes, etag: answer.etag };
+  return { value: answer.data.data.attributes, etag: answer.etag };
 }
 
-/**
- * `onReplaced` runs when the saved version replaces the draft: after a reload or a save. `explain`
- * says a refused save's problems in the admin's words, over the draft that was sent.
- */
+const asSent: (problems: readonly Problem[]) => readonly Problem[] = (problems) => problems;
+
+/** `explain` says a refused save's problems in the admin's words, over the draft that was sent. */
 export function useTemplateDraft(
   type: string,
-  initial: Loaded,
-  onReplaced?: (by: 'reload' | 'save') => void,
-  explain: (problems: readonly Problem[], sent: JsonObject) => readonly Problem[] = (problems) => problems,
+  id: string,
+  initial: LoadedTemplate,
+  explain: (problems: readonly Problem[], sent: JsonObject) => readonly Problem[] = asSent,
 ) {
   const api = useApi();
-  const [saved, setSaved] = useState<Loaded>(initial);
-  const [draft, setDraft] = useState<JsonObject>(initial.attributes);
-  const [saveProblems, setSaveProblems] = useState<readonly Problem[]>([]);
-  const [conflict, setConflict] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
-  const changed = useMemo(() => changedMembers(draft, saved.attributes), [draft, saved]);
-  const dirty = Object.keys(changed).length > 0;
-
-  const update = useCallback(
-    (path: Path, value: Json | undefined) => setDraft((current) => setAt(current, path, value) as JsonObject),
-    [],
+  const { editing, userId } = useBlocks();
+  const [session] = useState(
+    () =>
+      new EditSession<JsonObject>(
+        {
+          port: {
+            load: () => loadTemplate(api, type, id),
+            save: async ({ changes, etag }) => {
+              const answer = await api.patch<Answer>(
+                `/api/${type}/${encodeURIComponent(id)}`,
+                { data: { type, id, attributes: changes } },
+                etag === null ? {} : { ifMatch: etag },
+              );
+              return { value: answer.data.data.attributes, etag: answer.etag };
+            },
+            changed: templateChanges,
+          },
+          storage: editing?.drafts ?? null,
+          now: () => Date.now(),
+        },
+        initial,
+        { key: draftKey(type, id, userId ?? '') },
+      ),
   );
-  const save = async (etag: string | null = saved.etag) => {
-    if (busy || !dirty) return;
-    setBusy(true);
-    setSaveProblems([]);
-    setRefusal(null);
-    try {
-      const answer = await api.patch<{ readonly data: { readonly id: string; readonly attributes: JsonObject } }>(
-        `/api/${type}/${encodeURIComponent(saved.id)}`,
-        { data: { type, id: saved.id, attributes: changed } },
-        etag === null ? {} : { ifMatch: etag },
-      );
-      const next = { id: saved.id, attributes: answer.data.data.attributes, etag: answer.etag };
-      setSaved(next);
-      setDraft(next.attributes);
-      setConflict(false);
-      onReplaced?.('save');
-    } catch (error) {
-      if (statusOf(error) === 409) setConflict(true);
-      else {
-        const found = explain(problemsOfError(error), draft);
-        setSaveProblems(found);
-        if (found.length === 0) setRefusal(detailOf(error));
-      }
-    } finally {
-      setBusy(false);
-    }
+  const state = useEditSession(session);
+  const { refusal, saving } = state;
+  const draft = state.history.present;
+  const saveProblems = useMemo(
+    () => (refusal === null ? [] : explain(problemsOfError(refusal.error), refusal.sent)),
+    [explain, refusal],
+  );
+  /** Something added, moved, copied or removed: a step of its own. */
+  const change = useCallback(
+    (next: JsonObject | ((now: JsonObject) => JsonObject)) => session.edit(next, true),
+    [session],
+  );
+  const update = useCallback(
+    (path: Path, value: Json | undefined) => session.edit((now) => setAt(now, path, value) as JsonObject),
+    [session],
+  );
+  return {
+    session,
+    state,
+    /** The item as it is saved. */
+    saved: state.base ?? draft,
+    draft,
+    change,
+    update,
+    dirty: session.dirty,
+    busy: saving,
+    saveProblems,
+    refusal: refusal === null || saveProblems.length > 0 ? null : detailOf(refusal.error),
   };
-  const reload = async () => {
-    setConflict(false);
-    try {
-      const next = await loadTemplate(api, type, saved.id);
-      setSaved(next);
-      setDraft(next.attributes);
-      setSaveProblems([]);
-      onReplaced?.('reload');
-    } catch (error) {
-      setRefusal(detailOf(error));
-    }
-  };
-  const overwrite = async () => {
-    try {
-      const current = await loadTemplate(api, type, saved.id);
-      setSaved((before) => ({ ...before, etag: current.etag }));
-      await save(current.etag);
-    } catch (error) {
-      setRefusal(detailOf(error));
-    }
-  };
-  return { saved, draft, setDraft, update, dirty, busy, conflict, refusal, saveProblems, save, reload, overwrite };
 }

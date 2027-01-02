@@ -5,7 +5,7 @@ import { collectionSchemaQuery, useApi } from '@kn/sdk/react';
 import { useCollections } from '@kn/shell-api';
 import { Button, Icon, Input, NativeSelect, useT } from '@kn/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { type ReactNode, useCallback } from 'react';
 import { ConditionEditor, operand, ProblemsAt, useEditor } from '../documents/editors.tsx';
 import { type PathOption, PathSelect } from '../documents/fields.tsx';
 import { Labeled } from '../documents/labels.tsx';
@@ -101,24 +101,27 @@ export function useWriteProblems(): (problems: readonly Problem[], item: JsonObj
   const t = useT();
   const api = useApi();
   const queries = useQueryClient();
-  return (problems, item) => {
-    let left = problems;
-    const found: Problem[] = [];
-    for (const { path, record, collection, field, missing } of unfinishedWrites(item)) {
-      const others = left.filter((problem) => !within(problem.pointer, path));
-      if (others.length === left.length) continue;
-      left = others;
-      // The Records tab read the schema to offer the fields, so it is in the cache.
-      const schema = queries.getQueryData<CollectionSchema>(collectionSchemaQuery(api, collection).queryKey);
-      const name = schema?.displayName ?? collection;
-      const label = schema?.fields.find((entry) => entry.name === field)?.displayName ?? field ?? '';
-      found.push({
-        pointer: pointerOf(path),
-        message: t(`setup.forms.unfinished.${missing}`, { number: record, collection: name, field: label }),
-      });
-    }
-    return [...left, ...found];
-  };
+  return useCallback(
+    (problems, item) => {
+      let left = problems;
+      const found: Problem[] = [];
+      for (const { path, record, collection, field, missing } of unfinishedWrites(item)) {
+        const others = left.filter((problem) => !within(problem.pointer, path));
+        if (others.length === left.length) continue;
+        left = others;
+        // The Records tab read the schema to offer the fields, so it is in the cache.
+        const schema = queries.getQueryData<CollectionSchema>(collectionSchemaQuery(api, collection).queryKey);
+        const name = schema?.displayName ?? collection;
+        const label = schema?.fields.find((entry) => entry.name === field)?.displayName ?? field ?? '';
+        found.push({
+          pointer: pointerOf(path),
+          message: t(`setup.forms.unfinished.${missing}`, { number: record, collection: name, field: label }),
+        });
+      }
+      return [...left, ...found];
+    },
+    [api, queries, t],
+  );
 }
 
 const sourceOf = (source: Json | undefined): SetSource =>

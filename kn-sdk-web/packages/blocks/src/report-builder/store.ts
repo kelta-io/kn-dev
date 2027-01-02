@@ -1,6 +1,7 @@
 // The state of one open builder (kn-dev spec p11/04). React draws it and the tests drive it; it has no
 // DOM, no React and no timer of its own (R36).
 import { redo, undo } from '../design/history.ts';
+import { NO_PICTURES, PagePictures, type PicturesState } from '../design/pages.ts';
 import { type CatalogState, depthOf, knownFields, missingCards } from './catalog.ts';
 import {
   canonical,
@@ -20,7 +21,7 @@ import { sendable } from './filters.ts';
 import { automaticBlocks, blocksOf, fitted, idsIn, namedPage, setLayout, withBlocks } from './layout.ts';
 import type { NewMetric } from './metric-from-value.ts';
 import { type ChipPlace, datasetAt, type Edit, type Refusal } from './model.ts';
-import { breakBefore, NO_PAPER, Paper, type PaperState } from './paper.ts';
+import { breakBefore, PAGES_AT_ONCE, type PaperPages, type Printed } from './paper.ts';
 import { type BuilderPort, isGone, isStale, type Loaded, NotEditable } from './port.ts';
 import { errorsOf, repaired, type Spot, spotOf } from './problems.ts';
 import { type RunState, Runs, type RunTimers } from './run.ts';
@@ -63,7 +64,7 @@ export interface BuilderState {
   readonly failedCards: ReadonlySet<string>;
   readonly runs: RunState;
   /** The pages on the PDF screen. */
-  readonly paper: PaperState;
+  readonly paper: PicturesState<PaperPages>;
   /** What was just done, said aloud. */
   readonly said: { readonly text: string; readonly n: number };
   /** Something to read: a refusal or a failure. Gone with the next edit. */
@@ -116,7 +117,7 @@ const FIRST: BuilderState = {
   cards: new Map(),
   failedCards: new Set(),
   runs: EMPTY_RUNS,
-  paper: NO_PAPER,
+  paper: NO_PICTURES,
   said: { text: '', n: 0 },
   notice: null,
 };
@@ -125,7 +126,7 @@ export class BuilderStore {
   private value: BuilderState = FIRST;
   private readonly listeners = new Set<() => void>();
   private readonly runs: Runs;
-  private readonly paper: Paper;
+  private readonly paper: PagePictures<Printed, PaperPages>;
   /** Data sets just added, whose blocks join the page with the next good check (R21). */
   private readonly adding = new Set<string>();
   private readonly asked = new Set<string>();
@@ -135,7 +136,13 @@ export class BuilderStore {
 
   constructor(private readonly deps: BuilderDeps) {
     this.runs = new Runs(deps.port, deps.timers, () => this.ran());
-    this.paper = new Paper(deps.port, deps.timers, () => this.set({ paper: this.paper.state }));
+    this.paper = new PagePictures({
+      draw: (what, pages, signal) => deps.port.paper(what, pages, signal),
+      timers: deps.timers,
+      changed: () => this.set({ paper: this.paper.state }),
+      atOnce: PAGES_AT_ONCE,
+      when: 'open',
+    });
   }
 
   get state(): BuilderState {

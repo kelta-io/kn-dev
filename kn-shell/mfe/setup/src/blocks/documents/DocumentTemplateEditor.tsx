@@ -6,10 +6,12 @@
 // - Settings: the label, description, active flag, permission, theme, locale and time zone.
 // - History: the config type's versions and revert.
 // - Save: one `PATCH` of the changed members with `If-Match`. The server is the only validator
-//   (C6): a `400` shows at its blocks, a `409` offers reload or overwrite.
+//   (C6): a `400` shows at its blocks. Undo, the kept draft, the leave question and the answer to a
+//   `409` are the edit session's (p8/45).
 //
 // The draft is the stored tree (model.ts): a member the editor has no control for is saved as it
 // was loaded.
+import { EditSessionParts, UndoRedo } from '@kn/blocks/design';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { useApi } from '@kn/sdk/react';
 import { useNavigation } from '@kn/shell-api';
@@ -51,7 +53,7 @@ import {
   within,
 } from './model.ts';
 import { Preview, type Problem } from './Preview.tsx';
-import { type Loaded, loadTemplate, useTemplateDraft } from './useTemplateDraft.ts';
+import { type LoadedTemplate, loadTemplate, useTemplateDraft } from './useTemplateDraft.ts';
 
 function Settings({
   item,
@@ -108,10 +110,12 @@ function Settings({
 }
 
 function Editor({
+  id,
   initial,
   listRoute,
 }: {
-  readonly initial: Loaded;
+  readonly id: string;
+  readonly initial: LoadedTemplate;
   readonly listRoute: string | undefined;
 }): ReactNode {
   const t = useT();
@@ -121,10 +125,11 @@ function Editor({
   const [tab, setTab] = useState('design');
   const [previewProblems, setPreviewProblems] = useState<readonly Problem[]>([]);
   const [values, setValues] = useState<ReadonlyMap<string, string>>(new Map());
-  const { saved, draft, setDraft, update, dirty, busy, conflict, refusal, saveProblems, save, reload, overwrite } =
-    useTemplateDraft(DOCUMENT_TEMPLATES, initial, (by) => {
-      if (by === 'reload') setSelected(null);
-    });
+  const { session, draft, change, update, dirty, busy, refusal, saveProblems } = useTemplateDraft(
+    DOCUMENT_TEMPLATES,
+    id,
+    initial,
+  );
   // A grid's rows and columns go with their cells: a list that is gone is no place to add to.
   const target = chosen.length === 1 || Array.isArray(getAt(draft, chosen)) ? chosen : ['body'];
   const collection = typeof draft.collection === 'string' ? draft.collection : '';
@@ -142,16 +147,16 @@ function Editor({
       selected !== null && parent !== null && pointerOf(parent) === pointerOf(target)
         ? Number(selected[selected.length - 1]) + 1
         : length;
-    setDraft((current) => insertAt(current, target, newBlock(type), index) as JsonObject);
+    change((current) => insertAt(current, target, newBlock(type), index) as JsonObject);
     setSelected([...target, index]);
   };
   const remove = (path: Path) => {
-    setDraft((current) => removeAt(current, path) as JsonObject);
+    change((current) => removeAt(current, path) as JsonObject);
     if (selected !== null && within(pointerOf(selected), path)) setSelected(null);
     if (within(pointerOf(target), path)) setTarget(['body']);
   };
   const move = (path: Path, delta: number) => {
-    setDraft((current) => moveAt(current, path, delta) as JsonObject);
+    change((current) => moveAt(current, path, delta) as JsonObject);
     if (selected !== null && pointerOf(selected) === pointerOf(path)) {
       setSelected([...path.slice(0, -1), Number(path[path.length - 1]) + delta]);
     }
@@ -183,27 +188,14 @@ function Editor({
                   {t('setup.documents.back')}
                 </Button>
               )}
-              <Button onClick={() => void save()} disabled={!dirty || busy} testId="document-editor-save">
+              <UndoRedo of={session} />
+              <Button onClick={() => void session.save()} disabled={!dirty || busy} testId="document-editor-save">
                 {t('setup.documents.save')}
               </Button>
             </div>
           }
         />
-        {conflict ? (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center gap-2 rounded border border-warning p-2 text-sm"
-            data-testid="document-editor-conflict"
-          >
-            {t('setup.documents.conflict')}
-            <Button variant="secondary" size="sm" onClick={() => void reload()} testId="document-editor-reload">
-              {t('setup.documents.reload')}
-            </Button>
-            <Button variant="secondary" size="sm" onClick={() => void overwrite()} testId="document-editor-overwrite">
-              {t('setup.documents.overwrite')}
-            </Button>
-          </div>
-        ) : null}
+        <EditSessionParts session={session} onSave={() => void session.save()} />
         {refusal === null ? null : <ErrorMessage detail={refusal} />}
         {problems.length === 0 ? null : (
           <p role="status" className="text-danger text-sm" data-testid="document-editor-problem-count">
@@ -270,9 +262,9 @@ function Editor({
           <TabsPanel value="history">
             <ConfigHistory
               configType={DOCUMENT_TEMPLATES}
-              id={saved.id}
+              id={id}
               readOnly={false}
-              onReverted={() => void reload()}
+              onReverted={() => void session.reload()}
             />
           </TabsPanel>
         </TabList>
@@ -297,5 +289,5 @@ export function DocumentTemplateEditor({ props }: ViewComponentProps): ReactNode
   if (loaded.isError || loaded.data === undefined) {
     return <ErrorMessage title={t('setup.documents.loadError')} onRetry={() => void loaded.refetch()} />;
   }
-  return <Editor key={id} initial={loaded.data} listRoute={routeOf(props.listRoute)} />;
+  return <Editor key={id} id={id} initial={loaded.data} listRoute={routeOf(props.listRoute)} />;
 }

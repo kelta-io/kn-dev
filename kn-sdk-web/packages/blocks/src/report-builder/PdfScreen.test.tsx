@@ -2,10 +2,10 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { PAGES_AFTER_MS } from '../design/pages.ts';
 import { fakePort, START } from '../testing/reportBuilder.ts';
 import { renderPart } from '../testing/reportScreen.tsx';
 import { PdfScreen } from './PdfScreen.tsx';
-import { PAPER_AFTER_MS } from './paper.ts';
 
 async function open(change: Parameters<typeof renderPart>[2] = {}) {
   const paper = vi.fn(change.paper ?? fakePort().paper);
@@ -36,7 +36,7 @@ describe('the PDF screen', () => {
     fireEvent.change(screen.getByTestId('kn-report-builder-pdf-orientation'), { target: { value: 'landscape' } });
     expect(store.report?.paper).toEqual({ size: 'A3', orientation: 'landscape' });
     expect(paper).toHaveBeenCalledTimes(1);
-    await pass(PAPER_AFTER_MS);
+    await pass(PAGES_AFTER_MS);
     expect(paper).toHaveBeenCalledTimes(2);
     expect(paper.mock.calls[1]?.[0].definition.paper).toEqual({ size: 'A3', orientation: 'landscape' });
     fireEvent.change(screen.getByTestId('kn-report-builder-pdf-size'), { target: { value: '' } });
