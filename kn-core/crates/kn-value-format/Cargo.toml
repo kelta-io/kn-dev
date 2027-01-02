@@ -1,0 +1,31 @@
+[package]
+name = "kn-value-format"
+license = "Apache-2.0"
+description = "What a value format (value-format.v1) draws, decided once for every screen, report and document (kn-dev spec p8/45 R19)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# `documents-render` links this crate into the sandboxed renderer, which imports nothing: no crate
+# here may want a clock, a file or randomness, and none may turn on a feature of `serde_json` or
+# `jiff` that its users share (kn-dev spec p8/45 S1).
+[dependencies]
+jiff = { version = "0.2", default-features = false, features = ["std"] }
+num-bigint = { version = "0.4", default-features = false, features = ["std"] }
+serde_json.workspace = true
+# The versions of `documents-render`, so a screen, a report and a document write a number alike.
+fixed_decimal = { version = "0.7.3", default-features = false, optional = true }
+icu = { version = "2.4.0", default-features = false, features = ["compiled_data"], optional = true }
+icu_experimental = { version = "0.7.0", default-features = false, features = ["compiled_data"], optional = true }
+jiff-tzdb = { version = "=0.1.9", optional = true }
+
+[features]
+# The drawing with ICU4X: `Glyphs`. kn-ui-core leaves it off, since its hosts draw.
+icu = ["dep:fixed_decimal", "dep:icu", "dep:icu_experimental"]
+# The zone data. The renderer leaves it off: a date-time reaches it in local time.
+zones = ["dep:jiff-tzdb"]

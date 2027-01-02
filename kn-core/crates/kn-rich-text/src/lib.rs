@@ -8,6 +8,7 @@
 //! - [`to_html`]: the subset only, text escaped, every `href` checked again (R29). It is the only
 //!   producer of HTML from rich text.
 //! - [`to_text`]: the text, for search, formula text, CSV export and list cells (R29).
+//! - [`paper_blocks`]: what the document renderer draws (kn-dev spec p8/45 R22).
 //!
 //! `import(to_html(d)) == d` for every canonical document (R30). The shared vectors
 //! (`kn-protocol/schemas/ui/rich-text-vectors.json`) run here and in `@kn/blocks`' TS mirror. The
@@ -16,6 +17,7 @@
 mod check;
 mod html;
 mod import;
+mod paper;
 mod render;
 
 use std::collections::BTreeSet;
@@ -24,6 +26,7 @@ use serde_json::{Map, Value, json};
 
 pub use check::{Violation, check, href_is_valid};
 pub use import::import_html;
+pub use paper::{clean_text, paper_blocks, paper_href};
 pub use render::{to_html, to_text};
 
 /// The document's `version`.

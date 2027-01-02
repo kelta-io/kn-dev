@@ -237,98 +237,20 @@ pub enum TextAlign {
     Justify,
 }
 
-/// A value's format (C12).
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-#[serde(tag = "style", rename_all = "lowercase")]
-pub enum Format {
-    /// A grouped decimal.
-    #[serde(rename_all = "camelCase")]
-    Decimal {
-        /// 0 to 10.
-        #[serde(default)]
-        min_fraction_digits: Option<u8>,
-        /// 0 to 10.
-        #[serde(default)]
-        max_fraction_digits: Option<u8>,
-        /// Default `true`.
-        #[serde(default)]
-        grouping: Option<bool>,
-    },
-    /// A percent: `15` is `15 %`.
-    #[serde(rename_all = "camelCase")]
-    Percent {
-        /// 0 to 10.
-        #[serde(default)]
-        min_fraction_digits: Option<u8>,
-        /// 0 to 10.
-        #[serde(default)]
-        max_fraction_digits: Option<u8>,
-        /// Default `true`.
-        #[serde(default)]
-        grouping: Option<bool>,
-    },
-    /// An amount of money.
-    Currency {
-        /// Default `symbol`.
-        #[serde(default)]
-        display: Option<CurrencyDisplay>,
-        /// The ISO 4217 code; default the value's own.
-        #[serde(default)]
-        currency: Option<String>,
-    },
-    /// A date.
-    Date {
-        /// Default `medium`.
-        #[serde(default)]
-        length: Option<Length>,
-    },
-    /// A date and a time.
-    Datetime {
-        /// Default `medium`.
-        #[serde(default)]
-        length: Option<Length>,
-    },
-    /// A time.
-    Time {
-        /// Default `medium`.
-        #[serde(default)]
-        length: Option<Length>,
-    },
-    /// A boolean, by its two labels.
-    Boolean {
-        /// The label of `true`.
-        #[serde(rename = "true")]
-        yes: String,
-        /// The label of `false`.
-        #[serde(rename = "false")]
-        no: String,
-    },
-}
+/// A value's format: `value-format.v1`, which kn-core has checked against the value's type (kn-dev
+/// spec p8/45 R16). `kn-value-format` reads its members.
+pub type Format = serde_json::Value;
 
-/// How a currency is named.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum CurrencyDisplay {
-    /// `€`.
-    Symbol,
-    /// `EUR`.
-    Code,
-    /// `euros`.
-    Name,
-}
-
-/// A date or time format's length.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum Length {
-    /// `24/11/2026`.
-    Short,
-    /// `24 nov 2026`.
-    Medium,
-    /// `24 november 2026`.
-    Long,
-    /// `dinsdag 24 november 2026`.
-    Full,
+/// The two words of a boolean (kn-dev spec p8/45 R18).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Labels {
+    /// The word for `true`.
+    #[serde(rename = "true")]
+    pub yes: String,
+    /// The word for `false`.
+    #[serde(rename = "false")]
+    pub no: String,
 }
 
 /// A condition on the raw values (C12, spec p2/03's operators).
@@ -416,6 +338,9 @@ pub enum Inline {
         /// Default by the value's type (C12).
         #[serde(default)]
         format: Option<Format>,
+        /// A boolean's two words.
+        #[serde(default)]
+        labels: Option<Labels>,
         /// The text for a null value.
         #[serde(default)]
         empty: Option<String>,
@@ -435,7 +360,7 @@ pub enum Inline {
     PageCount {},
     /// The generation time.
     GeneratedAt {
-        /// Default `datetime` `medium`.
+        /// Default a medium date and its time.
         #[serde(default)]
         format: Option<Format>,
     },

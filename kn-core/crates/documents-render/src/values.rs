@@ -109,6 +109,9 @@ pub enum RichBlock {
     Paragraph {
         /// Its inlines.
         content: Vec<RichInline>,
+        /// Whether it is a quote's.
+        #[serde(default)]
+        quote: bool,
     },
     /// A heading.
     Heading {

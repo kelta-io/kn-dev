@@ -2,6 +2,7 @@
 #let ink = rgb(23, 28, 38)
 #let muted = rgb(90, 98, 112)
 #let hair = rgb(214, 218, 226)
+#let rule = hair
 #let sheet(width, height, margins, title, foot, pages, language, body) = {
   let parts = s.at(language).split("-")
   let region = parts.slice(1).find(one => one.len() == 2)
@@ -31,20 +32,13 @@
 })
 #let title(at, level) = heading(level: level, text(size: (11.5pt, 10pt, 9.5pt, 9pt, 9pt).at(level - 2), s.at(at)))
 #let note(at) = block(above: 5pt, below: 5pt, text(size: 7.5pt, fill: muted, s.at(at)))
-#let span((at, marks)) = {
-  let it = text(weight: if "bold" in marks { "bold" } else { "regular" }, s.at(at))
-  if "italic" in marks { it = skew(ax: -12deg, reflow: false, it) }
-  if "underline" in marks { it = underline(it) }
-  if "strike" in marks { it = strike(it) }
+#let prose(it) = block(above: 6pt, below: 6pt, {
+  set par(spacing: 6pt)
+  set block(spacing: 6pt)
+  set list(indent: 0pt, body-indent: 6pt)
+  set enum(indent: 0pt, body-indent: 6pt)
   it
-}
-#let prose(style, marker, depth, ..spans) = {
-  let it = spans.pos().map(span).join()
-  if style == "heading" { it = strong(it) }
-  if marker != none { it = grid(columns: (12pt, 1fr), s.at(marker), it) }
-  let bar = if style == "quote" { (left: 1.5pt + hair) } else { none }
-  block(above: 6pt, below: 6pt, inset: (left: depth * 12pt + if style == "quote" { 8pt } else { 0pt }), stroke: bar, it)
-}
+})
 #let tiles(columns, width, ..items) = block(above: 12pt, below: 12pt, grid(
   columns: (width,) * columns, gutter: 8pt, inset: 8pt, stroke: 0.6pt + hair,
   ..items.pos().map(((label, value, change, size)) => grid.cell(breakable: false, {

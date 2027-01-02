@@ -283,4 +283,18 @@ p6/18's overflow geometry.
 
 ## 9. What the build changed here
 
-Filled by the build, R21's list of changed texts included.
+### Spike S1: go (2027-01-01)
+
+`kn-value-format` is linked into the renderer's guest. Measured against the guest of `5d50fd0f7`, built on the same machine the same way:
+
+| Checked | Result |
+|---|---|
+| Imports | None |
+| Document and form tests, native and on the component | All pass; no expected text changed |
+| The file | 38,764,404 to 39,350,662 bytes: **+586,258**, under the 1 MB of §4 |
+
+The first build grew by 1,175,634 bytes, which was a no-go. Two thirds of that was ICU4X's names of units no format has: the
+constructor `try_new_outlier` links every unit of a category. `try_new_core` holds every unit the contract has, and drew the same text
+for all of them in 79 locales and all three widths. Week, month and year have no names in either, and keep their symbols.
+
+### What changed

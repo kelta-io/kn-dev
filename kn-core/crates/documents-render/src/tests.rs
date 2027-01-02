@@ -224,7 +224,7 @@ fn same_request_same_bytes() {
     let make = || {
         request(
             template(json!([
-                {"type": "paragraph", "content": [{"type": "generatedAt", "format": {"style": "datetime", "length": "long"}}]},
+                {"type": "paragraph", "content": [{"type": "generatedAt", "format": {"kind": "datetime", "dateForm": "long", "time": true}}]},
                 {"type": "paragraph", "content": [{"type": "field", "path": "at"}]},
                 table()
             ])),
@@ -981,7 +981,7 @@ fn form_values_stay_text_and_are_formatted() {
             at(70.0),
             typed(
                 json!({"type": "date", "value": "2027-02-01"}),
-                json!({"style": "date", "length": "short"}),
+                json!({"kind": "date", "dateForm": "short"}),
             ),
         ),
     ]);

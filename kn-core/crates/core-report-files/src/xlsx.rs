@@ -5,12 +5,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kn_ui_core::ReportWords;
+use kn_value_format::symbol;
 use rust_xlsxwriter::{DocProperties, ExcelDateTime, Format, FormatAlign, Workbook, Worksheet, XlsxError};
 use serde_json::{Value, json};
 
 use crate::csv::{compared, places};
 use crate::data::{self, Kind, list, text};
-use crate::locale::symbol;
 use crate::{Glyphs, Summary, say};
 
 /// Excel keeps this many digits of a number.

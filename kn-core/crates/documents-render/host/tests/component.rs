@@ -182,7 +182,7 @@ fn letter() -> Request {
     request(
         serde_json::json!({"key": "letter", "label": "Letter", "collection": "contacts", "body": [
             {"type": "heading", "level": 1, "content": [{"type": "text", "text": "Hallo "}, {"type": "field", "path": "name"}]},
-            {"type": "paragraph", "content": [{"type": "generatedAt", "format": {"style": "date", "length": "long"}}]}
+            {"type": "paragraph", "content": [{"type": "generatedAt", "format": {"kind": "date", "dateForm": "long"}}]}
         ]}),
         serde_json::json!({"name": {"type": "text", "value": "#panic()"}}),
         OutputKind::Pdf(PdfOptions {

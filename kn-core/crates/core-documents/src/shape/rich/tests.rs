@@ -8,7 +8,7 @@ fn doc(children: serde_json::Value) -> serde_json::Value {
     json!({"type": "doc", "version": 1, "children": children})
 }
 
-/// C12, R29: a document maps onto the renderer's blocks: a quote's paragraphs are paragraphs and
+/// C12, R29: a document maps onto the renderer's blocks: a quote's paragraphs say so and
 /// the `code` mark is plain text.
 #[test]
 fn a_document_maps_onto_the_renderer_blocks() {
@@ -35,7 +35,7 @@ fn a_document_maps_onto_the_renderer_blocks() {
                 {"type": "lineBreak"},
                 {"type": "text", "text": "x", "marks": ["italic"]}
             ]},
-            {"type": "paragraph", "content": [{"type": "text", "text": "q"}]},
+            {"type": "paragraph", "quote": true, "content": [{"type": "text", "text": "q"}]},
             {"type": "list", "ordered": true, "items": [
                 [{"type": "paragraph", "content": [{"type": "text", "text": "one"}]}]
             ]}

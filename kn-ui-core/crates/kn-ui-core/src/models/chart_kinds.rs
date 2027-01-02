@@ -3,9 +3,9 @@
 
 use serde_json::{Map, Value};
 
-use crate::exact::Decimal;
 use crate::format::{Locale, format_value};
 use crate::json::{js_value, object};
+use kn_value_format::Decimal;
 
 /// A ring has at most six parts: five and "Other" when there are more.
 const PARTS: usize = 6;

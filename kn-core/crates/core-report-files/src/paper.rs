@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
+use kn_rich_text::clean_text;
 use serde_json::{Value, json};
 
 use crate::chart::{self, SCALE, note};
@@ -72,9 +73,11 @@ impl Page {
         }
         if let Some(summary) = self.summary() {
             blocks.push(heading(2, summary.title));
-            let paragraphs = summary.text.lines().filter(|line| !line.trim().is_empty());
-            let paragraphs: Vec<Value> = paragraphs.map(|line| json!({"spans": [{"text": line}]})).collect();
-            blocks.push(json!({"kind": "text", "paragraphs": paragraphs}));
+            let lines = summary.text.lines().filter(|line| !line.trim().is_empty());
+            let lines: Vec<Value> = lines
+                .map(|line| json!({"type": "paragraph", "content": [{"type": "text", "text": clean_text(line)}]}))
+                .collect();
+            blocks.push(json!({"kind": "text", "blocks": lines}));
             blocks.push(note(summary.notes.iter().map(|one| (*one).to_owned())));
         }
         flow.nodes(
@@ -205,7 +208,7 @@ impl Flow<'_> {
             "kn.chart" => out.extend(chart::blocks(self.page, node, width / SCALE)),
             "kn.pivot" => out.push(self.pivot(&node["model"])),
             "kn.data-table" => out.push(self.list(node)),
-            "kn.text" => out.push(json!({"kind": "text", "paragraphs": words(&node["model"]["document"])})),
+            "kn.text" => out.push(json!({"kind": "text", "blocks": words(&node["model"]["document"])})),
             _ => out.push(note([self.page.say("blocks.view.unsupported", &[])])),
         }
         let lines = node["report"]["lines"].as_array().into_iter().flatten();
@@ -341,54 +344,10 @@ impl Flow<'_> {
     }
 }
 
-/// The author's words (`rich-text.v1`) as paragraphs.
-fn words(document: &Value) -> Vec<Value> {
-    let mut out = Vec::new();
-    written(&mut out, &document["children"], "body", 0);
-    out
-}
-
-fn written(out: &mut Vec<Value>, blocks: &Value, style: &str, depth: u8) {
-    for block in blocks.as_array().into_iter().flatten() {
-        match block["type"].as_str() {
-            Some("quote") => written(out, &block["children"], "quote", depth),
-            Some("heading") => {
-                out.push(json!({"style": "heading", "depth": depth, "spans": spans(&block["children"])}))
-            }
-            Some("list") => {
-                for (at, item) in block["items"].as_array().into_iter().flatten().enumerate() {
-                    let from = out.len();
-                    written(out, &item["children"], style, depth + 1);
-                    if let Some(first) = out.get_mut(from) {
-                        let ordered = block["ordered"] == true;
-                        first["marker"] = json!(if ordered {
-                            format!("{}.", at + 1)
-                        } else {
-                            "•".to_owned()
-                        });
-                    }
-                }
-            }
-            _ => out.push(json!({"style": style, "depth": depth, "spans": spans(&block["children"])})),
-        }
-    }
-}
-
-fn spans(inlines: &Value) -> Vec<Value> {
-    let mut out = Vec::new();
-    for inline in inlines.as_array().into_iter().flatten() {
-        match inline["type"].as_str() {
-            Some("break") => out.push(json!({"text": "\n"})),
-            Some("link") => out.extend(spans(&inline["children"])),
-            _ => {
-                let marks = inline["marks"].as_array().into_iter().flatten();
-                // The sheet has one family of letters, so code is set as the rest.
-                let marks: Vec<&Value> = marks.filter(|mark| *mark != "code").collect();
-                out.push(json!({"text": inline["text"], "marks": marks}));
-            }
-        }
-    }
-    out
+/// The author's words (`rich-text.v1`) as the renderer's blocks: what a document's rich text
+/// becomes (kn-dev spec p8/45 R22).
+fn words(document: &Value) -> Value {
+    kn_rich_text::paper_blocks(&kn_rich_text::check(document).unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -485,6 +444,23 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// Kn-dev spec p8/45 R22: an author's link is kept when a document would keep it.
+    #[test]
+    fn a_link_is_kept_when_it_is_safe() {
+        let link = |href: &str, text: &str| serde_json::json!({"type": "link", "href": href, "children": [{"type": "text", "text": text}]});
+        let paragraph = |link: Value| serde_json::json!({"type": "doc", "version": 1, "children": [{"type": "paragraph", "children": [link]}]});
+        assert_eq!(
+            super::words(&paragraph(link("https://example.com/a", "site")))[0]["content"][0],
+            serde_json::json!({"type": "link", "href": "https://example.com/a",
+                "content": [{"type": "text", "text": "site"}]})
+        );
+        // A target a document cannot hold makes no document, and one paper does not take, no link.
+        for href in ["javascript:alert(1)", "http://example.com/", "tel:+31"] {
+            let words = super::words(&paragraph(link(href, "text"))).to_string();
+            assert!(!words.contains("href") && !words.contains(href), "{words}");
         }
     }
 

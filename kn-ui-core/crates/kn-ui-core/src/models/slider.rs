@@ -5,7 +5,7 @@
 
 use serde_json::Value;
 
-use crate::exact::{Decimal, Rounding};
+use kn_value_format::{Decimal, Rounding};
 
 /// `a + b`, exactly.
 fn add(a: &Decimal, b: &Decimal) -> Decimal {

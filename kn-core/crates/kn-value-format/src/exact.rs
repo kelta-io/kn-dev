@@ -8,14 +8,14 @@ use std::cmp::Ordering;
 use num_bigint::BigInt;
 use serde_json::Value;
 
-use crate::json::js_number;
+use crate::number::js_number;
 
 /// Exponents past this are refused, so a hostile `1e999999999` cannot allocate a huge integer.
 const MAX_EXPONENT: i64 = 1000;
 
 /// How a value is rounded to fewer fractional digits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Rounding {
+pub enum Rounding {
     /// Ties to even (the stat delta, p2/43 R24).
     HalfEven,
     /// Ties away from zero (ICU's and `Intl`'s default, `halfExpand`).
@@ -24,7 +24,7 @@ pub(crate) enum Rounding {
 
 /// `format/value.ts`'s `DECIMAL_TEXT`: `[+-]digits[.digits][e[+-]digits]`, with no limit on the
 /// exponent (a value `Decimal::parse` refuses can still be a numeric input).
-pub(crate) fn is_decimal_text(text: &str) -> bool {
+pub fn is_decimal_text(text: &str) -> bool {
     let rest = text.strip_prefix(['+', '-']).unwrap_or(text);
     let (body, exponent) = match rest.find(['e', 'E']) {
         Some(at) => (&rest[..at], Some(&rest[at + 1..])),
@@ -32,9 +32,7 @@ pub(crate) fn is_decimal_text(text: &str) -> bool {
     };
     let digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
     let body_ok = match body.split_once('.') {
-        Some((whole, fraction)) => {
-            digits(whole) && digits(fraction) && !(whole.is_empty() && fraction.is_empty())
-        }
+        Some((whole, fraction)) => digits(whole) && digits(fraction) && !(whole.is_empty() && fraction.is_empty()),
         None => !body.is_empty() && digits(body),
     };
     let exponent_ok = exponent.is_none_or(|exponent| {
@@ -44,8 +42,9 @@ pub(crate) fn is_decimal_text(text: &str) -> bool {
     body_ok && exponent_ok
 }
 
+/// A decimal number, exactly.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Decimal {
+pub struct Decimal {
     coefficient: BigInt,
     /// Digits after the point; never negative.
     scale: u32,
@@ -56,14 +55,16 @@ fn ten_pow(exponent: u32) -> BigInt {
 }
 
 impl Decimal {
-    pub(crate) fn zero() -> Self {
+    /// Zero.
+    pub fn zero() -> Self {
         Self {
             coefficient: BigInt::ZERO,
             scale: 0,
         }
     }
 
-    pub(crate) fn from_int(value: i64) -> Self {
+    /// A whole number.
+    pub fn from_int(value: i64) -> Self {
         Self {
             coefficient: BigInt::from(value),
             scale: 0,
@@ -71,7 +72,7 @@ impl Decimal {
     }
 
     /// A JSON number or a decimal string read exactly; `None` for anything else.
-    pub(crate) fn from_json(value: &Value) -> Option<Self> {
+    pub fn from_json(value: &Value) -> Option<Self> {
         match value {
             Value::Number(number) => Self::parse(&js_number(number)),
             Value::String(text) => Self::parse(text),
@@ -80,7 +81,7 @@ impl Decimal {
     }
 
     /// Decimal text: `[+-]digits[.digits][e[+-]digits]`, as `decimal-exact.ts` reads it.
-    pub(crate) fn parse(text: &str) -> Option<Self> {
+    pub fn parse(text: &str) -> Option<Self> {
         let bytes = text.as_bytes();
         let mut index = 0;
         let negative = match bytes.first() {
@@ -164,15 +165,18 @@ impl Decimal {
         &self.coefficient * ten_pow(scale - self.scale)
     }
 
-    pub(crate) fn is_zero(&self) -> bool {
+    /// Whether it is zero.
+    pub fn is_zero(&self) -> bool {
         self.coefficient == BigInt::ZERO
     }
 
-    pub(crate) fn is_negative(&self) -> bool {
+    /// Whether it is below zero.
+    pub fn is_negative(&self) -> bool {
         self.coefficient < BigInt::ZERO
     }
 
-    pub(crate) fn abs(&self) -> Self {
+    /// Its distance from zero.
+    pub fn abs(&self) -> Self {
         Self {
             coefficient: if self.is_negative() {
                 -&self.coefficient
@@ -183,7 +187,8 @@ impl Decimal {
         }
     }
 
-    pub(crate) fn add(&self, other: &Self) -> Self {
+    /// `self + other`, exactly.
+    pub fn add(&self, other: &Self) -> Self {
         let scale = self.scale.max(other.scale);
         Self {
             coefficient: self.rescaled(scale) + other.rescaled(scale),
@@ -192,7 +197,8 @@ impl Decimal {
         .normalized()
     }
 
-    pub(crate) fn subtract(&self, other: &Self) -> Self {
+    /// `self - other`, exactly.
+    pub fn subtract(&self, other: &Self) -> Self {
         let scale = self.scale.max(other.scale);
         Self {
             coefficient: self.rescaled(scale) - other.rescaled(scale),
@@ -201,7 +207,8 @@ impl Decimal {
         .normalized()
     }
 
-    pub(crate) fn multiply(&self, other: &Self) -> Self {
+    /// `self × other`, exactly.
+    pub fn multiply(&self, other: &Self) -> Self {
         Self {
             coefficient: &self.coefficient * &other.coefficient,
             scale: self.scale + other.scale,
@@ -210,7 +217,7 @@ impl Decimal {
     }
 
     /// `self × 10^-digits`, exactly (bytes to kilobytes, a percent to its fraction).
-    pub(crate) fn shifted_down(&self, digits: u32) -> Self {
+    pub fn shifted_down(&self, digits: u32) -> Self {
         Self {
             coefficient: self.coefficient.clone(),
             scale: self.scale + digits,
@@ -219,7 +226,7 @@ impl Decimal {
     }
 
     /// `self / other` rounded to `digits` fractional digits; `None` for a zero divisor.
-    pub(crate) fn divide(&self, other: &Self, digits: u32, rounding: Rounding) -> Option<Self> {
+    pub fn divide(&self, other: &Self, digits: u32, rounding: Rounding) -> Option<Self> {
         if other.is_zero() {
             return None;
         }
@@ -247,7 +254,7 @@ impl Decimal {
     }
 
     /// Rounded to at most `digits` fractional digits.
-    pub(crate) fn round(&self, digits: u32, rounding: Rounding) -> Self {
+    pub fn round(&self, digits: u32, rounding: Rounding) -> Self {
         if self.scale <= digits {
             return self.clone();
         }
@@ -259,7 +266,7 @@ impl Decimal {
     }
 
     /// `floor(self / other)` as a whole number, exactly; zero for a zero divisor.
-    pub(crate) fn div_floor(&self, other: &Self) -> Self {
+    pub fn div_floor(&self, other: &Self) -> Self {
         if other.is_zero() {
             return Self::zero();
         }
@@ -277,7 +284,7 @@ impl Decimal {
 
     /// The integer part, toward negative infinity.
     #[cfg(test)]
-    pub(crate) fn floor(&self) -> Self {
+    pub fn floor(&self) -> Self {
         let divisor = ten_pow(self.scale);
         let mut quotient = &self.coefficient / &divisor;
         if self.is_negative() && (&self.coefficient % &divisor) != BigInt::ZERO {
@@ -290,7 +297,7 @@ impl Decimal {
     }
 
     /// Plain decimal text, no exponent: `-0.2`, `1`, `12.345`.
-    pub(crate) fn text(&self) -> String {
+    pub fn text(&self) -> String {
         let negative = self.is_negative();
         let digits = self.coefficient.magnitude().to_string();
         if self.scale == 0 {
@@ -308,7 +315,7 @@ impl Decimal {
     }
 
     /// Text with exactly `digits` fractional digits (rounded half-even): `50.0`, `-12.3`.
-    pub(crate) fn fixed_text(&self, digits: u32) -> String {
+    pub fn fixed_text(&self, digits: u32) -> String {
         let rounded = self.round(digits, Rounding::HalfEven);
         Self {
             coefficient: rounded.rescaled(digits),
@@ -368,10 +375,7 @@ mod tests {
         assert_eq!(d("1.5e-3").text(), "0.0015");
         assert_eq!(d(".5").text(), "0.5");
         assert_eq!(d("5.").text(), "5");
-        assert_eq!(
-            d("12345678901234567890.123").text(),
-            "12345678901234567890.123"
-        );
+        assert_eq!(d("12345678901234567890.123").text(), "12345678901234567890.123");
         for bad in ["", ".", "abc", "1e", "1e9999", "--1", "1.2.3", " 1", "1_0"] {
             assert!(Decimal::parse(bad).is_none(), "{bad:?}");
         }
@@ -384,10 +388,7 @@ mod tests {
         assert_eq!(d("-2.5").round(0, Rounding::HalfExpand).text(), "-3");
         assert_eq!(d("0.125").fixed_text(2), "0.12");
         assert_eq!(
-            d("1")
-                .divide(&d("3"), 12, Rounding::HalfEven)
-                .unwrap()
-                .text(),
+            d("1").divide(&d("3"), 12, Rounding::HalfEven).unwrap().text(),
             "0.333333333333"
         );
         assert_eq!(d("-1.5").floor().text(), "-2");

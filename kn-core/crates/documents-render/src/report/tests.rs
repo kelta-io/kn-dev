@@ -193,7 +193,9 @@ fn values_are_never_source() {
     for text in hostile {
         let mut report = sheet(json!([
             {"kind": "heading", "level": 2, "text": text},
-            {"kind": "text", "paragraphs": [{"marker": text, "spans": [{"text": text, "marks": ["bold", "italic", "underline"]}]}]},
+            {"kind": "text", "blocks": [
+                {"type": "heading", "level": 2, "content": [{"type": "text", "text": text, "marks": ["bold", "italic", "underline"]}]},
+                {"type": "paragraph", "quote": true, "content": [{"type": "link", "href": "https://example.com/", "content": [{"type": "text", "text": text}]}]}]},
             {"kind": "notes", "lines": [text]},
             {"kind": "tiles", "items": [{"label": text, "value": text, "change": text}]},
             {"kind": "columns", "gap": 12, "columns": [[{"kind": "notes", "lines": [text]}], []]},

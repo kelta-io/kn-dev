@@ -1,5 +1,5 @@
 //! kn's document renderer (kn-dev spec p6/12 C17-C20): a guest of the wasm sandbox that
-//! implements the world `kn:render/renderer@1.3.0` (kn-protocol `wit/kn-render/`) on Typst.
+//! implements the world `kn:render/renderer@1.4.0` (kn-protocol `wit/kn-render/`) on Typst.
 //!
 //! One call renders one template for one record's values: the template's block tree is compiled
 //! to Typst source (`compile`, with every text and value passed as a Typst input, never as
@@ -33,6 +33,7 @@ pub mod extent;
 pub mod format;
 pub mod forms;
 pub mod report;
+mod rich;
 pub mod template;
 pub mod values;
 pub mod world;

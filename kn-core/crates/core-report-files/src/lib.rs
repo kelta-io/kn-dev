@@ -5,7 +5,6 @@
 mod chart;
 mod csv;
 mod data;
-mod locale;
 mod message;
 mod name;
 mod page;
@@ -16,7 +15,7 @@ mod xlsx;
 pub use csv::csv;
 pub use kn_ui_core::ReportWords;
 pub use kn_ui_core::report_address_text as address_text;
-pub use locale::Glyphs;
+pub use kn_value_format::Glyphs;
 pub use message::Figure;
 pub use name::file_name;
 pub use page::{Given, Page, Summary, say};
@@ -47,7 +46,7 @@ pub fn messages(own: Map<String, Value>) -> Value {
 /// The instant `at` in words, with the short name of its zone.
 pub fn moment(words: &dyn kn_ui_core::Locale, at: jiff::Timestamp, time_zone: &str) -> String {
     let text = words.format(&json!({"kind": "datetime", "value": at.to_string(), "timeZone": time_zone}));
-    let zone = locale::zone(time_zone).unwrap_or(jiff::tz::TimeZone::UTC);
+    let zone = kn_value_format::time_zone(time_zone).unwrap_or(jiff::tz::TimeZone::UTC);
     format!("{text} {}", at.to_zoned(zone).strftime("%Z"))
 }
 

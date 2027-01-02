@@ -15,12 +15,13 @@ use std::ops::Range;
 
 use crate::condition;
 use crate::extent::{CellMark, MAX_CELLS, Margins, Marks, mark_of};
-use crate::format::{Formatter, Unformattable};
+use crate::format::{Formatter, Look, Unformattable};
+use crate::rich;
 use crate::template::{
-    Align, Block, Border, Column, FieldRow, FooterRow, Format, GridCell, GridHeight, GridRow, GridWidth, ImageWidth,
-    Inline, LayoutColumn, ListItem, Mark, Orientation, PageSize, Paper, Template, TextAlign, VerticalAlign,
+    Align, Block, Border, Column, FieldRow, FooterRow, GridCell, GridHeight, GridRow, GridWidth, ImageWidth, Inline,
+    LayoutColumn, ListItem, Mark, Orientation, PageSize, Paper, Template, TextAlign, VerticalAlign,
 };
-use crate::values::{Fields, Member, RichBlock, RichInline, Values, lookup};
+use crate::values::{Fields, Member, Values, lookup};
 
 /// What a compile gives the render.
 #[derive(Debug, Default)]
@@ -285,9 +286,19 @@ impl Compiler<'_> {
                 let text = match inline {
                     Inline::Text { text, .. } => text.clone(),
                     Inline::Field {
-                        path, format, empty, ..
+                        path,
+                        format,
+                        labels,
+                        empty,
+                        ..
                     } => self
-                        .field_text(self.root, path, format.as_ref(), empty.as_deref(), &pointer)?
+                        .field_text(
+                            self.root,
+                            path,
+                            Look(format.as_ref(), labels.as_ref()),
+                            empty.as_deref(),
+                            &pointer,
+                        )?
                         .unwrap_or_default(),
                     _ => return Err(Self::error(&pointer)),
                 };
@@ -403,7 +414,7 @@ impl Compiler<'_> {
                 }
                 Some(Member::RichText { value }) => {
                     c.push("[\n");
-                    c.rich_blocks(value)?;
+                    rich::blocks(c, value, rich::DOCUMENT);
                     c.push("]");
                     Ok(())
                 }
@@ -833,11 +844,18 @@ impl Compiler<'_> {
             Inline::Field {
                 path,
                 format,
+                labels,
                 empty,
                 marks,
                 color,
                 size,
-            } => match self.field_text(scope, path, format.as_ref(), empty.as_deref(), pointer)? {
+            } => match self.field_text(
+                scope,
+                path,
+                Look(format.as_ref(), labels.as_ref()),
+                empty.as_deref(),
+                pointer,
+            )? {
                 None => {
                     self.push("none");
                     Ok(())
@@ -917,7 +935,7 @@ impl Compiler<'_> {
         &self,
         scope: &Fields,
         path: &str,
-        format: Option<&Format>,
+        look: Look<'_>,
         empty: Option<&str>,
         pointer: &str,
     ) -> Result<Option<String>, CompileError> {
@@ -925,7 +943,7 @@ impl Compiler<'_> {
             None => Ok(empty.filter(|e| !e.is_empty()).map(str::to_owned)),
             Some(member) => self
                 .formatter
-                .value(member, format)
+                .value(member, look)
                 .map(Some)
                 .map_err(|Unformattable| Self::error(pointer)),
         }
@@ -941,101 +959,36 @@ impl Compiler<'_> {
         link: Option<usize>,
         pointer: &str,
     ) -> Result<(), CompileError> {
-        let mut expr = format!("s.at({index})");
-        let mut text_args = Vec::new();
-        if marks.contains(&Mark::Bold) {
-            text_args.push("weight: \"bold\"".to_owned());
-        }
-        if marks.contains(&Mark::Italic) {
-            text_args.push("style: \"italic\"".to_owned());
-        }
+        let mut args = Vec::new();
         if let Some(color) = color {
-            text_args.push(format!(
+            args.push(format!(
                 "fill: {}",
                 rgb(color).ok_or_else(|| Self::error(&format!("{pointer}/color")))?
             ));
         }
         if let Some(size) = size {
-            text_args.push(format!("size: {}pt", num(size, 4.0, 72.0)));
+            args.push(format!("size: {}pt", num(size, 4.0, 72.0)));
         }
-        if !text_args.is_empty() {
-            expr = format!("text({}, {expr})", text_args.join(", "));
-        }
-        if marks.contains(&Mark::Underline) {
-            expr = format!("underline({expr})");
-        }
-        if marks.contains(&Mark::Strike) {
-            expr = format!("strike({expr})");
-        }
+        let mut expr = rich::marked(index, marks, args, false);
         if let Some(link) = link {
             expr = format!("link(s.at({link}), {expr})");
         }
         self.push(&expr);
         Ok(())
     }
+}
 
-    fn rich_blocks(&mut self, blocks: &[RichBlock]) -> Result<(), CompileError> {
-        for block in blocks {
-            self.push("#");
-            match block {
-                RichBlock::Paragraph { content } => {
-                    self.push("par(");
-                    self.rich_inlines(content);
-                    self.push(")");
-                }
-                RichBlock::Heading { level, content } => {
-                    let _ = write!(
-                        self.out.source,
-                        "heading(level: {}, outlined: false, bookmarked: false, numbering: none, ",
-                        (*level).clamp(1, 3)
-                    );
-                    self.rich_inlines(content);
-                    self.push(")");
-                }
-                RichBlock::List { ordered, items } => {
-                    self.push(if *ordered { "enum(" } else { "list(" });
-                    for (i, item) in items.iter().enumerate() {
-                        if i > 0 {
-                            self.push(", ");
-                        }
-                        self.push("[\n");
-                        self.rich_blocks(item)?;
-                        self.push("]");
-                    }
-                    self.push(")");
-                }
-            }
-            self.push("\n\n");
-        }
-        Ok(())
+impl rich::Sink for Compiler<'_> {
+    fn source(&mut self) -> &mut String {
+        &mut self.out.source
     }
 
-    fn rich_inlines(&mut self, inlines: &[RichInline]) {
-        if inlines.is_empty() {
-            self.push("[]");
-            return;
-        }
-        self.push("{ ");
-        for (i, inline) in inlines.iter().enumerate() {
-            if i > 0 {
-                self.push("; ");
-            }
-            match inline {
-                RichInline::Text { text, marks } => {
-                    let index = self.string(text.clone(), true);
-                    // Rich text carries no colour, so styling cannot fail.
-                    let _ = self.styled(index, marks, None, None, None, "");
-                }
-                RichInline::LineBreak {} => self.push("linebreak()"),
-                RichInline::Link { href, content } => {
-                    let href = self.string(href.clone(), false);
-                    let _ = write!(self.out.source, "link(s.at({href}), ");
-                    self.rich_inlines(content);
-                    self.push(")");
-                }
-            }
-        }
-        self.push(" }");
+    fn text(&mut self, text: &str) -> usize {
+        self.string(text.to_owned(), true)
+    }
+
+    fn target(&mut self, href: &str) -> usize {
+        self.string(href.to_owned(), false)
     }
 }
 

@@ -7,6 +7,8 @@ use typst::text::Font;
 
 use super::chart::{self, Chart};
 use super::table::{Measure, Table};
+use crate::rich;
+use crate::values::RichBlock;
 
 /// What stands on the pages.
 #[derive(Debug, Deserialize)]
@@ -64,7 +66,7 @@ pub(crate) enum Block {
         text: String,
     },
     Text {
-        paragraphs: Vec<Paragraph>,
+        blocks: Vec<RichBlock>,
     },
     /// What a block says about itself, smaller and muted.
     Notes {
@@ -80,45 +82,6 @@ pub(crate) enum Block {
     },
     Table(Table),
     Chart(Chart),
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct Paragraph {
-    #[serde(default)]
-    style: Style,
-    /// What stands before a list's item, and how deep it is.
-    #[serde(default)]
-    marker: Option<String>,
-    #[serde(default)]
-    depth: u8,
-    spans: Vec<Span>,
-}
-
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum Style {
-    #[default]
-    Body,
-    Heading,
-    Quote,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct Span {
-    text: String,
-    #[serde(default)]
-    marks: Vec<Mark>,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum Mark {
-    Bold,
-    Italic,
-    Underline,
-    Strike,
 }
 
 /// A single figure.
@@ -143,12 +106,15 @@ const TILE_MOST: f64 = 260.0;
 pub(crate) struct Sheet {
     pub(crate) source: String,
     pub(crate) strings: Vec<String>,
+    /// Which of `strings` are links' targets, so never drawn.
+    pub(crate) targets: Vec<usize>,
 }
 
 /// The source being written.
 pub(crate) struct Writer<'a> {
     pub(crate) source: String,
     pub(crate) strings: Vec<String>,
+    targets: Vec<usize>,
     pub(crate) measure: Measure<'a>,
     pub(crate) slots: usize,
 }
@@ -159,6 +125,7 @@ pub(crate) fn write(report: &Report, fonts: &[Font]) -> Sheet {
     let mut w = Writer {
         source: String::with_capacity(64 * 1024),
         strings: Vec::new(),
+        targets: Vec::new(),
         measure: Measure::new(fonts),
         slots: report.palette.len().max(1),
     };
@@ -188,6 +155,7 @@ pub(crate) fn write(report: &Report, fonts: &[Font]) -> Sheet {
     Sheet {
         source: w.source,
         strings: w.strings,
+        targets: w.targets,
     }
 }
 
@@ -257,10 +225,10 @@ impl Writer<'_> {
                 let text = self.text(text);
                 let _ = writeln!(self.source, "#title({text}, {})", (*level).clamp(2, 6));
             }
-            Block::Text { paragraphs } => {
-                for paragraph in paragraphs {
-                    self.paragraph(paragraph);
-                }
+            Block::Text { blocks } => {
+                self.source.push_str("#prose[\n");
+                rich::blocks(self, blocks, rich::REPORT);
+                self.source.push_str("]\n");
             }
             Block::Notes { lines } => {
                 for line in lines {
@@ -273,35 +241,6 @@ impl Writer<'_> {
             Block::Table(table) => table.write(self, width),
             Block::Chart(chart) => chart.write(self, width),
         }
-    }
-
-    fn paragraph(&mut self, paragraph: &Paragraph) {
-        let style = match paragraph.style {
-            Style::Body => "body",
-            Style::Heading => "heading",
-            Style::Quote => "quote",
-        };
-        let marker = paragraph.marker.as_ref().map(|marker| self.text(marker));
-        let _ = write!(
-            self.source,
-            "#prose(\"{style}\", {}, {}",
-            or_none(marker),
-            paragraph.depth.min(8)
-        );
-        for span in &paragraph.spans {
-            let text = self.text(&span.text);
-            let _ = write!(self.source, ", ({text}, (");
-            for mark in &span.marks {
-                self.source.push_str(match mark {
-                    Mark::Bold => "\"bold\", ",
-                    Mark::Italic => "\"italic\", ",
-                    Mark::Underline => "\"underline\", ",
-                    Mark::Strike => "\"strike\", ",
-                });
-            }
-            self.source.push_str("))");
-        }
-        self.source.push_str(")\n");
     }
 
     fn tiles(&mut self, items: &[Figure], width: f64) {
@@ -332,5 +271,21 @@ impl Writer<'_> {
             self.source.push(']');
         }
         self.source.push_str(")\n");
+    }
+}
+
+impl rich::Sink for Writer<'_> {
+    fn source(&mut self) -> &mut String {
+        &mut self.source
+    }
+
+    fn text(&mut self, text: &str) -> usize {
+        Self::text(self, text)
+    }
+
+    fn target(&mut self, href: &str) -> usize {
+        let at = Self::text(self, href);
+        self.targets.push(at);
+        at
     }
 }

@@ -896,64 +896,70 @@
       "kind": "columns"
     },
     {
-      "kind": "text",
       "blocks": [
         {
-          "type": "paragraph",
           "content": [
             {
-              "type": "text",
-              "text": "Amounts are in "
+              "text": "Amounts are in ",
+              "type": "text"
             },
             {
-              "type": "text",
-              "text": "euros",
               "marks": [
                 "bold"
-              ]
+              ],
+              "text": "euros",
+              "type": "text"
             },
             {
-              "type": "text",
-              "text": ". "
+              "text": ". ",
+              "type": "text"
             },
             {
-              "type": "text",
-              "text": "Terms"
+              "content": [
+                {
+                  "text": "Terms",
+                  "type": "text"
+                }
+              ],
+              "href": "https://example.com/terms",
+              "type": "link"
             }
-          ]
+          ],
+          "type": "paragraph"
         },
         {
-          "type": "list",
-          "ordered": false,
           "items": [
             [
               {
-                "type": "paragraph",
                 "content": [
                   {
-                    "type": "text",
-                    "text": "Won deals count once."
+                    "text": "Won deals count once.",
+                    "type": "text"
                   }
-                ]
+                ],
+                "type": "paragraph"
               }
             ],
             [
               {
-                "type": "paragraph",
                 "content": [
                   {
-                    "type": "text",
-                    "text": "Lost deals stay in the total.",
                     "marks": [
                       "italic"
-                    ]
+                    ],
+                    "text": "Lost deals stay in the total.",
+                    "type": "text"
                   }
-                ]
+                ],
+                "type": "paragraph"
               }
             ]
-          ]
+          ],
+          "ordered": false,
+          "type": "list"
         }
-      ]
+      ],
+      "kind": "text"
     },
     {
       "figures": [

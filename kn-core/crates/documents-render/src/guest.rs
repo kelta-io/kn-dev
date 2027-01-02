@@ -50,6 +50,8 @@ impl Guest for Renderer {
                 .map(|(pointer, text)| PlacedValue { pointer, text })
                 .collect(),
             warnings: warnings(output.missing_glyphs, output.cell_overflow),
+            boxes: Vec::new(),
+            overflows: Vec::new(),
         })
     }
 

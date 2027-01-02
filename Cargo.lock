@@ -1798,13 +1798,11 @@ version = "0.0.0"
 dependencies = [
  "calamine 0.41.0",
  "core-api",
- "fixed_decimal",
- "icu",
- "icu_experimental",
  "jiff",
- "jiff-tzdb",
  "kn-chart",
+ "kn-rich-text",
  "kn-ui-core",
+ "kn-value-format",
  "rust_xlsxwriter",
  "serde_json",
  "zip",
@@ -5205,8 +5203,8 @@ dependencies = [
  "core-formula",
  "core-views",
  "jiff",
- "jiff-tzdb",
  "kn-rich-text",
+ "kn-value-format",
  "num-bigint",
  "regex",
  "serde_json",
@@ -5232,6 +5230,19 @@ dependencies = [
  "kn-ui-core",
  "serde_json",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "kn-value-format"
+version = "0.0.0"
+dependencies = [
+ "fixed_decimal",
+ "icu",
+ "icu_experimental",
+ "jiff",
+ "jiff-tzdb",
+ "num-bigint",
+ "serde_json",
 ]
 
 [[package]]

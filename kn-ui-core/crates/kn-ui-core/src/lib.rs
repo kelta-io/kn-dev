@@ -15,7 +15,6 @@ mod daterange;
 mod diff;
 mod display;
 mod egress;
-mod exact;
 mod fields;
 mod format;
 mod io;

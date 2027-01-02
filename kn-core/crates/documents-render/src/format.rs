@@ -1,26 +1,19 @@
-//! Values to text, by locale, with CLDR data (spec p6/12 C12): ICU4X's compiled data, inside the
-//! guest. A value is formatted from its type and the inline's `format`; with no `format`, by its
-//! type's default. Dates and times are already local to the document's time zone (C14): the
-//! formatter shows them as they are and applies no zone rule.
+//! Values to text, by locale (spec p6/12 C12): what a value looks like is `kn-value-format`'s, as on
+//! a screen and in a report (spec p8/45 R19). Here are the format a value of each type has with
+//! none of its own, a boolean's words, the joining of a picklist, and the reading of dates. Dates
+//! and times are already local to the document's time zone (C14): they are drawn on the clock they
+//! are written in, and no zone rule is applied.
 
 use std::str::FromStr;
 
-use fixed_decimal::{SignedRoundingMode, UnsignedRoundingMode};
-use icu::datetime::fieldsets::{T, YMD, YMDE, YMDET, YMDT};
-use icu::datetime::input::{Date, DateTime, Time};
-use icu::datetime::options::TimePrecision;
-use icu::datetime::{DateTimeFormatter, DateTimeFormatterPreferences};
-use icu::decimal::input::Decimal;
-use icu::decimal::options::{DecimalFormatterOptions, GroupingStrategy};
-use icu::decimal::{DecimalFormatter, DecimalFormatterPreferences};
+use icu::datetime::input::{Date, Time};
 use icu::list::ListFormatter;
 use icu::list::options::ListFormatterOptions;
 use icu::locale::Locale;
-use icu_experimental::dimension::currency::CurrencyType;
-use icu_experimental::dimension::currency::formatter::CurrencyFormatter;
-use icu_experimental::dimension::percent::formatter::PercentFormatter;
+use kn_value_format::{Glyphs, Zone, format_value};
+use serde_json::{Value, json};
 
-use crate::template::{CurrencyDisplay, Format, Length};
+use crate::template::{Format, Labels};
 use crate::values::Member;
 
 /// The most fraction digits a decimal shows by default (a rollup's `numeric(28,10)` `6` prints
@@ -32,16 +25,23 @@ const DEFAULT_MAX_FRACTION_DIGITS: u8 = 6;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unformattable;
 
+/// How a template asks for a value: its format, and a boolean's words.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Look<'a>(pub Option<&'a Format>, pub Option<&'a Labels>);
+
 /// The formatters of one locale.
 pub struct Formatter {
     locale: Locale,
+    glyphs: Glyphs,
 }
 
 impl Formatter {
     /// `locale` is `^[a-z]{2,3}(_[A-Z]{2})?$`; one ICU4X does not know formats by its root data.
     pub fn new(locale: &str) -> Self {
-        let locale = Locale::from_str(&locale.replace('_', "-")).unwrap_or(Locale::UNKNOWN);
-        Self { locale }
+        Self {
+            locale: Locale::from_str(&locale.replace('_', "-")).unwrap_or(Locale::UNKNOWN),
+            glyphs: Glyphs::new(locale),
+        }
     }
 
     /// The locale's language, for Typst's `text(lang:)`: hyphenation and quotes.
@@ -55,213 +55,75 @@ impl Formatter {
     }
 
     /// The text of one value member. Records and lists have none.
-    pub fn value(&self, member: &Member, format: Option<&Format>) -> Result<String, Unformattable> {
+    pub fn value(&self, member: &Member, Look(format, labels): Look<'_>) -> Result<String, Unformattable> {
+        const NUMBERS: [&str; 7] = ["number", "integer", "percent", "currency", "unit", "bytes", "duration"];
+        if labels.is_some() != matches!(member, Member::Boolean { .. }) {
+            return Err(Unformattable);
+        }
         match member {
             Member::Record { .. } | Member::List { .. } | Member::RichText { .. } => Err(Unformattable),
-            Member::Text { value } => match format {
-                None => Ok(value.clone()),
-                Some(_) => Err(Unformattable),
-            },
-            Member::Integer { value } => self.number(value, format, Some(0)),
-            Member::Decimal { value } => self.number(value, format, None),
-            Member::Currency { value, currency } => match format {
-                None => self.currency(value, currency.as_deref(), CurrencyDisplay::Symbol),
-                Some(Format::Currency {
-                    display,
-                    currency: code,
-                }) => self.currency(
-                    value,
-                    code.as_deref().or(currency.as_deref()),
-                    display.unwrap_or(CurrencyDisplay::Symbol),
-                ),
-                Some(_) => self.number(value, format, None),
-            },
-            Member::Boolean { value } => match format {
-                Some(Format::Boolean { yes, no }) => Ok(if *value { yes.clone() } else { no.clone() }),
-                _ => Err(Unformattable),
-            },
-            Member::Date { value } => {
-                let date = parse_date(value).ok_or(Unformattable)?;
-                match format {
-                    None => self.date(&date, Length::Medium),
-                    Some(Format::Date { length }) => self.date(&date, length.unwrap_or(Length::Medium)),
-                    Some(_) => Err(Unformattable),
+            Member::Text { value } => plain(format, || value.clone()),
+            Member::Picklist { value, .. } => plain(format, || self.list(value)),
+            Member::Boolean { value } => plain(format, || {
+                labels.map_or_else(String::new, |labels| {
+                    if *value { &labels.yes } else { &labels.no }.clone()
+                })
+            }),
+            Member::Integer { value } => self.drawn(value, format, &NUMBERS, || json!({"kind": "integer"})),
+            Member::Decimal { value } => self.drawn(
+                value,
+                format,
+                &NUMBERS,
+                || json!({"kind": "number", "digits": DEFAULT_MAX_FRACTION_DIGITS}),
+            ),
+            Member::Currency { value, currency } => {
+                let mut format = format.cloned().unwrap_or_else(|| json!({"kind": "currency"}));
+                if format["kind"] == "currency" && format.get("currency").is_none() {
+                    match currency {
+                        Some(code) => format["currency"] = json!(code),
+                        // An amount with no currency at all is a decimal with two digits.
+                        None if format.get("digits").is_none() => format["digits"] = json!(2),
+                        None => {}
+                    }
                 }
+                self.drawn(value, Some(&format), &NUMBERS, || Value::Null)
             }
-            Member::Datetime { value } => {
-                let (date, time, _) = parse_datetime(value).ok_or(Unformattable)?;
-                self.datetime(&date, &time, format)
+            Member::Date { value } => {
+                parse_date(value).ok_or(Unformattable)?;
+                self.drawn(value, format, &["date"], || json!({"kind": "date"}))
             }
-            Member::Picklist { value, .. } => match format {
-                None => Ok(self.list(value)),
-                Some(_) => Err(Unformattable),
-            },
+            Member::Datetime { value } => self.datetime(value, format),
         }
     }
 
     /// The generation time, `now` (a local date-time with its offset).
     pub fn now(&self, now: &str, format: Option<&Format>) -> Result<String, Unformattable> {
-        let (date, time, _) = parse_datetime(now).ok_or(Unformattable)?;
-        self.datetime(&date, &time, format)
+        self.datetime(now, format)
     }
 
-    fn datetime(
-        &self,
-        date: &Date<icu::calendar::Iso>,
-        time: &Time,
-        format: Option<&Format>,
-    ) -> Result<String, Unformattable> {
-        match format {
-            None => self.date_time(date, time, Length::Medium),
-            Some(Format::Datetime { length }) => self.date_time(date, time, length.unwrap_or(Length::Medium)),
-            Some(Format::Date { length }) => self.date(date, length.unwrap_or(Length::Medium)),
-            Some(Format::Time { length }) => self.time(time, length.unwrap_or(Length::Medium)),
-            Some(_) => Err(Unformattable),
-        }
+    fn datetime(&self, value: &str, format: Option<&Format>) -> Result<String, Unformattable> {
+        parse_datetime(value).ok_or(Unformattable)?;
+        self.drawn(value, format, &["datetime", "date"], || json!({"kind": "datetime"}))
     }
 
-    fn decimal_formatter(&self, grouping: bool) -> Result<DecimalFormatter, Unformattable> {
-        let mut options = DecimalFormatterOptions::default();
-        if !grouping {
-            options.grouping_strategy = Some(GroupingStrategy::Never);
-        }
-        DecimalFormatter::try_new(DecimalFormatterPreferences::from(&self.locale), options).map_err(|_| Unformattable)
-    }
-
-    /// A decimal or an integer: `integer_digits` is `Some(0)` for an integer's default.
-    fn number(
+    /// `value` by `format`, one of `kinds`, or by its type's `default`.
+    fn drawn(
         &self,
         value: &str,
         format: Option<&Format>,
-        integer_digits: Option<u8>,
+        kinds: &[&str],
+        default: impl FnOnce() -> Value,
     ) -> Result<String, Unformattable> {
-        let mut decimal = Decimal::from_str(value).map_err(|_| Unformattable)?;
-        match format {
-            None => {
-                fraction_digits(
-                    &mut decimal,
-                    integer_digits,
-                    integer_digits.or(Some(DEFAULT_MAX_FRACTION_DIGITS)),
-                );
-                Ok(self.decimal_formatter(true)?.format(&decimal).to_string())
-            }
-            Some(Format::Decimal {
-                min_fraction_digits,
-                max_fraction_digits,
-                grouping,
-            }) => {
-                fraction_digits(
-                    &mut decimal,
-                    *min_fraction_digits,
-                    max_fraction_digits.or(Some(DEFAULT_MAX_FRACTION_DIGITS)),
-                );
-                Ok(self
-                    .decimal_formatter(grouping.unwrap_or(true))?
-                    .format(&decimal)
-                    .to_string())
-            }
-            Some(Format::Percent {
-                min_fraction_digits,
-                max_fraction_digits,
-                grouping,
-            }) => {
-                fraction_digits(
-                    &mut decimal,
-                    *min_fraction_digits,
-                    max_fraction_digits.or(Some(DEFAULT_MAX_FRACTION_DIGITS)),
-                );
-                let formatter = PercentFormatter::try_new_with_decimal_formatter(
-                    (&self.locale).into(),
-                    self.decimal_formatter(grouping.unwrap_or(true))?,
-                    Default::default(),
-                )
-                .map_err(|_| Unformattable)?;
-                Ok(formatter.format(&decimal).to_string())
-            }
-            Some(_) => Err(Unformattable),
+        let format = format.cloned().unwrap_or_else(default);
+        if !format["kind"].as_str().is_some_and(|kind| kinds.contains(&kind)) {
+            return Err(Unformattable);
         }
-    }
-
-    /// An amount: with its currency's CLDR fraction digits; with no currency at all, a decimal
-    /// with two.
-    fn currency(&self, value: &str, code: Option<&str>, display: CurrencyDisplay) -> Result<String, Unformattable> {
-        let decimal = Decimal::from_str(value).map_err(|_| Unformattable)?;
-        let Some(code) = code else {
-            let mut decimal = decimal;
-            fraction_digits(&mut decimal, Some(2), Some(2));
-            return Ok(self.decimal_formatter(true)?.format(&decimal).to_string());
-        };
-        let currency = CurrencyType::try_from_str(code).map_err(|_| Unformattable)?;
-        let prefs = (&self.locale).into();
-        let text = match display {
-            CurrencyDisplay::Symbol => CurrencyFormatter::try_new_symbol(prefs, currency, Default::default())
-                .map_err(|_| Unformattable)?
-                .format_fixed_decimal(&decimal)
-                .to_string(),
-            CurrencyDisplay::Code => CurrencyFormatter::try_new_code(prefs, currency, Default::default())
-                .map_err(|_| Unformattable)?
-                .format_fixed_decimal(&decimal)
-                .to_string(),
-            CurrencyDisplay::Name => CurrencyFormatter::try_new_name(prefs, currency)
-                .map_err(|_| Unformattable)?
-                .format_fixed_decimal(&decimal)
-                .to_string(),
-        };
-        Ok(text)
-    }
-
-    fn prefs(&self) -> DateTimeFormatterPreferences {
-        (&self.locale).into()
-    }
-
-    fn date(&self, date: &Date<icu::calendar::Iso>, length: Length) -> Result<String, Unformattable> {
-        let text = match length {
-            Length::Short => DateTimeFormatter::try_new(self.prefs(), YMD::short()).map(|f| f.format(date).to_string()),
-            Length::Medium => {
-                DateTimeFormatter::try_new(self.prefs(), YMD::medium()).map(|f| f.format(date).to_string())
-            }
-            Length::Long => DateTimeFormatter::try_new(self.prefs(), YMD::long()).map(|f| f.format(date).to_string()),
-            Length::Full => DateTimeFormatter::try_new(self.prefs(), YMDE::long()).map(|f| f.format(date).to_string()),
-        };
-        text.map_err(|_| Unformattable)
-    }
-
-    fn time(&self, time: &Time, length: Length) -> Result<String, Unformattable> {
-        let set = match length {
-            Length::Short => T::short(),
-            Length::Medium => T::medium(),
-            Length::Long | Length::Full => T::long(),
-        }
-        .with_time_precision(TimePrecision::Minute);
-        DateTimeFormatter::try_new(self.prefs(), set)
-            .map(|f| f.format(time).to_string())
-            .map_err(|_| Unformattable)
-    }
-
-    fn date_time(&self, date: &Date<icu::calendar::Iso>, time: &Time, length: Length) -> Result<String, Unformattable> {
-        let input = DateTime {
-            date: *date,
-            time: *time,
-        };
-        let text = match length {
-            Length::Short => {
-                DateTimeFormatter::try_new(self.prefs(), YMDT::short().with_time_precision(TimePrecision::Minute))
-                    .map(|f| f.format(&input).to_string())
-            }
-            Length::Medium => {
-                DateTimeFormatter::try_new(self.prefs(), YMDT::medium().with_time_precision(TimePrecision::Minute))
-                    .map(|f| f.format(&input).to_string())
-            }
-            Length::Long => {
-                DateTimeFormatter::try_new(self.prefs(), YMDT::long().with_time_precision(TimePrecision::Minute))
-                    .map(|f| f.format(&input).to_string())
-            }
-            Length::Full => {
-                DateTimeFormatter::try_new(self.prefs(), YMDET::long().with_time_precision(TimePrecision::Minute))
-                    .map(|f| f.format(&input).to_string())
-            }
-        };
-        text.map_err(|_| Unformattable)
+        Ok(format_value(
+            &Value::from(value),
+            Some(&format),
+            Zone::Local,
+            &self.glyphs,
+        ))
     }
 
     /// A picklist's labels, joined by the locale's list format.
@@ -273,18 +135,11 @@ impl Formatter {
     }
 }
 
-/// Rounds to at most `max` fraction digits, half away from zero (commercial rounding: `2.5` is
-/// `3`, `-2.5` is `-3`), drops trailing zeros, then pads to at least `min`.
-fn fraction_digits(decimal: &mut Decimal, min: Option<u8>, max: Option<u8>) {
-    if let Some(max) = max {
-        decimal.round_with_mode(
-            -i16::from(max),
-            SignedRoundingMode::Unsigned(UnsignedRoundingMode::HalfExpand),
-        );
-    }
-    decimal.absolute.trim_end();
-    if let Some(min) = min {
-        decimal.absolute.pad_end(-i16::from(min));
+/// The text of a value no format changes.
+fn plain(format: Option<&Format>, text: impl FnOnce() -> String) -> Result<String, Unformattable> {
+    match format {
+        None => Ok(text()),
+        Some(_) => Err(Unformattable),
     }
 }
 
@@ -346,7 +201,7 @@ mod tests {
     }
 
     fn fmt(locale: &str, member: &Member, format: Option<&Format>) -> String {
-        Formatter::new(locale).value(member, format).unwrap()
+        Formatter::new(locale).value(member, Look(format, None)).unwrap()
     }
 
     #[test]
@@ -368,18 +223,10 @@ mod tests {
 
     #[test]
     fn decimal_options() {
-        let two = Format::Decimal {
-            min_fraction_digits: Some(2),
-            max_fraction_digits: Some(2),
-            grouping: Some(false),
-        };
+        let two = json!({"kind": "number", "minDigits": 2, "digits": 2, "grouping": false});
         assert_eq!(fmt("en_US", &decimal("1234.5"), Some(&two)), "1234.50");
         assert_eq!(fmt("nl_NL", &decimal("1234.555"), Some(&two)), "1234,56");
-        let none = Format::Decimal {
-            min_fraction_digits: None,
-            max_fraction_digits: Some(0),
-            grouping: None,
-        };
+        let none = json!({"kind": "number", "digits": 0});
         assert_eq!(fmt("en_US", &decimal("1234.5"), Some(&none)), "1,235");
         assert_eq!(fmt("en_US", &decimal("-2.5"), Some(&none)), "-3", "half away from zero");
     }
@@ -392,11 +239,7 @@ mod tests {
 
     #[test]
     fn percent() {
-        let percent = Format::Percent {
-            min_fraction_digits: None,
-            max_fraction_digits: Some(1),
-            grouping: None,
-        };
+        let percent = json!({"kind": "percent", "scale": "points", "digits": 1});
         assert_eq!(fmt("en_US", &decimal("15.55"), Some(&percent)), "15.6%");
         assert_eq!(fmt("nl_NL", &decimal("15"), Some(&percent)), "15%");
         assert_eq!(fmt("de_DE", &decimal("15"), Some(&percent)), "15\u{a0}%");
@@ -416,18 +259,12 @@ mod tests {
 
     #[test]
     fn currency_display_and_override() {
-        let code = Format::Currency {
-            display: Some(CurrencyDisplay::Code),
-            currency: None,
-        };
+        let code = json!({"kind": "currency", "currencyDisplay": "code"});
         assert_eq!(
             fmt("en_US", &money("-1234.5", "USD"), Some(&code)),
             "-USD\u{a0}1,234.50"
         );
-        let usd = Format::Currency {
-            display: None,
-            currency: Some("USD".to_owned()),
-        };
+        let usd = json!({"kind": "currency", "currency": "USD"});
         assert_eq!(fmt("en_US", &money("10", "EUR"), Some(&usd)), "$10.00");
         let none = Member::Currency {
             value: "10".to_owned(),
@@ -443,19 +280,13 @@ mod tests {
         };
         assert_eq!(fmt("en_US", &date, None), "Nov 24, 2026");
         assert_eq!(fmt("nl_NL", &date, None), "24 nov 2026");
-        let short = Format::Date {
-            length: Some(Length::Short),
-        };
+        let short = json!({"kind": "date", "dateForm": "short"});
         assert_eq!(fmt("en_US", &date, Some(&short)), "11/24/26");
         assert_eq!(fmt("de_DE", &date, Some(&short)), "24.11.26");
-        let long = Format::Date {
-            length: Some(Length::Long),
-        };
+        let long = json!({"kind": "date", "dateForm": "long"});
         assert_eq!(fmt("fr_FR", &date, Some(&long)), "24 novembre 2026");
         assert_eq!(fmt("ja_JP", &date, Some(&long)), "2026年11月24日");
-        let full = Format::Date {
-            length: Some(Length::Full),
-        };
+        let full = json!({"kind": "date", "dateForm": "full"});
         assert_eq!(fmt("nl_NL", &date, Some(&full)), "dinsdag 24 november 2026");
     }
 
@@ -469,28 +300,26 @@ mod tests {
         let after = Member::Datetime {
             value: "2026-03-29T03:30:00+02:00".to_owned(),
         };
-        let short = Format::Datetime {
-            length: Some(Length::Short),
-        };
+        let short = json!({"kind": "datetime", "dateForm": "short", "time": true});
         assert_eq!(fmt("nl_NL", &before, Some(&short)), "29-03-2026, 01:30");
         assert_eq!(fmt("nl_NL", &after, Some(&short)), "29-03-2026, 03:30");
         assert_eq!(fmt("en_US", &after, None), "Mar 29, 2026, 3:30\u{202f}AM");
-        let time = Format::Time { length: None };
+        let time = json!({"kind": "datetime", "dateForm": "time"});
         assert_eq!(fmt("de_DE", &after, Some(&time)), "03:30");
     }
 
     #[test]
     fn booleans_need_their_labels() {
-        let labels = Format::Boolean {
+        let labels = Labels {
             yes: "Ja".to_owned(),
             no: "Nee".to_owned(),
         };
-        assert_eq!(fmt("nl_NL", &Member::Boolean { value: true }, Some(&labels)), "Ja");
-        assert_eq!(fmt("nl_NL", &Member::Boolean { value: false }, Some(&labels)), "Nee");
-        assert_eq!(
-            Formatter::new("nl_NL").value(&Member::Boolean { value: true }, None),
-            Err(Unformattable)
-        );
+        let words = |value, labels| Formatter::new("nl_NL").value(&Member::Boolean { value }, Look(None, labels));
+        assert_eq!(words(true, Some(&labels)), Ok("Ja".to_owned()));
+        assert_eq!(words(false, Some(&labels)), Ok("Nee".to_owned()));
+        assert_eq!(words(true, None), Err(Unformattable));
+        let on_text = Formatter::new("nl_NL").value(&text("x"), Look(None, Some(&labels)));
+        assert_eq!(on_text, Err(Unformattable));
     }
 
     #[test]

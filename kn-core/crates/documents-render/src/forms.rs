@@ -20,8 +20,8 @@ use typst::foundations::{Bytes, Value};
 use typst::introspection::{Introspector as _, MetadataElem};
 use typst_layout::PagedDocument;
 
-use crate::format::Formatter;
-use crate::template::Format;
+use crate::format::{Formatter, Look};
+use crate::template::{Format, Labels};
 use crate::values::Member;
 use crate::world::{ImageKind, RenderWorld, SOURCE_PDF, sniff};
 use crate::{
@@ -210,7 +210,12 @@ impl Align {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 enum Content {
-    Value { value: Member, format: Option<Format> },
+    Value {
+        value: Member,
+        format: Option<Format>,
+        #[serde(default)]
+        labels: Option<Labels>,
+    },
     Mark {},
     Signature {},
 }
@@ -343,9 +348,9 @@ impl Drawn {
                 );
                 self.signatures.push((start..self.source.len(), index));
             }
-            Some(Content::Value { value, format }) => {
+            Some(Content::Value { value, format, labels }) => {
                 let text = formatter
-                    .value(value, format.as_ref())
+                    .value(value, Look(format.as_ref(), labels.as_ref()))
                     .map_err(|_| item_error(ErrorKind::Layout, index))?;
                 self.text(index, item, cells, text);
             }

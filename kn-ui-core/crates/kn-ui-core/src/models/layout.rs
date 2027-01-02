@@ -9,11 +9,11 @@ use serde_json::{Map, Value};
 
 use crate::controller::{Controller, Env, Resolved};
 use crate::display::message;
-use crate::exact::{Decimal, Rounding};
 use crate::format::{Locale, MISSING, format_value};
 use crate::io::{Io, Reply};
 use crate::json::{object, str_of};
 use crate::models::own_setting::{self, Outcome};
+use kn_value_format::{Decimal, Rounding};
 
 pub(crate) const TABS: &str = "kn.tabs";
 pub(crate) const TAB: &str = "kn.tab";
