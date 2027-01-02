@@ -591,25 +591,25 @@ async fn ended_password_links_are_deleted_after_retention(pool: PgPoolOptions, c
         assert_eq!(answer.status, 201, "{}", answer.body);
     }
     let mut admin = s.tdb.admin().await;
-    for (user, purpose, ended) in [
-        (&redeemed, "FIRST_PASSWORD", "redeemed_at = now() - interval '39 days'"),
-        (
-            &revoked,
-            "ADMIN_RESET",
-            "revoked_at = now() - interval '39 days', revoke_reason = 'superseded'",
-        ),
-        (&unused, "FIRST_PASSWORD", "redeemed_at = NULL"),
+    for (user, purpose, redeem, revoke) in [
+        (&redeemed, "FIRST_PASSWORD", true, false),
+        (&revoked, "ADMIN_RESET", false, true),
+        (&unused, "FIRST_PASSWORD", false, false),
     ] {
-        let update = format!(
+        sqlx::query(
             "UPDATE identity.claim_link SET purpose = $2, created_at = now() - interval '40 days', \
-             expires_at = now() - interval '39 days', updated_at = now() - interval '39 days', {ended} WHERE user_id = $1"
-        );
-        sqlx::query(sqlx::AssertSqlSafe(update))
-            .bind(user.user_id)
-            .bind(purpose)
-            .execute(&mut admin)
-            .await
-            .unwrap();
+             expires_at = now() - interval '39 days', updated_at = now() - interval '39 days', \
+             redeemed_at = CASE WHEN $3 THEN now() - interval '39 days' END, \
+             revoked_at = CASE WHEN $4 THEN now() - interval '39 days' END, \
+             revoke_reason = CASE WHEN $4 THEN 'superseded' END WHERE user_id = $1",
+        )
+        .bind(user.user_id)
+        .bind(purpose)
+        .bind(redeem)
+        .bind(revoke)
+        .execute(&mut admin)
+        .await
+        .unwrap();
     }
     assert_eq!(crate::link_cleanup::run_once(&s.h.state).await, 2);
     let mut left: Vec<Uuid> = sqlx::query_scalar("SELECT user_id FROM identity.claim_link")
