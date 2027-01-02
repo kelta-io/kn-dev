@@ -320,9 +320,9 @@ describe('the canvas', () => {
     });
     await store.load();
     shown(store, <Outline />);
-    expect(screen.getByTestId('builder-node-known').textContent).toBe('Setup');
-    expect(screen.getByTestId('builder-node-missing').textContent).toBe('tenant.absent');
+    expect(screen.getByTestId('builder-node-known')).toHaveTextContent('Setup');
+    expect(screen.getByTestId('builder-node-missing')).toHaveTextContent('tenant.absent');
     act(() => store.setCopy('shell.setup.title', 'Administration'));
-    expect(screen.getByTestId('builder-node-known').textContent).toBe('Administration');
+    expect(screen.getByTestId('builder-node-known')).toHaveTextContent('Administration');
   });
 });

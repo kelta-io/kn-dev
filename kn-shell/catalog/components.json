@@ -2776,7 +2776,7 @@
       "bundle": "setup",
       "category": "builder",
       "codeExport": null,
-      "description": "Draws the view as its page, by the runtime, with its outline.",
+      "description": "Draws the view as its page, by the runtime, with its outline: a row for each node, with its actions in a menu. Alt and an arrow move a node, Delete removes it.",
       "displayName": "Builder canvas",
       "events": [],
       "icon": "layout-grid",
@@ -2795,10 +2795,23 @@
       "slots": [],
       "surface": "authoring",
       "testIds": {
-        "parts": [],
+        "parts": [
+          {
+            "description": "The page's nodes as a list.",
+            "id": "builder-outline"
+          },
+          {
+            "description": "One node in the outline.",
+            "id": "builder-node-{id}"
+          },
+          {
+            "description": "A row's actions.",
+            "id": "builder-outline-menu"
+          }
+        ],
         "root": "builder-stage"
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {

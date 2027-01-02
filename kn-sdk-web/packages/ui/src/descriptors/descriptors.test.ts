@@ -33,6 +33,10 @@ describeDescriptors({
       contentProps: "The preview's pointer and focus handlers: code, never metadata.",
       contentRef: "The preview's element, for the block's focus moves: code, never metadata.",
     },
+    'kn.menu': {
+      onOpenChange:
+        'Tells the code that renders it when it opens (kn-dev spec p8/45 R14): a menu in each row of a long list makes its items only then.',
+    },
     'kn.page-header': {
       badge: "A record's status badge beside the heading, drawn by the record header: React content, never metadata.",
     },

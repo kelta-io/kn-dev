@@ -102,6 +102,8 @@ export interface MenuProps {
   readonly children?: ReactNode;
   readonly align?: 'start' | 'end';
   readonly testId?: string | undefined;
+  /** Tells when it opens and closes: a menu in each row of a long list makes its items only then. */
+  readonly onOpenChange?: (open: boolean) => void;
 }
 
 /**
@@ -109,10 +111,10 @@ export interface MenuProps {
  * or Down opens it on the first item; arrows move; Enter chooses; Escape closes and returns
  * focus; typing jumps. ARIA: `aria-haspopup="menu"` trigger, `role="menu"`, `role="menuitem"`.
  */
-export function Menu({ trigger, items, children, align = 'end', testId }: MenuProps): ReactNode {
+export function Menu({ trigger, items, children, align = 'end', testId, onOpenChange }: MenuProps): ReactNode {
   const afterClose = useRef<(() => void) | null>(null);
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root {...(onOpenChange === undefined ? {} : { onOpenChange })}>
       <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content

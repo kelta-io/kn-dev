@@ -83,7 +83,7 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     await open(page, view.name);
     await addFromPalette(page, 'Section');
     await tool(page, 'Outline');
-    await expect(page.getByTestId('builder-outline').getByRole('group').first()).toBeVisible();
+    await expect(page.getByTestId('builder-outline').getByRole('listitem').first()).toBeVisible();
     await expect(page.getByTestId('builder-inspector').getByLabel('Title')).toBeVisible();
   });
 
@@ -156,7 +156,7 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     await expect(page.getByTestId('builder-publish')).toBeDisabled();
     await diagnostics.getByRole('button').first().click();
     await tool(page, 'Outline');
-    await expect(page.getByTestId('builder-node-heading')).toHaveAttribute('aria-current', 'true');
+    await expect(page.getByTestId('builder-node-heading')).toHaveAttribute('aria-pressed', 'true');
     expect(checks).toContain('POST');
   });
 
@@ -167,7 +167,7 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     await expect(page).toHaveTitle(/\*/);
     await page.keyboard.press('ControlOrMeta+z');
     await tool(page, 'Outline');
-    await expect(page.getByTestId('builder-outline').getByRole('group')).toHaveCount(1);
+    await expect(page.getByTestId('builder-outline').getByRole('listitem')).toHaveCount(1);
     await page.keyboard.press('ControlOrMeta+Shift+z');
     // The builder has the whole width: the menu button opens the menu as a panel (spec p8/36 R13).
     await page.getByRole('button', { name: 'Menu', exact: true }).click();

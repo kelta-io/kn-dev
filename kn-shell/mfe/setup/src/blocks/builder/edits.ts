@@ -1,8 +1,6 @@
 // The builder's edits that read the catalog: where a new node goes, and what a slot can hold. The rules
 // are the stage's (`@kn/blocks/design`, kn-dev spec p11/04 R24); this file gives them the builder's store.
 import {
-  dropComponent as dropComponentOn,
-  dropNode as dropNodeOn,
   intoPlace as intoPlaceOf,
   placeComponent,
   type StageHost,
@@ -12,13 +10,14 @@ import {
   slotHasRoom as stageSlotHasRoom,
 } from '@kn/blocks/design';
 import { type Translate, toast } from '@kn/ui';
-import { type ComponentNode, insertNode, locate, newComponent, type Place, walk } from './model.ts';
-import { PAGE_KINDS, RECORD_SECTION } from './recordPage.ts';
+import { type BuilderNode, type ComponentNode, insertNode, locate, newComponent, type Place, walk } from './model.ts';
+import { fieldLabel, PAGE_KINDS, RECORD_CONTROL, RECORD_FIELD, RECORD_SECTION } from './recordPage.ts';
 import type { BuilderStore, Descriptor } from './store.ts';
 
-export { COMPONENT_DRAG, endDrag, NODE_DRAG, startDrag } from '@kn/blocks/design';
+export { COMPONENT_DRAG, endDrag, startDrag } from '@kn/blocks/design';
 
 const TEXT: Readonly<Record<StageText, string>> = {
+  actions: 'core.builder.rowActions',
   added: 'core.builder.added',
   delete: 'core.builder.delete',
   down: 'core.builder.down',
@@ -56,6 +55,7 @@ export function stageHost(store: BuilderStore, t: Translate): StageHost {
     },
     subscribe: store.subscribe,
     component: (key) => descriptorOf(store, key),
+    nameOf: (node) => nameOf(store, node, t),
     select: (id) => store.select(id),
     edit: (change, announcement) => store.edit(change, announcement),
     text: (key, params) => t(TEXT[key], params),
@@ -64,6 +64,42 @@ export function stageHost(store: BuilderStore, t: Translate): StageHost {
     setCopy: (key, text) => store.setCopy(key, text),
     focusProp: (id, prop) => document.getElementById(`builder-prop-${id}-${prop}`)?.focus(),
   };
+}
+
+/** Whether the catalog has this node's component in its major version. */
+export const isKnown = (store: BuilderStore, node: ComponentNode): boolean =>
+  descriptorOf(store, node.type)?.version.split('.')[0] === node.componentVersion.split('.')[0];
+
+/**
+ * A value as the author sees it, since the outline has no data. A `$message` is its words, the
+ * author's unsaved ones included; a key that has none shows itself, as the runtime does (spec p2/41 →
+ * Copy). Any other binding is named by its kind.
+ */
+function words(store: BuilderStore, value: unknown): string | undefined {
+  if (typeof value !== 'object' || value === null) {
+    return value === undefined || value === null || value === '' ? undefined : String(value);
+  }
+  const binding = Object.entries(value).find(([key]) => key.startsWith('$'));
+  if (binding === undefined) {
+    return undefined;
+  }
+  const [kind, name] = binding;
+  return kind === '$message' ? (store.copyText(String(name)) ?? String(name)) : `{${kind}: ${String(name)}}`;
+}
+
+/** What a node is called in the outline: a text's words, a record field's label, a title. */
+function nameOf(store: BuilderStore, node: BuilderNode, t: Translate): string | undefined {
+  if (node.kind === 'text') {
+    return words(store, node.value);
+  }
+  if (!isKnown(store, node)) {
+    return t('core.builder.unknown', { type: node.type, version: node.componentVersion });
+  }
+  const { label, title, field } = node.props;
+  const own = words(store, label) ?? words(store, title);
+  return own === undefined && (node.type === RECORD_FIELD || node.type === RECORD_CONTROL) && typeof field === 'string'
+    ? fieldLabel(store.get().schema, field)
+    : own;
 }
 
 const reads = (store: BuilderStore) => ({
@@ -87,12 +123,6 @@ export const clickPlace = (store: BuilderStore, key?: string): Place => stageCli
 export function addComponent(store: BuilderStore, entry: Descriptor, t: Translate): void {
   placeComponent(stageHost(store, t), entry, clickPlace(store, entry.key));
 }
-
-export const dropComponent = (store: BuilderStore, key: string, where: Place, t: Translate): void =>
-  dropComponentOn(stageHost(store, t), key, where);
-
-export const dropNode = (store: BuilderStore, id: string, where: Place, t: Translate): void =>
-  dropNodeOn(stageHost(store, t), id, where);
 
 /** Into the first slot of the sibling before: where "Move in" goes. */
 export const intoPlace = (store: BuilderStore, id: string): Place | null => intoPlaceOf(reads(store), id);

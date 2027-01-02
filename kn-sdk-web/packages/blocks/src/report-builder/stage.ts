@@ -3,7 +3,7 @@
 // blocks and the blocks are written back without them.
 import { clickPlace, slotAccepts } from '../design/edits.ts';
 import type { StageHost, StageText } from '../design/host.ts';
-import { type ComponentNode, locate, type Place, type StageTree } from '../design/tree.ts';
+import { type BuilderNode, type ComponentNode, locate, type Place, type StageTree } from '../design/tree.ts';
 import { BLOCKS, type BlockType, isBlockType, stageComponent } from './blocks.ts';
 import { type ChartKind, idsIn, newBlock } from './layout.ts';
 import type { BuilderStore } from './store.ts';
@@ -80,6 +80,10 @@ export class ReportStage implements StageHost {
 
   component(key: string) {
     return isBlockType(key) ? stageComponent(key, this.words.name(key)) : undefined;
+  }
+
+  nameOf(node: BuilderNode): string | undefined {
+    return headingOf(node as unknown as Block);
   }
 
   select(id: string | null): void {

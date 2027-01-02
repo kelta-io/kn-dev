@@ -116,7 +116,7 @@ describe('the view builder', () => {
     const { store, patches } = harness(definitionOf([unknown, section('kept')]));
     await store.load();
     shown(store, <Outline />);
-    expect(screen.getByTestId('builder-unknown-gone').textContent).toContain('kn.retired');
+    expect(screen.getByTestId('builder-node-gone').textContent).toContain('kn.retired');
     act(() => store.edit((old) => ({ ...old, description: 'edited' }) as ViewDefinition));
     await act(() => store.save());
     const saved = patches[0]?.body as { data: { attributes: { definition: ViewDefinition } } };

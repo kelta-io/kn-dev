@@ -94,8 +94,19 @@ export const builderPaletteDescriptor = block(
 export const builderCanvasDescriptor = block(
   'kn.builder-canvas',
   'Builder canvas',
-  'Draws the view as its page, by the runtime, with its outline.',
+  'Draws the view as its page, by the runtime, with its outline: a row for each node, with its actions in a menu. Alt and an arrow move a node, Delete removes it.',
   'builder-stage',
+  {
+    version: '1.1.0',
+    testIds: {
+      root: 'builder-stage',
+      parts: [
+        { id: 'builder-outline', description: "The page's nodes as a list." },
+        { id: 'builder-node-{id}', description: 'One node in the outline.' },
+        { id: 'builder-outline-menu', description: "A row's actions." },
+      ],
+    },
+  },
 );
 
 /** `kn.builder-inspector`. */

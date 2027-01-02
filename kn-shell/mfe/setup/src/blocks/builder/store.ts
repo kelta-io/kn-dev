@@ -33,6 +33,7 @@ export interface Descriptor {
   readonly key: string;
   readonly displayName: string;
   readonly category: string;
+  readonly icon?: string;
   readonly version: string;
   readonly placements: readonly string[];
   readonly bundle?: 'setup' | null;

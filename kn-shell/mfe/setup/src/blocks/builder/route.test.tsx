@@ -115,7 +115,7 @@ describe('the view builder on its setup route', () => {
     const issue = await within(diagnostics).findByRole('button');
     await user.click(issue);
     const node = screen.getByTestId('builder-node-heading');
-    expect(node).toHaveAttribute('aria-current', 'true');
+    expect(node).toHaveAttribute('aria-pressed', 'true');
     await waitFor(() => expect(watches.watched()).toEqual(['core.chrome.setup', 'core.views.edit']));
     const validations = () => requests.filter((request) => request.path === '/api/ui-view-validations').length;
     const checked = validations();
@@ -135,7 +135,7 @@ describe('the view builder on its setup route', () => {
     await waitFor(() => expect(watches.watched()).toEqual(['core.chrome.setup', 'core.views.edit']));
     expect(screen.getByTestId('builder-diagnostics')).toBe(diagnostics);
     expect(within(diagnostics).getByRole('button')).toBe(issue);
-    expect(node).toHaveAttribute('aria-current', 'true');
+    expect(node).toHaveAttribute('aria-pressed', 'true');
     // A builder mounted again would load the row and ask for a check again.
     expect(validations()).toBe(checked);
   }, 20_000);

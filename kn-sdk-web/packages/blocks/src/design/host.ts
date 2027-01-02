@@ -1,7 +1,7 @@
 // What the stage needs of a builder (kn-dev spec p11/04 R24): its tree, its selection, its catalog and
 // its edits. The view builder and the report builder each implement it, so there is one overlay and one
 // drag and drop.
-import type { ComponentNode, StageTree } from './tree.ts';
+import type { BuilderNode, ComponentNode, StageTree } from './tree.ts';
 
 /** A slot of a component, as the stage reads it. */
 export interface StageSlot {
@@ -15,6 +15,7 @@ export interface StageSlot {
 export interface StageComponent {
   readonly key: string;
   readonly displayName: string;
+  readonly icon?: string | undefined;
   readonly version: string;
   readonly slots: readonly StageSlot[];
   /** The prop edited in place; absent, the first one `propsSchema` marks `x-kn-inline` (kn-dev spec p2/35 R33). */
@@ -24,6 +25,7 @@ export interface StageComponent {
 
 /** The stage's words. Each builder has its own message for each. */
 export type StageText =
+  | 'actions'
   | 'added'
   | 'delete'
   | 'down'
@@ -55,6 +57,8 @@ export interface StageHost {
   readonly subscribe: (listener: () => void) => () => void;
   /** The component of `key`, when this builder may place it. */
   component(key: string): StageComponent | undefined;
+  /** What a node is called by itself (its title, its text); undefined where it has nothing of its own. */
+  nameOf?(node: BuilderNode): string | undefined;
   select(id: string | null): void;
   /**
    * A new node of a component, where this builder's begin with more than nothing; undefined places an

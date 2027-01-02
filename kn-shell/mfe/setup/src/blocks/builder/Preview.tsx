@@ -6,18 +6,19 @@
 // stage is never blank (R26): a route value or a record the author has not given stays missing, as
 // the runtime treats it, and the page draws; what the author gives is kept for the tab (R27).
 import { type BlocksEditing, displayValue, type FieldSample, useBlocks } from '@kn/blocks';
+import { StageSurface } from '@kn/blocks/design';
 import { CoreView } from '@kn/blocks/view-runtime';
 import { type ApiClient, type CollectionSchema, records } from '@kn/sdk';
 import { useApi } from '@kn/sdk/react';
 import { useWorkspace } from '@kn/shell-api';
 import { ViewBlocks } from '@kn/shell-api/setup';
-import { cn, EmptyState, Input, NativeSelect, Skeleton, toast, useT } from '@kn/ui';
+import { EmptyState, Input, NativeSelect, Skeleton, toast, useT } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useBuilder, useBuilderStore } from './context.tsx';
+import { stageHost } from './edits.ts';
 import { locate } from './model.ts';
 import { DETAIL_PAGE } from './recordPage.ts';
-import { StageOverlay } from './StageOverlay.tsx';
 import type { MessageCatalog } from './store.ts';
 
 type Messages = Readonly<Record<string, string | Readonly<Record<string, string>>>>;
@@ -161,9 +162,8 @@ function given(samples: Readonly<Record<string, string>>, record: string): Recor
 
 export function Preview({ designing = false }: { readonly designing?: boolean } = {}): ReactNode {
   const store = useBuilderStore();
-  const surface = useRef<HTMLDivElement>(null);
-  const selected = useBuilder((state) => state.selected);
   const t = useT();
+  const host = useMemo(() => stageHost(store, t), [store, t]);
   const api = useApi();
   const workspace = useWorkspace();
   const drafts = useBlocks().editing?.drafts ?? null;
@@ -206,21 +206,6 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
   const catalog = useBuilder((state) => state.messages);
   const copy = useBuilder((state) => state.view.copy);
   const messages = useMemo(() => draftMessages(catalog, copy), [catalog, copy]);
-  useEffect(() => {
-    const root = surface.current;
-    if (!designing || selected === null || root === null) return;
-    const mark = () => {
-      const node = root.querySelector(`[data-testid="view-node-${CSS.escape(selected)}"]`);
-      node?.setAttribute('data-layout-selected', '');
-    };
-    mark();
-    const observer = new MutationObserver(mark);
-    observer.observe(root, { childList: true, subtree: true });
-    return () => {
-      observer.disconnect();
-      root.querySelector('[data-layout-selected]')?.removeAttribute('data-layout-selected');
-    };
-  }, [selected, designing]);
   const onInert = useCallback(() => toast(t('blocks.view.previewInert'), 'neutral'), [t]);
   // A new draft is a new session, as a new content hash is for a stored view.
   const revision = useRef({ definition, messages, count: 0 });
@@ -271,23 +256,13 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
           <RecordChoice choices={choices.data} value={record} onChange={setRecord} />
         )}
       </div>
-      <div
-        ref={surface}
-        data-designing={designing}
-        className={cn('layout-record relative w-full', WIDTHS[width])}
-        onClickCapture={(event) => {
-          if (!designing || !(event.target instanceof Element)) return;
-          // The overlay is in the surface too: its toolbar and its text field take their own clicks.
-          if (event.target.closest('[data-testid="builder-stage-overlay"]') !== null) return;
-          event.preventDefault();
-          event.stopPropagation();
-          const element = event.target.closest('[data-testid^="view-node-"]');
-          const id = element?.getAttribute('data-testid')?.slice('view-node-'.length);
-          if (!id) return;
+      <StageSurface
+        host={host}
+        designing={designing}
+        className={WIDTHS[width]}
+        onPick={(id, target) => {
           const node = locate(definition, id)?.node;
-          if (!node) return;
-          store.select(id);
-          if (node.kind === 'component' && node.type === 'kn.record-list') focusListLabel(event.target, id, node.props);
+          if (node?.kind === 'component' && node.type === 'kn.record-list') focusListLabel(target, id, node.props);
         }}
       >
         {/* The shell resolves the draft's module keys and module record actions, as on the page
@@ -316,8 +291,7 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
             )}
           </ViewBlocks>
         )}
-        {designing && <StageOverlay surface={surface} />}
-      </div>
+      </StageSurface>
     </section>
   );
 }
