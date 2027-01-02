@@ -55,14 +55,18 @@ const FITS: Readonly<Record<string, readonly string[]>> = {
   scale: ['percent'],
   unitDisplay: ['unit'],
   dateForm: ['datetime', 'date'],
+  time: ['datetime'],
   age: ['datetime', 'date'],
   unit: ['duration', 'unit'],
 };
 
+/** The date forms that say no day, or the time alone: none takes `time` (kn-dev spec p8/45 R17). */
+const FORMS_WITHOUT_TIME: ReadonlySet<unknown> = new Set(['time', 'monthYear', 'year', 'weekday']);
+
 /**
  * The first member of a value format that does not fit its kind (kn-dev spec p8/14 R16): a member
  * of another kind, `minDigits` above `digits`, a unit that is not its kind's, a date's `time` form,
- * or a `unit` format with no unit. A pointer relative to the format, or null. A format with no
+ * `time` with a date form that takes none, or a `unit` format with no unit. A pointer relative to the format, or null. A format with no
  * string `kind` is the schema's to refuse.
  */
 export function valueFormatProblem(format: Readonly<Record<string, unknown>>): string | null {
@@ -90,6 +94,8 @@ export function valueFormatProblem(format: Readonly<Record<string, unknown>>): s
       }
     } else if (member === 'dateForm' && value === 'time' && kind === 'date') {
       return '/dateForm';
+    } else if (member === 'time' && value === true && FORMS_WITHOUT_TIME.has(format.dateForm)) {
+      return '/time';
     }
   }
   return kind === 'unit' && !Object.hasOwn(format, 'unit') ? '/unit' : null;

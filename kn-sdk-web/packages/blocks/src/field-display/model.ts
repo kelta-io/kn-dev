@@ -76,6 +76,7 @@ export type FormatMember =
   | 'scale'
   | 'unitDisplay'
   | 'dateForm'
+  | 'time'
   | 'age';
 
 /** The kinds each member fits (value-format.v1's descriptions; `valueFormatProblem` holds the same). */
@@ -92,14 +93,21 @@ const FITS: Readonly<Record<FormatMember, readonly ValueKind[]>> = {
   scale: ['percent'],
   unitDisplay: ['unit'],
   dateForm: ['datetime', 'date'],
+  time: ['datetime'],
   age: ['datetime', 'date'],
 };
 
 const MEMBER_ORDER = Object.keys(FITS) as readonly FormatMember[];
 
-/** The members a kind shows, in the editor's order. */
-export const membersFor = (kind: ValueKind): readonly FormatMember[] =>
+/** The forms that show a date alone until `time` adds its hours and minutes (kn-dev spec p8/45 R17). */
+const TIMED_FORMS: ReadonlySet<unknown> = new Set(['short', 'long', 'full', 'monthDay']);
+
+const fitting = (kind: ValueKind): readonly FormatMember[] =>
   MEMBER_ORDER.filter((member) => FITS[member].includes(kind));
+
+/** The members `format` shows, in the editor's order: `time` only with a form it changes. */
+export const membersFor = (format: ValueFormat): readonly FormatMember[] =>
+  fitting(format.kind).filter((member) => member !== 'time' || TIMED_FORMS.has(format.dateForm));
 
 export const DURATION_UNITS = ['ms', 's', 'min', 'h'] as const;
 export const NOTATIONS = ['standard', 'compact'] as const;
@@ -110,13 +118,13 @@ export const UNIT_DISPLAYS = ['short', 'narrow', 'long'] as const;
 /** `time` is a datetime's form only. */
 export const dateFormsFor = (kind: ValueKind): readonly string[] =>
   kind === 'datetime'
-    ? ['medium', 'full', 'time', 'monthDay', 'monthYear', 'year', 'weekday']
-    : ['medium', 'full', 'monthDay', 'monthYear', 'year', 'weekday'];
+    ? ['short', 'medium', 'long', 'full', 'time', 'monthDay', 'monthYear', 'year', 'weekday']
+    : ['short', 'medium', 'long', 'full', 'monthDay', 'monthYear', 'year', 'weekday'];
 
 /** `format` under a new kind: the members that still fit it are kept. */
 export function withKind(format: ValueFormat | undefined, kind: ValueKind): ValueFormat {
   const next: Record<string, unknown> = { kind };
-  for (const member of membersFor(kind)) {
+  for (const member of fitting(kind)) {
     const value = format?.[member];
     if (value !== undefined) next[member] = value;
   }
@@ -138,6 +146,7 @@ export function withMember(format: ValueFormat, member: FormatMember, value: unk
   ) {
     next.minDigits = value;
   }
+  if (member === 'dateForm' && !TIMED_FORMS.has(value)) delete next.time;
   return next as unknown as ValueFormat;
 }
 

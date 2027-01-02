@@ -17,7 +17,7 @@ export type ValueKind =
   | 'date'
   | 'text';
 export type DurationUnit = 'ms' | 's' | 'min' | 'h';
-export type DateForm = 'medium' | 'full' | 'time' | 'monthDay' | 'monthYear' | 'year' | 'weekday';
+export type DateForm = 'short' | 'medium' | 'long' | 'full' | 'time' | 'monthDay' | 'monthYear' | 'year' | 'weekday';
 
 /**
  * kn-protocol `schemas/ui/value-format.v1` (kn-dev spec p2/43 R33, p8/14 R14). Each optional
@@ -30,9 +30,9 @@ export interface ValueFormat {
   readonly unit?: DurationUnit | string | undefined;
   /** `currency` only: an ISO 4217 code. */
   readonly currency?: string | undefined;
-  /** 0–6 fractional digits: the maximum, and the minimum for `currency`. */
+  /** 0–10 fractional digits: the maximum, and the minimum for `currency`. */
   readonly digits?: number | undefined;
-  /** 0–6: at least this many fractional digits (number, currency, percent, unit). */
+  /** 0–10: at least this many fractional digits (number, currency, percent, unit). */
   readonly minDigits?: number | undefined;
   /** number, integer, currency: `compact` shows `1.2M`. */
   readonly notation?: 'standard' | 'compact' | undefined;
@@ -49,6 +49,8 @@ export interface ValueFormat {
   readonly unitDisplay?: 'short' | 'narrow' | 'long' | undefined;
   /** datetime, date: the date's form (default medium; `time` is a datetime's). */
   readonly dateForm?: DateForm | undefined;
+  /** datetime only: a `short`, `long`, `full` or `monthDay` form with hours and minutes (kn-dev spec p8/45 R17). */
+  readonly time?: boolean | undefined;
   /** datetime, date: the relative age beside the value; a display concern, not this text's. */
   readonly age?: boolean | undefined;
 }
@@ -95,7 +97,7 @@ export function dateTimeFormat(locale: string, options: Intl.DateTimeFormatOptio
 
 function clampDigits(digits: number | undefined): number | undefined {
   if (digits === undefined || !Number.isFinite(digits)) return undefined;
-  return Math.min(6, Math.max(0, Math.trunc(digits)));
+  return Math.min(10, Math.max(0, Math.trunc(digits)));
 }
 
 /** Milliseconds as `850 ms`, `1.25 s`, `3 min 5 s`, `2 h 4 min`. */
@@ -146,36 +148,50 @@ export function instantMs(value: unknown): number | null {
   return Number.isFinite(time) ? time : null;
 }
 
-/** A date's (or a datetime's) `Intl` options for a form; the default is medium. */
-function dateOptions(form: DateForm | undefined, withTime: boolean): Intl.DateTimeFormatOptions {
+/**
+ * A date's (or, with `instant`, a datetime's) `Intl` options for a form; the default is medium,
+ * which shows a datetime's time too. The other forms show it only with `time`.
+ */
+function dateOptions(form: DateForm | undefined, instant: boolean, time: boolean): Intl.DateTimeFormatOptions {
   switch (form) {
+    case 'short':
+    case 'long':
+    case 'full':
+      return instant && time ? { dateStyle: form, timeStyle: 'short' } : { dateStyle: form };
     case 'time':
-      return withTime ? { hour: 'numeric', minute: '2-digit' } : { dateStyle: 'medium' };
+      return instant ? { hour: 'numeric', minute: '2-digit' } : { dateStyle: 'medium' };
     case 'monthDay':
-      return { month: 'short', day: 'numeric' };
+      return instant && time
+        ? { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }
+        : { month: 'short', day: 'numeric' };
     case 'monthYear':
       return { month: 'long', year: 'numeric' };
     case 'year':
       return { year: 'numeric' };
     case 'weekday':
       return { weekday: 'short' };
-    case 'full':
-      return { dateStyle: 'full' };
     default:
-      return withTime ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' };
+      return instant ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' };
   }
 }
 
-function formatDateTime(value: unknown, context: FormatContext, form: DateForm | undefined, dateOnly: boolean): string {
+function formatDateTime(
+  value: unknown,
+  context: FormatContext,
+  format: ValueFormat | undefined,
+  dateOnly: boolean,
+): string {
+  const form = format?.dateForm;
   if (typeof value === 'string' && DATE_ONLY.test(value)) {
     // A DATE has no zone (p2/28): show the calendar date as written.
     const time = Date.parse(`${value}T00:00:00Z`);
     if (!Number.isFinite(time)) return MISSING;
-    return dateTimeFormat(context.locale, { ...dateOptions(form, false), timeZone: 'UTC' }).format(time);
+    return dateTimeFormat(context.locale, { ...dateOptions(form, false, false), timeZone: 'UTC' }).format(time);
   }
   const time = instantMs(value);
   if (time === null) return MISSING;
-  return dateTimeFormat(context.locale, { ...dateOptions(form, !dateOnly), timeZone: context.timeZone }).format(time);
+  const options = dateOptions(form, !dateOnly, format?.time === true);
+  return dateTimeFormat(context.locale, { ...options, timeZone: context.timeZone }).format(time);
 }
 
 /** The members every number-like kind shares: grouping and the sign. */
@@ -232,9 +248,9 @@ export function formatValue(value: unknown, format: ValueFormat | undefined, con
     case 'text':
       return text(value);
     case 'datetime':
-      return formatDateTime(value, context, format?.dateForm, false);
+      return formatDateTime(value, context, format, false);
     case 'date':
-      return formatDateTime(value, context, format?.dateForm, true);
+      return formatDateTime(value, context, format, true);
     case 'duration': {
       const number = numericInput(value);
       if (number === null) return MISSING;
