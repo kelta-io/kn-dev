@@ -61,7 +61,7 @@ pub use core_metadata::extensions::runs_bindings;
 use crate::record_tools;
 use code::{Code, CodeError, ComponentSource};
 use reads::{Reader, Served};
-use telemetry::{LogRate, Measured, Metrics, Subject};
+use telemetry::{Measured, Metrics, SharedLogRate, Subject};
 
 /// The bindings' own reasons, beside the sandbox's (`core_wasm::Failure::reason`).
 pub mod reason {
@@ -134,7 +134,7 @@ pub struct Runtime {
     settings: Settings,
     records: OnceLock<RecordsState<RecordGate>>,
     metrics: Metrics,
-    log_rate: LogRate,
+    log_rate: SharedLogRate,
 }
 
 impl std::fmt::Debug for Runtime {
@@ -154,7 +154,7 @@ impl Runtime {
             settings,
             records: OnceLock::new(),
             metrics,
-            log_rate: LogRate::default(),
+            log_rate: SharedLogRate::default(),
         })
     }
 
@@ -173,6 +173,12 @@ impl Runtime {
     /// The instruments.
     pub fn metrics(&self) -> &Metrics {
         &self.metrics
+    }
+
+    /// The tenants' guest lines of this minute, which a flow's scripts count toward too (kn-dev
+    /// spec p8/42 R19).
+    pub(crate) fn log_rate(&self) -> &SharedLogRate {
+        &self.log_rate
     }
 
     fn sandbox(&self) -> &Arc<Sandbox> {

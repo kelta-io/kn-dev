@@ -8,7 +8,7 @@ The platform's JavaScript engine: a WebAssembly component of the world
 | Source | `kelta-io/kn-dev`, `kn-sdk-rust/crates/kn-js-engine` |
 | Revision | `workspace` |
 | File | built with `kn-sdk-rust/scripts/build-wasm-guests.sh engine` from this workspace |
-| `sha256` | `61176f6c9164885f2af9f771e19772ca8cd85ebcf214892d0a03311466f222c4` |
+| `sha256` | `2e59618eebebc67b87a33ffba58f054807b03c9ad4b3d9a263de4766d221c2e7` |
 
 `kn-js-engine.wasm.sha256` holds the build digest. `src/engine.ts` (`ENGINE`) pins the same
 revision and digest and refuses to load a file with another; `test/engine.test.ts` holds the three

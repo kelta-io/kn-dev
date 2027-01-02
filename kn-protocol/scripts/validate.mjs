@@ -127,6 +127,9 @@ const KN_VOCABULARY = [
   // A member that holds a secret: never logged, traced or put in an error (kn-dev spec p9/10 R18,
   // schemas/internal/custom-host-certificate.v1).
   'x-kn-secret',
+  // A flow tool's parameter that is always written in the flow: no `.$` member gives it, at any
+  // depth (kn-dev spec p8/42 R3; constraint `literalOnly`).
+  'x-kn-literal',
 ]
 ajv.addVocabulary(KN_VOCABULARY)
 const formatErrors = (errors) => (errors ?? []).map((e) => `${e.instancePath || '/'} ${e.keyword}: ${e.message}`).join('; ')

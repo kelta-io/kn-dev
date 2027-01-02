@@ -57,6 +57,7 @@ pub struct CoreState {
     certificates: crate::certificates::Certificates,
     connectors: crate::connectors::receiver::ConnectorsState,
     data_keys: crate::protection::api::DataKeysState,
+    flow_scripts: std::sync::Arc<crate::scripts::FlowScripts>,
 }
 
 impl std::fmt::Debug for CoreState {
@@ -99,6 +100,7 @@ impl CoreState {
         certificates: crate::certificates::Certificates,
         connectors: crate::connectors::receiver::ConnectorsState,
         data_keys: crate::protection::api::DataKeysState,
+        flow_scripts: std::sync::Arc<crate::scripts::FlowScripts>,
     ) -> Self {
         Self {
             layers,
@@ -131,6 +133,7 @@ impl CoreState {
             certificates,
             connectors,
             data_keys,
+            flow_scripts,
         }
     }
 }
@@ -138,6 +141,12 @@ impl CoreState {
 impl FromRef<CoreState> for crate::protection::api::DataKeysState {
     fn from_ref(state: &CoreState) -> Self {
         state.data_keys.clone()
+    }
+}
+
+impl FromRef<CoreState> for std::sync::Arc<crate::scripts::FlowScripts> {
+    fn from_ref(state: &CoreState) -> Self {
+        state.flow_scripts.clone()
     }
 }
 
@@ -357,6 +366,8 @@ fn table(
     // Kn-dev spec p8/06 R9, R10, R12: the plans and kn-identity's and kn-notify's reservations.
     let routes = crate::operation_plans::add(routes);
     let routes = crate::flow_runs::add(routes);
+    // Kn-dev spec p8/42 R21: a trial of a flow's script.
+    let routes = crate::script_evaluations::add(routes);
     // Kn-dev spec p8/09 R7, R9: the metric catalog and results.
     let routes = crate::metric_definitions::add::<CoreState, RecordGate>(routes);
     // Kn-dev spec p11/01 R19, R24: a report's check and its run.

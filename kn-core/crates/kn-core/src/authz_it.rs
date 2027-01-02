@@ -3486,6 +3486,7 @@ mod event_triggers;
 mod field_security;
 mod flow_launch;
 mod flow_runs;
+mod flow_scripts;
 mod flows;
 pub(crate) mod form_documents;
 #[cfg(test)]

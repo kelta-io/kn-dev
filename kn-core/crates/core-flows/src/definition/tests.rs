@@ -198,11 +198,17 @@ fn depth_and_size_limits() {
     assert_eq!(problems[0].meta["setting"], json!("flows.definition.max-depth"));
 }
 
-/// Spec p3/02 C7, C9, C11; p3/03 R11: a subflow tool's kind runs since slice p3/03, a reserved
-/// kind (`script`) still does not, so an active flow that names one is not runnable; tool keys
-/// are found at any depth.
+/// Spec p3/02 C7; kn-dev spec p8/42 C5: a tool of a kind no engine runs is not runnable, and the
+/// reserved kind `script` is gone. Tool keys are found at any depth.
 #[test]
-fn reserved_tool_kinds_are_not_runnable() {
+fn the_script_kind_is_gone() {
+    let schema: Value =
+        serde_json::from_str(include_str!("../../../../schemas/catalogs/flow-tools.v1.schema.json")).unwrap();
+    let kinds = schema["properties"]["kind"]["enum"].as_array().unwrap();
+    assert!(!kinds.contains(&json!("script")));
+    for kind in kinds {
+        assert!(crate::AVAILABLE_TOOL_KINDS.contains(&kind.as_str().unwrap()), "{kind}");
+    }
     let mut context = Context::new(Some("manual"));
     for (key, kind) in [("tenant.notify-owner", "flow"), ("test.script", "script")] {
         context.tools.insert(
@@ -213,25 +219,128 @@ fn reserved_tool_kinds_are_not_runnable() {
             },
         );
     }
-    context.tools.insert("test.mail".into(), echo());
     let definition = json!({"startAt": "P", "states": {"P": {"type": "parallel", "branches": [
         {"startAt": "S", "states": {"S": {"type": "task", "tool": "tenant.notify-owner", "next": "X"},
-            "X": {"type": "task", "tool": "test.script", "end": true}}},
-        {"startAt": "M", "states": {"M": {"type": "task", "tool": "test.mail", "parameters": {"to": "a@example.com"}, "end": true}}}
+            "X": {"type": "task", "tool": "test.script", "end": true}}}
     ], "end": true}}});
     assert_eq!(
         tool_keys(&definition),
-        BTreeSet::from([
-            "tenant.notify-owner".to_owned(),
-            "test.mail".to_owned(),
-            "test.script".to_owned()
-        ])
+        BTreeSet::from(["tenant.notify-owner".to_owned(), "test.script".to_owned()])
     );
-    assert!(validate(&definition, &context).is_empty());
     let problems = not_runnable(&definition, &context);
     assert_eq!(problems.len(), 1);
     assert_eq!(problems[0].code, FLOW_NOT_RUNNABLE);
     assert_eq!(problems[0].pointer, "/states/P/branches/0/states/X/tool");
+}
+
+fn script_row() -> Value {
+    let rows: Value =
+        serde_json::from_str(include_str!("../../../../metadata/system/records/flow-tools.json")).unwrap();
+    let rows = rows["records"].as_array().unwrap();
+    rows.iter()
+        .find(|row| row["key"] == crate::scripts::KEY)
+        .unwrap()
+        .clone()
+}
+
+/// Kn-dev spec p8/42 R1: the seeded row carries the contract's schemas and R16's error names.
+#[test]
+fn script_run_row_equals_its_contract() {
+    let contract: Value = serde_json::from_str(include_str!(
+        "../../../../schemas/flows/tools/script.run.v1.schema.json"
+    ))
+    .unwrap();
+    let row = script_row();
+    assert_eq!(row["inputSchema"], contract["$defs"]["input"]);
+    assert_eq!(row["outputSchema"], contract["$defs"]["output"]);
+    assert_eq!(row["inputSchema"]["properties"]["source"]["x-kn-literal"], true);
+    assert_eq!(
+        row["errors"],
+        json!([
+            "Script.Failed",
+            "Script.InvalidResult",
+            "Script.LimitExceeded",
+            "Script.Disabled"
+        ])
+    );
+    assert_eq!((&row["kind"], &row["idempotent"]), (&json!("core"), &json!(true)));
+    assert_eq!(
+        (&row["timeoutSeconds"], &row["maxTimeoutSeconds"]),
+        (&json!(15), &json!(30))
+    );
+}
+
+/// Kn-dev spec p8/42 R3: a literal parameter takes no path, in it, above it or below it.
+#[test]
+fn a_literal_property_refuses_a_path_at_any_depth() {
+    let constraints = |parameters: Value, schema: &Value| -> Vec<(String, String)> {
+        crate::parameters::check(parameters.as_object().unwrap(), schema, "/p")
+            .into_iter()
+            .map(|p| (p.pointer, p.meta["constraint"].as_str().unwrap().to_owned()))
+            .collect()
+    };
+    let script = &script_row()["inputSchema"];
+    assert_eq!(constraints(json!({"source": "x", "input.$": "$"}), script), []);
+    assert_eq!(
+        constraints(json!({"source": "x", "input": {"a.$": "$.input"}}), script),
+        []
+    );
+    let only = |at: &str| vec![(at.to_owned(), "literalOnly".to_owned())];
+    assert_eq!(
+        constraints(json!({"source.$": "$.input.code", "input": 1}), script),
+        only("/p/source.$")
+    );
+    assert_eq!(
+        constraints(json!({"source": {"a.$": "$"}, "input": 1}), script),
+        only("/p/source")
+    );
+    let code = json!({"type": "object", "properties": {"code": {"type": "string", "x-kn-literal": true}, "n": {}}});
+    let nested = json!({"type": "object", "properties": {
+        "one": code.clone(), "many": {"type": "array", "items": code}}});
+    assert_eq!(constraints(json!({"one.$": "$"}), &nested), only("/p/one.$"));
+    assert_eq!(
+        constraints(json!({"one": {"code.$": "$"}}), &nested),
+        only("/p/one/code.$")
+    );
+    assert_eq!(constraints(json!({"one": {"code": "x", "n.$": "$"}}), &nested), []);
+    assert_eq!(constraints(json!({"many.$": "$"}), &nested), only("/p/many.$"));
+    assert_eq!(
+        constraints(json!({"many": [{"code": "x"}, {"code.$": "$"}]}), &nested),
+        only("/p/many/1/code.$")
+    );
+}
+
+/// Kn-dev spec p8/42 R4, R20: every script of a definition is found, and its bytes are counted.
+#[test]
+fn source_size_is_the_setting() {
+    let step = |source: &str| json!({"type": "task", "tool": "script.run", "parameters": {"source": source, "input": 1}, "end": true});
+    let definition = json!({"startAt": "P", "states": {
+        "P": {"type": "parallel", "branches": [{"startAt": "A", "states": {"A": step("one")}}], "next": "M"},
+        "M": {"type": "map", "iterator": {"startAt": "B", "states": {"B": step("two")}}, "end": true}}});
+    let found = crate::scripts::sources(&definition);
+    assert_eq!(
+        found,
+        [
+            (
+                "/states/P/branches/0/states/A/parameters/source".to_owned(),
+                "one".to_owned()
+            ),
+            (
+                "/states/M/iterator/states/B/parameters/source".to_owned(),
+                "two".to_owned()
+            )
+        ]
+    );
+    assert_eq!(crate::scripts::too_long("/s", "éé", 4), None);
+    let long = crate::scripts::too_long("/s", "ééx", 4).unwrap();
+    assert_eq!(
+        (long.code, long.pointer.as_str()),
+        (crate::FLOW_PARAMETERS_INVALID, "/s")
+    );
+    assert_eq!(
+        json!(long.meta),
+        json!({"constraint": "maxBytes", "limit": 4, "setting": "wasm.script.max-source-bytes"})
+    );
 }
 
 /// Spec p3/08 C7: a signal wait names a signal the flow declares, in the definition, a parallel

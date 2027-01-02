@@ -24,6 +24,37 @@ A flow is a trigger and a state machine. Its natural key is its `name`; it has a
 The engine checks the whole definition on save, and its errors point at the member to fix
 (`/data/attributes/items/<n>/content/definition/states/...`).
 
+## A JavaScript step
+
+The tool `script.run` runs JavaScript written in the step, for a computation that paths and choices
+cannot say: a total, a reshaped payload, a built text. Prefer a `choice`, a formula field or
+`record.aggregate` where one of them does the job.
+
+```json
+"Total": {
+  "type": "task",
+  "tool": "script.run",
+  "parameters": {
+    "source": "export default function (state) {\n  const lines = state.input.lines;\n  return { total: lines.reduce((sum, line) => sum + line.amount, 0) };\n}\n",
+    "input.$": "$"
+  },
+  "resultPath": "$.total",
+  "next": "Decide"
+}
+```
+
+- `source` is one module with a **default export**: a function, or an async function, of one argument.
+  Write it in the flow: `source.$` is refused.
+- The argument is the step's `input`, and nothing else. `"input.$": "$"` passes the whole state.
+- What it returns is the step's result, as JSON. **Set `resultPath`**: without it the result replaces
+  the whole state.
+- It only computes. There is no `import`, `fetch`, `require`, timer, `Intl`, file, secret or record
+  access: read records with `record.query` in a step before it.
+- Errors to `catch`: `Script.Failed` (it threw), `Script.InvalidResult` (the result has no JSON form),
+  `Script.LimitExceeded` (fuel, memory, stack, input or output) and `Script.Disabled`.
+- Try it first with `create_flow_script_evaluation`: `source` alone checks it, `source` and `input` run
+  it once. Nothing is stored. A plan checks every script too.
+
 ## Why a saved flow is inactive
 
 Starting and stopping automation is the person's act, not an agent's. A flow or a scheduled job

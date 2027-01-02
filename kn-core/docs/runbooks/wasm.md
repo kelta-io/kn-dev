@@ -72,10 +72,33 @@ engine does not match refuses to start. To move to a new engine: copy the releas
 digest from kn-sdk-rust, update `engine/SOURCE` with the tag, and let CI's `engine-provenance`
 rebuild and compare. QuickJS and rquickjs advisories are tracked with wasmtime's.
 
+## Flow scripts
+
+A flow's `script.run` step runs JavaScript typed by a tenant's admin (kn-dev spec p8/42), on the same
+engine with its own places, threads and fuel.
+
+- **Turn them off:** set `wasm.script.enabled` to `false`, for the platform, a tier or one tenant.
+  Every script step then fails `Script.Disabled` and nothing runs; flows still save. It works from
+  the next step on, with no restart.
+- **Steps wait, or a trial answers `503 SCRIPT_BUSY`:** every place is taken, or the tenant is at its
+  share (`wasm.script.max-concurrent-per-tenant`, never more than half the places) or out of fuel
+  (`wasm.script.fuel-per-second-per-tenant`). A waiting step holds no worker, spends no attempt and
+  tries again after 1 to 3 s. Raise `KN_SCRIPT_SLOTS` (a restart) or the setting. Right after a start
+  it is the JavaScript engine still compiling, about a second: a save or a trial that waited
+  `wasm.compile-wait-ms` for it answers the same `503`, with `Retry-After: 1`.
+- **`Script.LimitExceeded`:** the cause names the limit: `fuel`, `memory`, `stack`, `input` or
+  `output`. The settings are `wasm.script.fuel` and `wasm.script.memory-mib`; input and output are
+  bounded by `flows.run.max-state-bytes`. An endless loop ends on `fuel`.
+- **What is logged:** a script's `console` lines, with the tenant, run and step. The text of an error
+  is in the run only.
+
 ## Bootstrap
 
 `KN_WASM_POOL_SLOTS` (1–1024, 64), `KN_WASM_THREADS` (1–64, 2), `KN_WASM_COMPILE_THREADS` (1–16,
 1), `KN_WASM_MEMORY_MIB` (64–65536, 2048). A value out of range refuses to start (`78`).
+
+`KN_SCRIPT_SLOTS` (2–64, 8) is how many flow scripts run at once, beside the write hooks' slots.
+Their memory is at most the slots times `wasm.script.memory-mib`, outside `KN_WASM_MEMORY_MIB`.
 
 Document renders (kn-dev spec p6/12 C21) have their own: `KN_RENDER_SLOTS` (2–8, 2) generations
 and `KN_PREVIEW_SLOTS` (2–4, 2) previews at once, each a pool instance beside the write hooks'

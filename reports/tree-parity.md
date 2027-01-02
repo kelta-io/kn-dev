@@ -289,6 +289,12 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | POST | `/{slug}/api/flow-signals` | createFlowSignal | reach |  |
 | GET | `/{slug}/api/flow-signals/{id}` | getFlowSignal | reach |  |
 
+#### `openapi/core/flow-scripts.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| POST | `/{slug}/api/flow-script-evaluations` | createFlowScriptEvaluation | root-only |  |
+
 #### `openapi/core/form-documents.yaml`
 
 | Method | Path | Operation | Scope | Until |

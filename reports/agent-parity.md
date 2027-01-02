@@ -265,6 +265,12 @@ tool serves it.
 | POST | `/api/flow-signals` | createFlowSignal | tool write | flows |  |
 | GET | `/api/flow-signals/{id}` | getFlowSignal | tool read | flows |  |
 
+### core/flow-scripts
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/flow-script-evaluations` | createFlowScriptEvaluation | tool read | checks | Checks a flow script, and runs it once on a sample input; stores nothing. |
+
 ### core/form-documents
 
 | Method | Path | Operation | Agent path | Toolset | Detail |

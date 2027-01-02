@@ -12,8 +12,8 @@
     "description": { "type": "string", "maxLength": 1000 },
     "category": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "maxLength": 50, "description": "The group the designer shows it under." },
     "kind": {
-      "enum": ["core", "flow", "module", "api-operation", "connector-operation", "script"],
-      "description": "How it runs: `core` a kn-core handler, `flow` a tenant subflow, `module` a module's action (kn-dev spec p4/04 C1), `api-operation` an operation of an `apis` item, derived by kn-core (kn-dev spec p6/10 C3), `connector-operation` an operation of a `connectors` item, derived the same way (kn-dev spec p10/16 R25); `script` is reserved for a later phase. Spec p3/10's `port` kind is gone (kn-dev spec p4/07 C30): a row of it is refused."
+      "enum": ["core", "flow", "module", "api-operation", "connector-operation"],
+      "description": "How it runs: `core` a kn-core handler, `flow` a tenant subflow, `module` a module's action (kn-dev spec p4/04 C1), `api-operation` an operation of an `apis` item, derived by kn-core (kn-dev spec p6/10 C3), `connector-operation` an operation of a `connectors` item, derived the same way (kn-dev spec p10/16 R25). Spec p3/10's `port` kind (kn-dev spec p4/07 C30) and the reserved `script` kind (kn-dev spec p8/42 C5: a script step is the `core` tool `script.run`) are gone: a row of either is refused."
     },
     "owner": {
       "type": "string",
@@ -23,7 +23,7 @@
     },
     "inputSchema": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
-      "description": "The JSON Schema (spec p1/04's subset) of a task's `parameters` after its dynamic values are read. Not on a `flow` row: the flow's `inputSchema` is the tool's."
+      "description": "The JSON Schema (spec p1/04's subset) of a task's `parameters` after its dynamic values are read. A property with `x-kn-literal: true` is always written in the flow: a `.$` member for it, above it or below it is refused at save (constraint `literalOnly`, kn-dev spec p8/42 R3). Not on a `flow` row: the flow's `inputSchema` is the tool's."
     },
     "outputSchema": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",

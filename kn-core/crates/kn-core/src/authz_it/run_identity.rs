@@ -26,9 +26,17 @@ pub(super) async fn state(h: &Harness) -> (RecordsState<RecordGate>, RecordGate)
     tenants.load().await.unwrap();
     let settings = crate::settings::over(&h.db, &tenants);
     settings.load().await.unwrap();
-    let hooks =
-        crate::wiring::hooks_with_authorization(&h.registry, &settings, &h.grants, &authorization, None, None, None)
-            .unwrap();
+    let hooks = crate::wiring::hooks_with_authorization(
+        &h.registry,
+        &settings,
+        &h.grants,
+        &authorization,
+        None,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
     // As the process: the record lock of kn-dev spec p3/11 C11 checks every tool write.
     let pipeline = Pipeline::new(h.registry.clone(), Arc::new(hooks), h.emitter.clone())
         .with_record_lock(core_approvals::record_lock());

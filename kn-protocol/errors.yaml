@@ -1677,6 +1677,12 @@ codes:
     source: pointer
     since: p10/05
     description: "(kn-dev spec p10/05 R33, R34) A save, a config plan step or a git apply of a `decision-tables` item with a failing embedded test: the whole item is refused and nothing is stored. One error per failing test at `/data/attributes/tests/<i>`; `meta.test` is the test's name, `meta.expected` and `meta.actual` the answers in the result shape (outputs only, no input values)."
+  - code: SCRIPT_BUSY
+    status: 503
+    title: Service Unavailable
+    detail: "Every script place is busy; retry shortly"
+    since: p8/42
+    description: "(kn-dev spec p8/42 R14, R23) `POST /api/flow-script-evaluations`, or a save, plan or apply of a flow with a script step, found no free place among `KN_SCRIPT_SLOTS` (the process's, or the tenant's share of them, `wasm.script.max-concurrent-per-tenant`), no script fuel, or a JavaScript engine that is still being prepared after a start. `Retry-After: 1`. Nothing is written. A running flow's step never answers it: it waits and tries again (R15)."
   - code: DECISION_INPUT_INVALID
     status: 422
     title: Unprocessable Entity
@@ -2839,7 +2845,16 @@ codes:
 constraints:
   - code: maxBytes
     since: p1/04
-    description: "The value is larger than its byte limit as compact JSON: `settings.value-max-bytes` for a setting value, `flows.signal.max-payload-bytes` for a signal's `payload` (kn-dev spec p3/08 C8)."
+    description: "The value is larger than its byte limit as compact JSON: `settings.value-max-bytes` for a setting value, `flows.signal.max-payload-bytes` for a signal's `payload` (kn-dev spec p3/08 C8). (kn-dev spec p8/42 R4, R23) A flow script longer than `wasm.script.max-source-bytes` as UTF-8: `FLOW_PARAMETERS_INVALID` at the step's `source` on a save, this code at `/data/attributes/source` on a trial; a trial's `input` over `flows.run.max-state-bytes`, at `/data/attributes/input`. `meta.limit` is the limit."
+  - code: literalOnly
+    since: p8/42
+    description: "A flow task gives a `.$` member for a tool parameter marked `x-kn-literal`, or for a member above or below it (kn-dev spec p8/42 R3): `FLOW_PARAMETERS_INVALID` at that member. `script.run`'s `source` is always written in the flow, so code never comes from run data."
+  - code: scriptSyntax
+    since: p8/42
+    description: "A flow script that is not one self-contained JavaScript module, has an `import`, or does not compile within the compile limits (kn-dev spec p8/42 R20): `FLOW_PARAMETERS_INVALID` at the step's `parameters/source`. The detail is the engine's text; `meta.line` and `meta.column`, both from 1, are where, when it knows."
+  - code: scriptExport
+    since: p8/42
+    description: "A flow script without a default export (kn-dev spec p8/42 R20): `FLOW_PARAMETERS_INVALID` at the step's `parameters/source`."
   - code: format
     since: p1/04
     description: A string fails the schema's `format` (`uri`, `email`, `hostname`, `ipv4`, `ipv6`, `cidr`). (kn-dev spec p4/01 C14, C17) A module version fetch whose `url` is not an absolute `https` URL, carries userinfo, a query or a fragment, or is longer than 2048 characters (pointer `/data/attributes/url`), or whose `sha256` is not 64 lower-case hex digits (pointer `/data/attributes/sha256`).

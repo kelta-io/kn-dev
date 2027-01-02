@@ -18,6 +18,29 @@ pub(crate) fn problem(at: &str, constraint: &str, message: impl Into<String>) ->
     problem
 }
 
+/// The annotation of a parameter that is always written in the flow (kn-dev spec p8/42 R3).
+const LITERAL: &str = "x-kn-literal";
+
+/// Whether `schema` marks a value literal, itself or a member or item at any depth.
+fn wants_literal(schema: &Value) -> bool {
+    let within = |keyword: &str| schema.get(keyword).is_some_and(wants_literal);
+    schema.get(LITERAL) == Some(&Value::Bool(true))
+        || schema
+            .get("properties")
+            .and_then(Value::as_object)
+            .is_some_and(|members| members.values().any(wants_literal))
+        || within("items")
+        || within("additionalProperties")
+}
+
+fn literal_only(at: &str, name: &str) -> Problem {
+    problem(
+        at,
+        "literalOnly",
+        format!("The parameter '{name}' is always written in the flow: no path can give it"),
+    )
+}
+
 /// Whether a literal holds a dynamic member at any depth.
 pub(crate) fn holds_dynamic(value: &Value) -> bool {
     match value {
@@ -68,11 +91,29 @@ pub(crate) fn check(parameters: &Map<String, Value>, schema: &Value, at: &str) -
             continue;
         };
         if dynamic {
+            // A path anywhere above a literal parameter would give it too.
+            if wants_literal(member_schema) {
+                problems.push(literal_only(&here, name));
+            }
             continue;
         }
         if holds_dynamic(value) {
-            if let Value::Object(members) = value {
-                problems.extend(check(members, member_schema, &here));
+            if member_schema.get(LITERAL) == Some(&Value::Bool(true)) {
+                problems.push(literal_only(&here, name));
+                continue;
+            }
+            match value {
+                Value::Object(members) => problems.extend(check(members, member_schema, &here)),
+                Value::Array(items) => {
+                    if let Some(schema) = member_schema.get("items").filter(|items| wants_literal(items)) {
+                        for (index, item) in items.iter().enumerate() {
+                            if let Value::Object(members) = item {
+                                problems.extend(check(members, schema, &format!("{here}/{index}")));
+                            }
+                        }
+                    }
+                }
+                _ => {}
             }
             continue;
         }

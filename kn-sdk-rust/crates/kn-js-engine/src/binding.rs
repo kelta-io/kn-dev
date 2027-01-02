@@ -97,7 +97,7 @@ pub(crate) fn call<T>(
 }
 
 /// A returned promise's settled value; any other value as it is.
-fn settled(value: Value<'_>) -> rquickjs::Result<Value<'_>> {
+pub(crate) fn settled(value: Value<'_>) -> rquickjs::Result<Value<'_>> {
     match value.as_promise() {
         Some(promise) => Promise::finish(promise),
         None => Ok(value),
@@ -263,7 +263,7 @@ fn plain<'js, 'a>(value: &'a Value<'js>) -> Option<&'a Object<'js>> {
 }
 
 /// What a value is, for a refusal's text. Never the value itself.
-fn kind(value: &Value<'_>) -> &'static str {
+pub(crate) fn kind(value: &Value<'_>) -> &'static str {
     if value.is_null() {
         "null"
     } else if value.is_array() {

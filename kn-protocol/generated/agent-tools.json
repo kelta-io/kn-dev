@@ -3560,6 +3560,35 @@
       "successMediaType": "application/vnd.api+json"
     },
     {
+      "name": "create_flow_script_evaluation",
+      "operationId": "createFlowScriptEvaluation",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/flow-script-evaluations",
+      "file": "openapi/core/flow-scripts.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Checks a flow script, and runs it once on a sample input; stores nothing.",
+        "gate": {
+          "system": "MANAGE_WORKFLOWS"
+        },
+        "toolset": "checks"
+      },
+      "summary": "Check a flow script, or try it on a sample input.",
+      "description": "`source` is one JavaScript module with a default export: a function of one argument, the\nstep's input. It has standard JavaScript and `console`; no records, network, files, timers\nor `import`. Cache-Control is no-store. Query parameters are not supported.",
+      "parameters": [],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "schemas/core/flow-script-evaluation.v1.schema.json#"
+        }
+      },
+      "success": 201,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
       "name": "list_flow_signals",
       "operationId": "listFlowSignals",
       "server": "/{tenantSlug}",
@@ -12509,6 +12538,278 @@
           "required": [
             "data"
           ],
+          "allOf": [
+            {
+              "$ref": "schemas/jsonapi/document.schema.json#/$defs/resourceDocument"
+            }
+          ]
+        }
+      }
+    },
+    "schemas/core/flow-script-evaluation.v1.schema.json#": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/flow-script-evaluation.v1.schema.json",
+      "title": "Nonpersisted flow-script evaluations v1",
+      "description": "Checks a flow script and, with an `input`, runs it once as the step `script.run` would (kn-dev spec p8/42 R21-R24). Nothing is stored. Needs `MANAGE_WORKFLOWS`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "flow-script-evaluations"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "source"
+              ],
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The module's text, as `script.run`'s `source` parameter."
+                },
+                "input": {
+                  "description": "The sample input: any JSON value. Without the member the source is only checked, and nothing runs."
+                }
+              }
+            }
+          }
+        },
+        "jsonapi": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          }
+        },
+        "meta": {
+          "type": "object"
+        }
+      },
+      "examples": [
+        {
+          "data": {
+            "type": "flow-script-evaluations",
+            "attributes": {
+              "source": "export default function (state) {\n  return { total: state.input.amount * 2 };\n}\n",
+              "input": {
+                "input": {
+                  "amount": 21
+                }
+              }
+            }
+          }
+        }
+      ],
+      "$defs": {
+        "response": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "data"
+          ],
+          "properties": {
+            "data": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type",
+                "id",
+                "attributes"
+              ],
+              "properties": {
+                "type": {
+                  "const": "flow-script-evaluations"
+                },
+                "id": {
+                  "type": "string",
+                  "pattern": "^fse_[0-9A-Za-z]{22}$",
+                  "x-kn-id-prefix": "fse"
+                },
+                "attributes": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "VALID",
+                        "SUCCEEDED",
+                        "FAILED"
+                      ],
+                      "description": "`VALID`: checked only, no `input` was sent. `SUCCEEDED`: `output` is what the function returned. `FAILED`: `error` says why."
+                    },
+                    "output": {
+                      "description": "Present with `SUCCEEDED` only: the step's result; `null` when the function returned nothing."
+                    },
+                    "error": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "name",
+                        "cause"
+                      ],
+                      "properties": {
+                        "name": {
+                          "enum": [
+                            "Script.Invalid",
+                            "Script.Failed",
+                            "Script.InvalidResult",
+                            "Script.LimitExceeded",
+                            "Script.Disabled",
+                            "States.Timeout"
+                          ],
+                          "description": "`Script.Invalid`: the source does not compile or has no default export; a flow with it is not saved. The others are the step's own error names (R16)."
+                        },
+                        "cause": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "line": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "column": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      },
+                      "description": "Why there is no output: the step's error, and where in the source, when the engine knows."
+                    },
+                    "logs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "level",
+                          "message"
+                        ],
+                        "properties": {
+                          "level": {
+                            "enum": [
+                              "debug",
+                              "info",
+                              "warn",
+                              "error"
+                            ]
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "description": "The script's `console` lines, within `wasm.log.max-lines` and `wasm.log.max-bytes`."
+                    },
+                    "usage": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "fuel",
+                        "memoryBytes",
+                        "durationMs"
+                      ],
+                      "properties": {
+                        "fuel": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "memoryBytes": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "durationMs": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "description": "What the run used, to compare with the `wasm.script.*` limits."
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "status": {
+                            "const": "FAILED"
+                          }
+                        }
+                      },
+                      "then": {
+                        "required": [
+                          "error"
+                        ]
+                      },
+                      "else": {
+                        "not": {
+                          "required": [
+                            "error"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "properties": {
+                          "status": {
+                            "const": "SUCCEEDED"
+                          }
+                        }
+                      },
+                      "then": {
+                        "required": [
+                          "output",
+                          "logs",
+                          "usage"
+                        ]
+                      },
+                      "else": {
+                        "not": {
+                          "required": [
+                            "output"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "jsonapi": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version"
+              ],
+              "properties": {
+                "version": {
+                  "const": "1.1"
+                }
+              }
+            },
+            "meta": {
+              "type": "object"
+            }
+          },
           "allOf": [
             {
               "$ref": "schemas/jsonapi/document.schema.json#/$defs/resourceDocument"

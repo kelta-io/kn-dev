@@ -1204,6 +1204,7 @@ fn checked_steps<'p>(
                 || step.node.kind == core_model::kernel::FIELDS
                 || step.node.kind == core_model::VALIDATION_RULES
                 || step.node.kind == core_metadata::decisions::DECISION_TABLES
+                || step.node.kind == core_metadata::flows::FLOWS
         })
         .filter(|step| !unwritable.iter().any(|entry| entry.node == step.node))
         .filter(|step| {
@@ -1215,7 +1216,8 @@ fn checked_steps<'p>(
         .collect()
 }
 
-/// Kn-dev spec p8/17 R9-R13: the save checks of every `ui-views`, `fields` and `validation-rules` item the plan writes
+/// Kn-dev spec p8/17 R9-R13: the save checks of every `ui-views`, `fields`, `validation-rules`,
+/// `decision-tables` and (its scripts only) `flows` item the plan writes
 /// (created, updated or replaced; an item equal to the stored one is not checked), against the
 /// plan's end state, as the planning caller. A step `for_caller` already found unwritable is not
 /// checked. Each problem is the apply's error, located in the request.
@@ -1329,6 +1331,19 @@ async fn save_problems(
             let currencies = core_catalogs::money::CurrencyTable::current();
             if let Err(refusal) = core_metadata::decisions::check(&attributes, &limits, currencies) {
                 problems.extend(write_problems(registry, source, &step.node, refusal.into())?);
+            }
+        }
+    }
+    // Kn-dev spec p8/42 R20: a flow's scripts compile on the plan as on the save.
+    if let Some(scripts) = &state.flow_scripts {
+        for step in checked
+            .iter()
+            .filter(|step| step.node.kind == core_metadata::flows::FLOWS)
+        {
+            if let Some(content) = desired.items.get(&step.node)
+                && let Err(refusal) = scripts.check(tenant, content).await
+            {
+                problems.extend(write_problems(registry, source, &step.node, refusal)?);
             }
         }
     }

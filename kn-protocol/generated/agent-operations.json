@@ -2552,6 +2552,23 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/flow-script-evaluations",
+      "operationId": "createFlowScriptEvaluation",
+      "caller": "admin",
+      "file": "openapi/core/flow-scripts.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Checks a flow script, and runs it once on a sample input; stores nothing.",
+        "gate": {
+          "system": "MANAGE_WORKFLOWS"
+        },
+        "toolset": "checks"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/flow-signals",
       "operationId": "listFlowSignals",

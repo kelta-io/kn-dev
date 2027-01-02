@@ -149,7 +149,7 @@ fn compile_refuses_an_import() {
     ] {
         let text = syntax(source);
         assert!(
-            text.starts_with("TypeError: a bundle is one module and cannot import '"),
+            text.starts_with("TypeError: the code is one module and cannot import '"),
             "{text}"
         );
     }
@@ -158,7 +158,7 @@ fn compile_refuses_an_import() {
         syntax("import { helper } from \"./helper.js\";\n\nexport function beforeSave() {\n  return helper();\n}\n");
     assert_eq!(
         text,
-        "TypeError: a bundle is one module and cannot import './helper.js'"
+        "TypeError: the code is one module and cannot import './helper.js'"
     );
 }
 
@@ -535,7 +535,7 @@ fn dynamic_import_rejects() {
         let write = write_of(Operation::Create, &format!(r#"{{"name":"x","code":"{specifier}"}}"#));
         assert_eq!(
             said(save(bundle, &write)),
-            format!("TypeError: a bundle is one module and cannot import '{specifier}'")
+            format!("TypeError: the code is one module and cannot import '{specifier}'")
         );
     }
 }

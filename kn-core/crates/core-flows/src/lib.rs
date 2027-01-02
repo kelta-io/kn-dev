@@ -13,6 +13,7 @@ pub mod interpret;
 pub mod log;
 mod parameters;
 pub mod paths;
+pub mod scripts;
 pub mod state;
 pub mod templates;
 #[cfg(test)]

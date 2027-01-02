@@ -12,4 +12,4 @@ docs: []
 tests:
   - "kn-dev:acceptance/automation/tests/script-step.spec.ts"
 notes: |
-  planned: slice p8/42 (security slice): the core tool `script.run`, checked on every save and tried through `POST /api/flow-script-evaluations`. It computes on the step's input only; a stored script by id, which never worked in the reference, is a subflow tool instead.
+  built: slice p8/42 (security slice): the core tool `script.run`, checked on every save and tried through `POST /api/flow-script-evaluations`. It computes on the step's input only; a stored script by id, which never worked in the reference, is a subflow tool instead.

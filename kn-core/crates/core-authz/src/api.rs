@@ -117,6 +117,9 @@ pub struct AuthzState {
     /// The distribution's module ids, whose prefixes are reserved view names (spec p2/41 R29): a
     /// config plan checks a view's name as the apply's `view-name` hook does (kn-dev spec p8/17 R11).
     pub(crate) view_modules: Arc<[String]>,
+    /// The check of a flow's scripts, which a config plan runs as the save does (kn-dev spec
+    /// p8/42 R20).
+    pub(crate) flow_scripts: Option<Arc<dyn core_metadata::plan_checks::RowCheck>>,
 }
 
 impl std::fmt::Debug for AuthzState {
@@ -215,6 +218,13 @@ impl AuthzState {
         self
     }
 
+    /// The check of a flow's scripts a config plan runs (kn-dev spec p8/42 R20). Without it a plan
+    /// leaves them to the apply's save.
+    pub fn with_flow_scripts(mut self, check: Arc<dyn core_metadata::plan_checks::RowCheck>) -> Self {
+        self.flow_scripts = Some(check);
+        self
+    }
+
     /// Wires the complete production authorization bundle for reports and metadata writes.
     pub fn with_authorization(mut self, authorization: Arc<crate::runtime::TenantAuthorization>) -> Self {
         self.authorization = Some(authorization);
@@ -269,6 +279,7 @@ impl AuthzState {
             views: None,
             records: None,
             view_modules: Arc::from(Vec::new()),
+            flow_scripts: None,
         }
     }
 

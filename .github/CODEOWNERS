@@ -631,6 +631,16 @@
 /kn-core/crates/core-metadata/src/decisions.rs @cklinker
 # spec p10/05: the decision flow tool reads tables as the run's node (R32)
 /kn-core/crates/kn-core/src/decision_tools.rs @cklinker
+# spec p8/42: flow scripts: the check every writer of a flow passes, the off switch, and what a script's lines may log (R18-R20)
+/kn-core/crates/kn-core/src/scripts.rs @cklinker
+# spec p8/42: the flow tool that runs JavaScript a tenant's admin typed, outside the step's transaction (R8, R12-R17)
+/kn-core/crates/kn-core/src/script_tool.rs @cklinker
+# spec p8/42: the script tool's tests (R12, R19)
+/kn-core/crates/kn-core/src/script_tool/ @cklinker
+# spec p8/42: the trial route: it runs JavaScript from a request, for a holder of MANAGE_WORKFLOWS only (R21-R24)
+/kn-core/crates/kn-core/src/script_evaluations.rs @cklinker
+# spec p8/42: the trial route's tests (R23)
+/kn-core/crates/kn-core/src/script_evaluations/ @cklinker
 # spec p9/06: approvals at the record's node, the move lock and approver filtering by node (R26–R29)
 /kn-core/crates/core-approvals/ @cklinker
 # spec p9/06: the Emitter's reach check of an event's node (R38)

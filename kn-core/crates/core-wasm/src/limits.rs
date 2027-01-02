@@ -152,8 +152,20 @@ impl Share {
     /// the pool, so one tenant never holds every slot.
     #[must_use]
     pub fn concurrency(&self, pool_slots: u32) -> u64 {
-        let of_pool = (u64::from(pool_slots) * 3 / 4).max(1);
-        self.max_concurrent.min(caps::CONCURRENT_PER_TENANT).min(of_pool).max(1)
+        self.concurrent(Self::of_pool(pool_slots))
+    }
+
+    /// Three quarters of a pool's slots.
+    pub(crate) fn of_pool(pool_slots: u32) -> u64 {
+        (u64::from(pool_slots) * 3 / 4).max(1)
+    }
+
+    /// The tenant's concurrent calls where it may hold at most `tenant_slots`.
+    pub(crate) fn concurrent(&self, tenant_slots: u64) -> u64 {
+        self.max_concurrent
+            .min(caps::CONCURRENT_PER_TENANT)
+            .min(tenant_slots)
+            .max(1)
     }
 
     pub(crate) fn fuel_rate(&self) -> u64 {

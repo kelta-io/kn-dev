@@ -196,7 +196,7 @@ pub fn bind(
     settings: &Settings,
     grants: &Grants,
 ) -> HooksBuilder {
-    bind_authorization(builder, registry, settings, grants, None, None, None, None)
+    bind_authorization(builder, registry, settings, grants, None, None, None, None, None)
 }
 
 #[allow(clippy::too_many_arguments)] // the process's parts, each used by one binding
@@ -209,6 +209,7 @@ fn bind_authorization(
     platform: Option<Arc<dyn core_authz::views::PlatformModuleRoutes>>,
     domains: Option<&crate::domains::Domains>,
     sources: Option<Arc<dyn core_documents::forms::hook::Sources>>,
+    scripts: Option<Arc<crate::scripts::FlowScripts>>,
 ) -> HooksBuilder {
     let references = ReferenceGuard::new(Arc::new(core_settings::definitions::DefinitionRows::new(
         settings.clone(),
@@ -378,6 +379,10 @@ fn bind_authorization(
     let builder = core_metadata::connectors::Rules::bind(builder, settings, Arc::new(crate::vault::store::Credentials));
     // Spec p3/06 C12: the record tools' literal names, after the definition rules.
     let builder = crate::record_tools::literals::Literals::bind(builder, settings);
+    // Kn-dev spec p8/42 R20: a flow's scripts compile, after the definition rules.
+    let builder = scripts
+        .unwrap_or_else(|| crate::scripts::FlowScripts::alone(settings.clone()))
+        .bind(builder);
     let builder = core_metadata::ui_messages::Rules::bind(builder);
     let builder = core_jobs::hooks::bind(builder, settings, core_jobs::engine::queue());
     // Kn-dev spec p10/20: calendar rules, the rescan after a calendar edit, the jobs' calendar.
@@ -457,6 +462,7 @@ pub fn hooks_with_platform_module_routes(
         Some(platform),
         None,
         None,
+        None,
     )
     .build(&|name| is_bindable(registry, name))
 }
@@ -465,6 +471,9 @@ pub fn hooks_with_platform_module_routes(
 /// `domains` is the serving process's domains state (kn-dev spec p9/10), whose hooks reach
 /// `custom_host`; without it a held host's move or release is refused. `sources` is the sandboxed
 /// renderer (kn-dev spec p6/17 R2); without it a form template's save answers that it is busy.
+/// `scripts` is where the process compiles flow scripts (kn-dev spec p8/42); without it a sandbox
+/// of their own starts with the first one.
+#[allow(clippy::too_many_arguments)] // the process's parts, each used by one binding
 pub fn hooks_with_authorization(
     registry: &SystemCollectionRegistry,
     settings: &Settings,
@@ -473,6 +482,7 @@ pub fn hooks_with_authorization(
     extensions: Option<Arc<dyn core_metadata::extensions::Extensions>>,
     domains: Option<&crate::domains::Domains>,
     sources: Option<Arc<dyn core_documents::forms::hook::Sources>>,
+    scripts: Option<Arc<crate::scripts::FlowScripts>>,
 ) -> Result<Hooks, Vec<String>> {
     let builder = bind_authorization(
         Hooks::builder(),
@@ -483,6 +493,7 @@ pub fn hooks_with_authorization(
         None,
         domains,
         sources,
+        scripts,
     );
     // Kn-dev spec p4/11: the module-binding runtime, bound to every user collection that has
     // bindings (stages 6b and 8, and before a delete).

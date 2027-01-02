@@ -16,6 +16,8 @@
 //!   ones it does not, the module loader that refuses every import.
 //! - `binding`: the `write` record as a JavaScript object, and a returned value as a verdict.
 //! - `compile`: source to bytecode, and the export list read without running the bundle.
+//! - `script`: a flow's script step (kn-dev spec p8/42): a module with a default export, JSON in
+//!   and JSON out, with no `kn`.
 
 #[allow(
     unsafe_code,
@@ -34,8 +36,10 @@ mod bindings {
 mod binding;
 mod compile;
 mod engine;
+mod script;
 
 use bindings::exports::kn::extension::javascript::{Compiled, Guest, JsError};
+use bindings::exports::kn::extension::script::ScriptError;
 use bindings::kn::extension::types::{DeleteVerdict, Problem, SaveVerdict, Write};
 
 /// The name every bundle is compiled under: what its stack traces and `import.meta` show.
@@ -76,6 +80,16 @@ impl Guest for Engine {
 
     fn validate(code: Vec<u8>, write: Write) -> Result<Vec<Problem>, JsError> {
         engine::with(|context| binding::call(context, code, write, "validate", Vec::new(), binding::problems))
+    }
+}
+
+impl bindings::exports::kn::extension::script::Guest for Engine {
+    fn compile(source: String) -> Result<Vec<u8>, ScriptError> {
+        engine::with(|context| script::compile(context, &source))
+    }
+
+    fn run(code: Vec<u8>, input: String) -> Result<String, ScriptError> {
+        engine::with(|context| script::run(context, code, &input))
     }
 }
 

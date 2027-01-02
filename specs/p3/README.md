@@ -180,7 +180,7 @@ Each is one slice when a tenant needs it; the seam that keeps it cheap is named.
 | ROADMAP item | Row | Usage | Seam kept |
 |---|---|---|---|
 | events as a source of wait signals | `core.flows.wait-resume` (part) | 0 flows wait on an event; nothing ever resumed one | an event source writes `flow-signals` rows like the API (spec p3/08 C9), with a lookback for the check-then-wait race (spec p3/09 D5) |
-| scripts, record scripts, invoke-script (Q2) | `core.scripts.scripts`, `core.scripts.script-triggers`, `core.scripts.record-scripts`, `core.scripts.invoke-script-action` | 0 scripts; `INVOKE_SCRIPT` 39 active steps in 2 tenants | the `script` tool implementation (design call 4); Phase 4's wasm runtime is the sandbox |
+| scripts, record scripts, invoke-script (Q2) | `core.scripts.scripts`, `core.scripts.script-triggers`, `core.scripts.record-scripts`, `core.scripts.invoke-script-action` | 0 scripts; `INVOKE_SCRIPT` 39 active steps in 2 tenants | the `script` tool implementation (design call 4); Phase 4's wasm runtime is the sandbox. Built as [p8/42](../p8/42-flow-script-step.md), the core tool `script.run` |
 | HTTP callout, outbound message | `core.flows.http-callout` | 1 active step in 1 tenant | a `core` tool with a vault credential (05) |
 | decision, log message, trigger flow | `core.flows.logic-actions` | none; Choice does the branching | subflow tools (03) do trigger-flow's job |
 | publish event | `core.flows.publish-event` | none | tenant `event-types` entries (09) |

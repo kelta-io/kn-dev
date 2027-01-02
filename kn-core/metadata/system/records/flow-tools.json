@@ -3077,6 +3077,49 @@
       "maxTimeoutSeconds": 120,
       "idempotent": false,
       "since": "p10/12"
+    },
+    {
+      "key": "script.run",
+      "displayName": "Run JavaScript",
+      "category": "scripts",
+      "description": "Runs the JavaScript written in the step on the step's input and returns what the function returns. One module with a default export: a function, or an async function, of one argument. It computes only: no records, network, files, secrets, timers or import.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "input"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Script",
+            "x-kn-literal": true,
+            "description": "One JavaScript module with a default export: a function, or an async function, of one argument, the step's `input`. At most `wasm.script.max-source-bytes`. It is always written in the flow: `source.$` is refused, so code never comes from run data."
+          },
+          "input": {
+            "title": "Input",
+            "description": "The function's argument: any JSON value. `\"input.$\": \"$\"` hands it the whole run state, `{input, trigger, run}`."
+          }
+        }
+      },
+      "outputSchema": {
+        "description": "What the function returned, as JSON.stringify writes it; `null` when it returned nothing."
+      },
+      "errors": [
+        "Script.Failed",
+        "Script.InvalidResult",
+        "Script.LimitExceeded",
+        "Script.Disabled"
+      ],
+      "timeoutSeconds": 15,
+      "maxTimeoutSeconds": 30,
+      "idempotent": true,
+      "configEditor": "core.flows.script",
+      "since": "p8/42"
     }
   ]
 }
