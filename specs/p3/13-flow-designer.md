@@ -1,5 +1,6 @@
 # P3.13 — Flow designer: flows, runs and schedules as setup views
 
+> **Amended by [p8/45](../p8/45-one-authoring-system.md) (2027-01-02):** the designer's undo, drafts, leave question and conflict answer are the shared edit session's.
 > **Status:** ✅ Built 2026-11-09: kelta-io/kn-protocol#165; kelta-io/kn-sdk-web#69 (v0.6.0);
 > kelta-io/kn-core#179, #181 and #182 (v0.42.0; `kn` is pinned with it and kn-shell v0.8.1 by
 > kelta-io/kn-dev#456);

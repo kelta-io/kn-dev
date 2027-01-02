@@ -1,6 +1,7 @@
 # P2.07 — kn-notify minimal: templated email over SMTP, the `notify.send` port, the email log
 
 > **Status:** Spec approved by Craig, 2026-11-02; implementation and integrated acceptance remain pending.
+> **Amended by [p8/45](../p8/45-one-authoring-system.md) (2027-01-02):** a message template has a designed `body` or `html`, never both; with a `body` its plain text is derived. What kn-notify reads and sends does not change.
 > **Repos:** kn-notify (new: the service, its schema `notify`, its outbox and delivery worker);
 > kn-sdk-rust (new crate `kn-template`); kn-core (the `message-templates` collection, its
 > validator, the template read route, the vendored kn-notify package); kn-edge (the `kn-notify`

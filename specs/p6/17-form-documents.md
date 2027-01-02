@@ -1,6 +1,7 @@
 # P6.17 — Form documents: fill, sign and keep a PDF form through the API (security)
 
 > **Status:** 🟡 Built (2026-12-28), waiting for Craig's review: R1–R39, with the contracts, the tables (migration `0442`), the routes, `form.start` and the setup screens. R36's document half was kelta-io/kn-dev#1244. What the build settled or corrected is in the rules below and in §9. The security reviewer bot has not reviewed this spec. Spike S1 passed on 2026-12-28 (§4). Craig decided §5's questions on 2026-12-28.
+> **Amended by [p8/45](../p8/45-one-authoring-system.md) (2027-01-02):** a field's `format` is `value-format.v1`; a review made with another definition or renderer cannot be signed (R20a there); R38 (the editor's undo, draft and conflict answer). A form can also be designed as a layout ([p6/18](18-form-layouts.md) part B).
 > **Amended by [p10/09](../p10/09-wire-ids.md) (2026-12-29):** the `document` linkage and links of a signed form are the document's wire id (`gdo_…`), and no form route or `form.start` takes a bare UUID.
 > **Security slice:** it opens encrypted fields into a PDF, accepts signatures, parses uploaded PDFs, writes records as a
 > named user and decides who downloads a signed form. Craig reviews the spec and its PRs (CLAUDE.md rule 10); the reviewer
