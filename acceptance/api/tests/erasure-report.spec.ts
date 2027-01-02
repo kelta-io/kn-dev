@@ -1,8 +1,6 @@
 /**
- * P8.44d: an erasure reaches the copies, and its report is true (spec specs/p8/44-data-safety.md,
- * R26, R27). The rest of an erasure is erasure.spec.ts. Status: written with the spec, not yet run.
- *
- * The snapshot case goes when the spec's question Q1 removes data snapshots.
+ * P8.44d: an erasure's report is true (spec specs/p8/44-data-safety.md, R27). The rest of an
+ * erasure is erasure.spec.ts. Status: written with the spec, not yet run.
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
@@ -35,39 +33,13 @@ async function erase(request: APIRequestContext, collection: string, id: string)
   return now;
 }
 
-test.describe('P8.44d erasure and its copies', forSlice('p8/44d'), () => {
+test.describe('P8.44d erasure report', forSlice('p8/44d'), () => {
   let collection: UserCollection;
   test.beforeEach(async ({ request }) => {
     collection = await createUserCollection(request, tenantA, [{ name: 'fullName', type: 'STRING', classification: 'pii' }], { name: uniqueName('acc_p844') }, ACCESS);
   });
   test.afterEach(async ({ request }) => {
     await deleteCollection(request, tenantA, collection);
-  });
-
-  test('an erased value leaves the data snapshots too', async ({ request }) => {
-    const record = await createRecord(request, tenantA, collection.name, { fullName: 'Ada Lovelace' });
-    const name = uniqueName('acc-p844').replace(/_/g, '-');
-    const spec = await call(request, tenantA, 'POST', '/api/snapshot-specs', {
-      data: { type: 'snapshot-specs', attributes: { name, records: [{ collection: collection.name, id: record.id }] } },
-    });
-    expect(spec.status, JSON.stringify(spec.body)).toBe(201);
-    try {
-      const taken = await call(request, tenantA, 'POST', '/api/data-snapshots', { data: { type: 'data-snapshots', attributes: { spec: name, params: {} } } });
-      expect(taken.status, JSON.stringify(taken.body)).toBe(201);
-      const snapshot = `/api/data-snapshots/${resourceOf(taken).id}`;
-      expect(JSON.stringify((await call(request, tenantA, 'GET', `${snapshot}/items`)).body)).toContain('Ada Lovelace');
-
-      await erase(request, collection.name, record.id);
-
-      const items = await call(request, tenantA, 'GET', `${snapshot}/items`);
-      expect(items.status, JSON.stringify(items.body)).toBe(200);
-      expect(JSON.stringify(items.body)).not.toContain('Ada Lovelace');
-      // The snapshot still proves itself: a cleared item keeps its key and digest (spec p10/07 R27).
-      const verified = await call(request, tenantA, 'GET', `${snapshot}/_verify`);
-      expect(resourceOf(verified).attributes.matches, JSON.stringify(verified.body)).toBe(true);
-    } finally {
-      await call(request, tenantA, 'DELETE', `/api/snapshot-specs/${resourceOf(spec).id}`);
-    }
   });
 
   test('the report does not promise a date for a clean-up that is off', async ({ request }) => {

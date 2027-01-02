@@ -1,6 +1,6 @@
 # P8.44 — Data safety: nothing lost
 
-> **Status:** ⚪ Draft, for Craig's review.
+> **Status:** 🟡 Spec reviewed, not built. Craig decided Q1 to Q6 on 2027-01-01 (§5).
 > **Security slice:** every build slice touches listed paths (`kn-files/`, `kn-notify/`,
 > `kn-identity/`, `core-authz`, `kn-core/…/migrate.rs`, `internal/`, the module host; §7), so each PR
 > waits for Craig's review (rule 10).
@@ -118,7 +118,7 @@ R25's list is its first part and moves into it).
 |---|---|
 | R24 | **One function anonymizes a user.** The erasure request, the org-node purge, the expired signup and R6 call it. It clears email, username, names and phone, makes the audit entries unreadable (`audit_chain` redaction), writes the tombstone, forgets stored report data and emits `user.anonymized`. A scan test allows no other SQL that clears those columns. |
 | R25 | **One list names every store that holds copies of record values**, as data beside the erasure code: its tables, whether an erasure clears it now or a clean-up ends it, and which clean-up. A test reads the migrations of every service and fails for a table with a `jsonb`, `bytea` or free-text column that is in neither this list nor a short list of exceptions with reasons. |
-| R26 | An erasure clears at once each store that can be found by record id: today's ones, and data snapshot items and calculation inputs (if Q1 keeps them). A cleared snapshot item keeps its key and digest (p10/07 R27). The other stores end with their clean-up. |
+| R26 | An erasure clears at once each store that can be found by record id: today's ones. The other stores end with their clean-up. Data snapshots and calculation runs get no erasure of their own, because both are removed (Q1). If 44d lands before that removal, R25's list names their tables as `kept`, so the report stays true. |
 | R27 | **The report is built from that list, never from fixed text.** For each kept store it gives `retainedBy` (the setting), `cleanup` (the job type), `armed` and `retainedUntil`. When the clean-up is off, the state is `kept`, `armed` is `false` and `retainedUntil` is `null`: nobody is promised a date that will not come. |
 | R28 | **Each clean-up describes itself.** A job type that deletes by age has `cleanup: {deletes, windowSetting, switchSetting}` in its seeded row, in module packages too. A test requires it for every setting whose key ends in `dry-run`. |
 | R29 | `GET /api/admin/clean-ups` lists them: name, what it deletes, the window, `armed`, whether the switch is guarded, and the last run's time and `matched`, `deleted` and `remaining` counts. It is read-only, needs `VIEW_SETUP`, and reads the job types, the settings and the job runs. Nothing new is stored. |
@@ -143,7 +143,7 @@ R25's list is its first part and moves into it).
 | C2 | Amends p10/08 R40: the tombstones in the restored database are not enough; the export travels outside it (R5, R6). | A backup cannot know what came after it. |
 | C3 | Amends p1/02 C16 and R20: "my package is installed" becomes "my package was installed on the way here" (R13). | Schema checks already accept a newer one. |
 | C4 | Amends p6/03 Q1: copied automation still runs in a sandbox, but its messages reach members only (R20). | The decision weighed calls that need a secret. Platform mail needs none. |
-| C5 | Amends p10/08 R26 and R39 (R27), and p10/07 R27's missing caller (R26). | The report must be true. |
+| C5 | Amends p10/08 R26 and R39 (R27). | The report must be true. |
 | C6 | Amends p8/25's `moduleWrite: user` on flows with two limits (R32, R33), as p6/01 C9 did for validation rules. | p4/03 C7 refused flows because they run as people. |
 
 **Not chosen.** *A threshold for "many missing objects"*: any number is a guess, and below it files are still
@@ -157,25 +157,24 @@ and R7's refusal do that job.
 `ci/upgrade-seed.sh` and `ci/upgrade-verify.sh` tested one version step of the Java platform. R17
 replaces them with a test that also restarts, rolls back and reads during the upgrade.
 
-## 5. Open questions
+## 5. Decisions
 
-- **Q1. Calculation runs and data snapshots: keep or remove?** (plan Q9) *Remove both*, unless the
-  out-of-tree module will adopt calculation runs or you want reports "as of" a date. Nothing in the platform
-  uses them. If they go, R26 shrinks to today's stores. If they stay, 44d calls the snapshot function
-  that exists and adds the same for calculation inputs.
-- **Q2. Must this step and step C2 be finished before any tenant's real data moves in?** (plan Q14)
-  *Yes for 44a to 44d.* 44e can follow: it prevents surprises, not loss.
-- **Q3. Should clean-ups be on in a new installation?** *No, as today.* A first look at the count belongs to a
-  person, and R27 and R31 now say when one is off. The other choice is to turn on the pure logs (job runs,
-  flow runs, mail log) from the start.
-- **Q4. A tenant's package fails during an upgrade. Who closes that tenant?** *A person* (R16): the
-  upgrade stops, everybody keeps working on the old pods, and the operator decides. The other choice is
-  that `migrate` suspends the tenant itself, so the upgrade goes on at the cost of one tenant's outage.
-- **Q5. When must a migration stop breaking the previous release?** (plan Q17) *On the day the first
-  tenant's data is imported.* Until then R17's test reports a break and blocks nothing. From that day it
-  blocks a release, and a check refuses a migration that drops or renames in one step.
-- **Q6. May a sandbox ever write to people outside it?** *Yes, when its admin sets `live`* in a signed-in
-  session. The change is audited like every setting. The other choice is that only the platform's operator may.
+Craig accepted all six recommendations on 2027-01-01.
+
+- **Q1. Calculation runs and data snapshots (plan Q9): both are removed.** The removal is a change of its own
+  (the plan, §7.1), not part of these slices. It closes E12, so it must land before any tenant's real
+  data moves in.
+- **Q2. This step and step C2 come before any tenant's real data (plan Q14):** 44a to 44d must be finished.
+  44e can follow: it prevents surprises, not loss.
+- **Q3. Clean-ups stay off in a new installation.** A first look at the count belongs to a person, and R27 and
+  R31 say when one is off.
+- **Q4. When a tenant's package fails during an upgrade, a person decides (R16).** The upgrade stops and
+  everybody keeps working on the old pods. `migrate` never suspends a tenant itself.
+- **Q5. A migration must stop breaking the previous release on the day the first tenant's data is imported
+  (plan Q17).** Until then R17's test reports a break and blocks nothing. From that day it blocks a
+  release, and a check refuses a migration that drops or renames in one step.
+- **Q6. A sandbox may write to people outside it when its admin sets `live`** in a signed-in session. The
+  change is audited like every setting.
 
 ## 6. Test map
 
@@ -202,8 +201,8 @@ with `KN_OPERATE=1`. The other acceptance cases are `forSlice('p8/44a')` to `for
 | R20–R23 | `sandbox-delivery.spec.ts › a sandbox's mail to somebody outside is held, and the log says why`, `› a member gets theirs`, `› an invitation still goes out`, `› the parent's own mode is not copied`; `kn_notify::delivery_mode::tests::*` (one per channel and mode) | auth; kn-notify unit |
 | R24 | `kn_core::users::anonymize::it::{purge_redacts_the_audit, expired_signup_clears_every_personal_field, each_caller_leaves_a_tombstone}`; the scan `only_one_place_clears_a_user` | kn-core DB |
 | R25 | `kn_core::erasure::stores::tests::every_table_with_values_is_declared` | kn-core unit |
-| R26 | `erasure-copies.spec.ts › an erased value leaves the data snapshots too` (goes if Q1 removes them) | api |
-| R27 | `erasure-copies.spec.ts › the report does not promise a date for a clean-up that is off` | api |
+| R26 | `acceptance/api/tests/erasure.spec.ts` (today's stores, already covered) | api |
+| R27 | `erasure-report.spec.ts › the report does not promise a date for a clean-up that is off` | api |
 | R28, R29 | `clean-ups.spec.ts › every clean-up is listed with its switch and its last count`, `› a reader without setup access is refused`; `core_jobs::tests::every_dry_run_switch_has_its_clean_up` | api; kn-core unit |
 | R30, R31 | `clean-ups.spec.ts › a clean-up is turned on after its count is shown` | ui |
 | R32, R33 | `packaged-flows.spec.ts › a packaged flow that names a user is a blocker`, `› the consent lists a packaged flow`, `› an upgrade that adds a flow needs consent again` | modules |
