@@ -7,11 +7,11 @@ import { useApi } from '@kn/sdk/react';
 import { Button, Dialog, EmptyState, ErrorMessage, Field, Input, LiveRegion, Skeleton, Textarea } from '@kn/ui';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { RouteLink, useBlocks } from '../context.tsx';
-import { RecordConflictDialog } from '../RecordConflictDialog.tsx';
+import { EditSessionParts } from '../design/EditSession.tsx';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 import { REPORT_BUILDER_WIDTH, useViewportAtLeast } from '../web/viewport.ts';
 import { AskPanel, useAsk } from './AskPanel.tsx';
-import { BuilderProvider, useBuilder, useBuilderT, useStore } from './context.tsx';
+import { BuilderProvider, useBuilder, useBuilderT } from './context.tsx';
 import { DataScreen } from './DataScreen.tsx';
 import { Header } from './Header.tsx';
 import { HANDED_QUERY, takeHanded } from './handover.ts';
@@ -182,37 +182,11 @@ function Body({ port, report }: { readonly port: BuilderPort; readonly report: s
   );
 }
 
-/** Text fields undo what is typed in them themselves. */
-const isTyping = (target: EventTarget | null): boolean =>
-  target instanceof HTMLElement && target.closest('input,textarea,select,[contenteditable="true"]') !== null;
-
-function useKeys(): void {
-  const store = useStore();
-  useEffect(() => {
-    const press = (event: KeyboardEvent): void => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
-      const key = event.key.toLowerCase();
-      if (key === 's') {
-        event.preventDefault();
-        void store.save();
-      } else if ((key === 'z' || key === 'y') && !isTyping(event.target)) {
-        event.preventDefault();
-        if (key === 'y' || event.shiftKey) store.redo();
-        else store.undo();
-      }
-    };
-    document.addEventListener('keydown', press);
-    return () => document.removeEventListener('keydown', press);
-  }, [store]);
-}
-
 function Editor({ port }: { readonly port: BuilderPort }): ReactNode {
   const t = useBuilderT();
   const store = useBuilder();
-  const Leaving = useBlocks().editing?.Leaving;
   const ask = useAsk(port);
   const [side, setSide] = useState<'versions' | 'ask' | null>(null);
-  useKeys();
   const { said, notice, screen } = store.state;
   return (
     <section
@@ -246,77 +220,44 @@ function Editor({ port }: { readonly port: BuilderPort }): ReactNode {
         }
       />
       <LiveRegion key={said.n} message={said.text} testId="kn-report-builder-said" />
-      {Leaving === undefined ? null : <Leaving when={() => store.atRisk} />}
-      <Resume />
+      {store.session === null ? null : (
+        <EditSessionParts
+          session={store.session}
+          undoable={store}
+          onSave={() => void store.save()}
+          onCopy={() => store.copy()}
+        />
+      )}
       <Naming />
-      <Conflict />
       <Versions port={port} open={side === 'versions'} onClose={() => setSide(null)} />
       <AskPanel ask={ask} open={side === 'ask'} onClose={() => setSide(null)} />
     </section>
   );
 }
 
-/** A draft this tab kept from before is offered, never taken (R4). */
-function Resume(): ReactNode {
-  const t = useBuilderT();
-  const store = useBuilder();
-  const { offered } = store.state;
-  return (
-    <Dialog
-      open={offered !== null}
-      onOpenChange={(open) => {
-        if (!open) store.resume(false);
-      }}
-      testId="kn-report-builder-resume"
-      title={t('blocks.reportBuilder.resume.title')}
-      description={t('blocks.reportBuilder.resume.description')}
-      footer={
-        <>
-          <Button variant="secondary" onClick={() => store.resume(false)}>
-            {t('blocks.reportBuilder.resume.leave')}
-          </Button>
-          <Button onClick={() => store.resume(true)}>{t('blocks.reportBuilder.resume.take')}</Button>
-        </>
-      }
-    />
-  );
-}
-
 /** What a report is called: asked at the first save, and of a copy. */
-function TitleDialog({
-  open,
-  heading,
-  note,
-  start,
-  onClose,
-}: {
-  readonly open: boolean;
-  readonly heading: string;
-  readonly note: string;
-  readonly start: string;
-  readonly onClose: () => void;
-}): ReactNode {
+function TitleDialog({ heading, start }: { readonly heading: string; readonly start: string }): ReactNode {
   const t = useBuilderT();
   const store = useBuilder();
   const id = useId();
   const [title, setTitle] = useState(start);
   const [description, setDescription] = useState(store.written?.description ?? '');
-  const { saving } = store.state;
+  const { saving } = store;
   const save = (): void => {
     if (title.trim() !== '') void store.create(title.trim(), description.trim() === '' ? null : description.trim());
   };
   return (
     <Dialog
-      open={open}
+      open
       onOpenChange={(next) => {
-        if (!next) onClose();
+        if (!next) store.cancelNaming();
       }}
       testId="kn-report-builder-naming"
       title={heading}
-      description={note}
+      description={t('blocks.reportBuilder.naming.description')}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={() => store.cancelNaming()}>
             {t('blocks.reportBuilder.cancel')}
           </Button>
           <Button
@@ -362,46 +303,14 @@ function Naming(): ReactNode {
   const t = useBuilderT();
   const store = useBuilder();
   const { naming } = store.state;
-  return naming ? (
+  const title = store.written?.title ?? '';
+  if (naming === null) return null;
+  return naming === 'first' ? (
+    <TitleDialog heading={t('blocks.reportBuilder.naming.title')} start={title} />
+  ) : (
     <TitleDialog
-      open
-      heading={t('blocks.reportBuilder.naming.title')}
-      note={t('blocks.reportBuilder.naming.description')}
-      start={store.written?.title ?? ''}
-      onClose={() => store.cancelNaming()}
-    />
-  ) : null;
-}
-
-/** Somebody else saved meanwhile (R3): take theirs, or keep mine as a copy. */
-function Conflict(): ReactNode {
-  const t = useBuilderT();
-  const store = useBuilder();
-  const [copying, setCopying] = useState(false);
-  const { conflict } = store.state;
-  if (conflict === null) return null;
-  if (copying) {
-    return (
-      <TitleDialog
-        open
-        heading={t('blocks.reportBuilder.copy.title')}
-        note={t('blocks.reportBuilder.naming.description')}
-        start={t('blocks.reportBuilder.copy.name', { title: store.written?.title ?? '' })}
-        onClose={() => setCopying(false)}
-      />
-    );
-  }
-  return (
-    <RecordConflictDialog
-      open
-      onReload={() => store.takeTheirs()}
-      onKeepEditing={() => setCopying(true)}
-      copy={{
-        title: t('blocks.reportBuilder.conflict.title'),
-        description: t('blocks.reportBuilder.conflict.description'),
-        keepEditing: t('blocks.reportBuilder.conflict.mine'),
-        reload: t('blocks.reportBuilder.conflict.theirs'),
-      }}
+      heading={t('blocks.reportBuilder.copy.title')}
+      start={t('blocks.reportBuilder.copy.name', { title })}
     />
   );
 }

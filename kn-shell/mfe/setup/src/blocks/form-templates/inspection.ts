@@ -1,16 +1,17 @@
 // Core's reading of a form template's PDF (kn-dev spec p6/17 R27, R37): its pages' sizes, its form
 // fields and page images. The shell never opens the PDF itself. An answer depends on the PDF
 // alone, so it is kept under the PDF's fingerprint; page images are asked for one at a time.
+
+import type { PagePicture } from '@kn/blocks/design';
 import type { ApiClient } from '@kn/sdk';
 import { useApi } from '@kn/sdk/react';
 import { type QueryClient, queryOptions, useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { FORM_INSPECTIONS } from '../../api.ts';
-import type { PreviewPage } from '../documents/Preview.tsx';
 import { fingerprint, type Inspection } from './model.ts';
 
 interface Answer extends Inspection {
-  readonly pages: readonly PreviewPage[];
+  readonly pages: readonly PagePicture[];
 }
 
 const inspectionQuery = (api: ApiClient, source: string, id: string, page: number) =>

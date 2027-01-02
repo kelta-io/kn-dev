@@ -17,7 +17,7 @@ export function Palette(): ReactNode {
   const store = useBuilderStore();
   const catalog = useBuilder((state) => state.catalog);
   const selected = useBuilder((state) => state.selected);
-  const definition = useBuilder((state) => state.history.present);
+  const definition = useBuilder((state) => state.view.definition);
   const [query, setQuery] = useState('');
   // kn-dev spec p2/44 R3: a selection whose first open slot takes only some keys offers only those.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the place follows the selection and the definition.
@@ -76,7 +76,7 @@ function FieldGroup({ query }: { readonly query: string }): ReactNode {
   const store = useBuilderStore();
   const schema = useBuilder((state) => state.schema);
   const kind = useBuilder((state) => state.recordKind);
-  const definition = useBuilder((state) => state.history.present);
+  const definition = useBuilder((state) => state.view.definition);
   const placed = useMemo(
     () => (kind === null ? new Set<string>() : placedFields(definition, kind)),
     [definition, kind],

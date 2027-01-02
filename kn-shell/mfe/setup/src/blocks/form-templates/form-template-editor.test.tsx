@@ -296,6 +296,12 @@ describe('kn.form-template-editor', () => {
     await ready();
     await upload(view);
     expect(await screen.findByTestId('form-editor-to-check')).toHaveTextContent('2 boxes changed');
+    // One undo takes back the edition with what it marked (p8/45 R2).
+    await user.click(screen.getByTestId('kn-edit-undo'));
+    expect(screen.queryByTestId('form-editor-to-check')).toBeNull();
+    expect(screen.queryByTestId('form-editor-dirty')).toBeNull();
+    await user.click(screen.getByTestId('kn-edit-redo'));
+    expect(screen.getByTestId('form-editor-to-check')).toHaveTextContent('2 boxes changed');
     expect(boxAt('/fields/0/place')).toHaveAttribute('data-check', 'true');
     expect(boxAt('/signature/place')).toHaveAttribute('data-check', 'true');
     expect(screen.getByTestId('form-editor-gone')).toHaveTextContent('Second line');

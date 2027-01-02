@@ -1,4 +1,5 @@
 // The form template editor's setup block (kn-dev spec p6/17 R37–R39).
+import { EDIT_SESSION_PARTS, pagePreviewParts } from './sharedParts.ts';
 import type { SetupDescriptor } from './types.ts';
 
 const part = (id: string, description: string) => ({ id, description });
@@ -16,10 +17,10 @@ export const formTemplateEditorDescriptor: SetupDescriptor = {
   key: 'kn.form-template-editor',
   displayName: 'Form template editor',
   description:
-    "Edits one form template in place: the official PDF's page with a box per field, moved and resized by pointer or keyboard; the field list with the PDF's fields that are not on the form yet first; each field's label, type, prefill and limits; the signature and the date; the rules, the records a signature creates, the settings and the versions; a preview against a sample record. A new edition of the PDF moves the boxes and marks the changed ones to check; a copy starts the next edition under its own key. Saves the changed members with If-Match and shows each refusal at its field.",
+    "Edits one form template in place: the official PDF's page with a box per field, moved and resized by pointer or keyboard; the field list with the PDF's fields that are not on the form yet first; each field's label, type, prefill and limits; the signature and the date; the rules, the records a signature creates, the settings and the versions; a preview against a sample record. A new edition of the PDF moves the boxes and marks the changed ones to check; a copy starts the next edition under its own key. Keeps an unsaved draft in the tab, with undo and redo; saves the changed members with If-Match and shows each refusal at its field.",
   category: 'setup',
   icon: 'file',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   codeExport: null,
   propsSchema: {
@@ -56,9 +57,7 @@ export const formTemplateEditorDescriptor: SetupDescriptor = {
       part('form-copy-from', "The copy's first available day."),
       part('form-copy-until', "The copy's last available day."),
       part('form-copy-create', 'Creates the copy and opens its editor.'),
-      part('form-editor-conflict', 'Says a newer version was saved, with reload and overwrite.'),
-      part('form-editor-reload', 'Loads the saved version, dropping the draft.'),
-      part('form-editor-overwrite', 'Saves the draft over the newer version.'),
+      ...EDIT_SESSION_PARTS,
       part('form-editor-problem-count', "The number of the save's or the preview's problems."),
       part('form-editor-to-check', 'How many boxes a new edition left to check.'),
       part('form-editor-fields', 'The field list.'),
@@ -90,11 +89,11 @@ export const formTemplateEditorDescriptor: SetupDescriptor = {
       part('form-editor-x', "A box's distance from the left."),
       part('form-editor-statement', 'The statement shown before the signature.'),
       part('form-editor-new-edition', 'Uploads another PDF for this form.'),
+      ...pagePreviewParts('form-editor-preview'),
       part('form-editor-preview', 'The preview.'),
       part('form-editor-sample-search', 'Searches the sample record.'),
       part('form-editor-sample', 'The sample record.'),
       part('form-editor-preview-run', 'Asks for the preview.'),
-      part('form-editor-preview-page', 'One previewed page image.'),
       part('form-editor-overflow', 'The fields whose sample text does not fit.'),
       part('form-editor-rules', 'The Rules tab.'),
       part('form-editor-add-rule', 'Adds a rule.'),

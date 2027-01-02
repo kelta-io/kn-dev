@@ -2776,7 +2776,7 @@
       "bundle": "setup",
       "category": "builder",
       "codeExport": null,
-      "description": "Draws the view as its page, by the runtime, with its outline.",
+      "description": "Draws the view as its page, by the runtime, with its outline: a row for each node, with its actions in a menu. Alt and an arrow move a node, Delete removes it.",
       "displayName": "Builder canvas",
       "events": [],
       "icon": "layout-grid",
@@ -2795,10 +2795,23 @@
       "slots": [],
       "surface": "authoring",
       "testIds": {
-        "parts": [],
+        "parts": [
+          {
+            "description": "The page's nodes as a list.",
+            "id": "builder-outline"
+          },
+          {
+            "description": "One node in the outline.",
+            "id": "builder-node-{id}"
+          },
+          {
+            "description": "A row's actions.",
+            "id": "builder-outline-menu"
+          }
+        ],
         "root": "builder-stage"
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -6570,7 +6583,7 @@
       "bundle": "setup",
       "category": "setup",
       "codeExport": null,
-      "description": "Edits one document template in place: the page setup, the header, body and footer on a page-sized canvas with the margins drawn, a palette of the template's blocks, each block's form with a field picker of the fields the admin may read, a table editor, a condition builder and an image picker with upload, a live preview against a sample record 600 ms after the last edit, the template's settings and its versions; saves the changed members with If-Match and shows each refusal at its block.",
+      "description": "Edits one document template in place: the page setup, the header, body and footer on a page-sized canvas with the margins drawn, a palette of the template's blocks, each block's form with a field picker of the fields the admin may read, a table editor, a condition builder and an image picker with upload, a live preview against a sample record 600 ms after the last edit, the template's settings and its versions; keeps an unsaved draft in the tab, with undo and redo; saves the changed members with If-Match and shows each refusal at its block.",
       "displayName": "Document template editor",
       "events": [],
       "icon": "file",
@@ -6622,16 +6635,44 @@
             "id": "document-editor-dirty"
           },
           {
-            "description": "Says a newer version was saved, with reload and overwrite.",
-            "id": "document-editor-conflict"
+            "description": "Takes back the last edit.",
+            "id": "kn-edit-undo"
           },
           {
-            "description": "Loads the saved version, dropping the draft.",
-            "id": "document-editor-reload"
+            "description": "Brings back the edit undone last.",
+            "id": "kn-edit-redo"
           },
           {
-            "description": "Saves the draft over the newer version.",
-            "id": "document-editor-overwrite"
+            "description": "Says that this tab keeps no draft.",
+            "id": "kn-edit-unkept"
+          },
+          {
+            "description": "Offers the changes this tab kept.",
+            "id": "kn-edit-draft"
+          },
+          {
+            "description": "Puts the kept changes back.",
+            "id": "kn-edit-draft-restore"
+          },
+          {
+            "description": "Drops the kept changes.",
+            "id": "kn-edit-draft-discard"
+          },
+          {
+            "description": "Says that somebody saved another version meanwhile.",
+            "id": "kn-edit-conflict"
+          },
+          {
+            "description": "Takes their version; undo brings mine back.",
+            "id": "kn-edit-conflict-theirs"
+          },
+          {
+            "description": "Saves my changes over their version.",
+            "id": "kn-edit-conflict-mine"
+          },
+          {
+            "description": "Goes back to editing, with nothing saved.",
+            "id": "kn-edit-conflict-keep"
           },
           {
             "description": "The number of the save's or the preview's problems.",
@@ -6706,6 +6747,30 @@
             "id": "document-editor-settings"
           },
           {
+            "description": "Which pages are shown, of how many, or that they are being drawn.",
+            "id": "document-editor-preview-where"
+          },
+          {
+            "description": "Shows the earlier pages.",
+            "id": "document-editor-preview-back"
+          },
+          {
+            "description": "Shows the later pages.",
+            "id": "document-editor-preview-next"
+          },
+          {
+            "description": "The pictures of the pages.",
+            "id": "document-editor-preview-pages"
+          },
+          {
+            "description": "One picture.",
+            "id": "document-editor-preview-page"
+          },
+          {
+            "description": "Asks again after a failure.",
+            "id": "document-editor-preview-again"
+          },
+          {
             "description": "The preview pane.",
             "id": "document-editor-preview"
           },
@@ -6718,21 +6783,13 @@
             "id": "document-editor-sample"
           },
           {
-            "description": "The preview's page count.",
-            "id": "document-editor-page-count"
-          },
-          {
             "description": "The preview's warnings.",
             "id": "document-editor-warnings"
-          },
-          {
-            "description": "One previewed page image.",
-            "id": "document-editor-preview-page"
           }
         ],
         "root": "document-editor"
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -8678,7 +8735,7 @@
             "keys": "Delete"
           },
           {
-            "action": "Undoes the last change of the draft; Shift+Z or Y redoes it.",
+            "action": "Undoes the last change of the draft; Shift+Z or Y redoes it. A text field undoes its own typing.",
             "keys": "Ctrl/Cmd+Z"
           },
           {
@@ -8904,20 +8961,44 @@
             "id": "flow-json-apply"
           },
           {
-            "description": "The stale-save dialog.",
-            "id": "flow-conflict"
+            "description": "Takes back the last edit.",
+            "id": "kn-edit-undo"
           },
           {
-            "description": "Loads the saved version, dropping the draft.",
-            "id": "flow-conflict-load"
+            "description": "Brings back the edit undone last.",
+            "id": "kn-edit-redo"
           },
           {
-            "description": "Saves the draft over the newer version.",
-            "id": "flow-conflict-overwrite"
+            "description": "Says that this tab keeps no draft.",
+            "id": "kn-edit-unkept"
           },
           {
-            "description": "Offers back the draft kept in the tab.",
-            "id": "flow-draft-restore"
+            "description": "Offers the changes this tab kept.",
+            "id": "kn-edit-draft"
+          },
+          {
+            "description": "Puts the kept changes back.",
+            "id": "kn-edit-draft-restore"
+          },
+          {
+            "description": "Drops the kept changes.",
+            "id": "kn-edit-draft-discard"
+          },
+          {
+            "description": "Says that somebody saved another version meanwhile.",
+            "id": "kn-edit-conflict"
+          },
+          {
+            "description": "Takes their version; undo brings mine back.",
+            "id": "kn-edit-conflict-theirs"
+          },
+          {
+            "description": "Saves my changes over their version.",
+            "id": "kn-edit-conflict-mine"
+          },
+          {
+            "description": "Goes back to editing, with nothing saved.",
+            "id": "kn-edit-conflict-keep"
           },
           {
             "description": "Confirms deleting states, naming the states that lead to them.",
@@ -9135,7 +9216,7 @@
       "bundle": "setup",
       "category": "setup",
       "codeExport": null,
-      "description": "Edits one form template in place: the official PDF's page with a box per field, moved and resized by pointer or keyboard; the field list with the PDF's fields that are not on the form yet first; each field's label, type, prefill and limits; the signature and the date; the rules, the records a signature creates, the settings and the versions; a preview against a sample record. A new edition of the PDF moves the boxes and marks the changed ones to check; a copy starts the next edition under its own key. Saves the changed members with If-Match and shows each refusal at its field.",
+      "description": "Edits one form template in place: the official PDF's page with a box per field, moved and resized by pointer or keyboard; the field list with the PDF's fields that are not on the form yet first; each field's label, type, prefill and limits; the signature and the date; the rules, the records a signature creates, the settings and the versions; a preview against a sample record. A new edition of the PDF moves the boxes and marks the changed ones to check; a copy starts the next edition under its own key. Keeps an unsaved draft in the tab, with undo and redo; saves the changed members with If-Match and shows each refusal at its field.",
       "displayName": "Form template editor",
       "events": [],
       "icon": "file",
@@ -9227,16 +9308,44 @@
             "id": "form-copy-create"
           },
           {
-            "description": "Says a newer version was saved, with reload and overwrite.",
-            "id": "form-editor-conflict"
+            "description": "Takes back the last edit.",
+            "id": "kn-edit-undo"
           },
           {
-            "description": "Loads the saved version, dropping the draft.",
-            "id": "form-editor-reload"
+            "description": "Brings back the edit undone last.",
+            "id": "kn-edit-redo"
           },
           {
-            "description": "Saves the draft over the newer version.",
-            "id": "form-editor-overwrite"
+            "description": "Says that this tab keeps no draft.",
+            "id": "kn-edit-unkept"
+          },
+          {
+            "description": "Offers the changes this tab kept.",
+            "id": "kn-edit-draft"
+          },
+          {
+            "description": "Puts the kept changes back.",
+            "id": "kn-edit-draft-restore"
+          },
+          {
+            "description": "Drops the kept changes.",
+            "id": "kn-edit-draft-discard"
+          },
+          {
+            "description": "Says that somebody saved another version meanwhile.",
+            "id": "kn-edit-conflict"
+          },
+          {
+            "description": "Takes their version; undo brings mine back.",
+            "id": "kn-edit-conflict-theirs"
+          },
+          {
+            "description": "Saves my changes over their version.",
+            "id": "kn-edit-conflict-mine"
+          },
+          {
+            "description": "Goes back to editing, with nothing saved.",
+            "id": "kn-edit-conflict-keep"
           },
           {
             "description": "The number of the save's or the preview's problems.",
@@ -9363,6 +9472,30 @@
             "id": "form-editor-new-edition"
           },
           {
+            "description": "Which pages are shown, of how many, or that they are being drawn.",
+            "id": "form-editor-preview-where"
+          },
+          {
+            "description": "Shows the earlier pages.",
+            "id": "form-editor-preview-back"
+          },
+          {
+            "description": "Shows the later pages.",
+            "id": "form-editor-preview-next"
+          },
+          {
+            "description": "The pictures of the pages.",
+            "id": "form-editor-preview-pages"
+          },
+          {
+            "description": "One picture.",
+            "id": "form-editor-preview-page"
+          },
+          {
+            "description": "Asks again after a failure.",
+            "id": "form-editor-preview-again"
+          },
+          {
             "description": "The preview.",
             "id": "form-editor-preview"
           },
@@ -9377,10 +9510,6 @@
           {
             "description": "Asks for the preview.",
             "id": "form-editor-preview-run"
-          },
-          {
-            "description": "One previewed page image.",
-            "id": "form-editor-preview-page"
           },
           {
             "description": "The fields whose sample text does not fit.",
@@ -9425,7 +9554,7 @@
         ],
         "root": "form-editor"
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -18477,6 +18606,10 @@
             "id": "builder-{part}"
           },
           {
+            "description": "The offer of a kept draft, or the answer to a conflict.",
+            "id": "kn-edit-{part}"
+          },
+          {
             "description": "Opens the questions that change the report.",
             "id": "kn-report-builder-ask"
           },
@@ -24544,7 +24677,7 @@
       "bundle": "setup",
       "category": "builder",
       "codeExport": null,
-      "description": "Edits one view. The palette, canvas, inspector and diagnostics stand in its slot and share its draft.",
+      "description": "Edits one view. The palette, canvas, inspector and diagnostics stand in its slot and share its draft, which the tab keeps with the page's words; undo and redo, a question before unsaved changes are left, and one answer when somebody saved meanwhile. Its versions open from the toolbar.",
       "displayName": "View builder",
       "events": [],
       "icon": "layout-grid",
@@ -24598,10 +24731,67 @@
       ],
       "surface": "authoring",
       "testIds": {
-        "parts": [],
+        "parts": [
+          {
+            "description": "Opens the view's versions.",
+            "id": "builder-history"
+          },
+          {
+            "description": "Shows the page as its reader sees it.",
+            "id": "builder-preview"
+          },
+          {
+            "description": "Saves what changed.",
+            "id": "builder-save"
+          },
+          {
+            "description": "Saves and publishes, or unpublishes.",
+            "id": "builder-publish"
+          },
+          {
+            "description": "Takes back the last edit.",
+            "id": "kn-edit-undo"
+          },
+          {
+            "description": "Brings back the edit undone last.",
+            "id": "kn-edit-redo"
+          },
+          {
+            "description": "Says that this tab keeps no draft.",
+            "id": "kn-edit-unkept"
+          },
+          {
+            "description": "Offers the changes this tab kept.",
+            "id": "kn-edit-draft"
+          },
+          {
+            "description": "Puts the kept changes back.",
+            "id": "kn-edit-draft-restore"
+          },
+          {
+            "description": "Drops the kept changes.",
+            "id": "kn-edit-draft-discard"
+          },
+          {
+            "description": "Says that somebody saved another version meanwhile.",
+            "id": "kn-edit-conflict"
+          },
+          {
+            "description": "Takes their version; undo brings mine back.",
+            "id": "kn-edit-conflict-theirs"
+          },
+          {
+            "description": "Saves my changes over their version.",
+            "id": "kn-edit-conflict-mine"
+          },
+          {
+            "description": "Goes back to editing, with nothing saved.",
+            "id": "kn-edit-conflict-keep"
+          }
+        ],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {

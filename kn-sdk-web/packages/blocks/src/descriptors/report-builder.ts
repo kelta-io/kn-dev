@@ -35,6 +35,7 @@ export const reportBuilderDescriptor: ComponentDescriptor = {
         id: 'builder-{part}',
         description: 'What lies over the page: the selected block, its drag and its places.',
       },
+      { id: 'kn-edit-{part}', description: 'The offer of a kept draft, or the answer to a conflict.' },
       { id: 'kn-report-builder-ask', description: 'Opens the questions that change the report.' },
       { id: 'kn-report-builder-block', description: 'A block to add to the page.' },
       { id: 'kn-report-builder-block-settings', description: 'The settings of the selected block.' },

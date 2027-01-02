@@ -1,24 +1,24 @@
 // The preview (kn-dev spec p6/17 R38): core draws the pages that have boxes for a sample record,
 // with sample text in the signer's boxes and `•` for a protected value. It is asked for with a
-// button, since every request carries the PDF.
-import { ApiError } from '@kn/sdk';
+// button, since every request carries the PDF; its pictures are the shared page preview's (p8/45
+// R23).
+import { PagePreview, type Pictures, usePagePictures } from '@kn/blocks/design';
 import { useApi } from '@kn/sdk/react';
-import { Button, ErrorMessage, Skeleton, useT } from '@kn/ui';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Button, useT } from '@kn/ui';
+import { type ReactNode, useEffect, useState } from 'react';
 import { FORM_PREVIEWS } from '../../api.ts';
-import { changedMembers, type JsonObject } from '../documents/model.ts';
-import { PageImage, type PreviewPage, type Problem, problemsOfError, SamplePicker } from '../documents/Preview.tsx';
-import { detailOf } from '../flows/model.ts';
+import type { JsonObject } from '../documents/model.ts';
+import { type Problem, previewWords, refusedAt, SamplePicker } from '../documents/Preview.tsx';
 import { boxesOf, definitionOf, objectsOf, textOf } from './model.ts';
 
 /** The most pages one preview answers. */
 const PAGES_MAX = 10;
 
-interface Answer {
-  readonly pages: readonly PreviewPage[];
+interface Answer extends Pictures {
   readonly overflow: readonly string[];
-  readonly of: JsonObject;
 }
+
+const what = (definition: JsonObject, record: string) => ({ definition, record });
 
 export function FormPreview({
   item,
@@ -32,37 +32,24 @@ export function FormPreview({
   const t = useT();
   const api = useApi();
   const [record, setRecord] = useState('');
-  const [answer, setAnswer] = useState<Answer | null>(null);
-  const [refusal, setRefusal] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const running = useRef<AbortController | null>(null);
-  useEffect(() => () => running.current?.abort(), []);
-
-  const render = async () => {
-    running.current?.abort();
-    const controller = new AbortController();
-    running.current = controller;
-    setBusy(true);
-    setRefusal(null);
-    const pages = [...new Set(boxesOf(item).map((box) => box.place.page))].sort((a, b) => a - b).slice(0, PAGES_MAX);
-    try {
-      const response = await api.post<{ readonly data: { readonly attributes: Omit<Answer, 'of'> } }>(
+  const numbers = [...new Set(boxesOf(item).map((box) => box.place.page))].sort((a, b) => a - b);
+  const drawn = usePagePictures({
+    what: record === '' ? null : what(definitionOf(item), record),
+    numbers,
+    atOnce: PAGES_MAX,
+    when: 'asked',
+    draw: async (attributes: ReturnType<typeof what>, pages, signal) => {
+      const response = await api.post<{ readonly data: { readonly attributes: Answer } }>(
         `/api/${FORM_PREVIEWS}`,
-        { data: { type: FORM_PREVIEWS, attributes: { definition: definitionOf(item), record, pages } } },
-        { signal: controller.signal },
+        { data: { type: FORM_PREVIEWS, attributes: { ...attributes, pages } } },
+        { signal },
       );
-      if (controller.signal.aborted) return;
-      setAnswer({ ...response.data.data.attributes, of: item });
-      onProblems([]);
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      const problems = error instanceof ApiError && error.status === 400 ? problemsOfError(error) : [];
-      onProblems(problems);
-      setRefusal(problems.length > 0 ? t('setup.documents.previewInvalid') : detailOf(error));
-    } finally {
-      if (!controller.signal.aborted) setBusy(false);
-    }
-  };
+      return response.data.data.attributes;
+    },
+  });
+  const { shown, drawing, current, failure } = drawn.state;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: an answer is handed on once.
+  useEffect(() => onProblems(refusedAt(failure)), [shown, failure]);
   const labelOf = (name: string) =>
     textOf(objectsOf(item.fields).find((field) => field.name === name)?.label ?? null) || name;
 
@@ -78,34 +65,31 @@ export function FormPreview({
         <SamplePicker collection={collection} record={record} onRecord={setRecord} testId="form-editor-sample" />
         <Button
           variant="secondary"
-          disabled={record === '' || busy}
-          onClick={() => void render()}
+          disabled={record === '' || drawing}
+          onClick={drawn.again}
           testId="form-editor-preview-run"
         >
           {t('setup.forms.showPreview')}
         </Button>
       </div>
-      {busy && answer === null ? <Skeleton className="h-64 w-full" /> : null}
-      {refusal === null ? null : <ErrorMessage detail={refusal} />}
-      {answer === null ? null : (
-        <>
-          {Object.keys(changedMembers(item, answer.of)).length === 0 ? null : (
-            <p role="status" className="text-warning text-xs">
-              {t('setup.forms.previewStale')}
-            </p>
-          )}
-          {answer.overflow.length === 0 ? null : (
-            <p className="text-warning text-xs" data-testid="form-editor-overflow">
-              {t('setup.forms.overflow', { fields: answer.overflow.map(labelOf).join(', ') })}
-            </p>
-          )}
-          <div className={`flex flex-col gap-2 ${busy ? 'opacity-60' : ''}`}>
-            {answer.pages.map((page) => (
-              <PageImage key={page.number} page={page} testId="form-editor-preview-page" />
-            ))}
-          </div>
-        </>
-      )}
+      <PagePreview
+        {...drawn}
+        atOnce={PAGES_MAX}
+        numbers={numbers}
+        testIds="form-editor-preview"
+        wordsOf={previewWords(t)}
+      >
+        {shown === null || current || drawing ? null : (
+          <p role="status" className="text-warning text-xs">
+            {t('setup.forms.previewStale')}
+          </p>
+        )}
+        {shown === null || shown.overflow.length === 0 ? null : (
+          <p className="text-warning text-xs" data-testid="form-editor-overflow">
+            {t('setup.forms.overflow', { fields: shown.overflow.map(labelOf).join(', ') })}
+          </p>
+        )}
+      </PagePreview>
     </section>
   );
 }

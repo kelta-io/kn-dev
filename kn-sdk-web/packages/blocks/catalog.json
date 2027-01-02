@@ -10330,6 +10330,10 @@
           "id": "builder-{part}"
         },
         {
+          "description": "The offer of a kept draft, or the answer to a conflict.",
+          "id": "kn-edit-{part}"
+        },
+        {
           "description": "Opens the questions that change the report.",
           "id": "kn-report-builder-ask"
         },

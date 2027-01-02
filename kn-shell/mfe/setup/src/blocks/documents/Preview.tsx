@@ -1,37 +1,25 @@
 // The document template editor's live preview (kn-dev spec p6/12 C33): a sample record of the
-// template's collection, found by the record search (spec p2/32); 600 ms after the last edit the
-// working copy goes to `POST /api/document-previews`, one at a time: a newer preview aborts the
-// older request, and the server aborts the older render. The pages are the renderer's own images;
-// a `400` is the save validator's, shown at its blocks; each field's formatted text is handed back
-// for the inspector's hover.
+// template's collection, found by the record search (spec p2/32), and the pictures of the working
+// copy's pages from `POST /api/document-previews`, which the shared page preview asks for and turns
+// (p8/45 R23). A `400` is the save validator's, shown at its blocks; each field's formatted text is
+// handed back for the inspector's hover.
+import { PagePreview, type Pictures, usePagePictures } from '@kn/blocks/design';
 import { ApiError, search } from '@kn/sdk';
 import { useApi } from '@kn/sdk/react';
-import { ErrorMessage, Input, NativeSelect, Skeleton, useT } from '@kn/ui';
+import { Input, NativeSelect, useT } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useState } from 'react';
 import { DOCUMENT_PREVIEWS } from '../../api.ts';
 import { detailOf } from '../flows/model.ts';
 import { Labeled } from './labels.tsx';
-import { canonical, itemPointer, type JsonObject } from './model.ts';
-
-/** The wait after the last edit before a preview is asked for (C33). */
-export const PREVIEW_DELAY_MS = 600;
+import { itemPointer, type JsonObject } from './model.ts';
 
 export interface Problem {
   readonly pointer: string;
   readonly message: string;
 }
 
-export interface PreviewPage {
-  readonly number: number;
-  readonly width: number;
-  readonly height: number;
-  readonly image: string;
-}
-
-interface PreviewAnswer {
-  readonly pageCount: number;
-  readonly pages: readonly PreviewPage[];
+interface PreviewAnswer extends Pictures {
   readonly values: readonly { readonly pointer: string; readonly text: string }[];
   readonly warnings: readonly { readonly code: string; readonly count: number }[];
 }
@@ -47,37 +35,15 @@ export function problemsOfError(error: unknown): readonly Problem[] {
 
 const SEARCH_MIN = 2;
 
-const PNG_DATA_URI = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
+/** The problems a refused preview names; none for another failure. */
+export const refusedAt = (failure: unknown): readonly Problem[] =>
+  failure instanceof ApiError && failure.status === 400 ? problemsOfError(failure) : [];
 
-/** A page image as the renderer sent it: a PNG data URI, else nothing (never another URL). */
-export function pngDataUri(value: string): string | undefined {
-  return PNG_DATA_URI.test(value) ? value : undefined;
-}
-
-/** One page image, or nothing when it is not a PNG of the renderer's. */
-export function PageImage({
-  page,
-  testId,
-  className = 'h-auto w-full border border-border',
-}: {
-  readonly page: PreviewPage;
-  readonly testId: string;
-  readonly className?: string;
-}): ReactNode {
-  const t = useT();
-  if (pngDataUri(page.image) === undefined) return null;
-  return (
-    <img
-      src={pngDataUri(page.image)}
-      width={page.width}
-      height={page.height}
-      alt={t('setup.documents.pageImage', { number: page.number })}
-      className={className}
-      draggable={false}
-      data-testid={testId}
-    />
-  );
-}
+/** What a preview says of its failure: the problems show where they are, so it only points at them. */
+export const previewWords =
+  (t: ReturnType<typeof useT>) =>
+  (failure: unknown): string =>
+    refusedAt(failure).length > 0 ? t('setup.documents.previewInvalid') : detailOf(failure);
 
 /** The sample record of a preview: a search, and a select of its hits in `collection`. */
 export function SamplePicker({
@@ -122,6 +88,8 @@ export function SamplePicker({
   );
 }
 
+const what = (definition: JsonObject, record: string) => ({ definition, record });
+
 export function Preview({
   definition,
   collection,
@@ -136,46 +104,26 @@ export function Preview({
   const t = useT();
   const api = useApi();
   const [record, setRecord] = useState('');
-  const [answer, setAnswer] = useState<PreviewAnswer | null>(null);
-  const [refusal, setRefusal] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const key = canonical(definition);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for the definition's content.
+  // One page at a time: an operator may allow a preview no more (`documents.preview.max-pages`).
+  const drawn = usePagePictures({
+    what: record === '' ? null : what(definition, record),
+    atOnce: 1,
+    draw: async (attributes: ReturnType<typeof what>, pages, signal) => {
+      const response = await api.post<{ readonly data: { readonly attributes: PreviewAnswer } }>(
+        `/api/${DOCUMENT_PREVIEWS}`,
+        { data: { type: DOCUMENT_PREVIEWS, attributes: { ...attributes, pages } } },
+        { signal },
+      );
+      return response.data.data.attributes;
+    },
+  });
+  const { shown, failure } = drawn.state;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: an answer is handed on once.
   useEffect(() => {
-    if (record === '') return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      setBusy(true);
-      api
-        .post<{ readonly data: { readonly attributes: PreviewAnswer } }>(
-          `/api/${DOCUMENT_PREVIEWS}`,
-          { data: { type: DOCUMENT_PREVIEWS, attributes: { definition, record } } },
-          { signal: controller.signal },
-        )
-        .then((response) => {
-          if (controller.signal.aborted) return;
-          const attributes = response.data.data.attributes;
-          setAnswer(attributes);
-          setRefusal(null);
-          onProblems([]);
-          onValues(new Map(attributes.values.map((value) => [itemPointer(value.pointer), value.text])));
-        })
-        .catch((error: unknown) => {
-          if (controller.signal.aborted) return;
-          const problems = error instanceof ApiError && error.status === 400 ? problemsOfError(error) : [];
-          onProblems(problems);
-          setRefusal(problems.length > 0 ? t('setup.documents.previewInvalid') : detailOf(error));
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setBusy(false);
-        });
-    }, PREVIEW_DELAY_MS);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [api, key, record]);
+    if (shown !== null) onValues(new Map(shown.values.map((value) => [itemPointer(value.pointer), value.text])));
+  }, [shown]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: an answer is handed on once.
+  useEffect(() => onProblems(refusedAt(failure)), [shown, failure]);
 
   return (
     <section
@@ -186,27 +134,15 @@ export function Preview({
       <h3 className="font-semibold text-sm">{t('setup.documents.preview')}</h3>
       <SamplePicker collection={collection} record={record} onRecord={setRecord} testId="document-editor-sample" />
       {record === '' ? <p className="text-muted-fg text-sm">{t('setup.documents.pickSample')}</p> : null}
-      {busy && answer === null ? <Skeleton className="h-64 w-full" /> : null}
-      {refusal === null ? null : <ErrorMessage detail={refusal} />}
-      {answer === null ? null : (
-        <>
-          <p className="text-muted-fg text-xs" aria-live="polite" data-testid="document-editor-page-count">
-            {t('setup.documents.pageCount', { count: answer.pageCount })}
-          </p>
-          {answer.warnings.length === 0 ? null : (
-            <ul className="text-warning text-xs" data-testid="document-editor-warnings">
-              {answer.warnings.map((warning) => (
-                <li key={warning.code}>{t(`setup.documents.warning.${warning.code}`, { count: warning.count })}</li>
-              ))}
-            </ul>
-          )}
-          <div className={`flex flex-col gap-2 ${busy ? 'opacity-60' : ''}`}>
-            {answer.pages.map((page) => (
-              <PageImage key={page.number} page={page} testId="document-editor-preview-page" />
+      <PagePreview {...drawn} atOnce={1} testIds="document-editor-preview" wordsOf={previewWords(t)}>
+        {shown === null || shown.warnings.length === 0 ? null : (
+          <ul className="text-warning text-xs" data-testid="document-editor-warnings">
+            {shown.warnings.map((warning) => (
+              <li key={warning.code}>{t(`setup.documents.warning.${warning.code}`, { count: warning.count })}</li>
             ))}
-          </div>
-        </>
-      )}
+          </ul>
+        )}
+      </PagePreview>
     </section>
   );
 }

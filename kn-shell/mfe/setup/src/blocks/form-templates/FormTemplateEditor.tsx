@@ -5,7 +5,9 @@
 // - Rules, Records, Settings and History.
 // - A new edition: another PDF moves the draft's boxes and marks the changed ones; a copy starts
 //   the next year's form under its own key.
-// - Save: one `PATCH` of the changed members with `If-Match`, as the document template editor.
+// - Save, undo, the kept draft and the answer to a `409`: the edit session (p8/45), as the document
+//   template editor.
+import { EditSessionParts, UndoRedo } from '@kn/blocks/design';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { useApi } from '@kn/sdk/react';
 import { useNavigation } from '@kn/shell-api';
@@ -19,7 +21,7 @@ import { EditorContext, type EditorContextValue, ProblemsAt } from '../documents
 import { useCollectionPaths } from '../documents/fields.tsx';
 import { getAt, isObject, type JsonObject, moveAt, type Path, pointerOf, removeAt } from '../documents/model.ts';
 import { type Problem, problemsOfError } from '../documents/Preview.tsx';
-import { type Loaded, loadTemplate, useTemplateDraft } from '../documents/useTemplateDraft.ts';
+import { type LoadedTemplate, loadTemplate, useTemplateDraft } from '../documents/useTemplateDraft.ts';
 import { detailOf } from '../flows/model.ts';
 import { routeOf, text } from '../pages/props.ts';
 import { CopyDialog } from './CopyDialog.tsx';
@@ -59,13 +61,18 @@ import { Settings } from './Settings.tsx';
 const LETTER = { width: 612, height: 792 };
 const NOTHING: ReadonlySet<never> = new Set();
 
-/** What an upload left for the admin to look at; the draft's save or reload ends it. */
+/**
+ * What an upload left for the admin to look at: of that PDF, until the next save. Undoing the upload
+ * takes them away, and redoing it brings them back.
+ */
 interface EditionNotes {
+  readonly source: string;
+  readonly savedAt: number | null;
   readonly check: ReadonlySet<Place>;
   readonly gone: readonly JsonObject[];
   readonly added: ReadonlySet<string>;
 }
-const NO_NOTES: EditionNotes = { check: NOTHING, gone: [], added: NOTHING };
+const NO_NOTES: EditionNotes = { source: '', savedAt: null, check: NOTHING, gone: [], added: NOTHING };
 
 /** The path of a field's first box. */
 const boxPath = (item: JsonObject, index: number): Path => {
@@ -76,11 +83,13 @@ const boxPath = (item: JsonObject, index: number): Path => {
 };
 
 function Editor({
+  id,
   initial,
   listRoute,
   editRoute,
 }: {
-  readonly initial: Loaded;
+  readonly id: string;
+  readonly initial: LoadedTemplate;
   readonly listRoute: string | undefined;
   readonly editRoute: string | undefined;
 }): ReactNode {
@@ -92,7 +101,7 @@ function Editor({
   const [focus, setFocus] = useState<{ readonly pointer: string } | null>(null);
   const [page, setPage] = useState(1);
   const [tab, setTab] = useState('fields');
-  const [notes, setNotes] = useState<EditionNotes>(NO_NOTES);
+  const [noted, setNotes] = useState<EditionNotes>(NO_NOTES);
   const [allPages, setAllPages] = useState(false);
   const [declined, setDeclined] = useState<ReadonlySet<string>>(NOTHING);
   const [previewProblems, setPreviewProblems] = useState<readonly Problem[]>([]);
@@ -100,16 +109,13 @@ function Editor({
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | undefined>(undefined);
   const explain = useWriteProblems();
-  const { saved, draft, setDraft, update, dirty, busy, conflict, refusal, saveProblems, save, reload, overwrite } =
-    useTemplateDraft(
-      FORM_TEMPLATES,
-      initial,
-      (by) => {
-        setNotes(NO_NOTES);
-        if (by === 'reload') setSelected(null);
-      },
-      explain,
-    );
+  const { session, state, saved, draft, change, update, dirty, busy, refusal, saveProblems } = useTemplateDraft(
+    FORM_TEMPLATES,
+    id,
+    initial,
+    explain,
+  );
+  const notes = noted.source === textOf(draft.source) && noted.savedAt === state.savedAt ? noted : NO_NOTES;
   const collection = textOf(draft.collection);
   const paths = useCollectionPaths(collection);
   const pdf = useInspection(textOf(draft.source), page);
@@ -135,7 +141,7 @@ function Editor({
   };
   /** Puts a changed draft in place with one field selected and its box focused, ready for the arrows. */
   const show = (next: { readonly item: JsonObject; readonly index: number }) => {
-    setDraft(next.item);
+    change(next.item);
     const path = boxPath(next.item, next.index);
     select(path, next.item);
     setFocus({ pointer: pointerOf(path) });
@@ -179,8 +185,14 @@ function Editor({
       const edition = newEdition(draft, inspection ?? null, after, source);
       const before = new Set(inspection?.fields.map((field) => field.name));
       const added = inspection === undefined ? [] : after.fields.filter((field) => !before.has(field.name));
-      setDraft(edition.item);
-      setNotes({ check: edition.check, gone: edition.gone, added: new Set(added.map((field) => field.name)) });
+      change(edition.item);
+      setNotes({
+        source,
+        savedAt: state.savedAt,
+        check: edition.check,
+        gone: edition.gone,
+        added: new Set(added.map((field) => field.name)),
+      });
       setDeclined(NOTHING);
       setSelected(null);
       setPage(1);
@@ -224,7 +236,8 @@ function Editor({
                   {t('setup.forms.copy')}
                 </Button>
               )}
-              <Button onClick={() => void save()} disabled={!dirty || busy} testId="form-editor-save">
+              <UndoRedo of={session} />
+              <Button onClick={() => void session.save()} disabled={!dirty || busy} testId="form-editor-save">
                 {t('setup.documents.save')}
               </Button>
             </div>
@@ -232,7 +245,7 @@ function Editor({
         />
         {copying && editRoute !== undefined ? (
           <CopyDialog
-            item={saved.attributes}
+            item={saved}
             onClose={() => setCopying(false)}
             onCopied={(id) => {
               setCopying(false);
@@ -240,21 +253,7 @@ function Editor({
             }}
           />
         ) : null}
-        {conflict ? (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center gap-2 rounded border border-warning p-2 text-sm"
-            data-testid="form-editor-conflict"
-          >
-            {t('setup.documents.conflict')}
-            <Button variant="secondary" size="sm" onClick={() => void reload()} testId="form-editor-reload">
-              {t('setup.documents.reload')}
-            </Button>
-            <Button variant="secondary" size="sm" onClick={() => void overwrite()} testId="form-editor-overwrite">
-              {t('setup.documents.overwrite')}
-            </Button>
-          </div>
-        ) : null}
+        <EditSessionParts session={session} onSave={() => void session.save()} />
         {refusal === null ? null : <ErrorMessage detail={refusal} />}
         {problems.length === 0 ? null : (
           <p role="status" className="text-danger text-sm" data-testid="form-editor-problem-count">
@@ -305,7 +304,7 @@ function Editor({
                 onSelect={select}
                 onMap={map}
                 onMapAll={(entries) => {
-                  if (inspection !== undefined) setDraft(addAll(draft, inspection, entries, offers));
+                  if (inspection !== undefined) change(addAll(draft, inspection, entries, offers));
                 }}
                 onChoice={(group) => {
                   if (inspection !== undefined) show(makeChoice(draft, group, inspection));
@@ -317,7 +316,7 @@ function Editor({
                   // The new PDF has no such field: the box is on its own now, and to be checked.
                   const { pdfField: _pdfField, ...rest } = back;
                   const next = addField(draft, rest);
-                  setDraft(next.item);
+                  change(next.item);
                   const kept = boxesOf({ fields: [rest] }).map((box) => box.place);
                   setNotes((current) => ({
                     ...current,
@@ -410,13 +409,13 @@ function Editor({
                     guarded={textOf(draft.readPermission) !== ''}
                     sizes={sizes}
                     check={notes.check}
-                    onRename={(name) => setDraft((current) => renameField(current, index, name))}
+                    onRename={(name) => change((current) => renameField(current, index, name))}
                     onRemove={() => {
-                      setDraft((current) => removeAt(current, ['fields', index]) as JsonObject);
+                      change((current) => removeAt(current, ['fields', index]) as JsonObject);
                       setSelected(null);
                     }}
                     onMove={(delta) => {
-                      setDraft((current) => moveAt(current, ['fields', index], delta) as JsonObject);
+                      change((current) => moveAt(current, ['fields', index], delta) as JsonObject);
                       setSelected(['fields', index + delta, ...selected.slice(2)]);
                     }}
                     onChecked={checked}
@@ -456,9 +455,9 @@ function Editor({
           <TabsPanel value="history">
             <ConfigHistory
               configType={FORM_TEMPLATES}
-              id={saved.id}
+              id={id}
               readOnly={false}
-              onReverted={() => void reload()}
+              onReverted={() => void session.reload()}
             />
           </TabsPanel>
         </TabList>
@@ -484,6 +483,12 @@ export function FormTemplateEditor({ props }: ViewComponentProps): ReactNode {
     return <ErrorMessage title={t('setup.documents.loadError')} onRetry={() => void loaded.refetch()} />;
   }
   return (
-    <Editor key={id} initial={loaded.data} listRoute={routeOf(props.listRoute)} editRoute={routeOf(props.editRoute)} />
+    <Editor
+      key={id}
+      id={id}
+      initial={loaded.data}
+      listRoute={routeOf(props.listRoute)}
+      editRoute={routeOf(props.editRoute)}
+    />
   );
 }

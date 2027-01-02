@@ -1,8 +1,9 @@
 // "Discard unsaved changes?" (kn-dev spec p8/36 R17, the question of p8/28 R8) before leaving a
-// changed field: for another field, Add, another tab or another page.
-import { AlertDialog, useT } from '@kn/ui';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { useBlocker } from 'react-router';
+// changed field: for another field, Add, another tab or another page. The question is the shell's
+// one (`BlocksEditing.Leaving`, p8/45 R5); `guard` has it asked for a step inside the page too.
+import { useBlocks } from '@kn/blocks';
+import { useT } from '@kn/ui';
+import { type ReactNode, useCallback, useRef, useState } from 'react';
 
 export interface Discard {
   /** Says whether there are changes to lose. */
@@ -15,9 +16,9 @@ export interface Discard {
 /** `description` says what is lost, a changed field by default; `onDiscard` runs when the person discards it. */
 export function useDiscard(description?: string, onDiscard?: () => void): Discard {
   const t = useT();
+  const Leaving = useBlocks().editing?.Leaving;
   const changed = useRef(false);
   const [leave, setLeave] = useState<{ readonly run: () => void } | null>(null);
-  const blocker = useBlocker(useCallback(() => changed.current, []));
   const setChanged = useCallback((next: boolean) => {
     changed.current = next;
   }, []);
@@ -25,39 +26,24 @@ export function useDiscard(description?: string, onDiscard?: () => void): Discar
     if (changed.current) setLeave({ run });
     else run();
   }, []);
-  useEffect(() => {
-    const onUnload = (event: BeforeUnloadEvent): void => {
-      if (changed.current) event.preventDefault();
-    };
-    window.addEventListener('beforeunload', onUnload);
-    return () => window.removeEventListener('beforeunload', onUnload);
-  }, []);
-  const blocked = blocker.state === 'blocked';
   return {
     setChanged,
     guard,
-    dialog: (
-      <AlertDialog
-        open={leave !== null || blocked}
-        onOpenChange={(open) => {
-          if (!open) {
+    dialog:
+      Leaving === undefined ? null : (
+        <Leaving
+          when={() => changed.current}
+          description={description ?? t('core.field.discardDescription')}
+          asked={leave !== null}
+          onAnswer={(discard) => {
+            if (discard) {
+              changed.current = false;
+              onDiscard?.();
+              leave?.run();
+            }
             setLeave(null);
-            if (blocked) blocker.reset();
-          }
-        }}
-        title={t('blocks.unsaved.title')}
-        description={description ?? t('core.field.discardDescription')}
-        confirmLabel={t('blocks.unsaved.discard')}
-        cancelLabel={t('blocks.unsaved.keep')}
-        tone="danger"
-        onConfirm={() => {
-          changed.current = false;
-          onDiscard?.();
-          leave?.run();
-          setLeave(null);
-          if (blocked) blocker.proceed();
-        }}
-      />
-    ),
+          }}
+        />
+      ),
   };
 }

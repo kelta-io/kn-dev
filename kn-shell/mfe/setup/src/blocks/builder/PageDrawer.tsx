@@ -130,8 +130,9 @@ export function PageDrawer(): ReactNode {
   const t = useT();
   const store = useBuilderStore();
   const open = useBuilder((state) => state.panel === 'page');
-  const page = useBuilder((state) => state.page);
-  const definition = useBuilder((state) => state.history.present);
+  const view = useBuilder((state) => state.view);
+  const { definition, displayName, description, requiredPermission, offeredToAgents } = view;
+  const page = { displayName, description, requiredPermission, offeredToAgents };
   const pageValue = Object.fromEntries(Object.entries(page).filter(([, value]) => value !== null));
   return (
     <Dialog

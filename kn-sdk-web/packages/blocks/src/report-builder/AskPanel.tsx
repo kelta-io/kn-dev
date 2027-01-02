@@ -6,8 +6,8 @@ import { ApiError } from '@kn/sdk';
 import { Button, Dialog, Field, Icon, Textarea } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { canonical } from '../design/session.ts';
 import { useBuilder, useBuilderT } from './context.tsx';
-import { canonical } from './draft.ts';
 import { sendable } from './filters.ts';
 import type { BuilderPort, Draft } from './port.ts';
 

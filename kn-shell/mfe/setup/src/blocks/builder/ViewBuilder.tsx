@@ -2,86 +2,78 @@
 // unsaved guard, and lays out the blocks in its slot, which the seeded view places and an admin may
 // rearrange. The view being edited is an ordinary `ui-views` row, this block's own view included
 // (R24): no view is special here.
-import { RecordConflictDialog } from '@kn/blocks';
+import { useBlocks } from '@kn/blocks';
+import { EditSessionParts, UndoRedo, useEditSession } from '@kn/blocks/design';
 import { CoreRuntimeContext, type ViewComponentProps } from '@kn/blocks/view-runtime';
 import { useApi } from '@kn/sdk/react';
 import { useNavigation } from '@kn/shell-api';
 import { useFullPage } from '@kn/shell-api/setup';
-import { AlertDialog, Button, ErrorMessage, LiveRegion, Skeleton, toast, useT } from '@kn/ui';
+import { Button, Dialog, ErrorMessage, LiveRegion, Skeleton, toast, useT } from '@kn/ui';
 import { type ReactNode, useContext, useEffect, useState } from 'react';
-import { useBlocker } from 'react-router';
+import { VIEWS } from '../../api.ts';
+import { ConfigHistory } from '../config/ConfigHistory.tsx';
 import { AssignOffer, UsageButton } from './AssignOffer.tsx';
 import { BuilderContext, useBuilder, useBuilderStore } from './context.tsx';
-import { HistoryPanel } from './History.tsx';
 import { PageDrawer } from './PageDrawer.tsx';
 import { corePage, startingDefinition } from './RecordPageStart.tsx';
 import { FORM_PAGE } from './recordPage.ts';
 import { BuilderStore } from './store.ts';
 import { UpgradeDialog } from './Upgrade.tsx';
 
-const isEditable = (target: EventTarget | null): boolean =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
-
-/** Cmd/Ctrl+Z, Shift+Z and S (R11, R12). Undo stays out of inputs, which have their own. */
-function useShortcuts(store: BuilderStore): void {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey)) {
-        return;
-      }
-      const key = event.key.toLowerCase();
-      if (key === 's') {
-        event.preventDefault();
-        void store.save();
-      } else if (key === 'z' && !isEditable(event.target)) {
-        event.preventDefault();
-        if (event.shiftKey) {
-          store.redo();
-        } else {
-          store.undo();
-        }
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [store]);
-}
-
-/** The title's `*`, the unload prompt and the in-app prompt (R13). */
-function UnsavedGuard(): ReactNode {
+/** Undo and redo, the kept draft, the leave question and another version (spec p8/45), and the title's `*` (R13). */
+function Session(): ReactNode {
   const t = useT();
   const store = useBuilderStore();
-  const dirty = useBuilder((state) => store.dirty(state));
-  const blocker = useBlocker(dirty);
+  const dirty = useBuilder((state) => state.dirty);
+  const wordsSaved = useBuilder((state) => state.wordsSaved);
   useEffect(() => {
     if (!dirty) {
       return;
     }
     const base = document.title;
     document.title = `* ${base}`;
-    const onUnload = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener('beforeunload', onUnload);
     return () => {
       document.title = base;
-      window.removeEventListener('beforeunload', onUnload);
     };
   }, [dirty]);
-  return (
-    <AlertDialog
-      open={blocker.state === 'blocked'}
-      onOpenChange={(open) => {
-        if (!open) {
-          blocker.reset?.();
-        }
-      }}
-      title={t('core.builder.unsavedTitle')}
-      description={t('core.builder.unsavedDescription')}
-      confirmLabel={t('core.builder.leave')}
-      cancelLabel={t('core.builder.stay')}
-      tone="danger"
-      onConfirm={() => blocker.proceed?.()}
+  const { session } = store;
+  return session === null ? null : (
+    <EditSessionParts
+      session={session}
+      onSave={() => void store.save()}
+      note={wordsSaved ? t('core.builder.wordsSaved') : undefined}
+      onSavedMine={(outcome) => void store.ended(outcome)}
     />
+  );
+}
+
+/** The view's versions (R17), as every config item shows them. */
+function HistoryPanel(): ReactNode {
+  const t = useT();
+  const store = useBuilderStore();
+  const open = useBuilder((state) => state.panel === 'history');
+  const dirty = useBuilder((state) => state.dirty);
+  const id = useBuilder((state) => state.row?.id);
+  return (
+    <Dialog
+      open={open && id !== undefined}
+      onOpenChange={(next) => store.setPanel(next ? 'history' : null)}
+      title={t('core.builder.history')}
+      className="max-w-4xl"
+    >
+      {dirty ? <p className="text-sm text-warning">{t('core.flows.revertReplaces')}</p> : null}
+      {id === undefined ? null : (
+        <ConfigHistory
+          configType={VIEWS}
+          id={id}
+          readOnly={false}
+          onReverted={() => {
+            store.setPanel(null);
+            void store.session?.reload();
+          }}
+        />
+      )}
+    </Dialog>
   );
 }
 
@@ -90,23 +82,16 @@ function Toolbar({ open, addRoute }: { readonly open: string | null; readonly ad
   const store = useBuilderStore();
   const navigation = useNavigation();
   const row = useBuilder((state) => state.row);
-  const dirty = useBuilder((state) => store.dirty(state));
+  const dirty = useBuilder((state) => state.dirty);
   const saving = useBuilder((state) => state.saving);
   const publishable = useBuilder((state) => store.publishable(state));
   const justPublished = useBuilder((state) => state.published);
   const previewing = useBuilder((state) => state.previewing);
-  const canUndo = useBuilder((state) => state.history.past.length > 0);
-  const canRedo = useBuilder((state) => state.history.future.length > 0);
   const live = row?.published === true;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <h1 className="flex-1 text-base font-semibold">{row?.displayName}</h1>
-      <Button variant="secondary" size="sm" disabled={!canUndo} onClick={() => store.undo()}>
-        {t('core.builder.undo')}
-      </Button>
-      <Button variant="secondary" size="sm" disabled={!canRedo} onClick={() => store.redo()}>
-        {t('core.builder.redo')}
-      </Button>
+      {store.session === null ? null : <Undoing of={store.session} />}
       <UsageButton />
       <StartFromDetail />
       <Button variant="secondary" size="sm" onClick={() => store.setPanel('page')}>
@@ -163,6 +148,11 @@ function Toolbar({ open, addRoute }: { readonly open: string | null; readonly ad
   );
 }
 
+function Undoing({ of }: { readonly of: NonNullable<ReturnType<typeof useBuilderStore>['session']> }): ReactNode {
+  useEditSession(of);
+  return <UndoRedo of={of} />;
+}
+
 /**
  * "Start from the detail page" on a record form (spec p2/34 Q1, p2/35 R16): the draft becomes the
  * form derived from the collection's detail page, as one edit that undo reverts.
@@ -212,14 +202,6 @@ function Refusals(): null {
     }
   }, [refusal, store, t]);
   return null;
-}
-
-function Conflict(): ReactNode {
-  const store = useBuilderStore();
-  const open = useBuilder((state) => state.conflict);
-  return (
-    <RecordConflictDialog open={open} onReload={() => void store.reload()} onKeepEditing={() => store.keepDraft()} />
-  );
 }
 
 function Announcer(): ReactNode {
@@ -276,8 +258,7 @@ function Loaded({
       <PageDrawer />
       <HistoryPanel />
       <UpgradeDialog />
-      <Conflict />
-      <UnsavedGuard />
+      <Session />
       <Refusals />
       <Announcer />
     </div>
@@ -287,9 +268,11 @@ function Loaded({
 export function ViewBuilder({ props, slots }: ViewComponentProps): ReactNode {
   const api = useApi();
   const view = String(props.view ?? '');
-  const [store] = useState(() => new BuilderStore(api, view));
+  const { editing, userId } = useBlocks();
+  const [store] = useState(
+    () => new BuilderStore(api, view, undefined, { storage: editing?.drafts ?? null, user: userId ?? '' }),
+  );
   useFullPage();
-  useShortcuts(store);
   useEffect(() => {
     void store.load();
     return () => store.dispose();
