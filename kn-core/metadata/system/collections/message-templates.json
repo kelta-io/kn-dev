@@ -68,16 +68,22 @@
       }
     },
     {
+      "name": "body",
+      "type": "JSON",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/notify/message-body.v1.schema.json",
+      "description": "The mail, designed from blocks. A template has this or html, never both."
+    },
+    {
       "name": "html",
       "type": "TEXT",
-      "required": true,
       "validation": {
         "maxLength": 524288,
         "minLength": 1
       },
       "sidecar": {
         "extension": "html"
-      }
+      },
+      "description": "The mail's HTML source, in place of a body."
     },
     {
       "name": "text",
@@ -87,7 +93,8 @@
       },
       "sidecar": {
         "extension": "txt"
-      }
+      },
+      "description": "The plain part beside html. With a body it is made from the same blocks."
     },
     {
       "name": "variables",

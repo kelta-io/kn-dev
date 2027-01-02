@@ -658,7 +658,7 @@ export type DocumentTemplate = {
 /**
  * Form template v1
  *
- * A `form-templates` item (kn-dev spec p6/17 → Contract A): an official PDF, its fields, rules, signature and writes. This schema checks the shape; the save validator checks the PDF, paths, types, guards, rules and writes against the metadata. A preview's `definition` is one item.
+ * A `form-templates` item (kn-dev spec p6/17 → Contract A, p6/18 part B): an official PDF or a designed layout, its fields, rules, signature and writes. This schema checks the shape; the save validator checks the PDF or the layout, paths, types, guards, rules and writes against the metadata. A preview's `definition` is one item.
  *
  * Source: `schemas/documents/form-template.v1.schema.json`.
  */
@@ -670,7 +670,9 @@ export type FormTemplate = {
   /** The root collection's name: a collection of kind `data`. */
   collection: string;
   active?: boolean;
-  source: FormTemplateSource;
+  /** The uploaded PDF. An item has exactly one of `source` and `layout` (`formSourceRequired`). */
+  source?: FormTemplateSource;
+  layout?: FormTemplateLayout;
   /** A to-one path ending in a reference to `users`: who answers and signs (R9). */
   signer: FormTemplatePath;
   /** A permission a starter holds besides `START_FORM_DOCUMENTS`. */
@@ -692,6 +694,63 @@ export type FormTemplate = {
   /** The user, by email, the writes run as; required with `writes`. */
   runAs?: string | null;
   writes?: FormTemplateWrites;
+};
+
+/**
+ * A form's own design (kn-dev spec p6/18 R12-R17): kn-core draws it once, at the save, into the PDF people sign. Its blocks are the `form` profile of a document's (`profiles.json`): nothing in it depends on a record, a reader or the time.
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json#/$defs/layout`.
+ */
+export type FormTemplateLayout = {
+  page?: DocumentTemplatePage;
+  style?: DocumentTemplateStyle;
+  /** A `ui-themes` name whose light colours the tokens resolve to; absent: the tenant's default. */
+  theme?: string | null;
+  header?: FormTemplateLayoutBlocks;
+  footer?: FormTemplateLayoutBlocks;
+  firstPage?: DocumentTemplateFirstPage;
+  /** The content, with every answer box and the signature. */
+  body: FormTemplateLayoutBlocks;
+  /** Means nothing but "draw again": raised to take up an edited image or theme (R20). */
+  redraw?: number;
+};
+
+/**
+ * Message body v1
+ *
+ * A mail designed from blocks: the `body` of a `message-templates` item, in place of its `html`. kn-core turns it into the `html` and `text` sources of `kn-template` at every save and every read, so kn-notify never sees it. This schema checks the shape; the save checks names (`undeclaredVariable`), addresses (`messageLinkInvalid`), at most 500 nodes and 8 levels.
+ *
+ * Source: `schemas/notify/message-body.v1.schema.json`.
+ */
+export type MessageBody = {
+  blocks: MessageBodyBlocks;
+};
+
+/**
+ * Message template v1 (a message-templates record)
+ *
+ * The attributes of one `message-templates` record, a core config type from kn-notify's package (kn-dev spec p2/07 → Templates): natural key `<key>:<locale>`, read with `VIEW_SETUP`, written with `CUSTOMIZE_APPLICATION`. A template has a `body`, a mail designed from blocks (`message-body.v1`), or `html`, never both (`messageSourceRequired`); with a `body` there is no `text`, which is made from the same blocks (`messageTextDerived`, kn-dev spec p8/45 R27). `subject`, `html` and `text` are `kn-template` (minijinja) sources: `html` renders with HTML escaping, `subject` and `text` without, and no name that is not passed renders (strict). `variables` is a JSON Schema in the setting definition subset (`../settings/definition-schema.v1.schema.json`) with `type` `object`; a property with `"x-kn-secret": true` is a secret variable (a claim or reset link): never in `subject`, the log or an answer. The names `tenant` (`{name, slug, appUrl, brand}`) and `recipient` (`{email}`) are reserved: every render has them. `tenant.appUrl` is `{platform.ui-base-url, else platform.public-base-url}/{slug}` with no trailing slash, empty when both are blank (kn-dev spec p6/07 C16), so a template can link into the tenant's app. Core's validator refuses, as `400` `VALIDATION_FAILED`: a part that does not parse (`templateSyntax`), a part that names an undeclared variable (`undeclaredVariable`), a subject that names a secret variable (`secretVariable`), a declared `tenant` or `recipient` (`reserved`). The package's rows are installed in every tenant with provenance `module:kn-notify`; a tenant's edit is its override and a revert restores the package's text. Packaged keys have an immutable secret-root lower bound derived from compiled package schemas across all locales. Tenant schemas may add secrecy but cannot downgrade or remove those classifications; subject validation always uses the union, including runtime reads of previously stored overrides.
+ *
+ * Source: `schemas/notify/message-template.v1.schema.json`.
+ */
+export type MessageTemplate = {
+  key: MessageTemplateKey;
+  locale: MessageTemplateLocale;
+  name: string;
+  description?: string | null;
+  subject: string;
+  body?: (MessageBody | null);
+  /** At most 512 KiB of UTF-8 template source or compact JSON, enforced by the service. */
+  html?: string | null;
+  /** At most 512 KiB of UTF-8 template source or compact JSON, enforced by the service. */
+  text?: string | null;
+  /** At most 256 KiB of UTF-8 template source or compact JSON, enforced by the service. */
+  variables: {
+    type: "object";
+    properties?: Record<string, unknown>;
+    required?: string[];
+    [key: string]: unknown;
+  };
 };
 
 /**
@@ -1078,7 +1137,7 @@ export type PicklistOptions = {
 /**
  * Value format v1
  *
- * The format object of kn-dev spec p2/43 R33 and p8/14 R14: how one value is printed, by the one pure formatter (`@kn/blocks/src/format/value.ts`, kn-ui-core `format`) in the host's locale, with the vectors in `kn-protocol/ui/conformance/format/`. `kind` `percent` reads a fraction (or points, with `scale: points`), `duration` reads `unit`, `bytes` shows decimal units, `currency` takes an ISO 4217 code, `unit` names one of ECMA-402's sanctioned simple units (`kn-protocol/ui/units.json`) and `date` a calendar date. Each optional member fits only some kinds; kn-core refuses one that does not, and `minDigits` above `digits`, with `formatMismatch` at its pointer (p8/14 R16). There is no `style` member (ops/ui-portability R15). The blocks' `format` prop (`@kn/blocks` `descriptors/format-prop.ts`, served in the component catalog under `kn.stat`, `kn.chart` and the others) is this object; in a block the `currency` member may also be a binding (`x-kn-bindable`), which this literal form does not take. A metric's `format` (kn-dev spec p8/09 R3), a field's `display.format` and a list view column's (p8/14 R17, R24) `$ref` this file. `scripts/metric-contract.test.mjs` fails when the copies drift.
+ * The format object of kn-dev spec p2/43 R33 and p8/14 R14: how one value is printed, by the one pure formatter (`@kn/blocks/src/format/value.ts`, kn-ui-core `format`) in the host's locale, with the vectors in `kn-protocol/ui/conformance/format/`. `kind` `percent` reads a fraction (or points, with `scale: points`), `duration` reads `unit`, `bytes` shows decimal units, `currency` takes an ISO 4217 code, `unit` names one of ECMA-402's sanctioned simple units (`kn-protocol/ui/units.json`) and `date` a calendar date. Each optional member fits only some kinds; kn-core refuses one that does not, and `minDigits` above `digits`, with `formatMismatch` at its pointer (p8/14 R16). There is no `style` member (ops/ui-portability R15). A document's and a form's `format` is this object too, without `age` (kn-dev spec p8/45 R16). The blocks' `format` prop (`@kn/blocks` `descriptors/format-prop.ts`, served in the component catalog under `kn.stat`, `kn.chart` and the others) is this object; in a block the `currency` member may also be a binding (`x-kn-bindable`), which this literal form does not take. A metric's `format` (kn-dev spec p8/09 R3), a field's `display.format` and a list view column's (p8/14 R17, R24) `$ref` this file. `scripts/metric-contract.test.mjs` fails when the copies drift.
  *
  * Source: `schemas/ui/value-format.v1.schema.json`.
  */
@@ -1107,8 +1166,10 @@ export type ValueFormat = {
   scale?: "fraction" | "points";
   /** unit only: `5 kg`, `5kg` or `5 kilograms`. */
   unitDisplay?: "short" | "narrow" | "long";
-  /** datetime, date: the date's form (medium is the default; `time` is a datetime's hour and minute). */
-  dateForm?: "medium" | "full" | "time" | "monthDay" | "monthYear" | "year" | "weekday";
+  /** datetime, date: the date's form (medium is the default, and a datetime's medium shows its time too; `time` is a datetime's hour and minute alone). */
+  dateForm?: "short" | "medium" | "long" | "full" | "time" | "monthDay" | "monthYear" | "year" | "weekday";
+  /** datetime only, with `dateForm` `short`, `medium`, `long`, `full` or `monthDay`: the date in that form with hours and minutes (kn-dev spec p8/45 R17). */
+  time?: boolean;
   /** datetime, date: show the relative age beside the value (ops/ui-ledger R18). */
   age?: boolean;
 };
@@ -1513,6 +1574,8 @@ export type ReportSource = {
         currency?: string;
         /** `reference` only: the collection it points to. */
         target?: string;
+        /** The comparisons a condition on the field takes, in the order an editor offers them (kn-dev spec p8/45 R12). A `money` field's are those of the field and of its `.amount`. */
+        operators?: string[];
       })[];
       metrics: {
         name: string;
@@ -7769,33 +7832,21 @@ export type DocumentTemplateAlign = "start" | "center" | "end";
 export type DocumentTemplateTextAlign = "start" | "center" | "end" | "justify";
 
 /**
- * How a value is formatted, by the document's locale with CLDR data (kn-dev spec p6/12 C12). Checked against the field's type at save (`documentFormatInvalid`). Absent: the type's default.
+ * How a value is formatted, by the document's locale with CLDR data (kn-dev spec p6/12 C12, p8/45 R16): the platform's one format language. Checked against the value's type at save: a member or a kind the type does not take, and `age`, are `documentFormatInvalid` at the member. Absent: the type's default.
  *
  * Source: `schemas/documents/document-template.v1.schema.json#/$defs/format`.
  */
-export type DocumentTemplateFormat = ({
-  style: "decimal";
-  minFractionDigits?: number;
-  maxFractionDigits?: number;
-  grouping?: boolean;
-} | {
-  style: "percent";
-  minFractionDigits?: number;
-  maxFractionDigits?: number;
-  grouping?: boolean;
-} | {
-  style: "currency";
-  display?: "symbol" | "code" | "name";
-  /** An ISO 4217 code; absent: the field's `<field>_currency_code`. */
-  currency?: string;
-} | {
-  style: "date" | "datetime" | "time";
-  length?: "short" | "medium" | "long" | "full";
-} | {
-  style: "boolean";
+export type DocumentTemplateFormat = ValueFormat;
+
+/**
+ * The two words of a boolean (kn-dev spec p8/45 R18): required for one, and refused for every other type (`documentFormatInvalid`).
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/labels`.
+ */
+export type DocumentTemplateLabels = {
   true: string;
   false: string;
-});
+};
 
 /**
  * A condition on raw values (never formatted ones) with the record API's filter operators (kn-dev spec p2/03); each operator is checked against the path's field type at save (`documentConditionInvalid`).
@@ -7840,6 +7891,7 @@ export type DocumentTemplateField = {
   type: "field";
   path: DocumentTemplatePath;
   format?: DocumentTemplateFormat;
+  labels?: DocumentTemplateLabels;
   /** The text shown when the value is null. */
   empty?: string;
   marks?: DocumentTemplateMarks;
@@ -7866,7 +7918,7 @@ export type DocumentTemplatePageCount = {
 };
 
 /**
- * The generation time in the document's time zone; `format` a `date`, `datetime` or `time` style.
+ * The generation time in the document's time zone; `format` of the kind `datetime` or `date`.
  *
  * Source: `schemas/documents/document-template.v1.schema.json#/$defs/generatedAt`.
  */
@@ -8295,7 +8347,7 @@ export type FormTemplatePlace = {
 };
 
 /**
- * One option of a `choice`; its box is marked when it is chosen.
+ * One option of a `choice`; its box is marked when it is chosen. With a `source` it has a `place` (`formPlaceInvalid`), with a `layout` an `answerMark` in it.
  *
  * Source: `schemas/documents/form-template.v1.schema.json#/$defs/option`.
  */
@@ -8303,11 +8355,11 @@ export type FormTemplateOption = {
   /** Stored and signed; unique in the field. */
   value: string;
   label: string;
-  place: FormTemplatePlace;
+  place?: FormTemplatePlace;
 };
 
 /**
- * One field of the form. A `choice` has `options`, each with its box; every other type has one `place`.
+ * One field of the form. With a `source`, a `choice` has a `place` on each option and every other type has one `place` (`formPlaceInvalid`, `meta.reason` `missing`); with a `layout`, its `answer` or `answerMark` stands in the layout and it carries none (`formLayoutInvalid`, `placeNotAllowed`).
  *
  * Source: `schemas/documents/form-template.v1.schema.json#/$defs/field`.
  */
@@ -8340,6 +8392,8 @@ export type FormTemplateField = {
   /** `number`, `money`: the most fraction digits. */
   decimals?: number;
   format?: DocumentTemplateFormat;
+  /** `text` prefilled from a boolean: its two words. */
+  labels?: DocumentTemplateLabels;
   align?: "start" | "center" | "end";
   /** `text`: the lines the box holds; more than one wraps. */
   lines?: number;
@@ -8369,7 +8423,7 @@ export type FormTemplateRules = FormTemplateRule[];
 export type FormTemplateSignature = {
   /** Shown to the signer directly before the signature, and recorded word for word. */
   statement: string;
-  place: FormTemplatePlace;
+  place?: FormTemplatePlace;
   /** Where the date of signing goes. */
   datePlace?: (FormTemplatePlace | null);
 };
@@ -8404,6 +8458,432 @@ export type FormTemplateWrite = {
 
 /** Source: `schemas/documents/form-template.v1.schema.json#/$defs/writes`. */
 export type FormTemplateWrites = FormTemplateWrite[];
+
+/** Source: `schemas/documents/form-template.v1.schema.json#/$defs/layoutBlocks`. */
+export type FormTemplateLayoutBlocks = FormTemplateLayoutBlock[];
+
+/** Source: `schemas/documents/form-template.v1.schema.json#/$defs/layoutBlock`. */
+export type FormTemplateLayoutBlock = (FormTemplateLayoutHeadingBlock | FormTemplateLayoutParagraphBlock | FormTemplateLayoutListBlock | FormTemplateLayoutColumnsBlock | DocumentTemplateImageBlock | DocumentTemplateSpacerBlock | DocumentTemplateDividerBlock | DocumentTemplatePageBreakBlock | FormTemplateLayoutGridBlock | FormTemplateLayoutAnswer | FormTemplateLayoutSignature | FormTemplateLayoutSignedOn);
+
+/**
+ * A heading.
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json#/$defs/layoutHeadingBlock`.
+ */
+export type FormTemplateLayoutHeadingBlock = {
+  type: "heading";
+  level: number;
+  content: FormTemplateLayoutInlines;
+  align?: DocumentTemplateTextAlign;
+};
+
+/** Source: `schemas/documents/form-template.v1.schema.json#/$defs/layoutInlines`. */
+export type FormTemplateLayoutInlines = FormTemplateLayoutInline[];
+
+/** Source: `schemas/documents/form-template.v1.schema.json#/$defs/layoutInline`. */
+export type FormTemplateLayoutInline = (FormTemplateLayoutText | DocumentTemplatePageNumber | DocumentTemplatePageCount | DocumentTemplateLineBreak | DocumentTemplateLeader | FormTemplateLayoutAnswerMark | FormTemplateLayoutStatement);
+
+/**
+ * A paragraph.
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json#/$defs/layoutParagraphBlock`.
+ */
+export type FormTemplateLayoutParagraphBlock = {
+  type: "paragraph";
+  content: FormTemplateLayoutInlines;
+  align?: DocumentTemplateTextAlign;
+};
+
+/**
+ * A bullet or numbered list of static items.
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json#/$defs/layoutListBlock`.
+ */
+export type FormTemplateLayoutListBlock = {
+  type: "list";
+  ordered?: boolean;
+  items: {
+    content: FormTemplateLayoutInlines;
+  }[];
+};
+
+/**
+ * Side-by-side blocks.
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json#/$defs/layoutColumnsBlock`.
+ */
+export type FormTemplateLayoutColumnsBlock = {
+  type: "columns";
+  columns: {
+    /** A fraction (fr); default 1. */
+    width?: number;
+    blocks: FormTemplateLayoutBlocks;
+  }[];
+  /** The gap between columns in millimetres. */
+  gap?: number;
+};
+
+/**
+ * A static grid of the template's own cells (kn-dev spec p6/18 R1); `table` shows related records. Grids in a row touch (R5).
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json#/$defs/layoutGridBlock`.
+ */
+export type FormTemplateLayoutGridBlock = {
+  type: "grid";
+  /** The columns' widths. */
+  columns: DocumentTemplateGridWidth[];
+  /** Each row's cells take the columns no cell above spans into, from the first, and cover them exactly (`documentGridInvalid`, R2). */
+  rows: FormTemplateLayoutGridRow[];
+};
+
+/** Source: `schemas/documents/form-template.v1.schema.json#/$defs/layoutGridRow`. */
+export type FormTemplateLayoutGridRow = {
+  cells: FormTemplateLayoutGridCell[];
+  /** Default as tall as its content, and only such a row breaks across pages (R3). */
+  height?: ({
+    /** At least this, in millimetres. */
+    min: number;
+  } | {
+    /** This, in millimetres. Content that does not fit is the warning `cellOverflow`. */
+    exact: number;
+  });
+};
+
+/**
+ * A cell; an empty one is `{"blocks": []}`. It takes `size` and `lineHeight` from the cell around its grid, else from the template (R6).
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json#/$defs/layoutGridCell`.
+ */
+export type FormTemplateLayoutGridCell = {
+  blocks: FormTemplateLayoutBlocks;
+  /** Columns covered; default 1. */
+  colSpan?: number;
+  /** Rows covered; default 1. */
+  rowSpan?: number;
+  /** The lines of its edges; default none. Of two cells that name one edge, the later in reading order wins (R4). */
+  borders?: {
+    top?: DocumentTemplateGridBorder;
+    right?: DocumentTemplateGridBorder;
+    bottom?: DocumentTemplateGridBorder;
+    left?: DocumentTemplateGridBorder;
+  };
+  /** Millimetres; default 1 on each side. */
+  padding?: {
+    top?: number;
+    right?: number;
+    bottom?: number;
+    left?: number;
+  };
+  /** Its background. */
+  fill?: {
+    color: DocumentTemplateColor;
+  };
+  align?: DocumentTemplateAlign;
+  /** Default `top`. */
+  verticalAlign?: "top" | "middle" | "bottom";
+  size?: DocumentTemplateTextSize;
+  /** A multiple of the font size. */
+  lineHeight?: number;
+  /** Millimetres between its blocks; default 0. Two blocks of text also keep the space between two lines. */
+  spacing?: number;
+};
+
+/**
+ * Static text.
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json#/$defs/layoutText`.
+ */
+export type FormTemplateLayoutText = {
+  type: "text";
+  /** Static text, placed as text and never as markup (C19). */
+  text: string;
+  marks?: DocumentTemplateMarks;
+  color?: DocumentTemplateColor;
+  size?: DocumentTemplateTextSize;
+};
+
+/**
+ * The box of a form field: every type but a `checkbox` and a `choice`. Never split across pages.
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json#/$defs/layoutAnswer`.
+ */
+export type FormTemplateLayoutAnswer = {
+  type: "answer";
+  /** The form field's name. */
+  field: string;
+  /** Millimetres. */
+  height: number;
+  /** Millimetres; default as wide as its cell. */
+  width?: number;
+  /** `box` draws a frame, `comb` one cell per character of the field's `maxLength` (`combNeedsLength`). */
+  border?: "none" | "box" | "comb";
+};
+
+/**
+ * Where the signature goes: exactly once.
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json#/$defs/layoutSignature`.
+ */
+export type FormTemplateLayoutSignature = {
+  type: "signature";
+  /** Millimetres. */
+  height: number;
+  /** Millimetres; default as wide as its cell. */
+  width?: number;
+};
+
+/**
+ * Where the date of signing goes: at most once.
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json#/$defs/layoutSignedOn`.
+ */
+export type FormTemplateLayoutSignedOn = {
+  type: "signedOn";
+  /** Millimetres. */
+  height: number;
+  /** Millimetres; default as wide as its cell. */
+  width?: number;
+};
+
+/**
+ * A drawn square, crossed when its `checkbox` is ticked or its option of a `choice` is chosen.
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json#/$defs/layoutAnswerMark`.
+ */
+export type FormTemplateLayoutAnswerMark = {
+  type: "answerMark";
+  /** The form field's name. */
+  field: string;
+  /** A `choice`'s option, by its `value`. */
+  option?: string;
+  /** The square's side in points; default 8. */
+  size?: number;
+};
+
+/**
+ * The template's `signature.statement`, so the page and the evidence hold the same words: exactly once.
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json#/$defs/layoutStatement`.
+ */
+export type FormTemplateLayoutStatement = {
+  type: "statement";
+};
+
+/**
+ * A declared top-level variable whose type is a string, a number, an integer or a boolean, or one of `tenant.name`, `tenant.brand.name`, `tenant.appUrl` and `recipient.email` (`undeclaredVariable`).
+ *
+ * Source: `schemas/notify/message-body.v1.schema.json#/$defs/variableName`.
+ */
+export type MessageBodyVariableName = string;
+
+/** Source: `schemas/notify/message-body.v1.schema.json#/$defs/variableRef`. */
+export type MessageBodyVariableRef = {
+  variable: MessageBodyVariableName;
+};
+
+/**
+ * An `https:` or `mailto:` URL without user information, or a declared string variable or `tenant.appUrl` (`messageLinkInvalid`).
+ *
+ * Source: `schemas/notify/message-body.v1.schema.json#/$defs/href`.
+ */
+export type MessageBodyHref = (string | MessageBodyVariableRef);
+
+/**
+ * Without `equals`: present, and for a string not empty, for a boolean true; a present number counts, 0 included. With it: the same value. An absent or null variable makes either false.
+ *
+ * Source: `schemas/notify/message-body.v1.schema.json#/$defs/when`.
+ */
+export type MessageBodyWhen = {
+  variable: MessageBodyVariableName;
+  equals?: (boolean | number | string);
+};
+
+/** Source: `schemas/notify/message-body.v1.schema.json#/$defs/blocks`. */
+export type MessageBodyBlocks = MessageBodyBlock[];
+
+/** Source: `schemas/notify/message-body.v1.schema.json#/$defs/block`. */
+export type MessageBodyBlock = (MessageBodyHeadingBlock | MessageBodyParagraphBlock | MessageBodyListBlock | MessageBodyDividerBlock | MessageBodyButton | MessageBodyLogo | MessageBodyImage | MessageBodyIf);
+
+/**
+ * A heading.
+ *
+ * Source: `schemas/notify/message-body.v1.schema.json#/$defs/headingBlock`.
+ */
+export type MessageBodyHeadingBlock = {
+  type: "heading";
+  level: number;
+  content: MessageBodyInlines;
+};
+
+/** Source: `schemas/notify/message-body.v1.schema.json#/$defs/inlines`. */
+export type MessageBodyInlines = MessageBodyInline[];
+
+/** Source: `schemas/notify/message-body.v1.schema.json#/$defs/inline`. */
+export type MessageBodyInline = (MessageBodyText | MessageBodyLineBreak | MessageBodyLink | MessageBodyVariable);
+
+/**
+ * A paragraph's or heading's alignment.
+ *
+ * Source: `schemas/notify/message-body.v1.schema.json#/$defs/textAlign`.
+ */
+export type MessageBodyTextAlign = "start" | "center" | "end" | "justify";
+
+/**
+ * A paragraph.
+ *
+ * Source: `schemas/notify/message-body.v1.schema.json#/$defs/paragraphBlock`.
+ */
+export type MessageBodyParagraphBlock = {
+  type: "paragraph";
+  content: MessageBodyInlines;
+};
+
+/**
+ * A bullet or numbered list of static items.
+ *
+ * Source: `schemas/notify/message-body.v1.schema.json#/$defs/listBlock`.
+ */
+export type MessageBodyListBlock = {
+  type: "list";
+  ordered?: boolean;
+  items: {
+    content: MessageBodyInlines;
+  }[];
+};
+
+/**
+ * A horizontal rule.
+ *
+ * Source: `schemas/notify/message-body.v1.schema.json#/$defs/dividerBlock`.
+ */
+export type MessageBodyDividerBlock = {
+  type: "divider";
+};
+
+/**
+ * Static text.
+ *
+ * Source: `schemas/notify/message-body.v1.schema.json#/$defs/text`.
+ */
+export type MessageBodyText = {
+  type: "text";
+  /** Static text, placed as text and never as markup (C19). */
+  text: string;
+  marks?: MessageBodyMarks;
+};
+
+/**
+ * Text marks.
+ *
+ * Source: `schemas/notify/message-body.v1.schema.json#/$defs/marks`.
+ */
+export type MessageBodyMarks = ("bold" | "italic" | "underline" | "strike")[];
+
+/**
+ * A theme colour token of @kn/ui's `COLOR_TOKENS` (the template's theme, light map) or a lower-case `#rrggbb`.
+ *
+ * Source: `schemas/notify/message-body.v1.schema.json#/$defs/color`.
+ */
+export type MessageBodyColor = ("bg" | "surface" | "muted" | "accent" | "fg" | "muted-fg" | "border" | "input-border" | "primary" | "primary-hover" | "primary-fg" | "danger" | "danger-fg" | "success" | "warning" | "info" | "ring" | string);
+
+/**
+ * Points; default the size of the text around it (kn-dev spec p6/18 R6).
+ *
+ * Source: `schemas/notify/message-body.v1.schema.json#/$defs/textSize`.
+ */
+export type MessageBodyTextSize = number;
+
+/**
+ * A line break.
+ *
+ * Source: `schemas/notify/message-body.v1.schema.json#/$defs/lineBreak`.
+ */
+export type MessageBodyLineBreak = {
+  type: "lineBreak";
+};
+
+/**
+ * A link drawn as a button in the brand's primary colour, and as a plain link without a brand. Left out, label and all, when its address is absent or empty (R32).
+ *
+ * Source: `schemas/notify/message-body.v1.schema.json#/$defs/button`.
+ */
+export type MessageBodyButton = {
+  type: "button";
+  label: string;
+  href: MessageBodyHref;
+};
+
+/**
+ * The brand's logo, when the workspace has one.
+ *
+ * Source: `schemas/notify/message-body.v1.schema.json#/$defs/logo`.
+ */
+export type MessageBodyLogo = {
+  type: "logo";
+};
+
+/**
+ * An image at a public address. Many mail apps show it only when asked, so `alt` is required.
+ *
+ * Source: `schemas/notify/message-body.v1.schema.json#/$defs/image`.
+ */
+export type MessageBodyImage = {
+  type: "image";
+  /** An `https:` URL without user information (`messageLinkInvalid`). */
+  src: string;
+  alt: string;
+  /** Pixels; default the image's own, at most the mail's width. */
+  width?: number;
+};
+
+/**
+ * One branch, by one variable (R33).
+ *
+ * Source: `schemas/notify/message-body.v1.schema.json#/$defs/if`.
+ */
+export type MessageBodyIf = {
+  type: "if";
+  when: MessageBodyWhen;
+  then: MessageBodyBlocks;
+  else?: MessageBodyBlocks;
+};
+
+/**
+ * A link; its text alone when its address is absent or empty (R32).
+ *
+ * Source: `schemas/notify/message-body.v1.schema.json#/$defs/link`.
+ */
+export type MessageBodyLink = {
+  type: "link";
+  /** The words, or the value of a variable. */
+  text: (string | MessageBodyVariableRef);
+  href: MessageBodyHref;
+};
+
+/**
+ * A variable's value; `fallback`, else nothing, when it is absent or null (R29).
+ *
+ * Source: `schemas/notify/message-body.v1.schema.json#/$defs/variable`.
+ */
+export type MessageBodyVariable = {
+  type: "variable";
+  name: MessageBodyVariableName;
+  fallback?: string;
+};
+
+/**
+ * The template's key. kn-notify's package uses `user.*`; a tenant's own templates use any other key.
+ *
+ * Source: `schemas/notify/message-template.v1.schema.json#/$defs/key`.
+ */
+export type MessageTemplateKey = string;
+
+/**
+ * A BCP 47 language tag, the language subtag lower-case.
+ *
+ * Source: `schemas/notify/message-template.v1.schema.json#/$defs/locale`.
+ */
+export type MessageTemplateLocale = string;
 
 /**
  * A canonical positive decimal at most 9223372036854775807. Compared as a string of digits, never through a JavaScript number.

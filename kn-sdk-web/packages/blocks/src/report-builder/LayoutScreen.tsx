@@ -4,7 +4,7 @@
  */
 import { Button, cn, Icon, Input, NativeSelect, Skeleton, Textarea } from '@kn/ui';
 import { type ReactNode, useContext, useEffect, useRef, useState } from 'react';
-import { COMPONENT_DRAG, endDrag, locate, placeComponent, StageOverlay, startDrag } from '../design/index.ts';
+import { COMPONENT_DRAG, endDrag, placeComponent, StageSurface, startDrag } from '../design/index.ts';
 import { CoreView } from '../view-runtime/CoreView.tsx';
 import { CoreRuntimeContext, ReportHeadContext } from '../view-runtime/runtime.ts';
 import { BlockInspector } from './BlockInspector.tsx';
@@ -85,7 +85,6 @@ function Page({ stage, width }: { readonly stage: ReportStage; readonly width: W
   const t = useBuilderT();
   const store = useBuilder();
   const runtime = useContext(CoreRuntimeContext);
-  const surface = useRef<HTMLDivElement>(null);
   const [session, setSession] = useState<string | null>(null);
   const now = store.page();
   const text = now === null ? '' : JSON.stringify(now);
@@ -111,45 +110,13 @@ function Page({ stage, width }: { readonly stage: ReportStage; readonly width: W
     before.current = phone;
     runtime.resize(session, phone ? 'compact' : 'wide');
   }, [runtime, session, phone]);
-  const selected = stage.selected;
-  useEffect(() => {
-    const root = surface.current;
-    if (root === null || selected === null) return;
-    const mark = (): void => {
-      const node = root.querySelector(`[data-testid="view-node-${CSS.escape(selected)}"]`);
-      if (node?.hasAttribute('data-layout-selected') === true) return;
-      for (const old of root.querySelectorAll('[data-layout-selected]')) old.removeAttribute('data-layout-selected');
-      node?.setAttribute('data-layout-selected', '');
-    };
-    mark();
-    const observer = new MutationObserver(mark);
-    observer.observe(root, { childList: true, subtree: true });
-    return () => {
-      observer.disconnect();
-      for (const old of root.querySelectorAll('[data-layout-selected]')) old.removeAttribute('data-layout-selected');
-    };
-  }, [selected]);
   if (first.current === null) {
     return store.checked === null ? <Skeleton className="h-96 w-full" /> : null;
   }
   return (
     <div data-testid="kn-report-builder-page" data-width={width} className="overflow-x-auto rounded-md bg-muted p-4">
       {/* A pointer selects here; the keyboard selects in the Outline (R22). */}
-      <div
-        ref={surface}
-        data-designing
-        className={cn('layout-record relative mx-auto w-full bg-bg', WIDTHS[width])}
-        onClickCapture={(event) => {
-          const target = event.target as Element;
-          if (target.closest('[data-testid="builder-stage-overlay"]') !== null) return;
-          const id = blockOver(target, stage);
-          // The reader's controls work as they will for the reader; only the blocks are edited.
-          if (id === null) return;
-          event.preventDefault();
-          event.stopPropagation();
-          stage.select(id);
-        }}
-      >
+      <StageSurface host={stage} className={cn('mx-auto bg-bg', WIDTHS[width])}>
         <ReportHeadContext.Provider value={<Head />}>
           <CoreView
             target={first.current as never}
@@ -157,21 +124,11 @@ function Page({ stage, width }: { readonly stage: ReportStage; readonly width: W
             onStore={(_, id) => setSession(id)}
           />
         </ReportHeadContext.Provider>
-        <StageOverlay surface={surface} host={stage} />
-      </div>
+      </StageSurface>
       <span className="sr-only">{t('blocks.reportBuilder.layout.pageHint')}</span>
     </div>
   );
 }
-
-function blockOver(target: Element, stage: ReportStage): string | null {
-  for (let at = target.closest(NODE); at !== null; at = at.parentElement?.closest(NODE) ?? null) {
-    const id = at.getAttribute('data-testid')?.slice('view-node-'.length) ?? '';
-    if (locate(stage.definition, id) !== undefined) return id;
-  }
-  return null;
-}
-const NODE = '[data-testid^="view-node-"]';
 
 /** The report's title and description, edited where they stand (R25). */
 function Head(): ReactNode {

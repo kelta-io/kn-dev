@@ -265,7 +265,9 @@ fn bind_authorization(
     let builder = core_documents::templates::Rules::bind(builder, settings);
     // Kn-dev spec p6/17 R2: the form template's save check, its source read in the sandbox.
     let sources = sources.unwrap_or_else(|| Arc::new(crate::form_documents::render::Unrendered));
-    let builder = core_documents::forms::hook::Rules::bind(builder, settings, sources);
+    let builder = core_documents::forms::hook::Rules::bind(builder, settings, sources.clone());
+    // Kn-dev spec p6/18 R16, R17: the save of a form's layout draws it and keeps the drawing.
+    let builder = crate::form_documents::layouts::bind(builder, settings, sources);
     // Kn-dev spec p6/12 C28: a record's and a collection's documents go with them.
     let builder = crate::documents::cascade::bind(builder, settings);
     let builder = core_metadata::definitions::bind(

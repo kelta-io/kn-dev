@@ -30,6 +30,8 @@ export interface FormatSpec {
   /** The kind `unit`'s ECMA-402 simple unit. */
   readonly unit?: string;
   readonly unitDisplay?: 'short' | 'narrow' | 'long';
+  /** A datetime's `short`, `long`, `full` or `monthDay` with hours and minutes (kn-dev spec p8/45 R17). */
+  readonly time?: boolean;
 }
 
 /** What the WASM's constructor takes: JSON spec text in, display text out. */
@@ -61,23 +63,30 @@ function dateFormat(tag: string, options: Intl.DateTimeFormatOptions): Intl.Date
   return format;
 }
 
-/** A date's (or a datetime's) `Intl` options for a style; the default is medium. */
-function dateOptions(style: string | undefined, withTime: boolean): Intl.DateTimeFormatOptions {
+/**
+ * A date's (or, with `instant`, a datetime's) `Intl` options for a style; the default is medium,
+ * which shows a datetime's time too. The other styles show it only with `time`.
+ */
+function dateOptions(style: string | undefined, instant: boolean, time: boolean): Intl.DateTimeFormatOptions {
   switch (style) {
+    case 'short':
+    case 'long':
+    case 'full':
+      return instant && time ? { dateStyle: style, timeStyle: 'short' } : { dateStyle: style };
     case 'time':
       return { hour: 'numeric', minute: '2-digit' };
     case 'monthDay':
-      return { month: 'short', day: 'numeric' };
+      return instant && time
+        ? { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }
+        : { month: 'short', day: 'numeric' };
     case 'monthYear':
       return { month: 'long', year: 'numeric' };
     case 'year':
       return { year: 'numeric' };
     case 'weekday':
       return { weekday: 'short' };
-    case 'full':
-      return { dateStyle: 'full' };
     default:
-      return withTime ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' };
+      return instant ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' };
   }
 }
 
@@ -180,13 +189,14 @@ export function formatSpec(tag: string, spec: FormatSpec): string {
     case 'datetime': {
       const time = Date.parse(spec.value);
       if (Number.isNaN(time)) return '—';
-      return dateFormat(tag, { ...dateOptions(spec.style, true), timeZone: spec.timeZone ?? 'UTC' }).format(time);
+      const options = dateOptions(spec.style, true, spec.time === true);
+      return dateFormat(tag, { ...options, timeZone: spec.timeZone ?? 'UTC' }).format(time);
     }
     case 'date': {
       // A calendar date: drawn at its UTC midnight in UTC, so no zone moves it.
       const time = Date.parse(`${spec.value}T00:00:00Z`);
       if (Number.isNaN(time)) return '—';
-      return dateFormat(tag, { ...dateOptions(spec.style, false), timeZone: 'UTC' }).format(time);
+      return dateFormat(tag, { ...dateOptions(spec.style, false, false), timeZone: 'UTC' }).format(time);
     }
     default:
       return String((spec as { value?: unknown }).value ?? '');

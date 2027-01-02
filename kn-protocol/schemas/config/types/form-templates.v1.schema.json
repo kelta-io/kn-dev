@@ -290,6 +290,9 @@
             "format": {
               "$ref": "#/$defs/format"
             },
+            "labels": {
+              "$ref": "#/$defs/labels"
+            },
             "marks": {
               "$ref": "#/$defs/marks"
             },
@@ -380,136 +383,12 @@
           "type": "object"
         },
         "format": {
-          "description": "How a value is formatted, by the document's locale with CLDR data (kn-dev spec p6/12 C12). Checked against the field's type at save (`documentFormatInvalid`). Absent: the type's default.",
-          "oneOf": [
-            {
-              "additionalProperties": false,
-              "properties": {
-                "grouping": {
-                  "type": "boolean"
-                },
-                "maxFractionDigits": {
-                  "maximum": 10,
-                  "minimum": 0,
-                  "type": "integer"
-                },
-                "minFractionDigits": {
-                  "maximum": 10,
-                  "minimum": 0,
-                  "type": "integer"
-                },
-                "style": {
-                  "const": "decimal"
-                }
-              },
-              "required": [
-                "style"
-              ],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "properties": {
-                "grouping": {
-                  "type": "boolean"
-                },
-                "maxFractionDigits": {
-                  "maximum": 10,
-                  "minimum": 0,
-                  "type": "integer"
-                },
-                "minFractionDigits": {
-                  "maximum": 10,
-                  "minimum": 0,
-                  "type": "integer"
-                },
-                "style": {
-                  "const": "percent"
-                }
-              },
-              "required": [
-                "style"
-              ],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "properties": {
-                "currency": {
-                  "description": "An ISO 4217 code; absent: the field's `<field>_currency_code`.",
-                  "pattern": "^[A-Z]{3}$",
-                  "type": "string"
-                },
-                "display": {
-                  "enum": [
-                    "symbol",
-                    "code",
-                    "name"
-                  ],
-                  "type": "string"
-                },
-                "style": {
-                  "const": "currency"
-                }
-              },
-              "required": [
-                "style"
-              ],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "properties": {
-                "length": {
-                  "enum": [
-                    "short",
-                    "medium",
-                    "long",
-                    "full"
-                  ],
-                  "type": "string"
-                },
-                "style": {
-                  "enum": [
-                    "date",
-                    "datetime",
-                    "time"
-                  ],
-                  "type": "string"
-                }
-              },
-              "required": [
-                "style"
-              ],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "properties": {
-                "false": {
-                  "maxLength": 100,
-                  "type": "string"
-                },
-                "style": {
-                  "const": "boolean"
-                },
-                "true": {
-                  "maxLength": 100,
-                  "type": "string"
-                }
-              },
-              "required": [
-                "style",
-                "true",
-                "false"
-              ],
-              "type": "object"
-            }
-          ]
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json",
+          "description": "How a value is formatted, by the document's locale with CLDR data (kn-dev spec p6/12 C12, p8/45 R16): the platform's one format language. Checked against the value's type at save: a member or a kind the type does not take, and `age`, are `documentFormatInvalid` at the member. Absent: the type's default."
         },
         "generatedAt": {
           "additionalProperties": false,
-          "description": "The generation time in the document's time zone; `format` a `date`, `datetime` or `time` style.",
+          "description": "The generation time in the document's time zone; `format` of the kind `datetime` or `date`.",
           "properties": {
             "format": {
               "$ref": "#/$defs/format"
@@ -918,6 +797,25 @@
           },
           "maxItems": 1000,
           "type": "array"
+        },
+        "labels": {
+          "additionalProperties": false,
+          "description": "The two words of a boolean (kn-dev spec p8/45 R18): required for one, and refused for every other type (`documentFormatInvalid`).",
+          "properties": {
+            "false": {
+              "maxLength": 100,
+              "type": "string"
+            },
+            "true": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          "required": [
+            "true",
+            "false"
+          ],
+          "type": "object"
         },
         "leader": {
           "additionalProperties": false,
@@ -1565,10 +1463,7 @@
                   "required": [
                     "options"
                   ]
-                },
-                "required": [
-                  "place"
-                ]
+                }
               },
               "if": {
                 "properties": {
@@ -1804,7 +1699,7 @@
               }
             }
           ],
-          "description": "One field of the form. A `choice` has `options`, each with its box; every other type has one `place`.",
+          "description": "One field of the form. With a `source`, a `choice` has a `place` on each option and every other type has one `place` (`formPlaceInvalid`, `meta.reason` `missing`); with a `layout`, its `answer` or `answerMark` stands in the layout and it carries none (`formLayoutInvalid`, `placeNotAllowed`).",
           "properties": {
             "align": {
               "default": "start",
@@ -1843,6 +1738,10 @@
               "maxLength": 200,
               "minLength": 1,
               "type": "string"
+            },
+            "labels": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/labels",
+              "description": "`text` prefilled from a boolean: its two words."
             },
             "lines": {
               "default": 1,
@@ -1948,9 +1847,644 @@
           "minItems": 1,
           "type": "array"
         },
+        "layout": {
+          "additionalProperties": false,
+          "description": "A form's own design (kn-dev spec p6/18 R12-R17): kn-core draws it once, at the save, into the PDF people sign. Its blocks are the `form` profile of a document's (`profiles.json`): nothing in it depends on a record, a reader or the time.",
+          "properties": {
+            "body": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/layoutBlocks"
+                }
+              ],
+              "description": "The content, with every answer box and the signature.",
+              "minItems": 1
+            },
+            "firstPage": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/firstPage"
+            },
+            "footer": {
+              "$ref": "#/$defs/layoutBlocks"
+            },
+            "header": {
+              "$ref": "#/$defs/layoutBlocks"
+            },
+            "page": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/page"
+            },
+            "redraw": {
+              "description": "Means nothing but \"draw again\": raised to take up an edited image or theme (R20).",
+              "maximum": 1000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "style": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/style"
+            },
+            "theme": {
+              "description": "A `ui-themes` name whose light colours the tokens resolve to; absent: the tenant's default.",
+              "maxLength": 100,
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "ui-themes"
+              }
+            }
+          },
+          "required": [
+            "body"
+          ],
+          "type": "object"
+        },
+        "layoutAnswer": {
+          "additionalProperties": false,
+          "description": "The box of a form field: every type but a `checkbox` and a `choice`. Never split across pages.",
+          "properties": {
+            "border": {
+              "default": "none",
+              "description": "`box` draws a frame, `comb` one cell per character of the field's `maxLength` (`combNeedsLength`).",
+              "enum": [
+                "none",
+                "box",
+                "comb"
+              ],
+              "type": "string"
+            },
+            "field": {
+              "description": "The form field's name.",
+              "pattern": "^[a-z][a-zA-Z0-9]{0,62}$",
+              "type": "string"
+            },
+            "height": {
+              "description": "Millimetres.",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "number"
+            },
+            "type": {
+              "const": "answer"
+            },
+            "width": {
+              "description": "Millimetres; default as wide as its cell.",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "field",
+            "height"
+          ],
+          "type": "object",
+          "x-kn-profile": "form"
+        },
+        "layoutAnswerMark": {
+          "additionalProperties": false,
+          "description": "A drawn square, crossed when its `checkbox` is ticked or its option of a `choice` is chosen.",
+          "properties": {
+            "field": {
+              "description": "The form field's name.",
+              "pattern": "^[a-z][a-zA-Z0-9]{0,62}$",
+              "type": "string"
+            },
+            "option": {
+              "description": "A `choice`'s option, by its `value`.",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "size": {
+              "description": "The square's side in points; default 8.",
+              "maximum": 40,
+              "minimum": 4,
+              "type": "number"
+            },
+            "type": {
+              "const": "answerMark"
+            }
+          },
+          "required": [
+            "type",
+            "field"
+          ],
+          "type": "object",
+          "x-kn-profile": "form"
+        },
+        "layoutBlock": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/layoutHeadingBlock"
+            },
+            {
+              "$ref": "#/$defs/layoutParagraphBlock"
+            },
+            {
+              "$ref": "#/$defs/layoutListBlock"
+            },
+            {
+              "$ref": "#/$defs/layoutColumnsBlock"
+            },
+            {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/imageBlock"
+            },
+            {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/spacerBlock"
+            },
+            {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/dividerBlock"
+            },
+            {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/pageBreakBlock"
+            },
+            {
+              "$ref": "#/$defs/layoutGridBlock"
+            },
+            {
+              "$ref": "#/$defs/layoutAnswer"
+            },
+            {
+              "$ref": "#/$defs/layoutSignature"
+            },
+            {
+              "$ref": "#/$defs/layoutSignedOn"
+            }
+          ],
+          "x-kn-profile": "form"
+        },
+        "layoutBlocks": {
+          "items": {
+            "$ref": "#/$defs/layoutBlock"
+          },
+          "maxItems": 1000,
+          "type": "array",
+          "x-kn-profile": "form"
+        },
+        "layoutColumnsBlock": {
+          "additionalProperties": false,
+          "description": "Side-by-side blocks.",
+          "properties": {
+            "columns": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "blocks": {
+                    "$ref": "#/$defs/layoutBlocks"
+                  },
+                  "width": {
+                    "description": "A fraction (fr); default 1.",
+                    "exclusiveMinimum": 0,
+                    "maximum": 100,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "blocks"
+                ],
+                "type": "object"
+              },
+              "maxItems": 4,
+              "minItems": 1,
+              "type": "array"
+            },
+            "gap": {
+              "description": "The gap between columns in millimetres.",
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            "type": {
+              "const": "columns"
+            }
+          },
+          "required": [
+            "type",
+            "columns"
+          ],
+          "type": "object",
+          "x-kn-profile": "form"
+        },
+        "layoutGridBlock": {
+          "additionalProperties": false,
+          "description": "A static grid of the template's own cells (kn-dev spec p6/18 R1); `table` shows related records. Grids in a row touch (R5).",
+          "properties": {
+            "columns": {
+              "description": "The columns' widths.",
+              "items": {
+                "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/gridWidth"
+              },
+              "maxItems": 24,
+              "minItems": 1,
+              "type": "array"
+            },
+            "rows": {
+              "description": "Each row's cells take the columns no cell above spans into, from the first, and cover them exactly (`documentGridInvalid`, R2).",
+              "items": {
+                "$ref": "#/$defs/layoutGridRow"
+              },
+              "maxItems": 500,
+              "minItems": 1,
+              "type": "array"
+            },
+            "type": {
+              "const": "grid"
+            }
+          },
+          "required": [
+            "type",
+            "columns",
+            "rows"
+          ],
+          "type": "object",
+          "x-kn-profile": "form"
+        },
+        "layoutGridCell": {
+          "additionalProperties": false,
+          "description": "A cell; an empty one is `{\"blocks\": []}`. It takes `size` and `lineHeight` from the cell around its grid, else from the template (R6).",
+          "properties": {
+            "align": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/align"
+            },
+            "blocks": {
+              "$ref": "#/$defs/layoutBlocks"
+            },
+            "borders": {
+              "additionalProperties": false,
+              "description": "The lines of its edges; default none. Of two cells that name one edge, the later in reading order wins (R4).",
+              "properties": {
+                "bottom": {
+                  "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/gridBorder"
+                },
+                "left": {
+                  "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/gridBorder"
+                },
+                "right": {
+                  "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/gridBorder"
+                },
+                "top": {
+                  "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/gridBorder"
+                }
+              },
+              "type": "object"
+            },
+            "colSpan": {
+              "description": "Columns covered; default 1.",
+              "maximum": 24,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "fill": {
+              "additionalProperties": false,
+              "description": "Its background.",
+              "properties": {
+                "color": {
+                  "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/color"
+                }
+              },
+              "required": [
+                "color"
+              ],
+              "type": "object"
+            },
+            "lineHeight": {
+              "description": "A multiple of the font size.",
+              "maximum": 2,
+              "minimum": 1,
+              "type": "number"
+            },
+            "padding": {
+              "additionalProperties": false,
+              "description": "Millimetres; default 1 on each side.",
+              "properties": {
+                "bottom": {
+                  "maximum": 50,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "left": {
+                  "maximum": 50,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "right": {
+                  "maximum": 50,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "top": {
+                  "maximum": 50,
+                  "minimum": 0,
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "rowSpan": {
+              "description": "Rows covered; default 1.",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "size": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/textSize"
+            },
+            "spacing": {
+              "description": "Millimetres between its blocks; default 0. Two blocks of text also keep the space between two lines.",
+              "maximum": 50,
+              "minimum": 0,
+              "type": "number"
+            },
+            "verticalAlign": {
+              "description": "Default `top`.",
+              "enum": [
+                "top",
+                "middle",
+                "bottom"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "blocks"
+          ],
+          "type": "object",
+          "x-kn-profile": "form"
+        },
+        "layoutGridRow": {
+          "additionalProperties": false,
+          "properties": {
+            "cells": {
+              "items": {
+                "$ref": "#/$defs/layoutGridCell"
+              },
+              "maxItems": 24,
+              "type": "array"
+            },
+            "height": {
+              "description": "Default as tall as its content, and only such a row breaks across pages (R3).",
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "description": "At least this, in millimetres.",
+                      "maximum": 1000,
+                      "minimum": 0.1,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "min"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "exact": {
+                      "description": "This, in millimetres. Content that does not fit is the warning `cellOverflow`.",
+                      "maximum": 1000,
+                      "minimum": 0.1,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "exact"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "required": [
+            "cells"
+          ],
+          "type": "object",
+          "x-kn-profile": "form"
+        },
+        "layoutHeadingBlock": {
+          "additionalProperties": false,
+          "description": "A heading.",
+          "properties": {
+            "align": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/textAlign"
+            },
+            "content": {
+              "$ref": "#/$defs/layoutInlines"
+            },
+            "level": {
+              "maximum": 3,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "heading"
+            }
+          },
+          "required": [
+            "type",
+            "level",
+            "content"
+          ],
+          "type": "object",
+          "x-kn-profile": "form"
+        },
+        "layoutInline": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/layoutText"
+            },
+            {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/pageNumber"
+            },
+            {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/pageCount"
+            },
+            {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/lineBreak"
+            },
+            {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/leader"
+            },
+            {
+              "$ref": "#/$defs/layoutAnswerMark"
+            },
+            {
+              "$ref": "#/$defs/layoutStatement"
+            }
+          ],
+          "x-kn-profile": "form"
+        },
+        "layoutInlines": {
+          "items": {
+            "$ref": "#/$defs/layoutInline"
+          },
+          "maxItems": 1000,
+          "type": "array",
+          "x-kn-profile": "form"
+        },
+        "layoutListBlock": {
+          "additionalProperties": false,
+          "description": "A bullet or numbered list of static items.",
+          "properties": {
+            "items": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "content": {
+                    "$ref": "#/$defs/layoutInlines"
+                  }
+                },
+                "required": [
+                  "content"
+                ],
+                "type": "object"
+              },
+              "maxItems": 200,
+              "minItems": 1,
+              "type": "array"
+            },
+            "ordered": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "list"
+            }
+          },
+          "required": [
+            "type",
+            "items"
+          ],
+          "type": "object",
+          "x-kn-profile": "form"
+        },
+        "layoutParagraphBlock": {
+          "additionalProperties": false,
+          "description": "A paragraph.",
+          "properties": {
+            "align": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/textAlign"
+            },
+            "content": {
+              "$ref": "#/$defs/layoutInlines"
+            },
+            "type": {
+              "const": "paragraph"
+            }
+          },
+          "required": [
+            "type",
+            "content"
+          ],
+          "type": "object",
+          "x-kn-profile": "form"
+        },
+        "layoutSignature": {
+          "additionalProperties": false,
+          "description": "Where the signature goes: exactly once.",
+          "properties": {
+            "height": {
+              "description": "Millimetres.",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "number"
+            },
+            "type": {
+              "const": "signature"
+            },
+            "width": {
+              "description": "Millimetres; default as wide as its cell.",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "height"
+          ],
+          "type": "object",
+          "x-kn-profile": "form"
+        },
+        "layoutSignedOn": {
+          "additionalProperties": false,
+          "description": "Where the date of signing goes: at most once.",
+          "properties": {
+            "height": {
+              "description": "Millimetres.",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "number"
+            },
+            "type": {
+              "const": "signedOn"
+            },
+            "width": {
+              "description": "Millimetres; default as wide as its cell.",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "height"
+          ],
+          "type": "object",
+          "x-kn-profile": "form"
+        },
+        "layoutStatement": {
+          "additionalProperties": false,
+          "description": "The template's `signature.statement`, so the page and the evidence hold the same words: exactly once.",
+          "properties": {
+            "type": {
+              "const": "statement"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object",
+          "x-kn-profile": "form"
+        },
+        "layoutText": {
+          "additionalProperties": false,
+          "description": "Static text.",
+          "properties": {
+            "color": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/color"
+            },
+            "marks": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/marks"
+            },
+            "size": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/textSize"
+            },
+            "text": {
+              "description": "Static text, placed as text and never as markup (C19).",
+              "maxLength": 10000,
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": {
+              "const": "text"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object",
+          "x-kn-profile": "form"
+        },
         "option": {
           "additionalProperties": false,
-          "description": "One option of a `choice`; its box is marked when it is chosen.",
+          "description": "One option of a `choice`; its box is marked when it is chosen. With a `source` it has a `place` (`formPlaceInvalid`), with a `layout` an `answerMark` in it.",
           "properties": {
             "label": {
               "maxLength": 200,
@@ -1969,8 +2503,7 @@
           },
           "required": [
             "value",
-            "label",
-            "place"
+            "label"
           ],
           "type": "object"
         },
@@ -2166,8 +2699,7 @@
             }
           },
           "required": [
-            "statement",
-            "place"
+            "statement"
           ],
           "type": "object"
         },
@@ -2222,7 +2754,7 @@
       },
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json",
       "additionalProperties": false,
-      "description": "A `form-templates` item (kn-dev spec p6/17 → Contract A): an official PDF, its fields, rules, signature and writes. This schema checks the shape; the save validator checks the PDF, paths, types, guards, rules and writes against the metadata. A preview's `definition` is one item.",
+      "description": "A `form-templates` item (kn-dev spec p6/17 → Contract A, p6/18 part B): an official PDF or a designed layout, its fields, rules, signature and writes. This schema checks the shape; the save validator checks the PDF or the layout, paths, types, guards, rules and writes against the metadata. A preview's `definition` is one item.",
       "properties": {
         "active": {
           "default": false,
@@ -2281,6 +2813,9 @@
           "minLength": 1,
           "type": "string"
         },
+        "layout": {
+          "$ref": "#/$defs/layout"
+        },
         "locale": {
           "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/locale"
         },
@@ -2319,7 +2854,8 @@
           "description": "A to-one path ending in a reference to `users`: who answers and signs (R9)."
         },
         "source": {
-          "$ref": "#/$defs/source"
+          "$ref": "#/$defs/source",
+          "description": "The uploaded PDF. An item has exactly one of `source` and `layout` (`formSourceRequired`)."
         },
         "timeZone": {
           "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/timeZone"
@@ -2332,19 +2868,150 @@
         "key",
         "label",
         "collection",
-        "source",
         "signer",
         "fields",
         "signature"
       ],
       "title": "Form template v1",
       "type": "object"
+    },
+    "value-format.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json",
+      "additionalProperties": false,
+      "description": "The format object of kn-dev spec p2/43 R33 and p8/14 R14: how one value is printed, by the one pure formatter (`@kn/blocks/src/format/value.ts`, kn-ui-core `format`) in the host's locale, with the vectors in `kn-protocol/ui/conformance/format/`. `kind` `percent` reads a fraction (or points, with `scale: points`), `duration` reads `unit`, `bytes` shows decimal units, `currency` takes an ISO 4217 code, `unit` names one of ECMA-402's sanctioned simple units (`kn-protocol/ui/units.json`) and `date` a calendar date. Each optional member fits only some kinds; kn-core refuses one that does not, and `minDigits` above `digits`, with `formatMismatch` at its pointer (p8/14 R16). There is no `style` member (ops/ui-portability R15). A document's and a form's `format` is this object too, without `age` (kn-dev spec p8/45 R16). The blocks' `format` prop (`@kn/blocks` `descriptors/format-prop.ts`, served in the component catalog under `kn.stat`, `kn.chart` and the others) is this object; in a block the `currency` member may also be a binding (`x-kn-bindable`), which this literal form does not take. A metric's `format` (kn-dev spec p8/09 R3), a field's `display.format` and a list view column's (p8/14 R17, R24) `$ref` this file. `scripts/metric-contract.test.mjs` fails when the copies drift.",
+      "properties": {
+        "accounting": {
+          "default": false,
+          "description": "currency only: a negative amount in parentheses, `(€1,234.00)`.",
+          "type": "boolean"
+        },
+        "age": {
+          "default": true,
+          "description": "datetime, date: show the relative age beside the value (ops/ui-ledger R18).",
+          "type": "boolean"
+        },
+        "currency": {
+          "description": "currency only: an ISO 4217 code.",
+          "pattern": "^[A-Z]{3}$",
+          "type": "string"
+        },
+        "currencyDisplay": {
+          "description": "currency only: the symbol (default), a narrow symbol, the code or the name.",
+          "enum": [
+            "symbol",
+            "narrowSymbol",
+            "code",
+            "name"
+          ],
+          "type": "string"
+        },
+        "dateForm": {
+          "description": "datetime, date: the date's form (medium is the default, and a datetime's medium shows its time too; `time` is a datetime's hour and minute alone).",
+          "enum": [
+            "short",
+            "medium",
+            "long",
+            "full",
+            "time",
+            "monthDay",
+            "monthYear",
+            "year",
+            "weekday"
+          ],
+          "type": "string"
+        },
+        "digits": {
+          "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
+          "maximum": 10,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "grouping": {
+          "default": true,
+          "description": "number, integer, currency, percent, unit: group the thousands.",
+          "type": "boolean"
+        },
+        "kind": {
+          "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units; unit reads `unit`, a simple unit; date is a calendar date.",
+          "enum": [
+            "number",
+            "integer",
+            "percent",
+            "duration",
+            "bytes",
+            "currency",
+            "unit",
+            "datetime",
+            "date",
+            "text"
+          ],
+          "type": "string"
+        },
+        "minDigits": {
+          "description": "At least this many fractional digits, at most `digits` (number, currency, percent, unit).",
+          "maximum": 10,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "notation": {
+          "description": "number, integer, currency: `compact` shows `1.2M`.",
+          "enum": [
+            "standard",
+            "compact"
+          ],
+          "type": "string"
+        },
+        "scale": {
+          "default": "fraction",
+          "description": "percent only: the value is a fraction (0.125 is 12.5%) or points (12.5 is 12.5%).",
+          "enum": [
+            "fraction",
+            "points"
+          ],
+          "type": "string"
+        },
+        "signDisplay": {
+          "description": "number, integer, currency, percent, unit: when the sign shows.",
+          "enum": [
+            "auto",
+            "always",
+            "exceptZero",
+            "negative"
+          ],
+          "type": "string"
+        },
+        "time": {
+          "default": false,
+          "description": "datetime only, with `dateForm` `short`, `medium`, `long`, `full` or `monthDay`: the date in that form with hours and minutes (kn-dev spec p8/45 R17).",
+          "type": "boolean"
+        },
+        "unit": {
+          "description": "duration: the value's unit, `ms`, `s`, `min` or `h`. unit: one of ECMA-402's sanctioned simple units, listed in `kn-protocol/ui/units.json` (`kilogram`, `kilometer-per-hour` is not one).",
+          "maxLength": 40,
+          "pattern": "^[a-z]+(?:-[a-z]+)*$",
+          "type": "string"
+        },
+        "unitDisplay": {
+          "description": "unit only: `5 kg`, `5kg` or `5 kilograms`.",
+          "enum": [
+            "short",
+            "narrow",
+            "long"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "Value format v1",
+      "type": "object"
     }
   },
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/form-templates.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "An official PDF a person fills, reviews and signs through the API: the PDF, its fields and where each goes, rules, the signature and the records a signature creates. A save reads and draws the PDF in the sandboxed renderer. A started form keeps the version it was started with.",
+  "description": "An official PDF or a designed layout a person fills, reviews and signs through the API: its fields and where each goes, rules, the signature and the records a signature creates. A save reads and draws it in the sandboxed renderer. A started form keeps the version it was started with.",
   "properties": {
     "active": {
       "default": false,
@@ -2360,7 +3027,7 @@
       "title": "Available from",
       "type": "string",
       "x-kn-field-type": "DATE",
-      "x-kn-order": 9
+      "x-kn-order": 10
     },
     "availableUntil": {
       "description": "The last day the form can be started and reviewed, in the template's time zone.",
@@ -2368,7 +3035,7 @@
       "title": "Available until",
       "type": "string",
       "x-kn-field-type": "DATE",
-      "x-kn-order": 10
+      "x-kn-order": 11
     },
     "collection": {
       "description": "The root collection, by name: a collection of kind data (documentCollectionNotAllowed). It cannot be deleted while a template names it.",
@@ -2396,14 +3063,14 @@
       "description": "The form's fields, each with its place on the page.",
       "title": "Fields",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 15
+      "x-kn-order": 16
     },
     "fileName": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/fileName",
       "description": "The signed document's name: text and fields, never a protected value, no page numbers. Absent: the label and the record's display value.",
       "title": "File name",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 12
+      "x-kn-order": 13
     },
     "keepDays": {
       "default": 0,
@@ -2413,7 +3080,7 @@
       "title": "Keep days",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
-      "x-kn-order": 11
+      "x-kn-order": 12
     },
     "key": {
       "description": "The natural key; a module's keys carry its <moduleId>. prefix. Immutable.",
@@ -2435,12 +3102,19 @@
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
     },
+    "layout": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json#/$defs/layout",
+      "description": "The form's own design, in place of a PDF: blocks, its answer boxes and the signature. A save draws it once, and that drawing is what people sign.",
+      "title": "Layout",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 6
+    },
     "locale": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/locale",
       "description": "Where the form's locale comes from (tenant, generator, field or fixed); the generator is the signer. Absent: the tenant's.",
       "title": "Locale",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 13
+      "x-kn-order": 14
     },
     "permission": {
       "description": "A permission a starter holds besides START_FORM_DOCUMENTS, and a reader of a form's status holds in its place.",
@@ -2450,7 +3124,7 @@
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 7,
+      "x-kn-order": 8,
       "x-kn-ref": {
         "by": "key",
         "onDelete": "restrict",
@@ -2466,7 +3140,7 @@
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 8,
+      "x-kn-order": 9,
       "x-kn-ref": {
         "by": "key",
         "onDelete": "restrict",
@@ -2479,7 +3153,7 @@
       "description": "Refusals judged at review, over form field names.",
       "title": "Rules",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 16
+      "x-kn-order": 17
     },
     "runAs": {
       "description": "The email of the user the writes run as: the saving admin holds every grant of it. Required with writes. An access attribute.",
@@ -2488,7 +3162,7 @@
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 18,
+      "x-kn-order": 19,
       "x-kn-principal-email": true
     },
     "signature": {
@@ -2496,7 +3170,7 @@
       "description": "The statement shown before the signature, the signature's place and the date's.",
       "title": "Signature",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 17
+      "x-kn-order": 18
     },
     "signer": {
       "description": "A to-one path ending in a reference to users: who answers and signs. An access attribute.",
@@ -2505,10 +3179,10 @@
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 6
+      "x-kn-order": 7
     },
     "source": {
-      "description": "The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer. Never in a list.",
+      "description": "The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer. Never in a list. A form has this or a layout, never both.",
       "maxLength": 2796204,
       "minLength": 1,
       "title": "Source",
@@ -2521,7 +3195,7 @@
       "description": "Where the form's time zone comes from (tenant, generator, field or fixed); the generator is the signer. Absent: the tenant's.",
       "title": "Time zone",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 14
+      "x-kn-order": 15
     },
     "writes": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json#/$defs/writes",
@@ -2529,14 +3203,13 @@
       "title": "Writes",
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
-      "x-kn-order": 19
+      "x-kn-order": 20
     }
   },
   "required": [
     "key",
     "label",
     "collection",
-    "source",
     "signer",
     "fields",
     "signature"

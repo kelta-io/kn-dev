@@ -1,0 +1,206 @@
+{
+  "key": "equipment-loan",
+  "label": "Equipment loan agreement",
+  "collection": "loan",
+  "signer": "borrower.user",
+  "fields": [
+    {
+      "name": "borrower",
+      "label": "Borrower",
+      "type": "text",
+      "prefill": "borrower.name",
+      "mode": "locked",
+      "required": true
+    },
+    {
+      "name": "taxNumber",
+      "label": "Tax number",
+      "type": "text",
+      "prefill": "borrower.taxNumber",
+      "required": true,
+      "hintLength": 4
+    },
+    {
+      "name": "term",
+      "label": "Term",
+      "type": "choice",
+      "required": true,
+      "options": [
+        {
+          "value": "month",
+          "label": "One month"
+        },
+        {
+          "value": "year",
+          "label": "One year"
+        }
+      ]
+    }
+  ],
+  "signature": {
+    "statement": "I have received the equipment and will return it in the same condition."
+  },
+  "layout": {
+    "page": {
+      "size": "LETTER",
+      "margin": {
+        "top": 12,
+        "right": 12,
+        "bottom": 12,
+        "left": 12
+      }
+    },
+    "style": {
+      "font": "arimo",
+      "size": 9
+    },
+    "body": [
+      {
+        "type": "grid",
+        "columns": [
+          {
+            "fr": 3
+          },
+          {
+            "fr": 1
+          }
+        ],
+        "rows": [
+          {
+            "height": {
+              "exact": 9
+            },
+            "cells": [
+              {
+                "size": 7,
+                "borders": {
+                  "top": {
+                    "width": 1
+                  },
+                  "right": {
+                    "width": 0.5
+                  },
+                  "bottom": {
+                    "width": 0.5
+                  }
+                },
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Borrower"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "answer",
+                    "field": "borrower",
+                    "height": 4.5
+                  }
+                ]
+              },
+              {
+                "size": 7,
+                "borders": {
+                  "top": {
+                    "width": 1
+                  },
+                  "bottom": {
+                    "width": 0.5
+                  }
+                },
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Tax number"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "answer",
+                    "field": "taxNumber",
+                    "height": 4.5
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "colSpan": 2,
+                "blocks": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "answerMark",
+                        "field": "term",
+                        "option": "month"
+                      },
+                      {
+                        "type": "text",
+                        "text": "  One month    "
+                      },
+                      {
+                        "type": "answerMark",
+                        "field": "term",
+                        "option": "year"
+                      },
+                      {
+                        "type": "text",
+                        "text": "  One year"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "statement"
+          }
+        ]
+      },
+      {
+        "type": "columns",
+        "columns": [
+          {
+            "width": 3,
+            "blocks": [
+              {
+                "type": "signature",
+                "height": 10
+              },
+              {
+                "type": "divider"
+              }
+            ]
+          },
+          {
+            "width": 1,
+            "blocks": [
+              {
+                "type": "signedOn",
+                "height": 10
+              },
+              {
+                "type": "divider"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

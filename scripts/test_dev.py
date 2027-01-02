@@ -191,10 +191,19 @@ class Dev(Case):
         self.assertIn('memory', done.stderr)
         self.assertEqual(self.calls('up'), [])
 
+    def socket_of(self, family):
+        """A socket of this family; a kernel without IPv6 refuses to make one (a CI runner may have none)."""
+        try:
+            return socket.socket(family)
+        except OSError:
+            if family != socket.AF_INET6:
+                raise
+            self.skipTest('this machine has no IPv6')
+
     def test_a_busy_default_port_is_passed_over_on_either_loopback_address(self):
         """Docker binds 127.0.0.1 without an error beside a program on [::1], which a browser may reach."""
         for family, address in [(socket.AF_INET, '127.0.0.1'), (socket.AF_INET6, '::1')]:
-            with self.subTest(address), socket.socket(family) as taken:
+            with self.subTest(address), self.socket_of(family) as taken:
                 taken.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 try:
                     taken.bind((address, 8080))

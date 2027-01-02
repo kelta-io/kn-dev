@@ -94,6 +94,10 @@
                       "type": "null"
                     }
                   ]
+                },
+                "labels": {
+                  "$ref": "document-template.v1.schema.json#/$defs/labels",
+                  "description": "A boolean's two words."
                 }
               }
             },

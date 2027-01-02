@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
-use crate::exact::is_decimal_text;
 use crate::format::{Locale, format_value, instant_of};
 use crate::json::{as_f64, js_number, js_value, path_value};
+use kn_value_format::is_decimal_text;
 
 pub(crate) const DEFAULT_MAX_SERIES: u64 = 8;
 pub(crate) const LIMIT_MAX_SERIES: u64 = 12;

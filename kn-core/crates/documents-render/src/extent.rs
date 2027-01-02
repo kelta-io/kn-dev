@@ -13,6 +13,9 @@
 //!   background;
 //! - each cell's content is a group labelled `c<number>`, on every page too;
 //! - each block is between two `metadata` numbers, so an item is reported at its block's pointer.
+//!
+//! In a form's layout (kn-dev spec p6/18 R14, R16) every block is marked, in a cell or not, and so is
+//! each answer box, whose background says where a form puts the answer.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -26,28 +29,42 @@ use typst_layout::{Page, PagedDocument};
 /// How far an item may pass its cell's edge, in points: lengths are rounded.
 const TOLERANCE: f64 = 0.1;
 
-/// The most cells of a document: a mark's colour has three channels of a byte.
-pub(crate) const MAX_CELLS: usize = 1 << 24;
+/// The most areas of a document: a mark's colour has three channels of a byte.
+pub(crate) const MAX_MARKS: usize = 1 << 24;
 
-/// A cell the compiler marked: one of a `grid`, or a column of `columns` in a grid.
+/// An area the compiler marked.
 #[derive(Clone, Debug)]
-pub struct CellMark {
-    /// The cell's JSON pointer.
+pub struct Mark {
+    /// The node's JSON pointer.
     pub pointer: String,
-    /// The cell's own background.
-    pub fill: Option<[u8; 3]>,
-    /// A column has no height of its own: its content is held to its sides only, and to the cell
-    /// around it.
-    pub column: bool,
+    /// What it is.
+    pub role: Role,
+}
+
+/// What an area is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// A cell of a `grid`.
+    Cell {
+        /// Its own background.
+        fill: Option<[u8; 3]>,
+    },
+    /// A column of `columns`. It has no height of its own: its content is held to its sides only, and
+    /// to the cell around it.
+    Column,
+    /// The room of an answer box.
+    Answer,
 }
 
 /// The marks of a compiled document.
 #[derive(Clone, Debug, Default)]
 pub struct Marks {
     /// By number.
-    pub cells: Vec<CellMark>,
-    /// The pointers of the blocks inside cells: number 1 is the first.
+    pub areas: Vec<Mark>,
+    /// The pointers of the marked blocks: number 1 is the first.
     pub blocks: Vec<String>,
+    /// Whether what stands in no cell is checked too: a form's layout.
+    pub every: bool,
 }
 
 /// What an item left, the worst last.
@@ -70,35 +87,88 @@ pub struct Margins {
     pub bottom: f64,
 }
 
-/// Every marked node whose ink leaves its cell, its margin or its page, by its pointer.
-pub fn check(document: &PagedDocument, marks: &Marks, margins: Margins) -> BTreeMap<String, Reason> {
+/// Where an answer box stands, in points from its page's top left.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AnswerBox {
+    /// The node's JSON pointer.
+    pub pointer: String,
+    /// 1-based.
+    pub page: u32,
+    /// From the left edge.
+    pub x: f64,
+    /// From the top edge.
+    pub y: f64,
+    /// Its width.
+    pub width: f64,
+    /// Its height.
+    pub height: f64,
+}
+
+/// What [`check`] reads on the pages.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Found {
+    /// Every marked node whose ink leaves its cell, its margin or its page, by its pointer.
+    pub overflows: BTreeMap<String, Reason>,
+    /// The answer boxes, in the layout's order.
+    pub boxes: Vec<AnswerBox>,
+}
+
+/// Reads the laid-out pages against `marks`.
+pub fn check(document: &PagedDocument, marks: &Marks, margins: Margins) -> Found {
+    if marks.areas.is_empty() && !marks.every {
+        return Found::default();
+    }
     let mut walk = Walk {
         marks,
         margins,
+        number: 0,
         page: Size::zero(),
         rects: HashMap::new(),
         open: HashMap::new(),
+        boxes: BTreeMap::new(),
         found: BTreeMap::new(),
     };
-    if marks.cells.is_empty() {
-        return walk.found;
-    }
     for page in document.pages() {
+        walk.number += 1;
         walk.page = page.frame.size();
         walk.rects.clear();
         walk.frame(&page.frame, Transform::identity(), &[]);
     }
-    walk.found
+    Found {
+        overflows: walk.found,
+        boxes: walk.boxes.into_values().flatten().collect(),
+    }
+}
+
+/// What an item covers.
+#[derive(Clone, Copy)]
+struct Extent {
+    /// What is seen.
+    ink: Rect,
+    /// Where it was set: for text, its baseline, without the strokes that hang past a letter's own
+    /// width. Text at the edge of a column or of the body is in its place though a `J` reaches left of
+    /// it, or a `g` below the last line.
+    set: Rect,
+}
+
+impl Extent {
+    fn of(ink: Rect) -> Self {
+        Self { ink, set: ink }
+    }
 }
 
 struct Walk<'a> {
     marks: &'a Marks,
     margins: Margins,
+    /// 1-based.
+    number: u32,
     page: Size,
-    /// This page's cells.
+    /// This page's cells and columns.
     rects: HashMap<usize, Rect>,
     /// The blocks open in each cell. A cell that goes on over a page goes on with its blocks.
     open: HashMap<Option<usize>, Vec<usize>>,
+    /// By mark.
+    boxes: BTreeMap<usize, Vec<AnswerBox>>,
     found: BTreeMap<String, Reason>,
 }
 
@@ -111,7 +181,7 @@ impl Walk<'_> {
                 FrameItem::Group(group) => {
                     let inner = here.pre_concat(group.transform);
                     match group.label.and_then(|label| cell_of(&label.resolve())) {
-                        Some(cell) if cell < self.marks.cells.len() => {
+                        Some(cell) if cell < self.marks.areas.len() => {
                             let mut cells = cells.to_vec();
                             cells.push(cell);
                             self.frame(&group.frame, inner, &cells);
@@ -127,23 +197,37 @@ impl Walk<'_> {
                     }
                 }
                 FrameItem::Shape(shape, _) => match marked(shape) {
-                    Some(cell) if cell < self.marks.cells.len() => {
+                    Some(area) if area < self.marks.areas.len() => {
                         let rect = placed(shape.geometry.bbox(None), here);
-                        self.rects.insert(cell, rect);
-                        self.cell(cell, rect, cells);
+                        if self.marks.areas[area].role == Role::Answer {
+                            self.answer(area, rect, cells);
+                        } else {
+                            self.rects.insert(area, rect);
+                            self.cell(area, rect, cells);
+                        }
                     }
-                    _ => self.item(placed(ink_of(shape), here), cells),
+                    _ => self.item(Extent::of(placed(ink_of(shape), here)), cells),
                 },
                 FrameItem::Text(text) => {
                     let ink = text.bbox();
                     let ink = Rect::new(ink.min.min(ink.max), ink.max.max(ink.min));
                     // A run of spaces has no ink, so no bounds.
                     if ink.min.x.is_finite() && ink.max.x.is_finite() {
-                        self.item(placed(ink, here), cells);
+                        let width = text.width();
+                        let set = Rect::new(
+                            Point::with_x(ink.min.x.clamp(Abs::zero(), width)),
+                            Point::with_x(ink.max.x.clamp(Abs::zero(), width)),
+                        );
+                        let extent = Extent {
+                            ink: placed(ink, here),
+                            set: placed(set, here),
+                        };
+                        self.item(extent, cells);
                     }
                 }
                 FrameItem::Image(_, size, _) => {
-                    self.item(placed(Rect::from_pos_size(Point::zero(), *size), here), cells);
+                    let rect = Rect::from_pos_size(Point::zero(), *size);
+                    self.item(Extent::of(placed(rect, here)), cells);
                 }
                 FrameItem::Link(..) | FrameItem::Tag(_) => {}
             }
@@ -160,25 +244,35 @@ impl Walk<'_> {
         }
     }
 
-    /// A cell on this page: inside the cells around it, and in its part of the page.
-    fn cell(&mut self, cell: usize, rect: Rect, around: &[usize]) {
-        let mark = &self.marks.cells[cell];
-        if mark.column {
-            return;
-        }
-        let pointer = mark.pointer.clone();
-        if self.leaves(rect, around) {
-            self.report(pointer.clone(), Reason::Cell);
-        }
+    /// The top and bottom of the part of the page `pointer` belongs to.
+    fn part(&self, pointer: &str) -> (f64, f64) {
         let height = self.page.y.to_pt();
-        let (top, bottom) = if pointer.starts_with("/header/") {
+        if pointer.starts_with("/header/") {
             (0.0, self.margins.top)
         } else if pointer.starts_with("/footer/") {
             (height - self.margins.bottom, height)
         } else {
             (self.margins.top, height - self.margins.bottom)
-        };
-        if rect.min.y.to_pt() < top - TOLERANCE || rect.max.y.to_pt() > bottom + TOLERANCE {
+        }
+    }
+
+    /// Whether `rect` passes the top or the bottom of its part of the page.
+    fn out_of_part(&self, rect: Rect, pointer: &str) -> bool {
+        let (top, bottom) = self.part(pointer);
+        rect.min.y.to_pt() < top - TOLERANCE || rect.max.y.to_pt() > bottom + TOLERANCE
+    }
+
+    /// A cell on this page: inside the cells around it, and in its part of the page.
+    fn cell(&mut self, cell: usize, rect: Rect, around: &[usize]) {
+        let mark = &self.marks.areas[cell];
+        if mark.role == Role::Column {
+            return;
+        }
+        let pointer = mark.pointer.clone();
+        if self.leaves(Extent::of(rect), around) {
+            self.report(pointer.clone(), Reason::Cell);
+        }
+        if self.out_of_part(rect, &pointer) {
             self.report(pointer.clone(), Reason::Margin);
         }
         if self.off_page(rect) {
@@ -186,36 +280,68 @@ impl Walk<'_> {
         }
     }
 
-    /// Ink in a cell.
-    fn item(&mut self, ink: Rect, cells: &[usize]) {
-        let Some(&cell) = cells.last() else { return };
-        let reason = match (self.off_page(ink), self.leaves(ink, cells)) {
-            (true, _) => Reason::Page,
-            (false, true) => Reason::Cell,
-            (false, false) => return,
-        };
-        let pointer = self
+    /// An answer box: where it stands, and held to its place as what is drawn is.
+    fn answer(&mut self, area: usize, rect: Rect, cells: &[usize]) {
+        let pointer = self.marks.areas[area].pointer.clone();
+        self.boxes.entry(area).or_default().push(AnswerBox {
+            pointer: pointer.clone(),
+            page: self.number,
+            x: rect.min.x.to_pt(),
+            y: rect.min.y.to_pt(),
+            width: rect.size().x.to_pt(),
+            height: rect.size().y.to_pt(),
+        });
+        self.placed(Extent::of(rect), cells, pointer);
+    }
+
+    /// What an item covers, in a cell or, in a layout, anywhere.
+    fn item(&mut self, extent: Extent, cells: &[usize]) {
+        let cell = cells.last().copied();
+        if cell.is_none() && !self.marks.every {
+            return;
+        }
+        let block = self
             .open
-            .get(&Some(cell))
+            .get(&cell)
             .and_then(|open| open.last())
-            .and_then(|&block| self.marks.blocks.get(block.wrapping_sub(1)))
-            .unwrap_or(&self.marks.cells[cell].pointer)
-            .clone();
+            .and_then(|&block| self.marks.blocks.get(block.wrapping_sub(1)));
+        let Some(pointer) = block.or_else(|| cell.map(|cell| &self.marks.areas[cell].pointer)) else {
+            return;
+        };
+        self.placed(extent, cells, pointer.clone());
+    }
+
+    fn placed(&mut self, extent: Extent, cells: &[usize], pointer: String) {
+        // Typst breaks a page at a grid's rows, so a cell is held to the body by its own area.
+        let held = cells
+            .iter()
+            .any(|&cell| matches!(self.marks.areas[cell].role, Role::Cell { .. }));
+        let reason = if self.off_page(extent.ink) {
+            Reason::Page
+        } else if self.leaves(extent, cells) {
+            Reason::Cell
+        } else if !held && self.out_of_part(extent.set, &pointer) {
+            Reason::Margin
+        } else {
+            return;
+        };
         self.report(pointer, reason);
     }
 
-    /// Whether `rect` leaves the innermost cell of `cells`, or the sides of a column before it.
-    fn leaves(&self, rect: Rect, cells: &[usize]) -> bool {
+    /// Whether `extent` leaves the innermost cell of `cells`, or the sides of a column before it.
+    fn leaves(&self, extent: Extent, cells: &[usize]) -> bool {
         for &cell in cells.iter().rev() {
             // A cell without a background on this page has no content on it.
             let Some(outer) = self.rects.get(&cell) else {
                 continue;
             };
+            let column = self.marks.areas[cell].role == Role::Column;
+            let rect = if column { extent.set } else { extent.ink };
             let past = |by: Abs| by.to_pt() > TOLERANCE;
             if past(outer.min.x - rect.min.x) || past(rect.max.x - outer.max.x) {
                 return true;
             }
-            if !self.marks.cells[cell].column {
+            if !column {
                 return past(outer.min.y - rect.min.y) || past(rect.max.y - outer.max.y);
             }
         }
@@ -278,7 +404,7 @@ fn placed(rect: Rect, ts: Transform) -> Rect {
     out
 }
 
-/// The number of the cell whose background `shape` marks.
+/// The number of the area whose background `shape` marks.
 fn marked(shape: &Shape) -> Option<usize> {
     let Some(Paint::Solid(color)) = &shape.fill else {
         return None;
@@ -289,7 +415,7 @@ fn marked(shape: &Shape) -> Option<usize> {
     Some(usize::from(red) << 16 | usize::from(green) << 8 | usize::from(blue))
 }
 
-/// The mark of cell `number`, as Typst source.
+/// The mark of area `number`, as Typst source.
 pub(crate) fn mark_of(number: usize) -> String {
     let [_, red, green, blue] = u32::try_from(number).unwrap_or(u32::MAX).to_be_bytes();
     format!("rgb({red}, {green}, {blue}, 0)")
@@ -297,7 +423,7 @@ pub(crate) fn mark_of(number: usize) -> String {
 
 /// `document` with the marks replaced by the cells' own backgrounds, or taken away.
 pub fn strip(document: PagedDocument, marks: &Marks) -> PagedDocument {
-    if marks.cells.is_empty() {
+    if marks.areas.is_empty() {
         return document;
     }
     let info = typst::model::Document::info(&document).clone();
@@ -319,16 +445,18 @@ fn strip_frame(frame: &mut Frame, marks: &Marks) {
             strip_frame(&mut group.frame, marks);
             true
         }
-        FrameItem::Shape(shape, _) => match marked(shape).and_then(|cell| marks.cells.get(cell)) {
+        FrameItem::Shape(shape, _) => match marked(shape).and_then(|area| marks.areas.get(area)) {
             None => true,
-            Some(CellMark { fill: None, .. }) => false,
-            Some(CellMark {
-                fill: Some([red, green, blue]),
+            Some(Mark {
+                role: Role::Cell {
+                    fill: Some([red, green, blue]),
+                },
                 ..
             }) => {
                 shape.fill = Some(Paint::Solid(Color::from_u8(*red, *green, *blue, 255)));
                 true
             }
+            Some(_) => false,
         },
         _ => true,
     });

@@ -394,7 +394,7 @@ fn formatted(
             env.locale,
         )),
     )]);
-    if NUMBER_KINDS.contains(&kind) && crate::exact::Decimal::from_json(value).is_some() {
+    if NUMBER_KINDS.contains(&kind) && kn_value_format::Decimal::from_json(value).is_some() {
         shown = numeric(shown);
     }
     if matches!(kind, "date" | "datetime") && format.get("age") != Some(&Value::Bool(false)) {
@@ -830,7 +830,7 @@ fn built_in(
             shown
         }
         "integer" | "number" => {
-            if crate::exact::Decimal::from_json(&value).is_some() {
+            if kn_value_format::Decimal::from_json(&value).is_some() {
                 numeric(text(number(serde_json::json!({"kind": "number"}))))
             } else {
                 text(as_text(Some(&value)))
@@ -906,7 +906,7 @@ fn built_in(
             )))
         }
         "percent" => {
-            if crate::exact::Decimal::from_json(&value).is_none() {
+            if kn_value_format::Decimal::from_json(&value).is_none() {
                 return text(as_text(Some(&value)));
             }
             numeric(text(format!("{}%", number(two))))

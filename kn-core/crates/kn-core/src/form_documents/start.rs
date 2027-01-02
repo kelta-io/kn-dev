@@ -9,6 +9,7 @@ use bytes::Bytes;
 use core_api::Gate as _;
 use core_api::error::ApiError;
 use core_authz::records::{Identity, RecordCaller};
+use core_documents::forms::layout::{self, Drawing};
 use core_documents::forms::{self, FORM_TEMPLATES, Form, Mode, content, hook};
 use core_documents::templates::Model;
 use core_metadata::store::Tx;
@@ -25,8 +26,8 @@ use uuid::Uuid;
 use super::resolve::{self, identity_of, in_window, people};
 use super::store::{self, FormRow, NewForm, NewRevision};
 use super::{
-    FORM_DOCUMENTS, Forms, Request, START_FORM_DOCUMENTS, codes, db, events, not_found, render, signer_unavailable,
-    template_unavailable,
+    FORM_DOCUMENTS, Forms, Request, START_FORM_DOCUMENTS, codes, db, events, layouts, not_found, render,
+    signer_unavailable, template_unavailable,
 };
 use crate::documents::access::{self, Reader};
 use crate::documents::{DocumentSettings, generate};
@@ -37,6 +38,9 @@ pub(crate) struct Template {
     pub(crate) item: Map<String, Value>,
     pub(crate) id: Uuid,
     pub(crate) version: i32,
+    /// What its save kept of a layout, read in the snapshot the version is read in (kn-dev spec
+    /// p6/18 R17).
+    pub(crate) drawing: Option<Drawing>,
 }
 
 /// The template `key` and the tenant's collections. With `usable`, one that is inactive, of
@@ -87,7 +91,17 @@ pub(crate) async fn template(
             .map_err(db)?,
         None => 1,
     };
-    Ok((Template { item, id, version }, model))
+    let drawing = match layout::of(&item) {
+        Some(_) => store::drawing(tx, id).await.map_err(db)?,
+        None => None,
+    };
+    let template = Template {
+        item,
+        id,
+        version,
+        drawing,
+    };
+    Ok((template, model))
 }
 
 /// Who starts a form, and where.
@@ -194,7 +208,9 @@ pub(crate) async fn prepare(
         .map_err(db)?;
     drop(tx);
 
-    let definition = forms::pin(&model, &template.item);
+    let (item, source) = layouts::started(&template, view)?;
+    let definition = forms::pin(&model, &item).map_err(|_| template_unavailable())?;
+    let form = Form::of(&definition).map_err(|_| template_unavailable())?;
     let found = people(state, scope, deadline, &definition, &collection, record)
         .await?
         .ok_or_else(not_found)?;
@@ -236,7 +252,7 @@ pub(crate) async fn prepare(
     let revision = if pinned {
         None
     } else {
-        Some(first_revision(starter, &template, &definition, &form).await?)
+        Some(first_revision(starter, &template, &definition, &form, source).await?)
     };
     let id = Uuid::now_v7();
     let sealer = Sealer::new(&state.documents, scope.id())?;
@@ -286,6 +302,7 @@ async fn first_revision(
     template: &Template,
     definition: &Map<String, Value>,
     form: &Form,
+    source: layouts::Source,
 ) -> Result<NewRevision, ApiError> {
     let Starter {
         state,
@@ -295,15 +312,20 @@ async fn first_revision(
         deadline,
         ..
     } = *starter;
-    let source = template.item.get("source").and_then(Value::as_str).unwrap_or_default();
-    // The save checked it; a limit lowered since makes the template unusable, not the start wrong.
-    let source = hook::decode(source, &forms::Limits::of(view)).map_err(|_| template_unavailable())?;
-    let inspection = render::inspect(state, scope.id(), view, limits, source.clone())
-        .await?
-        .map_err(|problem| match problem {
-            hook::SourceProblem::Busy => generate::busy(),
-            hook::SourceProblem::Unreadable => template_unavailable(),
-        })?;
+    let layouts::Source { bytes: source, pages } = source;
+    let pages = match pages {
+        Some(pages) => pages,
+        None => render::inspect(state, scope.id(), view, limits, source.clone())
+            .await?
+            .map_err(|problem| match problem {
+                hook::SourceProblem::Busy => generate::busy(),
+                hook::SourceProblem::Unreadable => template_unavailable(),
+            })?
+            .pages
+            .iter()
+            .map(|page| (page.width, page.height))
+            .collect(),
+    };
     let output = render::draw(
         state,
         render::Draw {
@@ -332,7 +354,7 @@ async fn first_revision(
         definition: Value::Object(definition.clone()),
         source,
         blank,
-        pages: inspection.pages.iter().map(|p| json!([p.width, p.height])).collect(),
+        pages: pages.iter().map(|(width, height)| json!([width, height])).collect(),
     })
 }
 

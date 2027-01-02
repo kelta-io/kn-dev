@@ -1,12 +1,12 @@
 // What a page that is edited as a whole gets from the shell (kn-dev spec p11/04 R4): drafts kept in the
 // tab, which sign-out clears, and the question before they are left behind.
-import type { BlocksEditing } from '@kn/blocks';
+import type { BlocksEditing, LeavingProps } from '@kn/blocks';
 import { AlertDialog, useT } from '@kn/ui';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { useBlocker } from 'react-router';
 import { draftPrefix, readKey, removeKey } from '../auth/keys.ts';
 
-function Leaving({ when }: { readonly when: () => boolean }): ReactNode {
+function Leaving({ when, description, asked: waiting = false, onAnswer }: LeavingProps): ReactNode {
   const t = useT();
   const asked = useRef(when);
   asked.current = when;
@@ -22,16 +22,22 @@ function Leaving({ when }: { readonly when: () => boolean }): ReactNode {
   }, []);
   return (
     <AlertDialog
-      open={blocker.state === 'blocked'}
+      testId="kn-unsaved"
+      open={waiting || blocker.state === 'blocked'}
       onOpenChange={(open) => {
-        if (!open) blocker.reset?.();
+        if (open) return;
+        onAnswer?.(false);
+        blocker.reset?.();
       }}
       title={t('blocks.unsaved.title')}
-      description={t('blocks.unsaved.leaving')}
+      description={description ?? t('blocks.unsaved.leaving')}
       confirmLabel={t('blocks.unsaved.discard')}
       cancelLabel={t('blocks.unsaved.keep')}
       tone="danger"
-      onConfirm={() => blocker.proceed?.()}
+      onConfirm={() => {
+        onAnswer?.(true);
+        blocker.proceed?.();
+      }}
     />
   );
 }

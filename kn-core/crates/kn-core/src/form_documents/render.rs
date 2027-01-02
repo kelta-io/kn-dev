@@ -7,9 +7,10 @@ use std::sync::Arc;
 use core_api::error::ApiError;
 use core_documents::engine::Renderers;
 use core_documents::forms::hook::{SourceProblem, Sources};
+use core_documents::forms::layout;
 use core_wasm::render::{
-    FormOutput, FormRequest, Inspection, OutputKind, PdfOptions, PreviewOptions, RenderCall, RenderFailure, RenderKind,
-    RenderLimits, RenderShare,
+    FormOutput, FormRequest, Inspection, Output, OutputKind, PdfOptions, PreviewOptions, RenderCall, RenderFailure,
+    RenderKind, RenderLimits, RenderShare,
 };
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -54,6 +55,15 @@ impl Sources for Unrendered {
         _items: String,
     ) -> BoxFuture<'a, Result<Vec<u8>, SourceProblem>> {
         async { Err(SourceProblem::Busy) }.boxed()
+    }
+
+    fn lay_out<'a>(
+        &'a self,
+        _tenant: TenantId,
+        _view: &'a View,
+        _request: &'a layout::Request,
+    ) -> BoxFuture<'a, Result<Output, RenderFailure>> {
+        async { Err(RenderFailure::Busy) }.boxed()
     }
 }
 
@@ -162,6 +172,39 @@ impl Sources for Sandboxed {
                 Ok(output) => output.pdf.ok_or(SourceProblem::Unreadable),
                 Err(failure) => Err(problem(&failure)),
             }
+        }
+        .boxed()
+    }
+
+    fn lay_out<'a>(
+        &'a self,
+        tenant: TenantId,
+        view: &'a View,
+        request: &'a layout::Request,
+    ) -> BoxFuture<'a, Result<Output, RenderFailure>> {
+        async move {
+            #[cfg(test)]
+            if let Some(output) = fake::lay_out(request) {
+                return Ok(output);
+            }
+            let renderer = self.0.ready().ok_or(RenderFailure::Busy)?;
+            let limits = RenderLimits::effective(&core_documents::settings::render(view));
+            let settings = DocumentSettings::of_view(view);
+            let report = self
+                .0
+                .sandbox()
+                .render(
+                    &renderer,
+                    RenderCall {
+                        kind: RenderKind::Preview,
+                        request: request
+                            .render(request.template.as_object().map(fonts).unwrap_or_default(), pdf_only()),
+                        share: share(tenant, &settings, RenderKind::Preview, limits.deadline),
+                        limits,
+                    },
+                )
+                .await;
+            report.outcome
         }
         .boxed()
     }
@@ -294,11 +337,77 @@ pub(crate) async fn inspect(
 /// it was given, so a test can look for a value in what is stored.
 #[cfg(test)]
 pub(crate) mod fake {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-    use super::{FormOutput, Inspection, SourceProblem};
+    use core_wasm::render::{AnswerBox, NodeOverflow, OverflowReason};
+    use serde_json::Value;
+
+    use super::{FormOutput, Inspection, Output, SourceProblem, layout};
 
     static ON: AtomicBool = AtomicBool::new(false);
+    static LAID_OUT: AtomicU32 = AtomicU32::new(0);
+
+    /// The words that do not fit, wherever they stand.
+    pub(crate) const TOO_WIDE: &str = "too wide for its cell";
+
+    /// How many layouts were drawn since the last ask.
+    pub(crate) fn laid_out() -> u32 {
+        LAID_OUT.swap(0, Ordering::SeqCst)
+    }
+
+    /// Draws as the sandbox before its renderer is ready: busy.
+    pub(crate) fn uninstall() {
+        ON.store(false, Ordering::SeqCst);
+    }
+
+    /// A layout's drawing: one box under the other for every answer, and a PDF that changes with
+    /// everything the renderer is asked.
+    pub(super) fn lay_out(request: &layout::Request) -> Option<Output> {
+        fn walk(value: &Value, at: &str, output: &mut Output) {
+            match value {
+                Value::Object(map) => {
+                    let kind = map.get("type").and_then(Value::as_str).unwrap_or_default();
+                    if ["answer", "answerMark", "signature", "signedOn"].contains(&kind) {
+                        output.boxes.push(AnswerBox {
+                            pointer: at.to_owned(),
+                            page: 1,
+                            x: 40.0,
+                            y: 30.0 * (output.boxes.len() + 1) as f64,
+                            width: 200.0,
+                            height: 20.0,
+                        });
+                    }
+                    if map.get("text").and_then(Value::as_str) == Some(TOO_WIDE) {
+                        output.overflows.push(NodeOverflow {
+                            pointer: at.to_owned(),
+                            reason: OverflowReason::Cell,
+                        });
+                    }
+                    map.iter()
+                        .for_each(|(name, member)| walk(member, &format!("{at}/{name}"), output));
+                }
+                Value::Array(items) => items
+                    .iter()
+                    .enumerate()
+                    .for_each(|(n, item)| walk(item, &format!("{at}/{n}"), output)),
+                _ => {}
+            }
+        }
+        on().then(|| {
+            LAID_OUT.fetch_add(1, Ordering::SeqCst);
+            let mut output = Output {
+                pdf: Some(format!("%PDF-1.7 laid out {} {}", request.digest(), request.template).into_bytes()),
+                page_count: 1,
+                pages: Vec::new(),
+                values: Vec::new(),
+                warnings: Vec::new(),
+                boxes: Vec::new(),
+                overflows: Vec::new(),
+            };
+            walk(&request.template, "", &mut output);
+            output
+        })
+    }
 
     /// Draws without the sandbox from here on (one process per test under nextest).
     pub(crate) fn install() {
@@ -357,5 +466,70 @@ pub(crate) mod fake {
             }],
             fields: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use core_documents::forms::layout::Request;
+    use serde_json::json;
+
+    use super::*;
+
+    /// Kn-dev spec p6/18 R16, R17: the vendored renderer lays a designed form out, and its PDF is a
+    /// source it can read and draw the blank form over. Every other test of a save draws with
+    /// [`fake`], which reads the request but never parses it as the renderer does. One compile.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_vendored_renderer_draws_a_designed_form() {
+        let words = |content: Value| json!({"type": "paragraph", "content": content});
+        let item = json!({
+            "key": "small", "label": "Small", "collection": "people", "signer": "user",
+            "layout": {"body": [
+                words(json!([{"type": "text", "text": "A small form"}])),
+                {"type": "answer", "field": "name", "height": 7, "border": "box"},
+                words(json!([{"type": "answerMark", "field": "agree"}, {"type": "text", "text": " I agree"}])),
+                words(json!([{"type": "answerMark", "field": "size", "option": "s"}])),
+                words(json!([{"type": "statement"}])),
+                {"type": "signature", "height": 12},
+                {"type": "signedOn", "height": 6}
+            ]},
+            "fields": [
+                {"name": "name", "label": "Name", "type": "text", "maxLength": 9},
+                {"name": "agree", "label": "I agree", "type": "checkbox"},
+                {"name": "size", "label": "Size", "type": "choice", "options": [{"value": "s", "label": "Small"}]}
+            ],
+            "signature": {"statement": "All of it is true."}
+        });
+        let item = item.as_object().unwrap();
+        let sandbox = core_wasm::Sandbox::start(&crate::testing::test_wasm_bootstrap()).unwrap();
+        let renderers = Renderers::new(sandbox);
+        renderers.warm().await.unwrap();
+        let view = View::new(Arc::default(), None);
+        let request = Request::of(item, &Map::new(), Vec::new());
+        let drawing = layout::draw(&Sandboxed(renderers), TenantId::generate(), &view, item, &request)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(drawing.source.starts_with(b"%PDF-"));
+        assert_eq!(drawing.pages.len(), 1);
+        let pointers: Vec<&str> = drawing.places.iter().map(|placed| placed.pointer.as_str()).collect();
+        assert_eq!(
+            pointers,
+            [
+                "/body/1",
+                "/body/2/content/0",
+                "/body/3/content/0",
+                "/body/5",
+                "/body/6"
+            ]
+        );
+        assert!(
+            drawing
+                .places
+                .iter()
+                .all(|placed| placed.place.page == 1 && placed.place.width > 0.0)
+        );
     }
 }

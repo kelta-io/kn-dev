@@ -2789,6 +2789,18 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/message-template-previews",
+      "method": "POST",
+      "operationId": "previewMessageTemplate",
+      "file": "openapi/core/message-template-previews.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/metric-definitions",
       "method": "GET",
       "operationId": "listMetricDefinitions",

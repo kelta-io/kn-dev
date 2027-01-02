@@ -1,0 +1,12 @@
+{
+  "blocks": [
+    {
+      "type": "if",
+      "when": {
+        "variable": "n",
+        "equals": "a'b"
+      },
+      "then": []
+    }
+  ]
+}

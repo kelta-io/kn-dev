@@ -21,7 +21,7 @@ import {
   withMember,
 } from './model.ts';
 
-const DIGITS = [0, 1, 2, 3, 4, 5, 6] as const;
+const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 
 /** ISO 4217 codes the runtime knows, each with its name in `locale`. */
 function currencies(locale: string): readonly { readonly code: string; readonly name: string }[] {
@@ -61,6 +61,8 @@ export interface FormatControlsProps {
   readonly problem: string | null;
   /** What no format of its own is called; default the type's built-in one. */
   readonly blank?: string | undefined;
+  /** Members not offered: paper has no `age` (kn-dev spec p8/45 R16). */
+  readonly omit?: readonly FormatMember[] | undefined;
   readonly onChange: (format: ValueFormat | undefined) => void;
 }
 
@@ -75,6 +77,7 @@ export function FormatControls({
   disabled,
   problem,
   blank,
+  omit,
   onChange,
 }: FormatControlsProps): ReactNode {
   const t = useT();
@@ -84,8 +87,8 @@ export function FormatControls({
     [format?.kind, locale],
   );
   // A MONEY value shows in its own currency: a `currency` member would be a formatMismatch (spec p10/03 R34).
-  const members = (format === undefined ? [] : membersFor(format.kind)).filter(
-    (member) => !(money && member === 'currency'),
+  const members = (format === undefined ? [] : membersFor(format)).filter(
+    (member) => !(money && member === 'currency') && omit?.includes(member) !== true,
   );
   const set = (member: FormatMember, value: unknown): void => {
     if (format !== undefined) onChange(withMember(format, member, value));
@@ -121,7 +124,7 @@ export function FormatControls({
       )}
     </Field>
   );
-  const check = (member: 'grouping' | 'accounting' | 'age', label: string, on: boolean): ReactNode => (
+  const check = (member: 'grouping' | 'accounting' | 'time' | 'age', label: string, on: boolean): ReactNode => (
     <div key={member} className="flex items-center gap-2">
       <Checkbox
         id={`${id}-${member}`}
@@ -130,8 +133,11 @@ export function FormatControls({
         disabled={disabled}
         onCheckedChange={(checked) => {
           const value = checked === true;
-          // Each member's default is left out: grouping and age default on, accounting off.
-          set(member, member === 'accounting' ? (value ? true : undefined) : value ? undefined : false);
+          // Each member's default is left out: grouping and age default on, accounting and time off.
+          set(
+            member,
+            member === 'accounting' || member === 'time' ? (value ? true : undefined) : value ? undefined : false,
+          );
         }}
       />
       <Label htmlFor={`${id}-${member}`}>{label}</Label>
@@ -170,7 +176,7 @@ export function FormatControls({
         return choice(
           member,
           t('blocks.fieldDisplay.digits'),
-          digitOptions(6),
+          digitOptions(10),
           t('blocks.fieldDisplay.default'),
           Number,
         );
@@ -178,7 +184,7 @@ export function FormatControls({
         return choice(
           member,
           t('blocks.fieldDisplay.minDigits'),
-          digitOptions(format.digits ?? 6),
+          digitOptions(format.digits ?? 10),
           t('blocks.fieldDisplay.default'),
           Number,
         );
@@ -228,6 +234,8 @@ export function FormatControls({
         return check(member, t('blocks.fieldDisplay.grouping'), format.grouping !== false);
       case 'accounting':
         return check(member, t('blocks.fieldDisplay.accounting'), format.accounting === true);
+      case 'time':
+        return check(member, t('blocks.fieldDisplay.time'), format.time === true);
       case 'age':
         return check(member, t('blocks.fieldDisplay.age'), format.age !== false);
       default:

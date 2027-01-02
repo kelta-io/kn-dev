@@ -151,7 +151,8 @@
                   "target": {
                     "type": "string",
                     "description": "`reference` only: the collection it points to."
-                  }
+                  },
+                  "operators": { "type": "array", "uniqueItems": true, "items": { "type": "string" }, "description": "The comparisons a condition on the field takes, in the order an editor offers them (kn-dev spec p8/45 R12). A `money` field's are those of the field and of its `.amount`." }
                 }
               }
             },

@@ -1,14 +1,12 @@
-// The document template editor's canvas and palette (kn-dev spec p6/12 C32): the header, body and
-// footer regions on a page of the template's size with its margins drawn, each block a card with
-// its children inside, and a palette of C4's blocks that adds to the chosen list. The canvas shows
-// the structure; the preview pane shows the exact pages.
+// The block canvas and its palette (kn-dev specs p6/12 C32, p8/45 R26), for the PDF template, form
+// and mail editors: the profile's lists, on a page of the template's size with its margins drawn
+// where there is paper, each block a card with its children inside, and a palette of the profile's
+// blocks that adds to the chosen list. The canvas shows the structure; the preview shows the pages.
 import { Button, Icon, useT } from '@kn/ui';
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, DragEvent, ReactNode } from 'react';
 import { useEditor } from './editors.tsx';
 import { columnsOf, placedCells } from './grid.ts';
 import {
-  BLOCK_TYPES,
-  type BlockType,
   childLists,
   DEFAULT_MARGIN,
   getAt,
@@ -18,9 +16,9 @@ import {
   type Path,
   pageMillimetres,
   pointerOf,
-  REGIONS,
   within,
 } from './model.ts';
+import { mayStand } from './profiles.ts';
 
 /** A one-line summary of a block's text: its static text and its fields as `{path}`. */
 export function summaryOf(block: JsonObject): string {
@@ -35,11 +33,17 @@ export function summaryOf(block: JsonObject): string {
                   ? `{${String(inline.path ?? '')}}`
                   : inline.type === 'lineBreak'
                     ? ' '
-                    : inline.type === 'checkbox'
+                    : inline.type === 'checkbox' || inline.type === 'answerMark'
                       ? '☐'
                       : inline.type === 'leader'
                         ? '…'
-                        : `{${String(inline.type)}}`
+                        : inline.type === 'variable'
+                          ? `{${String(inline.name ?? '')}}`
+                          : inline.type === 'link'
+                            ? isObject(inline.text)
+                              ? `{${String(inline.text.variable ?? '')}}`
+                              : String(inline.text ?? '')
+                            : `{${String(inline.type)}}`
               : '',
           )
           .join('')
@@ -52,7 +56,11 @@ export function summaryOf(block: JsonObject): string {
     case 'richText':
       return String(block.type === 'table' ? (block.source ?? '') : (block.path ?? ''));
     case 'image':
-      return String(block.asset ?? '');
+      return String(block.asset ?? block.alt ?? '');
+    case 'answer':
+      return String(block.field ?? '');
+    case 'button':
+      return String(block.label ?? '');
     default:
       return '';
   }
@@ -66,6 +74,12 @@ export interface CanvasProps {
   readonly onTarget: (list: Path) => void;
   readonly onMove: (path: Path, delta: number) => void;
   readonly onRemove: (path: Path) => void;
+  /** Something of the editor's own that can be dragged into a list: its type, and what a drop does. */
+  readonly drop?: {
+    readonly type: string;
+    readonly accepts: (list: Path) => boolean;
+    readonly onDrop: (data: string, list: Path) => void;
+  };
 }
 
 function BlockList({
@@ -84,8 +98,27 @@ function BlockList({
   const list = getAt(item, listPath);
   const blocks = Array.isArray(list) ? (list as readonly Json[]) : [];
   const targeted = pointerOf(props.target) === pointerOf(listPath);
+  const { drop } = props;
+  const dropping =
+    drop === undefined || !drop.accepts(listPath)
+      ? {}
+      : {
+          onDragOver: (event: DragEvent) => {
+            if (!event.dataTransfer.types.includes(drop.type)) return;
+            event.preventDefault();
+            event.stopPropagation();
+          },
+          onDrop: (event: DragEvent) => {
+            const data = event.dataTransfer.getData(drop.type);
+            if (data === '') return;
+            event.preventDefault();
+            event.stopPropagation();
+            drop.onDrop(data, listPath);
+          },
+        };
   return (
     <div
+      {...dropping}
       className={`flex flex-col gap-1 rounded border border-dashed p-1 ${targeted ? 'border-primary' : 'border-border'}`}
       data-testid="document-editor-list"
       data-list={pointerOf(listPath)}
@@ -210,46 +243,51 @@ function GridCells({
   );
 }
 
-/** The page: its margins drawn as padding in proportion to its width. */
+/** The page, its margins drawn as padding in proportion to its width; a plain column without paper. */
 export function Canvas(props: CanvasProps): ReactNode {
   const t = useT();
   const { item } = props;
-  const [width, height] = pageMillimetres(item.page);
-  const page = isObject(item.page) ? item.page : {};
+  const { profile } = useEditor();
+  const stored = getAt(item, [...profile.root, 'page']);
+  const [width, height] = pageMillimetres(stored);
+  const page = isObject(stored) ? stored : {};
   const margin = isObject(page.margin) ? page.margin : DEFAULT_MARGIN;
   const percent = (mm: Json | undefined) => `${((Number(mm) || 0) / width) * 100}%`;
-  const style: CSSProperties = {
-    aspectRatio: `${width} / ${height}`,
-    paddingTop: percent((margin as JsonObject).top),
-    paddingRight: percent((margin as JsonObject).right),
-    paddingBottom: percent((margin as JsonObject).bottom),
-    paddingLeft: percent((margin as JsonObject).left),
-  };
+  const style: CSSProperties = profile.paper
+    ? {
+        aspectRatio: `${width} / ${height}`,
+        paddingTop: percent((margin as JsonObject).top),
+        paddingRight: percent((margin as JsonObject).right),
+        paddingBottom: percent((margin as JsonObject).bottom),
+        paddingLeft: percent((margin as JsonObject).left),
+      }
+    : {};
   return (
     <div
       className="relative mx-auto w-full max-w-xl bg-bg shadow"
       style={style}
       data-testid="document-editor-canvas"
-      data-page={`${width}x${height}`}
+      data-page={profile.paper ? `${width}x${height}` : undefined}
     >
       <div className="flex h-full flex-col gap-2 overflow-auto outline outline-1 outline-border outline-dashed">
-        {REGIONS.map((region) => (
-          <BlockList
-            key={region}
-            item={item}
-            listPath={[region]}
-            label={t(`setup.documents.region.${region}`)}
-            props={props}
-          />
+        {profile.lists.map((list) => (
+          <BlockList key={list.label} item={item} listPath={list.path} label={t(list.label)} props={props} />
         ))}
       </div>
     </div>
   );
 }
 
-/** The palette: one button per block type, adding to the targeted list. */
-export function Palette({ onAdd }: { readonly onAdd: (type: BlockType) => void }): ReactNode {
+/** The palette: one button per block of the profile, adding to the chosen list. */
+export function Palette({
+  target,
+  onAdd,
+}: {
+  readonly target: Path;
+  readonly onAdd: (type: string) => void;
+}): ReactNode {
   const t = useT();
+  const { profile } = useEditor();
   return (
     <div
       className="flex flex-col gap-1"
@@ -257,8 +295,15 @@ export function Palette({ onAdd }: { readonly onAdd: (type: BlockType) => void }
       aria-label={t('setup.documents.palette')}
       data-testid="document-editor-palette"
     >
-      {BLOCK_TYPES.map((type) => (
-        <Button key={type} variant="ghost" size="sm" onClick={() => onAdd(type)} testId={`document-editor-add-${type}`}>
+      {profile.blocks.map((type) => (
+        <Button
+          key={type}
+          variant="ghost"
+          size="sm"
+          disabled={!mayStand(profile, type, target)}
+          onClick={() => onAdd(type)}
+          testId={`document-editor-add-${type}`}
+        >
           <Icon name="plus" />
           {t(`setup.documents.block.${type}`)}
         </Button>

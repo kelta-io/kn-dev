@@ -2776,7 +2776,7 @@
       "bundle": "setup",
       "category": "builder",
       "codeExport": null,
-      "description": "Draws the view as its page, by the runtime, with its outline.",
+      "description": "Draws the view as its page, by the runtime, with its outline: a row for each node, with its actions in a menu. Alt and an arrow move a node, Delete removes it.",
       "displayName": "Builder canvas",
       "events": [],
       "icon": "layout-grid",
@@ -2795,10 +2795,23 @@
       "slots": [],
       "surface": "authoring",
       "testIds": {
-        "parts": [],
+        "parts": [
+          {
+            "description": "The page's nodes as a list.",
+            "id": "builder-outline"
+          },
+          {
+            "description": "One node in the outline.",
+            "id": "builder-node-{id}"
+          },
+          {
+            "description": "A row's actions.",
+            "id": "builder-outline-menu"
+          }
+        ],
         "root": "builder-stage"
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -3234,7 +3247,9 @@
                     "dateForm": {
                       "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                       "enum": [
+                        "short",
                         "medium",
+                        "long",
                         "full",
                         "time",
                         "monthDay",
@@ -3246,7 +3261,7 @@
                     },
                     "digits": {
                       "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                      "maximum": 6,
+                      "maximum": 10,
                       "minimum": 0,
                       "type": "integer"
                     },
@@ -3273,7 +3288,7 @@
                     },
                     "minDigits": {
                       "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                      "maximum": 6,
+                      "maximum": 10,
                       "minimum": 0,
                       "type": "integer"
                     },
@@ -3303,6 +3318,11 @@
                         "negative"
                       ],
                       "type": "string"
+                    },
+                    "time": {
+                      "default": false,
+                      "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                      "type": "boolean"
                     },
                     "unit": {
                       "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -3633,7 +3653,7 @@
         ],
         "root": "kn-chart"
       },
-      "version": "1.4.0"
+      "version": "1.5.0"
     },
     {
       "a11y": {
@@ -5690,7 +5710,9 @@
                         "dateForm": {
                           "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                           "enum": [
+                            "short",
                             "medium",
+                            "long",
                             "full",
                             "time",
                             "monthDay",
@@ -5702,7 +5724,7 @@
                         },
                         "digits": {
                           "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                          "maximum": 6,
+                          "maximum": 10,
                           "minimum": 0,
                           "type": "integer"
                         },
@@ -5729,7 +5751,7 @@
                         },
                         "minDigits": {
                           "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                          "maximum": 6,
+                          "maximum": 10,
                           "minimum": 0,
                           "type": "integer"
                         },
@@ -5759,6 +5781,11 @@
                             "negative"
                           ],
                           "type": "string"
+                        },
+                        "time": {
+                          "default": false,
+                          "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                          "type": "boolean"
                         },
                         "unit": {
                           "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -6047,7 +6074,7 @@
         ],
         "root": "data-table"
       },
-      "version": "1.4.1"
+      "version": "1.5.0"
     },
     {
       "a11y": {
@@ -6556,7 +6583,7 @@
       "bundle": "setup",
       "category": "setup",
       "codeExport": null,
-      "description": "Edits one document template in place: the page setup, the header, body and footer on a page-sized canvas with the margins drawn, a palette of the template's blocks, each block's form with a field picker of the fields the admin may read, a table editor, a condition builder and an image picker with upload, a live preview against a sample record 600 ms after the last edit, the template's settings and its versions; saves the changed members with If-Match and shows each refusal at its block.",
+      "description": "Edits one document template in place: the page setup, the header, body and footer on a page-sized canvas with the margins drawn, a palette of the template's blocks, each block's form with a field picker of the fields the admin may read, a table editor, a condition builder and an image picker with upload, a live preview against a sample record 600 ms after the last edit, the template's settings and its versions; keeps an unsaved draft in the tab, with undo and redo; saves the changed members with If-Match and shows each refusal at its block.",
       "displayName": "Document template editor",
       "events": [],
       "icon": "file",
@@ -6608,16 +6635,44 @@
             "id": "document-editor-dirty"
           },
           {
-            "description": "Says a newer version was saved, with reload and overwrite.",
-            "id": "document-editor-conflict"
+            "description": "Takes back the last edit.",
+            "id": "kn-edit-undo"
           },
           {
-            "description": "Loads the saved version, dropping the draft.",
-            "id": "document-editor-reload"
+            "description": "Brings back the edit undone last.",
+            "id": "kn-edit-redo"
           },
           {
-            "description": "Saves the draft over the newer version.",
-            "id": "document-editor-overwrite"
+            "description": "Says that this tab keeps no draft.",
+            "id": "kn-edit-unkept"
+          },
+          {
+            "description": "Offers the changes this tab kept.",
+            "id": "kn-edit-draft"
+          },
+          {
+            "description": "Puts the kept changes back.",
+            "id": "kn-edit-draft-restore"
+          },
+          {
+            "description": "Drops the kept changes.",
+            "id": "kn-edit-draft-discard"
+          },
+          {
+            "description": "Says that somebody saved another version meanwhile.",
+            "id": "kn-edit-conflict"
+          },
+          {
+            "description": "Takes their version; undo brings mine back.",
+            "id": "kn-edit-conflict-theirs"
+          },
+          {
+            "description": "Saves my changes over their version.",
+            "id": "kn-edit-conflict-mine"
+          },
+          {
+            "description": "Goes back to editing, with nothing saved.",
+            "id": "kn-edit-conflict-keep"
           },
           {
             "description": "The number of the save's or the preview's problems.",
@@ -6692,6 +6747,30 @@
             "id": "document-editor-settings"
           },
           {
+            "description": "Which pages are shown, of how many, or that they are being drawn.",
+            "id": "document-editor-preview-where"
+          },
+          {
+            "description": "Shows the earlier pages.",
+            "id": "document-editor-preview-back"
+          },
+          {
+            "description": "Shows the later pages.",
+            "id": "document-editor-preview-next"
+          },
+          {
+            "description": "The pictures of the pages.",
+            "id": "document-editor-preview-pages"
+          },
+          {
+            "description": "One picture.",
+            "id": "document-editor-preview-page"
+          },
+          {
+            "description": "Asks again after a failure.",
+            "id": "document-editor-preview-again"
+          },
+          {
             "description": "The preview pane.",
             "id": "document-editor-preview"
           },
@@ -6704,21 +6783,13 @@
             "id": "document-editor-sample"
           },
           {
-            "description": "The preview's page count.",
-            "id": "document-editor-page-count"
-          },
-          {
             "description": "The preview's warnings.",
             "id": "document-editor-warnings"
-          },
-          {
-            "description": "One previewed page image.",
-            "id": "document-editor-preview-page"
           }
         ],
         "root": "document-editor"
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -7912,7 +7983,9 @@
                       "dateForm": {
                         "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                         "enum": [
+                          "short",
                           "medium",
+                          "long",
                           "full",
                           "time",
                           "monthDay",
@@ -7924,7 +7997,7 @@
                       },
                       "digits": {
                         "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                        "maximum": 6,
+                        "maximum": 10,
                         "minimum": 0,
                         "type": "integer"
                       },
@@ -7951,7 +8024,7 @@
                       },
                       "minDigits": {
                         "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                        "maximum": 6,
+                        "maximum": 10,
                         "minimum": 0,
                         "type": "integer"
                       },
@@ -7981,6 +8054,11 @@
                           "negative"
                         ],
                         "type": "string"
+                      },
+                      "time": {
+                        "default": false,
+                        "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                        "type": "boolean"
                       },
                       "unit": {
                         "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -8133,7 +8211,7 @@
         ],
         "root": "field-display-editor"
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -8511,7 +8589,7 @@
             "keys": "Tab"
           }
         ],
-        "notes": "The builder is a fieldset; each row is a group of three labelled controls. A boolean field or the \"is empty\" operator takes Yes or No.",
+        "notes": "The builder is a fieldset; each row is a group of three labelled controls. A boolean field or the \"is empty\" operator takes Yes or No, a picklist its values, a reference a record found by name.",
         "pattern": "form"
       },
       "category": "data",
@@ -8519,7 +8597,7 @@
         "module": "@kn/blocks",
         "name": "FilterBuilder"
       },
-      "description": "A list's filter conditions, all ANDed: rows of field, operator and value, with the operators the field's type accepts. Controlled: it calls no record API.",
+      "description": "A list's filter conditions, all ANDed: rows of field, operator and value, with the operators the field is served with and a control for each. A condition it cannot write is shown as it is stored, and kept until its row is changed. Controlled: it calls no record API.",
       "displayName": "Filter builder",
       "events": [
         {
@@ -8572,7 +8650,7 @@
           },
           "names": {
             "default": false,
-            "description": "Shows the fields' stored names too, for setup.",
+            "description": "Shows the fields' stored names too, and takes stored bindings for values, for setup.",
             "title": "Show stored names",
             "type": "boolean",
             "x-kn-order": 2
@@ -8625,17 +8703,25 @@
             "id": "filter-field-{index}"
           },
           {
+            "description": "How many days from today, when the value is a relative date.",
+            "id": "filter-relative-days"
+          },
+          {
+            "description": "How the value is given: written out, relative to today, or whoever reads.",
+            "id": "filter-relative-mode"
+          },
+          {
             "description": "A row's remove button.",
             "id": "filter-remove-{index}"
           },
           {
-            "description": "A condition: the button labelled Field, the select labelled Operator and the input labelled Value.",
+            "description": "A condition: the button labelled Field, the select labelled Operator and the control labelled Value: an input, a select, boxes to tick or a record search, by field and operator.",
             "id": "filter-row-{index}"
           }
         ],
         "root": "filter-builder"
       },
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "a11y": {
@@ -8657,7 +8743,7 @@
             "keys": "Delete"
           },
           {
-            "action": "Undoes the last change of the draft; Shift+Z or Y redoes it.",
+            "action": "Undoes the last change of the draft; Shift+Z or Y redoes it. A text field undoes its own typing.",
             "keys": "Ctrl/Cmd+Z"
           },
           {
@@ -8883,20 +8969,44 @@
             "id": "flow-json-apply"
           },
           {
-            "description": "The stale-save dialog.",
-            "id": "flow-conflict"
+            "description": "Takes back the last edit.",
+            "id": "kn-edit-undo"
           },
           {
-            "description": "Loads the saved version, dropping the draft.",
-            "id": "flow-conflict-load"
+            "description": "Brings back the edit undone last.",
+            "id": "kn-edit-redo"
           },
           {
-            "description": "Saves the draft over the newer version.",
-            "id": "flow-conflict-overwrite"
+            "description": "Says that this tab keeps no draft.",
+            "id": "kn-edit-unkept"
           },
           {
-            "description": "Offers back the draft kept in the tab.",
-            "id": "flow-draft-restore"
+            "description": "Offers the changes this tab kept.",
+            "id": "kn-edit-draft"
+          },
+          {
+            "description": "Puts the kept changes back.",
+            "id": "kn-edit-draft-restore"
+          },
+          {
+            "description": "Drops the kept changes.",
+            "id": "kn-edit-draft-discard"
+          },
+          {
+            "description": "Says that somebody saved another version meanwhile.",
+            "id": "kn-edit-conflict"
+          },
+          {
+            "description": "Takes their version; undo brings mine back.",
+            "id": "kn-edit-conflict-theirs"
+          },
+          {
+            "description": "Saves my changes over their version.",
+            "id": "kn-edit-conflict-mine"
+          },
+          {
+            "description": "Goes back to editing, with nothing saved.",
+            "id": "kn-edit-conflict-keep"
           },
           {
             "description": "Confirms deleting states, naming the states that lead to them.",
@@ -9114,7 +9224,7 @@
       "bundle": "setup",
       "category": "setup",
       "codeExport": null,
-      "description": "Edits one form template in place: the official PDF's page with a box per field, moved and resized by pointer or keyboard; the field list with the PDF's fields that are not on the form yet first; each field's label, type, prefill and limits; the signature and the date; the rules, the records a signature creates, the settings and the versions; a preview against a sample record. A new edition of the PDF moves the boxes and marks the changed ones to check; a copy starts the next edition under its own key. Saves the changed members with If-Match and shows each refusal at its field.",
+      "description": "Edits one form template in place: the official PDF's page with a box per field, moved and resized by pointer or keyboard; the field list with the PDF's fields that are not on the form yet first; each field's label, type, prefill and limits; the signature and the date; the rules, the records a signature creates, the settings and the versions; a preview against a sample record. A new edition of the PDF moves the boxes and marks the changed ones to check; a copy starts the next edition under its own key. Keeps an unsaved draft in the tab, with undo and redo; saves the changed members with If-Match and shows each refusal at its field.",
       "displayName": "Form template editor",
       "events": [],
       "icon": "file",
@@ -9206,16 +9316,44 @@
             "id": "form-copy-create"
           },
           {
-            "description": "Says a newer version was saved, with reload and overwrite.",
-            "id": "form-editor-conflict"
+            "description": "Takes back the last edit.",
+            "id": "kn-edit-undo"
           },
           {
-            "description": "Loads the saved version, dropping the draft.",
-            "id": "form-editor-reload"
+            "description": "Brings back the edit undone last.",
+            "id": "kn-edit-redo"
           },
           {
-            "description": "Saves the draft over the newer version.",
-            "id": "form-editor-overwrite"
+            "description": "Says that this tab keeps no draft.",
+            "id": "kn-edit-unkept"
+          },
+          {
+            "description": "Offers the changes this tab kept.",
+            "id": "kn-edit-draft"
+          },
+          {
+            "description": "Puts the kept changes back.",
+            "id": "kn-edit-draft-restore"
+          },
+          {
+            "description": "Drops the kept changes.",
+            "id": "kn-edit-draft-discard"
+          },
+          {
+            "description": "Says that somebody saved another version meanwhile.",
+            "id": "kn-edit-conflict"
+          },
+          {
+            "description": "Takes their version; undo brings mine back.",
+            "id": "kn-edit-conflict-theirs"
+          },
+          {
+            "description": "Saves my changes over their version.",
+            "id": "kn-edit-conflict-mine"
+          },
+          {
+            "description": "Goes back to editing, with nothing saved.",
+            "id": "kn-edit-conflict-keep"
           },
           {
             "description": "The number of the save's or the preview's problems.",
@@ -9342,6 +9480,30 @@
             "id": "form-editor-new-edition"
           },
           {
+            "description": "Which pages are shown, of how many, or that they are being drawn.",
+            "id": "form-editor-preview-where"
+          },
+          {
+            "description": "Shows the earlier pages.",
+            "id": "form-editor-preview-back"
+          },
+          {
+            "description": "Shows the later pages.",
+            "id": "form-editor-preview-next"
+          },
+          {
+            "description": "The pictures of the pages.",
+            "id": "form-editor-preview-pages"
+          },
+          {
+            "description": "One picture.",
+            "id": "form-editor-preview-page"
+          },
+          {
+            "description": "Asks again after a failure.",
+            "id": "form-editor-preview-again"
+          },
+          {
             "description": "The preview.",
             "id": "form-editor-preview"
           },
@@ -9356,10 +9518,6 @@
           {
             "description": "Asks for the preview.",
             "id": "form-editor-preview-run"
-          },
-          {
-            "description": "One previewed page image.",
-            "id": "form-editor-preview-page"
           },
           {
             "description": "The fields whose sample text does not fit.",
@@ -9404,7 +9562,7 @@
         ],
         "root": "form-editor"
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -11864,6 +12022,449 @@
     },
     {
       "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the header, the palette, the blocks, the block form and the preview.",
+            "keys": "Tab"
+          },
+          {
+            "action": "On a palette block: adds it. On a block: selects it.",
+            "keys": "Enter"
+          }
+        ],
+        "notes": "Nothing needs dragging: a block moves with its buttons. The preview is a titled frame, and its plain part is text; problems are announced at their blocks.",
+        "pattern": "region"
+      },
+      "authorPermission": "CUSTOMIZE_APPLICATION",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Edits one message template in place: the subject, the mail as blocks (text, a button, a picture, a condition) or as HTML, the variables whoever sends it gives, the other channels, and the versions. The mail is shown beside them as it would be sent, as HTML and as plain text, at the width of a phone and of a desktop, with sample values that are never saved. Sends a test of the saved version. Keeps an unsaved draft in the tab, with undo and redo; saves the changed members with If-Match and shows each refusal at its block.",
+      "displayName": "Message template editor",
+      "events": [],
+      "icon": "mail",
+      "key": "kn.message-template-editor",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "listRoute": {
+            "description": "Opened by Back.",
+            "title": "Template list route",
+            "type": "string",
+            "x-kn-order": 1,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "template": {
+            "description": "The template's id.",
+            "title": "Template",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          }
+        },
+        "required": [
+          "template"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "authoring",
+      "testIds": {
+        "parts": [
+          {
+            "description": "Saves the changed members with If-Match; disabled without changes.",
+            "id": "mail-editor-save"
+          },
+          {
+            "description": "Shown while the draft differs from the saved version.",
+            "id": "mail-editor-dirty"
+          },
+          {
+            "description": "Takes back the last edit.",
+            "id": "kn-edit-undo"
+          },
+          {
+            "description": "Brings back the edit undone last.",
+            "id": "kn-edit-redo"
+          },
+          {
+            "description": "Says that this tab keeps no draft.",
+            "id": "kn-edit-unkept"
+          },
+          {
+            "description": "Offers the changes this tab kept.",
+            "id": "kn-edit-draft"
+          },
+          {
+            "description": "Puts the kept changes back.",
+            "id": "kn-edit-draft-restore"
+          },
+          {
+            "description": "Drops the kept changes.",
+            "id": "kn-edit-draft-discard"
+          },
+          {
+            "description": "Says that somebody saved another version meanwhile.",
+            "id": "kn-edit-conflict"
+          },
+          {
+            "description": "Takes their version; undo brings mine back.",
+            "id": "kn-edit-conflict-theirs"
+          },
+          {
+            "description": "Saves my changes over their version.",
+            "id": "kn-edit-conflict-mine"
+          },
+          {
+            "description": "Goes back to editing, with nothing saved.",
+            "id": "kn-edit-conflict-keep"
+          },
+          {
+            "description": "The number of the save's and the preview's problems.",
+            "id": "mail-editor-problem-count"
+          },
+          {
+            "description": "The subject's template.",
+            "id": "mail-editor-subject"
+          },
+          {
+            "description": "Adds a variable to the subject.",
+            "id": "mail-editor-insert"
+          },
+          {
+            "description": "Goes on in HTML, from the HTML the blocks make.",
+            "id": "mail-editor-write-html"
+          },
+          {
+            "description": "Why the blocks make no HTML yet.",
+            "id": "mail-editor-not-html"
+          },
+          {
+            "description": "Goes back to blocks, after a warning.",
+            "id": "mail-editor-use-blocks"
+          },
+          {
+            "description": "Says that the HTML is not read back.",
+            "id": "mail-editor-blocks-dialog"
+          },
+          {
+            "description": "Starts the mail again, empty.",
+            "id": "mail-editor-blocks-confirm"
+          },
+          {
+            "description": "The HTML source of a mail written as HTML.",
+            "id": "mail-editor-html"
+          },
+          {
+            "description": "Its plain part.",
+            "id": "mail-editor-text"
+          },
+          {
+            "description": "The blocks; each adds to the chosen list.",
+            "id": "document-editor-palette"
+          },
+          {
+            "description": "The mail's blocks.",
+            "id": "document-editor-canvas"
+          },
+          {
+            "description": "A block list, with data-list; its heading chooses it.",
+            "id": "document-editor-list"
+          },
+          {
+            "description": "A block, with data-pointer and data-problem.",
+            "id": "document-editor-block"
+          },
+          {
+            "description": "The selected block's form, with data-block.",
+            "id": "document-editor-inspector"
+          },
+          {
+            "description": "The runs of a text.",
+            "id": "document-editor-inlines"
+          },
+          {
+            "description": "A refusal's words, at its member.",
+            "id": "document-editor-problem"
+          },
+          {
+            "description": "A button's label.",
+            "id": "mail-editor-button-label"
+          },
+          {
+            "description": "A button's or a link's typed address.",
+            "id": "mail-editor-address"
+          },
+          {
+            "description": "Whether the address is typed or a variable.",
+            "id": "mail-editor-address-kind"
+          },
+          {
+            "description": "The variable that holds the address.",
+            "id": "mail-editor-address-variable"
+          },
+          {
+            "description": "A link's typed words.",
+            "id": "mail-editor-link-text"
+          },
+          {
+            "description": "Whether the words are typed or a variable.",
+            "id": "mail-editor-link-text-kind"
+          },
+          {
+            "description": "The variable that holds the words.",
+            "id": "mail-editor-link-text-variable"
+          },
+          {
+            "description": "A picture's address.",
+            "id": "mail-editor-image-src"
+          },
+          {
+            "description": "A picture's words, for a reader who does not see it.",
+            "id": "mail-editor-image-alt"
+          },
+          {
+            "description": "The variable a run prints.",
+            "id": "mail-editor-variable-name"
+          },
+          {
+            "description": "What is printed when the variable has no value.",
+            "id": "mail-editor-fallback"
+          },
+          {
+            "description": "The variable a condition reads.",
+            "id": "mail-editor-if-variable"
+          },
+          {
+            "description": "Whether it is there, or equals a value.",
+            "id": "mail-editor-if-test"
+          },
+          {
+            "description": "The value it is compared with.",
+            "id": "mail-editor-if-value"
+          },
+          {
+            "description": "The mail as it would be sent.",
+            "id": "mail-editor-preview"
+          },
+          {
+            "description": "Why there is no newer preview.",
+            "id": "mail-editor-preview-failed"
+          },
+          {
+            "description": "The subject as it would be sent.",
+            "id": "mail-editor-preview-subject"
+          },
+          {
+            "description": "Shows the HTML part.",
+            "id": "mail-editor-part-html"
+          },
+          {
+            "description": "Shows the plain part.",
+            "id": "mail-editor-part-text"
+          },
+          {
+            "description": "Shows the mail at a phone's width.",
+            "id": "mail-editor-width-phone"
+          },
+          {
+            "description": "Shows the mail at a desktop's width.",
+            "id": "mail-editor-width-desktop"
+          },
+          {
+            "description": "The shown width, with data-width.",
+            "id": "mail-editor-preview-page"
+          },
+          {
+            "description": "The HTML part.",
+            "id": "mail-editor-preview-html"
+          },
+          {
+            "description": "Its frame, which runs nothing and loads nothing.",
+            "id": "mail-editor-preview-html-frame"
+          },
+          {
+            "description": "Says how many pictures of the network were not loaded.",
+            "id": "mail-editor-preview-html-remote-images"
+          },
+          {
+            "description": "Loads them.",
+            "id": "mail-editor-preview-html-load-images"
+          },
+          {
+            "description": "The plain part.",
+            "id": "mail-editor-preview-text"
+          },
+          {
+            "description": "The sample values, to change; never saved.",
+            "id": "mail-editor-samples"
+          },
+          {
+            "description": "The Variables tab.",
+            "id": "mail-editor-variables"
+          },
+          {
+            "description": "A variable, with data-name.",
+            "id": "mail-editor-variable"
+          },
+          {
+            "description": "Its name; a rename follows into the blocks.",
+            "id": "mail-editor-variable-rename"
+          },
+          {
+            "description": "Its type.",
+            "id": "mail-editor-variable-type"
+          },
+          {
+            "description": "Adds a variable.",
+            "id": "mail-editor-add-variable"
+          },
+          {
+            "description": "All of the variables as JSON Schema.",
+            "id": "mail-editor-variables-json"
+          },
+          {
+            "description": "The Settings tab.",
+            "id": "mail-editor-settings"
+          },
+          {
+            "description": "The template's name.",
+            "id": "mail-editor-name"
+          },
+          {
+            "description": "Whether the mail is one its reader cannot decline.",
+            "id": "mail-editor-transactional"
+          },
+          {
+            "description": "The notification category.",
+            "id": "mail-editor-category"
+          },
+          {
+            "description": "The Send a test tab.",
+            "id": "mail-editor-test"
+          },
+          {
+            "description": "Says that unsaved changes are not in the test.",
+            "id": "mail-editor-test-unsaved"
+          },
+          {
+            "description": "Sends the test and shows what became of it.",
+            "id": "email-test-send"
+          },
+          {
+            "description": "The recipient; the caller's own address at first.",
+            "id": "email-test-send-recipient"
+          },
+          {
+            "description": "Sends the test.",
+            "id": "email-test-send-button"
+          },
+          {
+            "description": "The message's status.",
+            "id": "email-test-send-status"
+          }
+        ],
+        "root": "mail-editor"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the fields and the buttons.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "Each refusal is tied to its field.",
+        "pattern": "form"
+      },
+      "authorPermission": "CUSTOMIZE_APPLICATION",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Asks for a name, a key that follows the name until it is typed and a language, creates a message template whose mail is one paragraph, and opens its editor.",
+      "displayName": "New message template",
+      "events": [],
+      "icon": "mail",
+      "key": "kn.message-template-new",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "editRoute": {
+            "description": "The editor's route (`{id}`), opened after the create.",
+            "title": "Edit route",
+            "type": "string",
+            "x-kn-order": 0,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "listRoute": {
+            "description": "Opened by Cancel.",
+            "title": "Template list route",
+            "type": "string",
+            "x-kn-order": 1,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          }
+        },
+        "required": [
+          "editRoute"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "authoring",
+      "testIds": {
+        "parts": [
+          {
+            "description": "The template's name.",
+            "id": "mail-new-name"
+          },
+          {
+            "description": "Its key, which follows the name until it is typed.",
+            "id": "mail-new-key"
+          },
+          {
+            "description": "Its language; the workspace's at first.",
+            "id": "mail-new-locale"
+          },
+          {
+            "description": "Creates the template and opens its editor.",
+            "id": "mail-new-create"
+          }
+        ],
+        "root": "mail-new"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
         "keyboard": [],
         "notes": "A titled region holding a list; loading, empty and error states are distinct.",
         "pattern": "none"
@@ -13500,7 +14101,9 @@
               "dateForm": {
                 "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                 "enum": [
+                  "short",
                   "medium",
+                  "long",
                   "full",
                   "time",
                   "monthDay",
@@ -13512,7 +14115,7 @@
               },
               "digits": {
                 "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                "maximum": 6,
+                "maximum": 10,
                 "minimum": 0,
                 "type": "integer"
               },
@@ -13539,7 +14142,7 @@
               },
               "minDigits": {
                 "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                "maximum": 6,
+                "maximum": 10,
                 "minimum": 0,
                 "type": "integer"
               },
@@ -13569,6 +14172,11 @@
                   "negative"
                 ],
                 "type": "string"
+              },
+              "time": {
+                "default": false,
+                "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                "type": "boolean"
               },
               "unit": {
                 "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -13717,7 +14325,7 @@
         ],
         "root": "kn-progress"
       },
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "a11y": {
@@ -14580,7 +15188,9 @@
                   "dateForm": {
                     "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                     "enum": [
+                      "short",
                       "medium",
+                      "long",
                       "full",
                       "time",
                       "monthDay",
@@ -14592,7 +15202,7 @@
                   },
                   "digits": {
                     "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                    "maximum": 6,
+                    "maximum": 10,
                     "minimum": 0,
                     "type": "integer"
                   },
@@ -14619,7 +15229,7 @@
                   },
                   "minDigits": {
                     "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                    "maximum": 6,
+                    "maximum": 10,
                     "minimum": 0,
                     "type": "integer"
                   },
@@ -14649,6 +15259,11 @@
                       "negative"
                     ],
                     "type": "string"
+                  },
+                  "time": {
+                    "default": false,
+                    "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                    "type": "boolean"
                   },
                   "unit": {
                     "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -14813,7 +15428,7 @@
         ],
         "root": null
       },
-      "version": "1.2.0"
+      "version": "1.3.0"
     },
     {
       "a11y": {
@@ -15162,7 +15777,9 @@
                         "dateForm": {
                           "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                           "enum": [
+                            "short",
                             "medium",
+                            "long",
                             "full",
                             "time",
                             "monthDay",
@@ -15174,7 +15791,7 @@
                         },
                         "digits": {
                           "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                          "maximum": 6,
+                          "maximum": 10,
                           "minimum": 0,
                           "type": "integer"
                         },
@@ -15201,7 +15818,7 @@
                         },
                         "minDigits": {
                           "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                          "maximum": 6,
+                          "maximum": 10,
                           "minimum": 0,
                           "type": "integer"
                         },
@@ -15231,6 +15848,11 @@
                             "negative"
                           ],
                           "type": "string"
+                        },
+                        "time": {
+                          "default": false,
+                          "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                          "type": "boolean"
                         },
                         "unit": {
                           "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -15307,7 +15929,9 @@
                         "dateForm": {
                           "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                           "enum": [
+                            "short",
                             "medium",
+                            "long",
                             "full",
                             "time",
                             "monthDay",
@@ -15319,7 +15943,7 @@
                         },
                         "digits": {
                           "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                          "maximum": 6,
+                          "maximum": 10,
                           "minimum": 0,
                           "type": "integer"
                         },
@@ -15346,7 +15970,7 @@
                         },
                         "minDigits": {
                           "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                          "maximum": 6,
+                          "maximum": 10,
                           "minimum": 0,
                           "type": "integer"
                         },
@@ -15376,6 +16000,11 @@
                             "negative"
                           ],
                           "type": "string"
+                        },
+                        "time": {
+                          "default": false,
+                          "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                          "type": "boolean"
                         },
                         "unit": {
                           "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -15476,7 +16105,9 @@
                         "dateForm": {
                           "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                           "enum": [
+                            "short",
                             "medium",
+                            "long",
                             "full",
                             "time",
                             "monthDay",
@@ -15488,7 +16119,7 @@
                         },
                         "digits": {
                           "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                          "maximum": 6,
+                          "maximum": 10,
                           "minimum": 0,
                           "type": "integer"
                         },
@@ -15515,7 +16146,7 @@
                         },
                         "minDigits": {
                           "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                          "maximum": 6,
+                          "maximum": 10,
                           "minimum": 0,
                           "type": "integer"
                         },
@@ -15545,6 +16176,11 @@
                             "negative"
                           ],
                           "type": "string"
+                        },
+                        "time": {
+                          "default": false,
+                          "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                          "type": "boolean"
                         },
                         "unit": {
                           "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -15621,7 +16257,9 @@
                         "dateForm": {
                           "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                           "enum": [
+                            "short",
                             "medium",
+                            "long",
                             "full",
                             "time",
                             "monthDay",
@@ -15633,7 +16271,7 @@
                         },
                         "digits": {
                           "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                          "maximum": 6,
+                          "maximum": 10,
                           "minimum": 0,
                           "type": "integer"
                         },
@@ -15660,7 +16298,7 @@
                         },
                         "minDigits": {
                           "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                          "maximum": 6,
+                          "maximum": 10,
                           "minimum": 0,
                           "type": "integer"
                         },
@@ -15690,6 +16328,11 @@
                             "negative"
                           ],
                           "type": "string"
+                        },
+                        "time": {
+                          "default": false,
+                          "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                          "type": "boolean"
                         },
                         "unit": {
                           "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -15802,7 +16445,9 @@
                         "dateForm": {
                           "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                           "enum": [
+                            "short",
                             "medium",
+                            "long",
                             "full",
                             "time",
                             "monthDay",
@@ -15814,7 +16459,7 @@
                         },
                         "digits": {
                           "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                          "maximum": 6,
+                          "maximum": 10,
                           "minimum": 0,
                           "type": "integer"
                         },
@@ -15841,7 +16486,7 @@
                         },
                         "minDigits": {
                           "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                          "maximum": 6,
+                          "maximum": 10,
                           "minimum": 0,
                           "type": "integer"
                         },
@@ -15871,6 +16516,11 @@
                             "negative"
                           ],
                           "type": "string"
+                        },
+                        "time": {
+                          "default": false,
+                          "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                          "type": "boolean"
                         },
                         "unit": {
                           "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -15947,7 +16597,9 @@
                         "dateForm": {
                           "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                           "enum": [
+                            "short",
                             "medium",
+                            "long",
                             "full",
                             "time",
                             "monthDay",
@@ -15959,7 +16611,7 @@
                         },
                         "digits": {
                           "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                          "maximum": 6,
+                          "maximum": 10,
                           "minimum": 0,
                           "type": "integer"
                         },
@@ -15986,7 +16638,7 @@
                         },
                         "minDigits": {
                           "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                          "maximum": 6,
+                          "maximum": 10,
                           "minimum": 0,
                           "type": "integer"
                         },
@@ -16016,6 +16668,11 @@
                             "negative"
                           ],
                           "type": "string"
+                        },
+                        "time": {
+                          "default": false,
+                          "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                          "type": "boolean"
                         },
                         "unit": {
                           "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -16098,7 +16755,7 @@
         ],
         "root": "record-header"
       },
-      "version": "1.4.0"
+      "version": "1.5.0"
     },
     {
       "a11y": {
@@ -17770,7 +18427,9 @@
                         "dateForm": {
                           "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                           "enum": [
+                            "short",
                             "medium",
+                            "long",
                             "full",
                             "time",
                             "monthDay",
@@ -17782,7 +18441,7 @@
                         },
                         "digits": {
                           "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                          "maximum": 6,
+                          "maximum": 10,
                           "minimum": 0,
                           "type": "integer"
                         },
@@ -17809,7 +18468,7 @@
                         },
                         "minDigits": {
                           "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                          "maximum": 6,
+                          "maximum": 10,
                           "minimum": 0,
                           "type": "integer"
                         },
@@ -17839,6 +18498,11 @@
                             "negative"
                           ],
                           "type": "string"
+                        },
+                        "time": {
+                          "default": false,
+                          "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                          "type": "boolean"
                         },
                         "unit": {
                           "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -17915,7 +18579,9 @@
                         "dateForm": {
                           "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                           "enum": [
+                            "short",
                             "medium",
+                            "long",
                             "full",
                             "time",
                             "monthDay",
@@ -17927,7 +18593,7 @@
                         },
                         "digits": {
                           "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                          "maximum": 6,
+                          "maximum": 10,
                           "minimum": 0,
                           "type": "integer"
                         },
@@ -17954,7 +18620,7 @@
                         },
                         "minDigits": {
                           "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                          "maximum": 6,
+                          "maximum": 10,
                           "minimum": 0,
                           "type": "integer"
                         },
@@ -17984,6 +18650,11 @@
                             "negative"
                           ],
                           "type": "string"
+                        },
+                        "time": {
+                          "default": false,
+                          "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                          "type": "boolean"
                         },
                         "unit": {
                           "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -18122,7 +18793,7 @@
         ],
         "root": "related-record"
       },
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "a11y": {
@@ -18386,6 +19057,10 @@
             "id": "builder-{part}"
           },
           {
+            "description": "The offer of a kept draft, or the answer to a conflict.",
+            "id": "kn-edit-{part}"
+          },
+          {
             "description": "Opens the questions that change the report.",
             "id": "kn-report-builder-ask"
           },
@@ -18480,7 +19155,7 @@
         ],
         "root": "kn-report-builder"
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -20884,7 +21559,9 @@
               "dateForm": {
                 "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                 "enum": [
+                  "short",
                   "medium",
+                  "long",
                   "full",
                   "time",
                   "monthDay",
@@ -20896,7 +21573,7 @@
               },
               "digits": {
                 "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                "maximum": 6,
+                "maximum": 10,
                 "minimum": 0,
                 "type": "integer"
               },
@@ -20923,7 +21600,7 @@
               },
               "minDigits": {
                 "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                "maximum": 6,
+                "maximum": 10,
                 "minimum": 0,
                 "type": "integer"
               },
@@ -20953,6 +21630,11 @@
                   "negative"
                 ],
                 "type": "string"
+              },
+              "time": {
+                "default": false,
+                "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                "type": "boolean"
               },
               "unit": {
                 "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -21077,7 +21759,7 @@
         ],
         "root": "kn-slider-input"
       },
-      "version": "1.2.1"
+      "version": "1.3.0"
     },
     {
       "a11y": {
@@ -21576,7 +22258,9 @@
               "dateForm": {
                 "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
                 "enum": [
+                  "short",
                   "medium",
+                  "long",
                   "full",
                   "time",
                   "monthDay",
@@ -21588,7 +22272,7 @@
               },
               "digits": {
                 "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
-                "maximum": 6,
+                "maximum": 10,
                 "minimum": 0,
                 "type": "integer"
               },
@@ -21615,7 +22299,7 @@
               },
               "minDigits": {
                 "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
-                "maximum": 6,
+                "maximum": 10,
                 "minimum": 0,
                 "type": "integer"
               },
@@ -21645,6 +22329,11 @@
                   "negative"
                 ],
                 "type": "string"
+              },
+              "time": {
+                "default": false,
+                "description": "datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.",
+                "type": "boolean"
               },
               "unit": {
                 "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
@@ -21777,7 +22466,7 @@
         ],
         "root": "kn-stat"
       },
-      "version": "1.5.0"
+      "version": "1.6.0"
     },
     {
       "a11y": {
@@ -24439,7 +25128,7 @@
       "bundle": "setup",
       "category": "builder",
       "codeExport": null,
-      "description": "Edits one view. The palette, canvas, inspector and diagnostics stand in its slot and share its draft.",
+      "description": "Edits one view. The palette, canvas, inspector and diagnostics stand in its slot and share its draft, which the tab keeps with the page's words; undo and redo, a question before unsaved changes are left, and one answer when somebody saved meanwhile. Its versions open from the toolbar.",
       "displayName": "View builder",
       "events": [],
       "icon": "layout-grid",
@@ -24493,10 +25182,67 @@
       ],
       "surface": "authoring",
       "testIds": {
-        "parts": [],
+        "parts": [
+          {
+            "description": "Opens the view's versions.",
+            "id": "builder-history"
+          },
+          {
+            "description": "Shows the page as its reader sees it.",
+            "id": "builder-preview"
+          },
+          {
+            "description": "Saves what changed.",
+            "id": "builder-save"
+          },
+          {
+            "description": "Saves and publishes, or unpublishes.",
+            "id": "builder-publish"
+          },
+          {
+            "description": "Takes back the last edit.",
+            "id": "kn-edit-undo"
+          },
+          {
+            "description": "Brings back the edit undone last.",
+            "id": "kn-edit-redo"
+          },
+          {
+            "description": "Says that this tab keeps no draft.",
+            "id": "kn-edit-unkept"
+          },
+          {
+            "description": "Offers the changes this tab kept.",
+            "id": "kn-edit-draft"
+          },
+          {
+            "description": "Puts the kept changes back.",
+            "id": "kn-edit-draft-restore"
+          },
+          {
+            "description": "Drops the kept changes.",
+            "id": "kn-edit-draft-discard"
+          },
+          {
+            "description": "Says that somebody saved another version meanwhile.",
+            "id": "kn-edit-conflict"
+          },
+          {
+            "description": "Takes their version; undo brings mine back.",
+            "id": "kn-edit-conflict-theirs"
+          },
+          {
+            "description": "Saves my changes over their version.",
+            "id": "kn-edit-conflict-mine"
+          },
+          {
+            "description": "Goes back to editing, with nothing saved.",
+            "id": "kn-edit-conflict-keep"
+          }
+        ],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {

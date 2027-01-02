@@ -1,5 +1,5 @@
 //! kn's document renderer (kn-dev spec p6/12 C17-C20): a guest of the wasm sandbox that
-//! implements the world `kn:render/renderer@1.3.0` (kn-protocol `wit/kn-render/`) on Typst.
+//! implements the world `kn:render/renderer@1.4.0` (kn-protocol `wit/kn-render/`) on Typst.
 //!
 //! One call renders one template for one record's values: the template's block tree is compiled
 //! to Typst source (`compile`, with every text and value passed as a Typst input, never as
@@ -33,6 +33,7 @@ pub mod extent;
 pub mod format;
 pub mod forms;
 pub mod report;
+mod rich;
 pub mod template;
 pub mod values;
 pub mod world;
@@ -133,7 +134,7 @@ pub struct PageImage {
 }
 
 /// One render's output: the WIT's `output`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Output {
     /// The PDF; none for a preview.
     pub pdf: Option<Vec<u8>>,
@@ -145,8 +146,11 @@ pub struct Output {
     pub values: Vec<(String, String)>,
     /// Characters no font of the request can draw.
     pub missing_glyphs: u32,
-    /// Blocks and cells of a grid whose ink leaves their cell or page (kn-dev spec p6/18 R3).
-    pub cell_overflow: u32,
+    /// Each node whose ink leaves its cell, its margin or its page, by its pointer: a document's
+    /// blocks and cells of a grid (kn-dev spec p6/18 R3), every node of a form's layout (R16).
+    pub overflows: BTreeMap<String, extent::Reason>,
+    /// The answer boxes of a form's layout, in its order.
+    pub boxes: Vec<extent::AnswerBox>,
 }
 
 /// Why a render failed: the WIT's closed `error-kind`.
@@ -230,8 +234,7 @@ pub fn render(request: Request) -> Result<Output, RenderError> {
         };
         RenderError { kind, pointer }
     })?;
-    let overflow = extent::check(&document, &marks, margins);
-    let cell_overflow = u32::try_from(overflow.len()).unwrap_or(u32::MAX);
+    let extent::Found { overflows, boxes } = extent::check(&document, &marks, margins);
     let document = extent::strip(document, &marks);
     let page_count = u32::try_from(document.pages().len()).unwrap_or(u32::MAX);
 
@@ -246,7 +249,8 @@ pub fn render(request: Request) -> Result<Output, RenderError> {
                 pages,
                 values: compiled.file_name,
                 missing_glyphs,
-                cell_overflow,
+                overflows,
+                boxes,
             })
         }
         OutputKind::Preview { pages, dpi } => {
@@ -257,7 +261,8 @@ pub fn render(request: Request) -> Result<Output, RenderError> {
                 pages,
                 values: compiled.placed,
                 missing_glyphs,
-                cell_overflow,
+                overflows,
+                boxes,
             })
         }
     }

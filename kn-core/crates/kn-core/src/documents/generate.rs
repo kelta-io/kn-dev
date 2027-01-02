@@ -451,11 +451,11 @@ pub(crate) fn place(
 /// The theme's light map (C9): the template's `theme`, else the tenant's `ui.theme.active`, else
 /// `@kn/ui`'s built-in map.
 pub(crate) async fn light(
-    state: &Documents,
-    tx: &mut kn_db::TenantTx<'_>,
+    registry: &core_model::SystemCollectionRegistry,
+    tx: &mut Tx<'_, '_>,
     item: &Map<String, Value>,
     view: &View,
-) -> Result<Map<String, Value>, ApiError> {
+) -> Result<Map<String, Value>, core_metadata::WriteError> {
     let name = item
         .get("theme")
         .and_then(Value::as_str)
@@ -465,13 +465,10 @@ pub(crate) async fn light(
     let Some(name) = name else {
         return Ok(prepare::built_in_light());
     };
-    let registry = state.records.engine().pipeline().registry();
     let Some(themes) = registry.get(core_metadata::theme::UI_THEMES) else {
         return Ok(prepare::built_in_light());
     };
-    let found = core_metadata::store::find_by(&mut Tx::Tenant(tx), themes, "name", &json!(name))
-        .await
-        .map_err(ApiError::from)?;
+    let found = core_metadata::store::find_by(tx, themes, "name", &json!(name)).await?;
     Ok(found
         .first()
         .and_then(|row| row.get("tokens"))
@@ -496,19 +493,16 @@ pub(crate) fn fonts(item: &Map<String, Value>) -> Vec<Font> {
 
 /// The assets `item` shows, decoded, in `tx`.
 pub(crate) async fn assets(
-    state: &Documents,
-    tx: &mut kn_db::TenantTx<'_>,
+    registry: &core_model::SystemCollectionRegistry,
+    tx: &mut Tx<'_, '_>,
     item: &Map<String, Value>,
-) -> Result<Vec<Asset>, ApiError> {
-    let registry = state.records.engine().pipeline().registry();
+) -> Result<Vec<Asset>, core_metadata::WriteError> {
     let Some(collection) = registry.get(core_documents::assets::ASSETS) else {
         return Ok(Vec::new());
     };
     let mut out = Vec::new();
     for key in templates::asset_keys(item) {
-        let found = core_metadata::store::find_by(&mut Tx::Tenant(tx), collection, "key", &json!(key))
-            .await
-            .map_err(ApiError::from)?;
+        let found = core_metadata::store::find_by(tx, collection, "key", &json!(key)).await?;
         let Some(row) = found.first() else { continue };
         let media_type = row
             .get("mediaType")
@@ -766,7 +760,10 @@ async fn prepare(
             Err(not_found())
         };
     }
-    let light = light(state, &mut tx, &template.item, view).await?;
+    let registry = state.records.engine().pipeline().registry();
+    let light = light(registry, &mut Tx::Tenant(&mut tx), &template.item, view)
+        .await
+        .map_err(ApiError::from)?;
     let generator_place = store::user_locale(&mut tx, user)
         .await
         .map_err(|e| ApiError::internal(&e))?;
@@ -1215,7 +1212,10 @@ pub(crate) async fn build(state: &Documents, snap: Snapshot<'_>, output: OutputK
             .begin_tenant_read(&scope, binding)
             .await
             .map_err(|e| ApiError::internal(&e))?;
-        assets(state, &mut tx, snap.item).await?
+        let registry = records.engine().pipeline().registry();
+        assets(registry, &mut Tx::Tenant(&mut tx), snap.item)
+            .await
+            .map_err(ApiError::from)?
     };
     let Some(renderer) = state.renderers.ready() else {
         return Err(busy());

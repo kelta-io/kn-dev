@@ -4,6 +4,8 @@
 // - Pointer: drag a box to move it, its corner to resize it, an empty part of the page to draw one.
 // - Keyboard: one tab stop, the selected box (else the page's first). Arrows move it by a point,
 //   Shift+Arrow resizes it.
+
+import { PageImage, type PagePicture } from '@kn/blocks/design';
 import { useT } from '@kn/ui';
 import {
   type CSSProperties,
@@ -16,7 +18,6 @@ import {
 } from 'react';
 import { useEditor } from '../documents/editors.tsx';
 import { type Path, pointerOf, within } from '../documents/model.ts';
-import { PageImage, type PreviewPage } from '../documents/Preview.tsx';
 import { type FormBox, movePlace, onPage, type PageSize, type Place, resizePlace, type Unmapped } from './model.ts';
 
 /** How far a pointer moves, in pixels, before a press is a drag. */
@@ -43,7 +44,7 @@ type Drag =
 
 export interface PageCanvasProps {
   readonly size: PageSize;
-  readonly image: PreviewPage | undefined;
+  readonly image: PagePicture | undefined;
   readonly boxes: readonly FormBox[];
   readonly unmapped: readonly Unmapped[];
   readonly selected: Path | null;

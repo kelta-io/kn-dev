@@ -10,12 +10,12 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-461 operations, 126 system collections.
+462 operations, 126 system collections.
 
 | Agent path | Operations |
 |---|---|
 | never (refused) | 117 |
-| tool read | 112 |
+| tool read | 113 |
 | never (platform) | 60 |
 | tool plan | 40 |
 | never (caller-credential) | 32 |
@@ -307,6 +307,12 @@ tool serves it.
 | PATCH | `/api/me` | updateMe | never (caller-credential) |  | Kn-dev spec p8/27 R24: a person edits their own profile in a signed-in session; a token or an agent never does. |
 | GET | `/api/me/org-assignments` | listMyOrgAssignments | tool read | me |  |
 | GET | `/api/me/permissions` | getMyPermissions | tool read | me |  |
+
+### core/message-template-previews
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/message-template-previews` | previewMessageTemplate | tool read | checks | Renders a mail with sample values; sends and stores nothing. |
 
 ### core/metrics
 

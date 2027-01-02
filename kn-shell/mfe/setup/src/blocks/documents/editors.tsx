@@ -1,15 +1,13 @@
-// The inline editor, the format editor and the condition builder of the document template editor
+// The inline editor and the condition builder of the document template editor
 // (kn-dev spec p6/12 C4, C32). Each edits the stored tree in place: an inline list is the
 // template's `inlines` (text runs with marks, fields, page number, page count, generation time,
 // line breaks, checkboxes, leaders), a condition is the template's `condition` (`all`, `any`, `not` and comparisons).
 import { Button, Icon, Input, NativeSelect, useT } from '@kn/ui';
-import { createContext, type ReactNode, useContext } from 'react';
+import { type ComponentType, createContext, type ReactNode, useContext } from 'react';
+import { FormatEditor, PAPER_KINDS, PathFormat } from './Format.tsx';
 import { FieldPath, type PathOption, PathSelect } from './fields.tsx';
 import { Labeled } from './labels.tsx';
 import {
-  FORMAT_STYLES,
-  INLINE_TYPES,
-  type InlineType,
   isObject,
   type Json,
   type JsonObject,
@@ -20,9 +18,19 @@ import {
   pointerOf,
   within,
 } from './model.ts';
+import { DOCUMENT_PROFILE, has, mayStand, type Profile } from './profiles.ts';
+
+export interface NodeFormProps {
+  /** The block or the inline. */
+  readonly node: JsonObject;
+  readonly path: Path;
+}
 
 /** What every editor part reads: the tree's updater, problems and the preview's field texts. */
 export interface EditorContextValue {
+  readonly profile: Profile;
+  /** The forms of the profile's own blocks and inlines, and of those that differ from a document's. */
+  readonly forms: Readonly<Record<string, ComponentType<NodeFormProps>>>;
   readonly update: (path: Path, value: Json | undefined) => void;
   /** The save's or preview's problems: item pointer and message. */
   readonly problems: readonly { readonly pointer: string; readonly message: string }[];
@@ -31,6 +39,8 @@ export interface EditorContextValue {
 }
 
 export const EditorContext = createContext<EditorContextValue>({
+  profile: DOCUMENT_PROFILE,
+  forms: {},
   update: () => undefined,
   problems: [],
   values: new Map(),
@@ -116,116 +126,25 @@ function Marks({ inline, path }: { readonly inline: JsonObject; readonly path: P
   );
 }
 
-/** A field's or the generation time's `format`. */
-export function FormatEditor({ path, format }: { readonly path: Path; readonly format: Json | undefined }): ReactNode {
-  const t = useT();
-  const { update } = useEditor();
-  const value = isObject(format) ? format : undefined;
-  const style = typeof value?.style === 'string' ? value.style : '';
-  const set = (member: string, next: Json | undefined) => update([...path, member], next);
-  return (
-    <div className="flex flex-wrap gap-2">
-      <Labeled label={t('setup.documents.format')}>
-        <NativeSelect
-          value={style}
-          onChange={(event) => {
-            const next = event.target.value;
-            update(
-              path,
-              next === ''
-                ? undefined
-                : next === 'boolean'
-                  ? { style: next, true: t('setup.documents.yes'), false: t('setup.documents.no') }
-                  : { style: next },
-            );
-          }}
-        >
-          <option value="">{t('setup.documents.formatDefault')}</option>
-          {FORMAT_STYLES.map((option) => (
-            <option key={option} value={option}>
-              {t(`setup.documents.format.${option}`)}
-            </option>
-          ))}
-        </NativeSelect>
-      </Labeled>
-      {style === 'date' || style === 'datetime' || style === 'time' ? (
-        <Labeled label={t('setup.documents.length')}>
-          <NativeSelect
-            value={typeof value?.length === 'string' ? value.length : ''}
-            onChange={(event) => set('length', event.target.value === '' ? undefined : event.target.value)}
-          >
-            <option value="">{t('setup.documents.formatDefault')}</option>
-            {['short', 'medium', 'long', 'full'].map((length) => (
-              <option key={length} value={length}>
-                {t(`setup.documents.length.${length}`)}
-              </option>
-            ))}
-          </NativeSelect>
-        </Labeled>
-      ) : null}
-      {style === 'currency' ? (
-        <Labeled label={t('setup.documents.currency')}>
-          <Input
-            value={typeof value?.currency === 'string' ? value.currency : ''}
-            maxLength={3}
-            onChange={(event) =>
-              set('currency', event.target.value === '' ? undefined : event.target.value.toUpperCase())
-            }
-          />
-        </Labeled>
-      ) : null}
-      {style === 'decimal' || style === 'percent' ? (
-        <>
-          <NumberInput
-            label={t('setup.documents.minFraction')}
-            value={value?.minFractionDigits}
-            min={0}
-            max={10}
-            step={1}
-            onChange={(next) => set('minFractionDigits', next)}
-          />
-          <NumberInput
-            label={t('setup.documents.maxFraction')}
-            value={value?.maxFractionDigits}
-            min={0}
-            max={10}
-            step={1}
-            onChange={(next) => set('maxFractionDigits', next)}
-          />
-        </>
-      ) : null}
-      {style === 'boolean' ? (
-        <>
-          <Labeled label={t('setup.documents.trueText')}>
-            <Input value={String(value?.true ?? '')} onChange={(event) => set('true', event.target.value)} />
-          </Labeled>
-          <Labeled label={t('setup.documents.falseText')}>
-            <Input value={String(value?.false ?? '')} onChange={(event) => set('false', event.target.value)} />
-          </Labeled>
-        </>
-      ) : null}
-    </div>
-  );
-}
-
 /** One inline list: each inline with its controls, and a button per inline type to add one. */
 export function InlinesEditor({
   label,
   path,
   value,
-  collection,
-  types = INLINE_TYPES,
+  collection = '',
+  types,
 }: {
   readonly label: string;
   readonly path: Path;
   readonly value: Json | undefined;
   /** The collection whose fields are offered. */
-  readonly collection: string;
-  /** The inlines the list takes. */
-  readonly types?: readonly InlineType[];
+  readonly collection?: string;
+  /** The inlines the list takes; the profile's by default. */
+  readonly types?: readonly string[];
 }): ReactNode {
   const t = useT();
-  const { update, values } = useEditor();
+  const { update, values, profile, forms } = useEditor();
+  const offered = types ?? profile.inlines.filter((type) => mayStand(profile, type, path));
   const list = Array.isArray(value) ? (value as readonly Json[]) : [];
   const replace = (next: readonly Json[]) => update(path, next);
   return (
@@ -236,6 +155,7 @@ export function InlinesEditor({
         if (!isObject(inline)) return null;
         const type = String(inline.type);
         const preview = values.get(pointerOf(at));
+        const Own = forms[type];
         return (
           <div key={index} className="flex flex-col gap-1 border-border border-b pb-2">
             <div className="flex items-center justify-between gap-2 text-xs">
@@ -267,6 +187,7 @@ export function InlinesEditor({
                 </Button>
               </span>
             </div>
+            {Own === undefined ? null : <Own node={inline} path={at} />}
             {type === 'text' ? (
               <>
                 <Input
@@ -275,13 +196,15 @@ export function InlinesEditor({
                   onChange={(event) => update([...at, 'text'], event.target.value)}
                 />
                 <Marks inline={inline} path={at} />
-                <NumberInput
-                  label={t('setup.documents.textSize')}
-                  value={inline.size}
-                  min={4}
-                  max={72}
-                  onChange={(next) => update([...at, 'size'], next)}
-                />
+                {has(profile, 'text', 'size') ? (
+                  <NumberInput
+                    label={t('setup.documents.textSize')}
+                    value={inline.size}
+                    min={4}
+                    max={72}
+                    onChange={(next) => update([...at, 'size'], next)}
+                  />
+                ) : null}
               </>
             ) : null}
             {type === 'field' ? (
@@ -292,7 +215,7 @@ export function InlinesEditor({
                   collection={collection}
                   onChange={(next) => update([...at, 'path'], next)}
                 />
-                <FormatEditor path={[...at, 'format']} format={inline.format} />
+                <PathFormat node={inline} path={at} collection={collection} source={String(inline.path ?? '')} />
                 <Marks inline={inline} path={at} />
                 <NumberInput
                   label={t('setup.documents.textSize')}
@@ -315,14 +238,16 @@ export function InlinesEditor({
                 />
               </>
             ) : null}
-            {type === 'generatedAt' ? <FormatEditor path={[...at, 'format']} format={inline.format} /> : null}
+            {type === 'generatedAt' ? (
+              <FormatEditor path={[...at, 'format']} format={inline.format} kinds={PAPER_KINDS.datetime} />
+            ) : null}
             <ProblemsAt path={at} />
           </div>
         );
       })}
       <div className="flex flex-wrap gap-1">
-        {types.map((type) => (
-          <Button key={type} variant="ghost" size="sm" onClick={() => replace([...list, newInline(type)])}>
+        {offered.map((type) => (
+          <Button key={type} variant="ghost" size="sm" onClick={() => replace([...list, newInline(type, profile)])}>
             <Icon name="plus" />
             {t(`setup.documents.inline.${type}`)}
           </Button>

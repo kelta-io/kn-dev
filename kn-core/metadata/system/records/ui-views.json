@@ -4171,6 +4171,129 @@
       "systemView": true
     },
     {
+      "name": "core.message-templates",
+      "displayName": "Message templates",
+      "description": "The emails and other messages this workspace sends: their key, language and subject.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.7.0",
+            "props": {
+              "collection": "message-templates",
+              "routes": {
+                "list": "core.message-templates",
+                "detail": "core.message-templates.edit",
+                "new": "core.message-templates.new"
+              },
+              "columnLayout": [
+                {
+                  "field": "name"
+                },
+                {
+                  "field": "key"
+                },
+                {
+                  "field": "locale"
+                },
+                {
+                  "field": "subject"
+                },
+                {
+                  "field": "category"
+                }
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.message-templates.new",
+      "displayName": "New message template",
+      "description": "A new message template: its name, key and language; the editor opens after create.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "setup.mail.newTitle"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "new",
+            "type": "kn.message-template-new",
+            "componentVersion": "1.0.0",
+            "props": {
+              "editRoute": "core.message-templates.edit",
+              "listRoute": "core.message-templates"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.message-templates.edit",
+      "displayName": "Message template editor",
+      "description": "One message template: its subject, blocks or HTML, preview, variables, settings and history.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.message-template-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "template": {
+                "$route": "id"
+              },
+              "listRoute": "core.message-templates"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
       "name": "core.form-templates",
       "displayName": "Form templates",
       "description": "The official PDF forms of this workspace: their collection, when they are available and whether they can be started.",

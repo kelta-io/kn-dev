@@ -139,8 +139,8 @@ deliveries (`support/webhooks.ts`) and post them to `<API_BASE_URL>/hooks/<flow>
 | `tests/member-flow-launch.spec.ts` | Playwright `request` spec | spec p8/19 §6; makes its own profiles, users and PATs, so needs no `MEMBER_TOKEN`; its two kn-mcp cases skip unless kn-mcp is installed in tenant A (`../gate/fixtures.sh` from Phase 5) |
 | `tests/documents.spec.ts` | Playwright `request` spec | spec p6/12 §6, and spec p6/18 §6 part A (seven cases, `forSlice('p6/18')`); relies on `acceptance/gate/fixtures.sh` and `scripts/stack-origin.sh` writing high platform values of `documents.generate.max-per-user-per-hour`, `…-per-tenant-per-hour` and `…-flow-per-tenant-per-hour` (spec p6/12 §7) |
 | `tests/document-template-new.spec.ts` | Playwright browser spec | spec p6/17 R36, the document half (`forSlice('p6/12')`): the New page of document templates; needs `UI_*` |
-| `tests/form-documents.spec.ts` | Playwright `request` spec | spec p6/17 §6 (`forSlice('p6/17')`): form documents through the public API; the signer is `MEMBER_TOKEN`; the limit cases also need `PLATFORM_TOKEN`; leaves one kept record in a collection of its own behind each run (nothing shortens a kept document). The same high platform rates as `documents.spec.ts` |
-| `tests/form-template-setup.spec.ts` | Playwright browser spec | spec p6/17 R36–R38 (`forSlice('p6/17')`): a PDF form made on the New page, and the editor's preview of a protected value; needs `UI_*` and the search index |
+| `tests/form-documents.spec.ts` | Playwright `request` spec | spec p6/17 §6 (`forSlice('p6/17')`): form documents through the public API; the signer is `MEMBER_TOKEN`; the limit cases also need `PLATFORM_TOKEN`; its `layouts` group (`forSlice('p8/45')`, spec p6/18 §6 part B) is the forms designed from scratch; leaves one kept record in a collection of its own behind each run (nothing shortens a kept document). The same high platform rates as `documents.spec.ts` |
+| `tests/form-template-setup.spec.ts` | Playwright browser spec | spec p6/17 R36–R38 (`forSlice('p6/17')`): a PDF form made on the New page, and the editor's preview of a protected value; a form designed from scratch opens in its editor (`forSlice('p8/45')`); needs `UI_*` and the search index |
 
 ## Inventory rows
 
@@ -180,6 +180,5 @@ reads this table as `kn-dev:acceptance/automation/<test>`.
 | `tests/member-flow-launch.spec.ts` | `core.flows.member-launchable`, `mcp.user-automation-tools` |
 | `tests/documents.spec.ts` | `documents.pdf-rendering`, `documents.templates`, `documents.template-editor`, `documents.generation`, `documents.layout-blocks` |
 | `tests/document-template-new.spec.ts` | `documents.template-editor` |
-| `tests/form-documents.spec.ts` | `documents.forms`, `documents.e-signature` |
-| `tests/form-template-setup.spec.ts` | `documents.forms` |
-| `tests/form-template-setup.spec.ts` | — |
+| `tests/form-documents.spec.ts` | `documents.forms`, `documents.form-layouts`, `documents.e-signature` |
+| `tests/form-template-setup.spec.ts` | `documents.forms`, `documents.form-layouts` |

@@ -6,10 +6,12 @@
 // - Settings: the label, description, active flag, permission, theme, locale and time zone.
 // - History: the config type's versions and revert.
 // - Save: one `PATCH` of the changed members with `If-Match`. The server is the only validator
-//   (C6): a `400` shows at its blocks, a `409` offers reload or overwrite.
+//   (C6): a `400` shows at its blocks. Undo, the kept draft, the leave question and the answer to a
+//   `409` are the edit session's (p8/45).
 //
 // The draft is the stored tree (model.ts): a member the editor has no control for is saved as it
 // was loaded.
+import { EditSessionParts, UndoRedo } from '@kn/blocks/design';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { useApi } from '@kn/sdk/react';
 import { useNavigation } from '@kn/shell-api';
@@ -34,24 +36,13 @@ import { routeOf, text } from '../pages/props.ts';
 import { Canvas, Palette } from './Canvas.tsx';
 import { EditorContext, type EditorContextValue, PlaceSource, ProblemsAt } from './editors.tsx';
 import { useCollectionPaths } from './fields.tsx';
-import { BlockInspector, PageSetup } from './Inspector.tsx';
+import { BlockInspector, FileName, PageSetup } from './Inspector.tsx';
 import { CheckField, Labeled } from './labels.tsx';
-import {
-  type BlockType,
-  getAt,
-  insertAt,
-  isObject,
-  type Json,
-  type JsonObject,
-  moveAt,
-  newBlock,
-  type Path,
-  pointerOf,
-  removeAt,
-  within,
-} from './model.ts';
+import type { Json, JsonObject, Path } from './model.ts';
 import { Preview, type Problem } from './Preview.tsx';
-import { type Loaded, loadTemplate, useTemplateDraft } from './useTemplateDraft.ts';
+import { DOCUMENT_PROFILE } from './profiles.ts';
+import { useBlockEditing } from './useBlockEditing.ts';
+import { type LoadedTemplate, loadTemplate, useTemplateDraft } from './useTemplateDraft.ts';
 
 function Settings({
   item,
@@ -108,66 +99,35 @@ function Settings({
 }
 
 function Editor({
+  id,
   initial,
   listRoute,
 }: {
-  readonly initial: Loaded;
+  readonly id: string;
+  readonly initial: LoadedTemplate;
   readonly listRoute: string | undefined;
 }): ReactNode {
   const t = useT();
   const navigation = useNavigation();
-  const [selected, setSelected] = useState<Path | null>(null);
-  const [chosen, setTarget] = useState<Path>(['body']);
   const [tab, setTab] = useState('design');
   const [previewProblems, setPreviewProblems] = useState<readonly Problem[]>([]);
   const [values, setValues] = useState<ReadonlyMap<string, string>>(new Map());
-  const { saved, draft, setDraft, update, dirty, busy, conflict, refusal, saveProblems, save, reload, overwrite } =
-    useTemplateDraft(DOCUMENT_TEMPLATES, initial, (by) => {
-      if (by === 'reload') setSelected(null);
-    });
-  // A grid's rows and columns go with their cells: a list that is gone is no place to add to.
-  const target = chosen.length === 1 || Array.isArray(getAt(draft, chosen)) ? chosen : ['body'];
+  const { session, draft, change, update, dirty, busy, refusal, saveProblems } = useTemplateDraft(
+    DOCUMENT_TEMPLATES,
+    id,
+    initial,
+  );
+  const editing = useBlockEditing(draft, change, DOCUMENT_PROFILE);
+  const { selected, target, block } = editing;
   const collection = typeof draft.collection === 'string' ? draft.collection : '';
   const paths = useCollectionPaths(collection);
 
   const problems = useMemo(() => [...saveProblems, ...previewProblems], [saveProblems, previewProblems]);
-  const context: EditorContextValue = useMemo(() => ({ update, problems, values }), [update, problems, values]);
+  const context: EditorContextValue = useMemo(
+    () => ({ profile: DOCUMENT_PROFILE, forms: {}, update, problems, values }),
+    [update, problems, values],
+  );
 
-  const add = (type: BlockType) => {
-    const list = getAt(draft, target);
-    const length = Array.isArray(list) ? list.length : 0;
-    // After the selected block when it is in the targeted list, else at the list's end.
-    const parent = selected === null ? null : selected.slice(0, -1);
-    const index =
-      selected !== null && parent !== null && pointerOf(parent) === pointerOf(target)
-        ? Number(selected[selected.length - 1]) + 1
-        : length;
-    setDraft((current) => insertAt(current, target, newBlock(type), index) as JsonObject);
-    setSelected([...target, index]);
-  };
-  const remove = (path: Path) => {
-    setDraft((current) => removeAt(current, path) as JsonObject);
-    if (selected !== null && within(pointerOf(selected), path)) setSelected(null);
-    if (within(pointerOf(target), path)) setTarget(['body']);
-  };
-  const move = (path: Path, delta: number) => {
-    setDraft((current) => moveAt(current, path, delta) as JsonObject);
-    if (selected !== null && pointerOf(selected) === pointerOf(path)) {
-      setSelected([...path.slice(0, -1), Number(path[path.length - 1]) + delta]);
-    }
-  };
-  const select = (path: Path | null) => {
-    setSelected(path);
-    if (path !== null) {
-      const block = getAt(draft, path);
-      // A block that holds blocks targets its first list, so the palette adds inside it.
-      if (isObject(block) && block.type === 'columns') setTarget([...path, 'columns', 0, 'blocks']);
-      else if (isObject(block) && block.type === 'grid') setTarget([...path, 'rows', 0, 'cells', 0, 'blocks']);
-      else if (isObject(block) && block.type === 'if') setTarget([...path, 'then']);
-    }
-  };
-
-  const block = selected === null ? undefined : getAt(draft, selected);
   const label = typeof draft.label === 'string' && draft.label !== '' ? draft.label : String(draft.key ?? '');
   return (
     <EditorContext.Provider value={context}>
@@ -183,27 +143,14 @@ function Editor({
                   {t('setup.documents.back')}
                 </Button>
               )}
-              <Button onClick={() => void save()} disabled={!dirty || busy} testId="document-editor-save">
+              <UndoRedo of={session} />
+              <Button onClick={() => void session.save()} disabled={!dirty || busy} testId="document-editor-save">
                 {t('setup.documents.save')}
               </Button>
             </div>
           }
         />
-        {conflict ? (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center gap-2 rounded border border-warning p-2 text-sm"
-            data-testid="document-editor-conflict"
-          >
-            {t('setup.documents.conflict')}
-            <Button variant="secondary" size="sm" onClick={() => void reload()} testId="document-editor-reload">
-              {t('setup.documents.reload')}
-            </Button>
-            <Button variant="secondary" size="sm" onClick={() => void overwrite()} testId="document-editor-overwrite">
-              {t('setup.documents.overwrite')}
-            </Button>
-          </div>
-        ) : null}
+        <EditSessionParts session={session} onSave={() => void session.save()} />
         {refusal === null ? null : <ErrorMessage detail={refusal} />}
         {problems.length === 0 ? null : (
           <p role="status" className="text-danger text-sm" data-testid="document-editor-problem-count">
@@ -223,19 +170,16 @@ function Editor({
         >
           <TabsPanel value="design">
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-[10rem_minmax(0,1fr)_22rem]">
-              <Palette onAdd={add} />
+              <Palette target={target} onAdd={editing.add} />
               <div className="flex flex-col gap-4">
                 <Canvas
                   item={draft}
                   selected={selected}
                   target={target}
-                  onSelect={select}
-                  onTarget={(list) => {
-                    setTarget(list);
-                    setSelected(null);
-                  }}
-                  onMove={move}
-                  onRemove={remove}
+                  onSelect={editing.select}
+                  onTarget={editing.choose}
+                  onMove={editing.move}
+                  onRemove={editing.remove}
                 />
                 <Preview
                   definition={draft}
@@ -245,9 +189,9 @@ function Editor({
                 />
               </div>
               <div className="flex flex-col gap-4">
-                {selected !== null && isObject(block) ? (
+                {selected !== null && block !== undefined ? (
                   <>
-                    <Button variant="ghost" size="sm" onClick={() => setSelected(null)}>
+                    <Button variant="ghost" size="sm" onClick={() => editing.select(null)}>
                       {t('setup.documents.pageSetup')}
                     </Button>
                     <BlockInspector
@@ -259,7 +203,9 @@ function Editor({
                     />
                   </>
                 ) : (
-                  <PageSetup item={draft} collection={collection} />
+                  <PageSetup item={draft}>
+                    <FileName item={draft} collection={collection} />
+                  </PageSetup>
                 )}
               </div>
             </div>
@@ -270,9 +216,9 @@ function Editor({
           <TabsPanel value="history">
             <ConfigHistory
               configType={DOCUMENT_TEMPLATES}
-              id={saved.id}
+              id={id}
               readOnly={false}
-              onReverted={() => void reload()}
+              onReverted={() => void session.reload()}
             />
           </TabsPanel>
         </TabList>
@@ -297,5 +243,5 @@ export function DocumentTemplateEditor({ props }: ViewComponentProps): ReactNode
   if (loaded.isError || loaded.data === undefined) {
     return <ErrorMessage title={t('setup.documents.loadError')} onRetry={() => void loaded.refetch()} />;
   }
-  return <Editor key={id} initial={loaded.data} listRoute={routeOf(props.listRoute)} />;
+  return <Editor key={id} id={id} initial={loaded.data} listRoute={routeOf(props.listRoute)} />;
 }

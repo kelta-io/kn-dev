@@ -14,15 +14,12 @@ workspace = true
 [dependencies]
 # The one writer of an exported value, and its guard against formulas.
 core-api.workspace = true
-# The versions of `documents-render`, so a report and a document write a number alike.
-fixed_decimal = { version = "0.7.3", default-features = false }
-icu = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
-icu_experimental = { version = "0.7.0", default-features = false, features = ["compiled_data"] }
 jiff.workspace = true
-# The core's own zone data, as in kn-mcp.
-jiff-tzdb = "=0.1.9"
 kn-chart.workspace = true
+kn-rich-text.workspace = true
 kn-ui-core.workspace = true
+# What a value looks like, drawn with ICU4X as the document renderer draws it.
+kn-value-format = { workspace = true, features = ["icu", "zones"] }
 serde_json.workspace = true
 rust_xlsxwriter = { version = "0.109.0", default-features = false }
 

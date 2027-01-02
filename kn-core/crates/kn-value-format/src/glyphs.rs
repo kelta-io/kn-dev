@@ -1,4 +1,4 @@
-//! The shared UI core's [`Locale`] on ICU4X's compiled CLDR data (kn-dev spec p11/05 R4), so a
+//! The [`Locale`] on ICU4X's compiled CLDR data (kn-dev spec p11/05 R4; spec p8/45 R19), so a
 //! number, a date or a plural reads on paper as on the page.
 //!
 //! ICU4X has no single formatter for every form of `value-format.v1`. Each form is therefore drawn
@@ -10,7 +10,7 @@ use std::str::FromStr;
 
 use fixed_decimal::{Sign, SignedRoundingMode, UnsignedRoundingMode};
 use icu::datetime::DateTimeFormatter;
-use icu::datetime::fieldsets::{E, M, MD, T, Y, YM, YMD, YMDE, YMDT};
+use icu::datetime::fieldsets::{E, M, MD, MDT, T, Y, YM, YMD, YMDE, YMDET, YMDT};
 use icu::datetime::input::{Date, DateTime, Time};
 use icu::datetime::options::TimePrecision;
 use icu::decimal::input::Decimal;
@@ -24,8 +24,10 @@ use icu_experimental::dimension::percent::formatter::PercentFormatter;
 use icu_experimental::dimension::units::categorized_formatter::CategorizedFormatter;
 use icu_experimental::dimension::units::options::{UnitsFormatterOptions, Width};
 use icu_experimental::measure::category::{Duration, Length, Mass, Volume};
-use kn_ui_core::Locale;
 use serde_json::Value;
+
+use crate::format::Locale;
+use crate::zone::{local, time_zone};
 
 /// The texts of one language.
 #[derive(Clone, Debug)]
@@ -60,7 +62,8 @@ fn is_minus(c: char) -> bool {
 }
 
 /// The symbol of a unit ICU4X gives no formatter for: the international one, in every language.
-pub(crate) fn symbol(unit: &str) -> &str {
+#[must_use]
+pub fn symbol(unit: &str) -> &str {
     match unit {
         "acre" => "ac",
         "bit" => "bit",
@@ -157,9 +160,11 @@ impl Glyphs {
             },
         );
         let options = UnitsFormatterOptions::from(width);
+        // The core data holds every unit below. The constructor with every unit of a category would put
+        // 0.8 MB more into the document renderer, for units no format has (kn-dev spec p8/45 S1).
         macro_rules! drawn {
             ($unit:expr) => {
-                CategorizedFormatter::try_new_outlier(prefs, $unit, options)
+                CategorizedFormatter::try_new_core(prefs, $unit, options)
                     .ok()
                     .map(|formatter| formatter.format_fixed_decimal(sample).to_string())
             };
@@ -255,7 +260,8 @@ impl Glyphs {
     }
 
     /// How many digits ICU4X gives a currency after its separator.
-    pub(crate) fn own_digits(&self, spec: &Value) -> Option<i16> {
+    #[must_use]
+    pub fn own_digits(&self, spec: &Value) -> Option<i16> {
         // In ASCII digits, whatever the language has.
         let sample = Self::new("en").money(spec, &Decimal::from(1_u32), false)?;
         let (_, drawn) = Around::of(&sample)?;
@@ -347,6 +353,8 @@ impl Glyphs {
             };
         }
         Some(match style {
+            Some("short") => drawn!(YMD::short()),
+            Some("long") => drawn!(YMD::long()),
             Some("full") => drawn!(YMDE::long()),
             Some("monthDay") => drawn!(MD::medium()),
             Some("monthYear") => drawn!(YM::long()),
@@ -358,20 +366,35 @@ impl Glyphs {
     }
 
     fn instant(&self, spec: &Value) -> Option<String> {
-        let at: jiff::Timestamp = spec["value"].as_str()?.parse().ok()?;
-        let local = at.to_zoned(zone(spec["timeZone"].as_str().unwrap_or("UTC"))?);
+        let text = spec["value"].as_str()?;
+        let at = match spec["timeZone"].as_str() {
+            Some(name) => text
+                .parse::<jiff::Timestamp>()
+                .ok()?
+                .to_zoned(time_zone(name)?)
+                .datetime(),
+            None => local(text)?,
+        };
         let part = |n: i8| u8::try_from(n).ok();
-        let date = Date::try_new_iso(i32::from(local.year()), part(local.month())?, part(local.day())?).ok()?;
-        let time = Time::try_new(part(local.hour())?, part(local.minute())?, part(local.second())?, 0).ok()?;
+        let date = Date::try_new_iso(i32::from(at.year()), part(at.month())?, part(at.day())?).ok()?;
+        let time = Time::try_new(part(at.hour())?, part(at.minute())?, part(at.second())?, 0).ok()?;
         let prefs = (&self.0).into();
-        match spec["style"].as_str() {
-            Some("time") => DateTimeFormatter::try_new(prefs, T::short().with_time_precision(TimePrecision::Minute))
-                .ok()
-                .map(|f| f.format(&time).to_string()),
-            style @ Some(_) => self.day(&date, style),
-            None => DateTimeFormatter::try_new(prefs, YMDT::medium().with_time_precision(TimePrecision::Minute))
-                .ok()
-                .map(|f| f.format(&DateTime { date, time }).to_string()),
+        macro_rules! drawn {
+            ($fields:expr, $input:expr) => {
+                DateTimeFormatter::try_new(prefs, $fields.with_time_precision(TimePrecision::Minute))
+                    .ok()
+                    .map(|formatter| formatter.format($input).to_string())
+            };
+        }
+        let both = DateTime { date, time };
+        match (spec["style"].as_str(), spec["time"] == true) {
+            (Some("time"), _) => drawn!(T::short(), &time),
+            (None, _) => drawn!(YMDT::medium(), &both),
+            (Some("short"), true) => drawn!(YMDT::short(), &both),
+            (Some("long"), true) => drawn!(YMDT::long(), &both),
+            (Some("full"), true) => drawn!(YMDET::long(), &both),
+            (Some("monthDay"), true) => drawn!(MDT::medium(), &both),
+            (style, _) => self.day(&date, style),
         }
     }
 }
@@ -387,12 +410,6 @@ fn added(marked: &str, bare: &str, own: &str) -> String {
 fn round(value: &mut Decimal, digits: i16) {
     value.round_with_mode(-digits, SignedRoundingMode::Unsigned(UnsignedRoundingMode::HalfExpand));
     value.absolute.trim_end();
-}
-
-/// The zone `name` of the vendored zone data.
-pub(crate) fn zone(name: &str) -> Option<jiff::tz::TimeZone> {
-    let (name, rules) = jiff_tzdb::get(name)?;
-    jiff::tz::TimeZone::tzif(name, rules).ok()
 }
 
 /// The day `text` names, `YYYY-MM-DD`.
@@ -434,12 +451,20 @@ impl Locale for Glyphs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Zone, format_value};
 
     const SPECS: &str = include_str!("../../../../kn-protocol/ui/conformance/format/specs.json");
+    const VALUES: &str = include_str!("../../../../kn-protocol/ui/conformance/format/value.json");
+    const VALUE_EXCEPTIONS: [(&str, &str, &str); 3] = [
+        ("a unit, long", "en-US", "2.5 km"),
+        ("a unit, long, German", "de-DE", "2,5 km"),
+        ("a datetime, monthDay with its time", "de-DE", "29. März, 09:05"),
+    ];
 
     /// The forms ICU4X cannot draw as the vectors have them, and what is drawn instead (R4). A
     /// plural is never one of them.
-    const EXCEPTIONS: [(&str, &str, &str); 6] = [
+    const EXCEPTIONS: [(&str, &str, &str); 7] = [
+        ("style monthDay with its time", "de-DE", "29. März, 09:05"),
         ("style time", "de-DE", "09:05"),
         ("a unit, long", "en-US", "2.5\u{a0}km"),
         ("a unit, long", "de-DE", "2,5\u{a0}km"),
@@ -469,6 +494,28 @@ mod tests {
             let got = Glyphs::new(locale).plural(n);
             if case["expected"] != got {
                 failed.push(format!("{locale} plural of {n}: {got}"));
+            }
+        }
+        assert!(failed.is_empty(), "{}", failed.join("\n"));
+    }
+
+    /// The same vectors the web and Apple read, from a value and its format to the text.
+    #[test]
+    fn the_shared_value_vectors() {
+        let vectors: Value = serde_json::from_str(VALUES).unwrap();
+        let mut failed = Vec::new();
+        for case in vectors["cases"].as_array().unwrap() {
+            let (name, locale) = (case["name"].as_str().unwrap(), case["locale"].as_str().unwrap());
+            let expected = VALUE_EXCEPTIONS
+                .iter()
+                .find(|(at, of, _)| *at == name && *of == locale)
+                .map_or_else(|| case["expected"].as_str().unwrap(), |(_, _, instead)| instead);
+            let plain = |text: &str| text.replace(['\u{202f}', '\u{a0}'], " ");
+            let zone = Zone::Named(case["timeZone"].as_str().unwrap());
+            let format = Some(&case["format"]).filter(|format| !format.is_null());
+            let got = plain(&format_value(&case["value"], format, zone, &Glyphs::new(locale)));
+            if got != plain(expected) {
+                failed.push(format!("{locale} {name}: {got:?}, not {expected:?}"));
             }
         }
         assert!(failed.is_empty(), "{}", failed.join("\n"));

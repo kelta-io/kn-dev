@@ -126,8 +126,8 @@ export function BindingEditor({
   const t = useT();
   const id = useId();
   const kind = kindOf(value);
-  const state = useBuilder((current) => current.history.present.state);
-  const sources = useBuilder((current) => current.history.present.sources);
+  const state = useBuilder((current) => current.view.definition.state);
+  const sources = useBuilder((current) => current.view.definition.sources);
   return (
     <div className="grid gap-2">
       <Field id={`${id}-kind`} label={t('core.builder.bindingKind')}>

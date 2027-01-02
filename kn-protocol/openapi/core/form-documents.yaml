@@ -638,7 +638,7 @@ paths:
       x-kn-tree:
         scope: root-only
       summary: Pages of a saved or unsaved form template with a sample record's values (`CUSTOMIZE_APPLICATION`, R38); stores nothing.
-      description: Exactly one of `template` and `definition`. Prefilled values are read as the caller and sample text fills the signer's boxes; a protected value is drawn as `•`, whatever the caller may read.
+      description: Exactly one of `template` and `definition`. Prefilled values are read as the caller and sample text fills the signer's boxes; a protected value is drawn as `•`, whatever the caller may read. A layout is drawn anew, and what its save would refuse is `400` at its pointer (kn-dev spec p6/18 R25).
       requestBody:
         required: true
         content:
@@ -1207,6 +1207,8 @@ components:
                     $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/decimals
                   format:
                     $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/format
+                  labels:
+                    $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/labels
                   align:
                     $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/align
                   lines:
@@ -1594,5 +1596,8 @@ components:
               items:
                 type: string
               description: The fields whose sample text does not fit.
+            drawingCurrent:
+              type: boolean
+              description: "A saved `template` with a layout only (kn-dev spec p6/18 R20): `false` when an image, a colour or the locale it is drawn with changed since its last save, so people still get the drawing of that save until the layout is drawn again."
         links:
           type: object

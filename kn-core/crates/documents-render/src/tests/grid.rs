@@ -23,7 +23,7 @@ const ARIMO: &[(&str, &[u8])] = &[
 ];
 
 /// A template of `body` in Arimo 10 pt on a page of 100 by 100 mm with margins of 10 mm.
-fn page_of(body: Json) -> Json {
+pub(super) fn page_of(body: Json) -> Json {
     json!({
         "key": "ruled", "label": "Ruled", "collection": "invoices",
         "page": {"size": {"width": 100, "height": 100}, "margin": {"top": 10, "right": 10, "bottom": 10, "left": 10}},
@@ -32,7 +32,7 @@ fn page_of(body: Json) -> Json {
     })
 }
 
-fn arimo(template: Json, values: Json) -> Request {
+pub(super) fn arimo(template: Json, values: Json) -> Request {
     Request {
         fonts: ARIMO
             .iter()
@@ -46,7 +46,7 @@ fn arimo(template: Json, values: Json) -> Request {
 }
 
 /// The laid-out pages without the marks, and what leaves its cell.
-fn laid_out(request: &Request) -> (PagedDocument, BTreeMap<String, Reason>) {
+pub(super) fn laid_out(request: &Request) -> (PagedDocument, BTreeMap<String, Reason>) {
     let template: Template = serde_json::from_str(&request.template).unwrap();
     let values: Values = serde_json::from_str(&request.values).unwrap();
     let compiled = compile(&template, &values, &Formatter::new(&request.locale), &request.now).unwrap();
@@ -62,7 +62,7 @@ fn laid_out(request: &Request) -> (PagedDocument, BTreeMap<String, Reason>) {
     let document: PagedDocument = typst::compile(&world)
         .output
         .unwrap_or_else(|e| panic!("{e:?}\n{}", compiled.source));
-    let overflow = check(&document, &compiled.marks, compile::margins(&template));
+    let overflow = check(&document, &compiled.marks, compile::margins(&template)).overflows;
     (strip(document, &compiled.marks), overflow)
 }
 
@@ -70,11 +70,11 @@ fn body_of(body: Json) -> (PagedDocument, BTreeMap<String, Reason>) {
     laid_out(&arimo(page_of(body), json!({})))
 }
 
-fn text(text: &str) -> Json {
+pub(super) fn text(text: &str) -> Json {
     json!({"type": "text", "text": text})
 }
 
-fn paragraph(words: &str) -> Json {
+pub(super) fn paragraph(words: &str) -> Json {
     json!({"type": "paragraph", "content": [text(words)]})
 }
 
@@ -125,7 +125,7 @@ fn run(document: &PagedDocument, words: &str) -> (usize, f64, f64, f64) {
 }
 
 /// The straight lines: page, start x, start y, length across, length down, width.
-fn lines(document: &PagedDocument) -> Vec<(f64, f64, f64, f64, f64)> {
+pub(super) fn lines(document: &PagedDocument) -> Vec<(f64, f64, f64, f64, f64)> {
     items(document)
         .iter()
         .filter_map(|p| match &p.item {
@@ -145,7 +145,7 @@ fn lines(document: &PagedDocument) -> Vec<(f64, f64, f64, f64, f64)> {
 }
 
 /// The filled rectangles: x, y, width, height, colour.
-fn fills(document: &PagedDocument) -> Vec<(f64, f64, f64, f64, [u8; 4])> {
+pub(super) fn fills(document: &PagedDocument) -> Vec<(f64, f64, f64, f64, [u8; 4])> {
     items(document)
         .iter()
         .filter_map(|p| match &p.item {
@@ -164,16 +164,32 @@ fn fills(document: &PagedDocument) -> Vec<(f64, f64, f64, f64, [u8; 4])> {
         .collect()
 }
 
-fn mm(mm: f64) -> f64 {
+/// The outlined rectangles: x, y, width, height.
+pub(super) fn strokes(document: &PagedDocument) -> Vec<[f64; 4]> {
+    items(document)
+        .iter()
+        .filter_map(|p| match &p.item {
+            FrameItem::Shape(shape, _) => match (&shape.geometry, &shape.stroke) {
+                (Geometry::Rect(size), Some(_)) => {
+                    Some([p.at.x.to_pt(), p.at.y.to_pt(), size.x.to_pt(), size.y.to_pt()])
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+pub(super) fn mm(mm: f64) -> f64 {
     mm * 72.0 / 25.4
 }
 
 #[track_caller]
-fn near(a: f64, b: f64) {
+pub(super) fn near(a: f64, b: f64) {
     assert!((a - b).abs() < 0.02, "{a} is not {b}");
 }
 
-fn named(overflow: &BTreeMap<String, Reason>) -> Vec<(&str, Reason)> {
+pub(super) fn named(overflow: &BTreeMap<String, Reason>) -> Vec<(&str, Reason)> {
     overflow.iter().map(|(p, r)| (p.as_str(), *r)).collect()
 }
 
@@ -214,7 +230,7 @@ fn the_example_renders() {
     near(run(&document, "Acme").3, 9.0);
     near(run(&document, "Number").3, 7.0);
     let first = render(request.clone()).unwrap();
-    assert_eq!((first.missing_glyphs, first.cell_overflow), (0, 0));
+    assert_eq!((first.missing_glyphs, first.overflows.len()), (0, 0));
     assert_eq!(
         first.pdf,
         render(request).unwrap().pdf,
@@ -499,7 +515,7 @@ fn overflow_is_named_in_both_directions() {
         }];
         let (_, overflow) = laid_out(&request);
         assert_eq!(named(&overflow), [(at.as_str(), reason)], "{what}");
-        assert_eq!(render(request).unwrap().cell_overflow, 1, "{what}");
+        assert_eq!(render(request).unwrap().overflows.len(), 1, "{what}");
     }
     // A header is held to its margin; text in no cell is not a grid's.
     let mut template = page_of(json!([paragraph(&long.repeat(3))]));

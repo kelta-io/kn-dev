@@ -130,7 +130,18 @@ export interface BlocksEditing {
   /** The zone the person's dates are read in; the server's own rule when absent. */
   readonly timeZone?: string | undefined;
   /** Asks before the page is left, reloaded or closed while `when` answers yes. Draws only the question. */
-  readonly Leaving: ComponentType<{ readonly when: () => boolean }>;
+  readonly Leaving: ComponentType<LeavingProps>;
+}
+
+/** The one question before unsaved work is left behind (kn-dev spec p8/45 R5). */
+export interface LeavingProps {
+  readonly when: () => boolean;
+  /** What is lost; the page's changes by default. */
+  readonly description?: string | undefined;
+  /** A step inside the page waits for the same answer. */
+  readonly asked?: boolean | undefined;
+  /** The answer, before the page is left: whether the work is discarded. */
+  readonly onAnswer?: ((discard: boolean) => void) | undefined;
 }
 
 export interface BlocksContextValue {

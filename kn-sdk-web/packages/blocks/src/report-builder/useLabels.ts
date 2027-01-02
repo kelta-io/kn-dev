@@ -1,7 +1,7 @@
 // What the builder calls an entry of the open data set: a short name, and the checker's words (R12).
 import { useMemo } from 'react';
+import { type FilterPart as AnyPart, conditionsIn } from '../filter/model.ts';
 import { useBuilder, useBuilderT } from './context.tsx';
-import { conditionsIn } from './filters.ts';
 import { type ChipPlace, entriesOf } from './model.ts';
 import type { Dataset, FilterPart } from './types.ts';
 import { partWords, wordsIn } from './words.ts';
@@ -56,7 +56,7 @@ export function useLabels(): Labels {
       const said = dataset === undefined ? undefined : partWords(words, dataset as Dataset, part);
       if (said !== undefined) return said;
       if ('field' in part) return fields.find(({ path }) => path === part.field)?.label ?? part.field;
-      return t('blocks.reportBuilder.filter.some', { count: conditionsIn({ all: [part] }) });
+      return t('blocks.reportBuilder.filter.some', { count: conditionsIn({ all: [part as AnyPart] }) });
     },
   };
 }

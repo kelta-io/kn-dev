@@ -14,13 +14,14 @@ use std::fmt::Write as _;
 use std::ops::Range;
 
 use crate::condition;
-use crate::extent::{CellMark, MAX_CELLS, Margins, Marks, mark_of};
-use crate::format::{Formatter, Unformattable};
+use crate::extent::{MAX_MARKS, Margins, Mark as ExtentMark, Marks, Role, mark_of};
+use crate::format::{Formatter, Look, Unformattable};
+use crate::rich;
 use crate::template::{
-    Align, Block, Border, Column, FieldRow, FooterRow, Format, GridCell, GridHeight, GridRow, GridWidth, ImageWidth,
-    Inline, LayoutColumn, ListItem, Mark, Orientation, PageSize, Paper, Template, TextAlign, VerticalAlign,
+    Align, Block, Border, Column, FieldRow, FooterRow, GridCell, GridHeight, GridRow, GridWidth, ImageWidth, Inline,
+    LayoutColumn, ListItem, Mark, Orientation, PageSize, Paper, Template, TextAlign, VerticalAlign,
 };
-use crate::values::{Fields, Member, RichBlock, RichInline, Values, lookup};
+use crate::values::{Fields, Member, Values, lookup};
 
 /// What a compile gives the render.
 #[derive(Debug, Default)]
@@ -71,7 +72,9 @@ pub fn compile(
             line_height: template.style.line_height.unwrap_or(DEFAULT_LINE_HEIGHT),
         },
         in_cell: false,
+        layout: is_layout(&template.body),
     };
+    c.out.marks.every = c.layout;
     c.document(template)?;
     let mut compiled = c.out;
     let mut seen = std::collections::BTreeSet::new();
@@ -88,6 +91,22 @@ struct Compiler<'a> {
     text: CellText,
     /// Whether the blocks are in a grid's cell, so marked.
     in_cell: bool,
+    /// Whether this is a form's layout, whose every block is marked (kn-dev spec p6/18 R16).
+    layout: bool,
+}
+
+/// Whether `blocks` are a form's layout: only one has answer boxes, and each has a signature
+/// (kn-dev spec p6/18 R15).
+fn is_layout(blocks: &[Block]) -> bool {
+    blocks.iter().any(|block| match block {
+        Block::Answer { .. } | Block::Signature { .. } | Block::SignedOn { .. } => true,
+        Block::Columns { columns, .. } => columns.iter().any(|column| is_layout(&column.blocks)),
+        Block::Grid { rows, .. } => rows
+            .iter()
+            .flat_map(|row| &row.cells)
+            .any(|cell| is_layout(&cell.blocks)),
+        _ => false,
+    })
 }
 
 /// What a cell's text takes from the cell around it (kn-dev spec p6/18 R6).
@@ -285,9 +304,19 @@ impl Compiler<'_> {
                 let text = match inline {
                     Inline::Text { text, .. } => text.clone(),
                     Inline::Field {
-                        path, format, empty, ..
+                        path,
+                        format,
+                        labels,
+                        empty,
+                        ..
                     } => self
-                        .field_text(self.root, path, format.as_ref(), empty.as_deref(), &pointer)?
+                        .field_text(
+                            self.root,
+                            path,
+                            Look(format.as_ref(), labels.as_ref()),
+                            empty.as_deref(),
+                            &pointer,
+                        )?
                         .unwrap_or_default(),
                     _ => return Err(Self::error(&pointer)),
                 };
@@ -314,7 +343,7 @@ impl Compiler<'_> {
     fn blocks(&mut self, blocks: &[Block], pointer: &str, scope: &Fields) -> Result<(), CompileError> {
         for (i, block) in blocks.iter().enumerate() {
             let pointer = format!("{pointer}/{i}");
-            if self.in_cell {
+            if self.in_cell || self.layout {
                 self.out.marks.blocks.push(pointer.clone());
                 let mark = self.out.marks.blocks.len();
                 let _ = write!(self.out.source, "#{{ metadata({mark}); ");
@@ -403,7 +432,7 @@ impl Compiler<'_> {
                 }
                 Some(Member::RichText { value }) => {
                     c.push("[\n");
-                    c.rich_blocks(value)?;
+                    rich::blocks(c, value, rich::DOCUMENT);
                     c.push("]");
                     Ok(())
                 }
@@ -432,6 +461,9 @@ impl Compiler<'_> {
                 c.push("pagebreak()");
                 Ok(())
             }
+            Block::Answer { height, width, .. }
+            | Block::Signature { height, width }
+            | Block::SignedOn { height, width } => c.answer_box(*height, *width, pointer),
         })
     }
 
@@ -607,8 +639,8 @@ impl Compiler<'_> {
             num(gap.unwrap_or(6.0), 0.0, 100.0)
         );
         for (i, column) in columns.iter().enumerate() {
-            if self.in_cell {
-                let mark = self.cell_mark(format!("{pointer}/columns/{i}"), None, true)?;
+            if self.in_cell || self.layout {
+                let mark = self.mark(format!("{pointer}/columns/{i}"), Role::Column)?;
                 let _ = writeln!(
                     self.out.source,
                     ", grid.cell(fill: {}, [#block(width: 100%)[",
@@ -626,14 +658,27 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    /// Marks a cell for [`crate::extent`], and answers its number.
-    fn cell_mark(&mut self, pointer: String, fill: Option<[u8; 3]>, column: bool) -> Result<usize, CompileError> {
-        let number = self.out.marks.cells.len();
-        if number >= MAX_CELLS {
+    /// Marks an area for [`crate::extent`], and answers its number.
+    fn mark(&mut self, pointer: String, role: Role) -> Result<usize, CompileError> {
+        let number = self.out.marks.areas.len();
+        if number >= MAX_MARKS {
             return Err(CompileError { pointer });
         }
-        self.out.marks.cells.push(CellMark { pointer, fill, column });
+        self.out.marks.areas.push(ExtentMark { pointer, role });
         Ok(number)
+    }
+
+    /// The room of an answer box (kn-dev spec p6/18 R14): it holds nothing, and never splits.
+    fn answer_box(&mut self, height: f64, width: Option<f64>, pointer: &str) -> Result<(), CompileError> {
+        let mark = self.mark(pointer.to_owned(), Role::Answer)?;
+        let width = width.map_or_else(|| "100%".to_owned(), |mm| format!("{}mm", num(mm, 1.0, 1000.0)));
+        let _ = write!(
+            self.out.source,
+            "block(width: {width}, height: {}mm, breakable: false, fill: {})",
+            num(height, 1.0, 1000.0),
+            mark_of(mark)
+        );
+        Ok(())
     }
 
     /// A static grid (kn-dev spec p6/18 R1-R6).
@@ -698,7 +743,7 @@ impl Compiler<'_> {
                 Some(channels(&fill.color).ok_or_else(|| Self::error(&format!("{}/fill/color", placed.pointer)))?)
             }
         };
-        let mark = self.cell_mark(placed.pointer.clone(), fill, false)?;
+        let mark = self.mark(placed.pointer.clone(), Role::Cell { fill })?;
         let _ = write!(
             self.out.source,
             "grid.cell(x: {}, y: {}, colspan: {}, rowspan: {}, fill: {}, align: {} + {}, [",
@@ -833,11 +878,18 @@ impl Compiler<'_> {
             Inline::Field {
                 path,
                 format,
+                labels,
                 empty,
                 marks,
                 color,
                 size,
-            } => match self.field_text(scope, path, format.as_ref(), empty.as_deref(), pointer)? {
+            } => match self.field_text(
+                scope,
+                path,
+                Look(format.as_ref(), labels.as_ref()),
+                empty.as_deref(),
+                pointer,
+            )? {
                 None => {
                     self.push("none");
                     Ok(())
@@ -870,7 +922,12 @@ impl Compiler<'_> {
                 Ok(())
             }
             Inline::Checkbox { when, size } => {
-                self.checkbox(size.unwrap_or(DEFAULT_CHECKBOX), condition::holds(when, scope));
+                self.checkbox(size.unwrap_or(DEFAULT_CHECKBOX), condition::holds(when, scope), None);
+                Ok(())
+            }
+            Inline::AnswerMark { size, .. } => {
+                let mark = self.mark(pointer.to_owned(), Role::Answer)?;
+                self.checkbox(size.unwrap_or(DEFAULT_CHECKBOX), false, Some(mark));
                 Ok(())
             }
             Inline::Leader {} => {
@@ -882,8 +939,8 @@ impl Compiler<'_> {
     }
 
     /// A drawn square with a cross from corner to corner, as a form's mark is drawn: no font needs
-    /// the character.
-    fn checkbox(&mut self, size: f64, ticked: bool) {
+    /// the character. `mark` is the number of an answer box it is the room of.
+    fn checkbox(&mut self, size: f64, ticked: bool, mark: Option<usize>) {
         let size = if size.is_finite() {
             size.clamp(4.0, 40.0)
         } else {
@@ -893,8 +950,11 @@ impl Compiler<'_> {
         let side = num(size, 4.0, 40.0);
         let _ = write!(
             self.out.source,
-            "box(width: {side}pt, height: {side}pt, {{ place(top + left, dx: {half}pt, dy: {half}pt, \
+            "box(width: {side}pt, height: {side}pt{fill}, {{ place(top + left, dx: {half}pt, dy: {half}pt, \
              rect(width: {inner}pt, height: {inner}pt, stroke: {CHECKBOX_STROKE}pt + ink))",
+            fill = mark
+                .map(|mark| format!(", fill: {}", mark_of(mark)))
+                .unwrap_or_default(),
             inner = num(size - CHECKBOX_STROKE, 0.0, 40.0)
         );
         if ticked {
@@ -917,7 +977,7 @@ impl Compiler<'_> {
         &self,
         scope: &Fields,
         path: &str,
-        format: Option<&Format>,
+        look: Look<'_>,
         empty: Option<&str>,
         pointer: &str,
     ) -> Result<Option<String>, CompileError> {
@@ -925,7 +985,7 @@ impl Compiler<'_> {
             None => Ok(empty.filter(|e| !e.is_empty()).map(str::to_owned)),
             Some(member) => self
                 .formatter
-                .value(member, format)
+                .value(member, look)
                 .map(Some)
                 .map_err(|Unformattable| Self::error(pointer)),
         }
@@ -941,101 +1001,36 @@ impl Compiler<'_> {
         link: Option<usize>,
         pointer: &str,
     ) -> Result<(), CompileError> {
-        let mut expr = format!("s.at({index})");
-        let mut text_args = Vec::new();
-        if marks.contains(&Mark::Bold) {
-            text_args.push("weight: \"bold\"".to_owned());
-        }
-        if marks.contains(&Mark::Italic) {
-            text_args.push("style: \"italic\"".to_owned());
-        }
+        let mut args = Vec::new();
         if let Some(color) = color {
-            text_args.push(format!(
+            args.push(format!(
                 "fill: {}",
                 rgb(color).ok_or_else(|| Self::error(&format!("{pointer}/color")))?
             ));
         }
         if let Some(size) = size {
-            text_args.push(format!("size: {}pt", num(size, 4.0, 72.0)));
+            args.push(format!("size: {}pt", num(size, 4.0, 72.0)));
         }
-        if !text_args.is_empty() {
-            expr = format!("text({}, {expr})", text_args.join(", "));
-        }
-        if marks.contains(&Mark::Underline) {
-            expr = format!("underline({expr})");
-        }
-        if marks.contains(&Mark::Strike) {
-            expr = format!("strike({expr})");
-        }
+        let mut expr = rich::marked(index, marks, args, false);
         if let Some(link) = link {
             expr = format!("link(s.at({link}), {expr})");
         }
         self.push(&expr);
         Ok(())
     }
+}
 
-    fn rich_blocks(&mut self, blocks: &[RichBlock]) -> Result<(), CompileError> {
-        for block in blocks {
-            self.push("#");
-            match block {
-                RichBlock::Paragraph { content } => {
-                    self.push("par(");
-                    self.rich_inlines(content);
-                    self.push(")");
-                }
-                RichBlock::Heading { level, content } => {
-                    let _ = write!(
-                        self.out.source,
-                        "heading(level: {}, outlined: false, bookmarked: false, numbering: none, ",
-                        (*level).clamp(1, 3)
-                    );
-                    self.rich_inlines(content);
-                    self.push(")");
-                }
-                RichBlock::List { ordered, items } => {
-                    self.push(if *ordered { "enum(" } else { "list(" });
-                    for (i, item) in items.iter().enumerate() {
-                        if i > 0 {
-                            self.push(", ");
-                        }
-                        self.push("[\n");
-                        self.rich_blocks(item)?;
-                        self.push("]");
-                    }
-                    self.push(")");
-                }
-            }
-            self.push("\n\n");
-        }
-        Ok(())
+impl rich::Sink for Compiler<'_> {
+    fn source(&mut self) -> &mut String {
+        &mut self.out.source
     }
 
-    fn rich_inlines(&mut self, inlines: &[RichInline]) {
-        if inlines.is_empty() {
-            self.push("[]");
-            return;
-        }
-        self.push("{ ");
-        for (i, inline) in inlines.iter().enumerate() {
-            if i > 0 {
-                self.push("; ");
-            }
-            match inline {
-                RichInline::Text { text, marks } => {
-                    let index = self.string(text.clone(), true);
-                    // Rich text carries no colour, so styling cannot fail.
-                    let _ = self.styled(index, marks, None, None, None, "");
-                }
-                RichInline::LineBreak {} => self.push("linebreak()"),
-                RichInline::Link { href, content } => {
-                    let href = self.string(href.clone(), false);
-                    let _ = write!(self.out.source, "link(s.at({href}), ");
-                    self.rich_inlines(content);
-                    self.push(")");
-                }
-            }
-        }
-        self.push(" }");
+    fn text(&mut self, text: &str) -> usize {
+        self.string(text.to_owned(), true)
+    }
+
+    fn target(&mut self, href: &str) -> usize {
+        self.string(href.to_owned(), false)
     }
 }
 

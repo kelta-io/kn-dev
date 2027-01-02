@@ -296,6 +296,12 @@ describe('kn.form-template-editor', () => {
     await ready();
     await upload(view);
     expect(await screen.findByTestId('form-editor-to-check')).toHaveTextContent('2 boxes changed');
+    // One undo takes back the edition with what it marked (p8/45 R2).
+    await user.click(screen.getByTestId('kn-edit-undo'));
+    expect(screen.queryByTestId('form-editor-to-check')).toBeNull();
+    expect(screen.queryByTestId('form-editor-dirty')).toBeNull();
+    await user.click(screen.getByTestId('kn-edit-redo'));
+    expect(screen.getByTestId('form-editor-to-check')).toHaveTextContent('2 boxes changed');
     expect(boxAt('/fields/0/place')).toHaveAttribute('data-check', 'true');
     expect(boxAt('/signature/place')).toHaveAttribute('data-check', 'true');
     expect(screen.getByTestId('form-editor-gone')).toHaveTextContent('Second line');
@@ -508,12 +514,12 @@ describe('kn.form-template-editor', () => {
     await ready();
     await user.click(boxAt('/fields/0/place'));
     await user.selectOptions(screen.getByTestId('form-editor-type'), 'money');
-    expect(screen.getByLabelText('Fewest decimals')).toHaveValue(2);
+    expect(screen.getByTestId('document-editor-format-minDigits')).toHaveValue('2');
     expect(screen.getByLabelText('Alignment')).toHaveValue('end');
     await user.selectOptions(screen.getByLabelText('Alignment'), 'center');
     expect(((await save(view)).fields as object[])[0]).toMatchObject({
       type: 'money',
-      format: { style: 'decimal', minFractionDigits: 2 },
+      format: { kind: 'number', digits: 6, minDigits: 2 },
       align: 'center',
     });
   });

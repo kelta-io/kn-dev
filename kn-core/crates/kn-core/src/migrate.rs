@@ -25,9 +25,11 @@ use crate::{BUILD, schema};
 pub(crate) mod org_tree;
 mod retired_module_ui;
 mod unknown_icons;
+mod value_formats;
 
 pub use retired_module_ui::{STEP as RETIRE_MODULE_UI, step as retire_module_ui_step};
 pub use unknown_icons::{STEP as CLEAR_UNKNOWN_ICONS, step as clear_unknown_icons_step};
+pub use value_formats::{STEP as DOCUMENT_VALUE_FORMATS, step as document_value_formats_step};
 
 /// Name of the step that creates or updates the core streams.
 pub const PROVISION_STREAMS: &str = "provision-streams";
@@ -61,7 +63,8 @@ pub fn steps(nats: kn_config::Nats, binary: &'static str, segments: CoreSegments
 /// p9/11's [`crate::node_usage::BUILD_QUOTA_METERS`] (R34: a quota's counter never built), then slice
 /// p1/08's [`crate::collections::RESERVED_NAMES_STEP`], then kn-dev spec p8/14's
 /// [`CLEAR_UNKNOWN_ICONS`] (C2: every stored icon member outside the set removed, one `PlatformTx`
-/// per tenant), then slice
+/// per tenant), then kn-dev spec p8/45's [`DOCUMENT_VALUE_FORMATS`] (R20: every stored format of a
+/// document or form template as `value-format.v1`, one `PlatformTx` per tenant), then slice
 /// p1/06's [`crate::tenancy::WARN_EDGE_SEGMENTS`] over `segments` (with the issuer base `migrate`
 /// read, spec p1/10 Q7), then spec p4/06's [`crate::tenancy::WARN_UI_ROUTE_SEGMENTS`] (a
 /// `ui-routes` row under a reserved first segment, C9), kn-dev spec p4/16's
@@ -94,6 +97,8 @@ pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
         crate::collections::reserved_names_step(Arc::new(print_line)),
         // Kn-dev spec p8/14 C2: after the package load, so built-in rows hold set names.
         clear_unknown_icons_step(Arc::new(print_line)),
+        // Kn-dev spec p8/45 R20: after the package load, which brings the packaged rows' new formats.
+        document_value_formats_step(Arc::new(print_line)),
         crate::tenancy::warn_edge_segments(segments),
         crate::tenancy::warn_ui_route_segments(),
         crate::edge::retire_isolated_ui_step(),
@@ -595,6 +600,7 @@ mod tests {
                 crate::node_usage::BUILD_QUOTA_METERS,
                 crate::collections::RESERVED_NAMES_STEP,
                 CLEAR_UNKNOWN_ICONS,
+                DOCUMENT_VALUE_FORMATS,
                 crate::tenancy::WARN_EDGE_SEGMENTS,
                 crate::tenancy::WARN_UI_ROUTE_SEGMENTS,
                 crate::edge::RETIRE_ISOLATED_UI_STEP,
@@ -966,6 +972,7 @@ mod tests {
                 crate::node_usage::BUILD_QUOTA_METERS,
                 crate::collections::RESERVED_NAMES_STEP,
                 CLEAR_UNKNOWN_ICONS,
+                DOCUMENT_VALUE_FORMATS,
                 crate::tenancy::WARN_EDGE_SEGMENTS,
                 crate::tenancy::WARN_UI_ROUTE_SEGMENTS,
                 crate::edge::RETIRE_ISOLATED_UI_STEP,

@@ -5,9 +5,9 @@
 
 use serde_json::Value;
 
-use crate::exact::{Decimal, Rounding, is_decimal_text};
 use crate::format::{Locale, MISSING, format_value};
 use crate::json::object;
+use kn_value_format::{Decimal, Rounding, is_decimal_text};
 
 /// Fractional digits kept in `ratio` (a quotient like 1/3 does not terminate).
 pub(crate) const RATIO_DIGITS: u32 = 12;

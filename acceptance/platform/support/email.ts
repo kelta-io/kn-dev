@@ -61,7 +61,9 @@ export interface TemplateInput {
   readonly locale?: string;
   readonly name?: string;
   readonly subject: string;
-  readonly html: string;
+  /** The HTML part; a designed mail (spec p8/45) has a `body` of blocks in its place. */
+  readonly html?: string;
+  readonly body?: { readonly blocks: readonly unknown[] };
   readonly text?: string;
   readonly variables?: Record<string, unknown>;
 }
@@ -72,11 +74,12 @@ export function templateBody(input: TemplateInput): unknown {
     locale: input.locale ?? 'en',
     name: input.name ?? `Acceptance ${input.key}`,
     subject: input.subject,
-    html: input.html,
     variables: input.variables ?? { type: 'object', properties: {} },
   };
-  if (input.text !== undefined) {
-    attributes.text = input.text;
+  for (const part of ['html', 'body', 'text'] as const) {
+    if (input[part] !== undefined) {
+      attributes[part] = input[part];
+    }
   }
   return { data: { type: 'message-templates', attributes } };
 }

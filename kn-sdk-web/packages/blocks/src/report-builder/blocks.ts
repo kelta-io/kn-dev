@@ -29,9 +29,9 @@ interface BlockFacts {
 }
 
 export const BLOCKS: Readonly<Record<BlockType, BlockFacts>> = {
-  'kn.stat': { version: '1.5.0', icon: 'hash', inline: 'label' },
-  'kn.chart': { version: '1.4.0', icon: 'chart-column' },
-  'kn.data-table': { version: '1.4.1', icon: 'table' },
+  'kn.stat': { version: '1.6.0', icon: 'hash', inline: 'label' },
+  'kn.chart': { version: '1.5.0', icon: 'chart-column' },
+  'kn.data-table': { version: '1.5.0', icon: 'table' },
   'kn.pivot': { version: '1.0.0', icon: 'table-2' },
   'kn.text': { version: '1.0.0', icon: 'text' },
   'kn.grid': { version: '1.1.0', icon: 'columns-2', slot: 'children' },
@@ -45,10 +45,11 @@ export const isBlockType = (key: string): key is BlockType => Object.hasOwn(BLOC
 
 /** A block as the stage reads it: only the slot with its content, so nothing lands beside a title. */
 export function stageComponent(type: BlockType, displayName: string): StageComponent {
-  const { version, slot, accepts, inline } = BLOCKS[type];
+  const { version, slot, accepts, inline, icon } = BLOCKS[type];
   return {
     key: type,
     displayName,
+    icon,
     version,
     slots: slot === undefined ? [] : [{ name: slot, multiple: true, accepts: accepts ?? OUTSIDE_TABS }],
     inline,

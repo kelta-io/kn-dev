@@ -111,6 +111,37 @@ pub fn render_template(item: &Map<String, Value>, light: &Map<String, Value>, di
     template
 }
 
+/// The title of every laid-out form: the PDF is only a page to draw on, and its own title is the
+/// form's (kn-dev spec p6/18 R16).
+const LAYOUT_TITLE: &str = "Form";
+
+/// A form's layout as the renderer's template (p6/18 R16): its colours resolved in `light`, and the
+/// template's `statement` in the place of its node.
+pub fn layout_template(layout: &Map<String, Value>, statement: &str, light: &Map<String, Value>) -> Value {
+    const MEMBERS: [&str; 6] = ["page", "style", "header", "footer", "firstPage", "body"];
+    let members = layout
+        .iter()
+        .filter(|(name, value)| !value.is_null() && MEMBERS.contains(&name.as_str()))
+        .map(|(name, value)| (name.clone(), value.clone()));
+    let mut template: Map<String, Value> = members.collect();
+    template.insert("label".to_owned(), json!(LAYOUT_TITLE));
+    for region in template.values_mut() {
+        put_statement(region, statement);
+    }
+    render_template(&template, light, None)
+}
+
+fn put_statement(value: &mut Value, statement: &str) {
+    match value {
+        Value::Object(map) if map.get("type").and_then(Value::as_str) == Some("statement") => {
+            *value = json!({"type": "text", "text": statement});
+        }
+        Value::Object(map) => map.values_mut().for_each(|member| put_statement(member, statement)),
+        Value::Array(items) => items.iter_mut().for_each(|item| put_statement(item, statement)),
+        _ => {}
+    }
+}
+
 /// The longest name before `.pdf`, in characters (spec p6/12 → The document).
 pub const MAX_NAME_CHARS: usize = 200;
 

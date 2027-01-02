@@ -17,6 +17,7 @@ docs:
 tests:
 - kn-dev:acceptance/automation/tests/form-documents.spec.ts
 - kn-dev:acceptance/automation/tests/form-template-setup.spec.ts
+- kn-dev:acceptance/ui/tests/admin/editor-session.spec.ts
 notes: 'planned: slice p6/17
 
   Not in today''s Kelta.

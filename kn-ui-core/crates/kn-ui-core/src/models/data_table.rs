@@ -7,10 +7,10 @@ use std::collections::HashMap;
 
 use serde_json::{Map, Value};
 
-use crate::exact::Decimal;
 use crate::format::{Locale, format_value};
 use crate::json::{js_number, object, path_value};
 use crate::models::chart::SourceData;
+use kn_value_format::Decimal;
 
 /// A source's paging, as the controller keeps it.
 pub(crate) struct PagingState {

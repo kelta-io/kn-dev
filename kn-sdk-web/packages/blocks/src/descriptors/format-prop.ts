@@ -35,13 +35,13 @@ export const VALUE_FORMAT: ComponentDescriptorProp = {
     digits: {
       type: 'integer',
       minimum: 0,
-      maximum: 6,
+      maximum: 10,
       description: 'At most this many fractional digits (number, percent, currency, unit, bytes).',
     },
     minDigits: {
       type: 'integer',
       minimum: 0,
-      maximum: 6,
+      maximum: 10,
       description: 'At least this many fractional digits, at most digits (number, currency, percent, unit).',
     },
     notation: {
@@ -82,8 +82,14 @@ export const VALUE_FORMAT: ComponentDescriptorProp = {
     },
     dateForm: {
       type: 'string',
-      enum: ['medium', 'full', 'time', 'monthDay', 'monthYear', 'year', 'weekday'],
+      enum: ['short', 'medium', 'long', 'full', 'time', 'monthDay', 'monthYear', 'year', 'weekday'],
       description: "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
+    },
+    time: {
+      type: 'boolean',
+      default: false,
+      description:
+        'datetime only, with a short, medium, long, full or monthDay dateForm: the date in that form with hours and minutes.',
     },
     age: {
       type: 'boolean',

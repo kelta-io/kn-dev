@@ -9,7 +9,7 @@ export const fieldDisplayEditorDescriptor: ComponentDescriptor = {
     "A field's display: the value format its type takes, a fixed icon, a country flag from the value, the alignment and up to 10 rules that set an icon and a tone, with a live preview of sample values.",
   category: 'data',
   icon: 'palette',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: [],
   codeExport: { module: '@kn/blocks', name: 'FieldDisplayEditor' },
   propsSchema: {

@@ -4005,7 +4005,7 @@
         "about": "Draw pages of a form template with a sample record's values as images, and store nothing. Give either template, the key of a saved one, or definition, an unsaved one. Prefilled values are read as the user, sample text fills the signer's fields, and a protected value is always drawn as dots."
       },
       "summary": "Pages of a saved or unsaved form template with a sample record's values (`CUSTOMIZE_APPLICATION`, R38); stores nothing.",
-      "description": "Exactly one of `template` and `definition`. Prefilled values are read as the caller and sample text fills the signer's boxes; a protected value is drawn as `•`, whatever the caller may read.",
+      "description": "Exactly one of `template` and `definition`. Prefilled values are read as the caller and sample text fills the signer's boxes; a protected value is drawn as `•`, whatever the caller may read. A layout is drawn anew, and what its save would refuse is `400` at its pointer (kn-dev spec p6/18 R25).",
       "parameters": [],
       "body": {
         "mediaType": "application/vnd.api+json",
@@ -4782,6 +4782,36 @@
       "body": null,
       "success": 204,
       "successMediaType": null
+    },
+    {
+      "name": "preview_message_template",
+      "operationId": "previewMessageTemplate",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/message-template-previews",
+      "file": "openapi/core/message-template-previews.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Renders a mail with sample values; sends and stores nothing.",
+        "gate": {
+          "system": "CUSTOMIZE_APPLICATION"
+        },
+        "toolset": "checks",
+        "about": "Render an unsaved email template with the workspace's brand and sample values, and send and store nothing. Give template with a subject, its variables and either body, blocks, or html. values replaces samples by variable name. The template is checked as a save checks it: each problem names its pointer under /attributes/template. Answers the subject, the HTML, the plain text and the values used, and for blocks the source they make. 422 TEMPLATE_RENDER_FAILED names the part that did not render."
+      },
+      "summary": "Renders an unsaved message template with sample values (`CUSTOMIZE_APPLICATION`); sends and stores nothing.",
+      "description": "Makes the checks of a save, each problem `400` under `/data/attributes/template`, then renders\nwith the tenant's brand by the function that renders a send, under a send's fuel and size\nlimits. A part that fails is `422 TEMPLATE_RENDER_FAILED` with `meta.part`, and the message\nnever carries a value. A variable with no value in `values` takes a sample: its first\n`examples` entry, else its first `enum` value, else one by its type. `recipient.email` is\n`person@example.com`. Cache-Control is no-store.",
+      "parameters": [],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "openapi/core/message-template-previews.yaml#/components/schemas/previewRequest"
+        }
+      },
+      "success": 201,
+      "successMediaType": "application/vnd.api+json"
     },
     {
       "name": "list_metric_definitions",
@@ -10619,6 +10649,84 @@
         }
       }
     },
+    "openapi/core/message-template-previews.yaml#/components/schemas/previewRequest": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "message-template-previews"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "template"
+              ],
+              "properties": {
+                "template": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "subject",
+                    "variables"
+                  ],
+                  "description": "The editor's working copy, with a `body` or `html` (`messageSourceRequired`).",
+                  "properties": {
+                    "subject": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "body": {
+                      "oneOf": [
+                        {
+                          "$ref": "schemas/notify/message-body.v1.schema.json#"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "html": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "minLength": 1,
+                      "maxLength": 524288
+                    },
+                    "text": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 524288
+                    },
+                    "variables": {
+                      "type": "object",
+                      "description": "The template's variables, as a `message-templates` item holds them."
+                    }
+                  }
+                },
+                "values": {
+                  "type": "object",
+                  "description": "Values by variable name, each fitting its schema; a variable with none takes a sample. They are never stored."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "openapi/core/records.yaml#/components/schemas/create-document": {
       "description": "A create body: `{\"data\": <resource object>}` (spec p2/40 rule 6). An attribute the\ncollection does not define is ignored.\n",
       "type": "object",
@@ -13962,132 +14070,27 @@
           "description": "A paragraph's or heading's alignment."
         },
         "format": {
-          "description": "How a value is formatted, by the document's locale with CLDR data (kn-dev spec p6/12 C12). Checked against the field's type at save (`documentFormatInvalid`). Absent: the type's default.",
-          "oneOf": [
-            {
-              "type": "object",
-              "required": [
-                "style"
-              ],
-              "additionalProperties": false,
-              "properties": {
-                "style": {
-                  "const": "decimal"
-                },
-                "minFractionDigits": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 10
-                },
-                "maxFractionDigits": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 10
-                },
-                "grouping": {
-                  "type": "boolean"
-                }
-              }
+          "$ref": "schemas/ui/value-format.v1.schema.json#",
+          "description": "How a value is formatted, by the document's locale with CLDR data (kn-dev spec p6/12 C12, p8/45 R16): the platform's one format language. Checked against the value's type at save: a member or a kind the type does not take, and `age`, are `documentFormatInvalid` at the member. Absent: the type's default."
+        },
+        "labels": {
+          "type": "object",
+          "description": "The two words of a boolean (kn-dev spec p8/45 R18): required for one, and refused for every other type (`documentFormatInvalid`).",
+          "required": [
+            "true",
+            "false"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "true": {
+              "type": "string",
+              "maxLength": 100
             },
-            {
-              "type": "object",
-              "required": [
-                "style"
-              ],
-              "additionalProperties": false,
-              "properties": {
-                "style": {
-                  "const": "percent"
-                },
-                "minFractionDigits": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 10
-                },
-                "maxFractionDigits": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 10
-                },
-                "grouping": {
-                  "type": "boolean"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "required": [
-                "style"
-              ],
-              "additionalProperties": false,
-              "properties": {
-                "style": {
-                  "const": "currency"
-                },
-                "display": {
-                  "type": "string",
-                  "enum": [
-                    "symbol",
-                    "code",
-                    "name"
-                  ]
-                },
-                "currency": {
-                  "type": "string",
-                  "pattern": "^[A-Z]{3}$",
-                  "description": "An ISO 4217 code; absent: the field's `<field>_currency_code`."
-                }
-              }
-            },
-            {
-              "type": "object",
-              "required": [
-                "style"
-              ],
-              "additionalProperties": false,
-              "properties": {
-                "style": {
-                  "type": "string",
-                  "enum": [
-                    "date",
-                    "datetime",
-                    "time"
-                  ]
-                },
-                "length": {
-                  "type": "string",
-                  "enum": [
-                    "short",
-                    "medium",
-                    "long",
-                    "full"
-                  ]
-                }
-              }
-            },
-            {
-              "type": "object",
-              "required": [
-                "style",
-                "true",
-                "false"
-              ],
-              "additionalProperties": false,
-              "properties": {
-                "style": {
-                  "const": "boolean"
-                },
-                "true": {
-                  "type": "string",
-                  "maxLength": 100
-                },
-                "false": {
-                  "type": "string",
-                  "maxLength": 100
-                }
-              }
+            "false": {
+              "type": "string",
+              "maxLength": 100
             }
-          ]
+          }
         },
         "condition": {
           "description": "A condition on raw values (never formatted ones) with the record API's filter operators (kn-dev spec p2/03); each operator is checked against the path's field type at save (`documentConditionInvalid`).",
@@ -14246,6 +14249,9 @@
             "format": {
               "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/format"
             },
+            "labels": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/labels"
+            },
             "empty": {
               "type": "string",
               "maxLength": 1000,
@@ -14290,7 +14296,7 @@
         },
         "generatedAt": {
           "type": "object",
-          "description": "The generation time in the document's time zone; `format` a `date`, `datetime` or `time` style.",
+          "description": "The generation time in the document's time zone; `format` of the kind `datetime` or `date`.",
           "required": [
             "type"
           ],
@@ -15643,6 +15649,9 @@
         "format": {
           "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/format"
         },
+        "labels": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/labels"
+        },
         "empty": {
           "type": "string",
           "maxLength": 1000,
@@ -15730,136 +15739,12 @@
       }
     },
     "schemas/documents/document-template.v1.schema.json#/$defs/format": {
-      "description": "How a value is formatted, by the document's locale with CLDR data (kn-dev spec p6/12 C12). Checked against the field's type at save (`documentFormatInvalid`). Absent: the type's default.",
-      "oneOf": [
-        {
-          "type": "object",
-          "required": [
-            "style"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "style": {
-              "const": "decimal"
-            },
-            "minFractionDigits": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10
-            },
-            "maxFractionDigits": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10
-            },
-            "grouping": {
-              "type": "boolean"
-            }
-          }
-        },
-        {
-          "type": "object",
-          "required": [
-            "style"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "style": {
-              "const": "percent"
-            },
-            "minFractionDigits": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10
-            },
-            "maxFractionDigits": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 10
-            },
-            "grouping": {
-              "type": "boolean"
-            }
-          }
-        },
-        {
-          "type": "object",
-          "required": [
-            "style"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "style": {
-              "const": "currency"
-            },
-            "display": {
-              "type": "string",
-              "enum": [
-                "symbol",
-                "code",
-                "name"
-              ]
-            },
-            "currency": {
-              "type": "string",
-              "pattern": "^[A-Z]{3}$",
-              "description": "An ISO 4217 code; absent: the field's `<field>_currency_code`."
-            }
-          }
-        },
-        {
-          "type": "object",
-          "required": [
-            "style"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "style": {
-              "type": "string",
-              "enum": [
-                "date",
-                "datetime",
-                "time"
-              ]
-            },
-            "length": {
-              "type": "string",
-              "enum": [
-                "short",
-                "medium",
-                "long",
-                "full"
-              ]
-            }
-          }
-        },
-        {
-          "type": "object",
-          "required": [
-            "style",
-            "true",
-            "false"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "style": {
-              "const": "boolean"
-            },
-            "true": {
-              "type": "string",
-              "maxLength": 100
-            },
-            "false": {
-              "type": "string",
-              "maxLength": 100
-            }
-          }
-        }
-      ]
+      "$ref": "schemas/ui/value-format.v1.schema.json#",
+      "description": "How a value is formatted, by the document's locale with CLDR data (kn-dev spec p6/12 C12, p8/45 R16): the platform's one format language. Checked against the value's type at save: a member or a kind the type does not take, and `age`, are `documentFormatInvalid` at the member. Absent: the type's default."
     },
     "schemas/documents/document-template.v1.schema.json#/$defs/generatedAt": {
       "type": "object",
-      "description": "The generation time in the document's time zone; `format` a `date`, `datetime` or `time` style.",
+      "description": "The generation time in the document's time zone; `format` of the kind `datetime` or `date`.",
       "required": [
         "type"
       ],
@@ -16267,6 +16152,25 @@
       "maxItems": 1000,
       "items": {
         "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/inline"
+      }
+    },
+    "schemas/documents/document-template.v1.schema.json#/$defs/labels": {
+      "type": "object",
+      "description": "The two words of a boolean (kn-dev spec p8/45 R18): required for one, and refused for every other type (`documentFormatInvalid`).",
+      "required": [
+        "true",
+        "false"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "true": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "false": {
+          "type": "string",
+          "maxLength": 100
+        }
       }
     },
     "schemas/documents/document-template.v1.schema.json#/$defs/leader": {
@@ -16817,13 +16721,12 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json",
       "title": "Form template v1",
-      "description": "A `form-templates` item (kn-dev spec p6/17 → Contract A): an official PDF, its fields, rules, signature and writes. This schema checks the shape; the save validator checks the PDF, paths, types, guards, rules and writes against the metadata. A preview's `definition` is one item.",
+      "description": "A `form-templates` item (kn-dev spec p6/17 → Contract A, p6/18 part B): an official PDF or a designed layout, its fields, rules, signature and writes. This schema checks the shape; the save validator checks the PDF or the layout, paths, types, guards, rules and writes against the metadata. A preview's `definition` is one item.",
       "type": "object",
       "required": [
         "key",
         "label",
         "collection",
-        "source",
         "signer",
         "fields",
         "signature"
@@ -16859,7 +16762,11 @@
           "default": false
         },
         "source": {
-          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/source"
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/source",
+          "description": "The uploaded PDF. An item has exactly one of `source` and `layout` (`formSourceRequired`)."
+        },
+        "layout": {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layout"
         },
         "signer": {
           "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/path",
@@ -16949,6 +16856,60 @@
           "pattern": "^[A-Za-z0-9+/]+={0,2}$",
           "description": "The PDF in standard base64, at most `documents.forms.max-source-bytes` decoded."
         },
+        "layout": {
+          "type": "object",
+          "description": "A form's own design (kn-dev spec p6/18 R12-R17): kn-core draws it once, at the save, into the PDF people sign. Its blocks are the `form` profile of a document's (`profiles.json`): nothing in it depends on a record, a reader or the time.",
+          "required": [
+            "body"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "page": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/page"
+            },
+            "style": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/style"
+            },
+            "theme": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 100,
+              "description": "A `ui-themes` name whose light colours the tokens resolve to; absent: the tenant's default.",
+              "x-kn-ref": {
+                "type": "ui-themes",
+                "by": "key",
+                "scope": "tenant",
+                "onDelete": "restrict"
+              }
+            },
+            "header": {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutBlocks"
+            },
+            "footer": {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutBlocks"
+            },
+            "firstPage": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/firstPage"
+            },
+            "body": {
+              "allOf": [
+                {
+                  "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutBlocks"
+                }
+              ],
+              "minItems": 1,
+              "description": "The content, with every answer box and the signature."
+            },
+            "redraw": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000,
+              "description": "Means nothing but \"draw again\": raised to take up an edited image or theme (R20)."
+            }
+          }
+        },
         "place": {
           "type": "object",
           "description": "A box on a page of the source. It lies wholly on the page (`formPlaceInvalid`, checked by kn-core against the source).",
@@ -17003,11 +16964,10 @@
         },
         "option": {
           "type": "object",
-          "description": "One option of a `choice`; its box is marked when it is chosen.",
+          "description": "One option of a `choice`; its box is marked when it is chosen. With a `source` it has a `place` (`formPlaceInvalid`), with a `layout` an `answerMark` in it.",
           "required": [
             "value",
-            "label",
-            "place"
+            "label"
           ],
           "additionalProperties": false,
           "properties": {
@@ -17029,7 +16989,7 @@
         },
         "field": {
           "type": "object",
-          "description": "One field of the form. A `choice` has `options`, each with its box; every other type has one `place`.",
+          "description": "One field of the form. With a `source`, a `choice` has a `place` on each option and every other type has one `place` (`formPlaceInvalid`, `meta.reason` `missing`); with a `layout`, its `answer` or `answerMark` stands in the layout and it carries none (`formLayoutInvalid`, `placeNotAllowed`).",
           "required": [
             "name",
             "label",
@@ -17147,6 +17107,10 @@
             "format": {
               "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/format"
             },
+            "labels": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/labels",
+              "description": "`text` prefilled from a boolean: its two words."
+            },
             "align": {
               "type": "string",
               "enum": [
@@ -17184,9 +17148,6 @@
                 }
               },
               "else": {
-                "required": [
-                  "place"
-                ],
                 "not": {
                   "required": [
                     "options"
@@ -17460,8 +17421,7 @@
         "signature": {
           "type": "object",
           "required": [
-            "statement",
-            "place"
+            "statement"
           ],
           "additionalProperties": false,
           "properties": {
@@ -17597,12 +17557,593 @@
           "items": {
             "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/write"
           }
+        },
+        "layoutBlocks": {
+          "x-kn-profile": "form",
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutBlock"
+          }
+        },
+        "layoutBlock": {
+          "x-kn-profile": "form",
+          "oneOf": [
+            {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutHeadingBlock"
+            },
+            {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutParagraphBlock"
+            },
+            {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutListBlock"
+            },
+            {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutColumnsBlock"
+            },
+            {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/imageBlock"
+            },
+            {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/spacerBlock"
+            },
+            {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/dividerBlock"
+            },
+            {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/pageBreakBlock"
+            },
+            {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutGridBlock"
+            },
+            {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutAnswer"
+            },
+            {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutSignature"
+            },
+            {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutSignedOn"
+            }
+          ]
+        },
+        "layoutHeadingBlock": {
+          "x-kn-profile": "form",
+          "type": "object",
+          "description": "A heading.",
+          "required": [
+            "type",
+            "level",
+            "content"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "heading"
+            },
+            "level": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3
+            },
+            "content": {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutInlines"
+            },
+            "align": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/textAlign"
+            }
+          }
+        },
+        "layoutInlines": {
+          "x-kn-profile": "form",
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutInline"
+          }
+        },
+        "layoutInline": {
+          "x-kn-profile": "form",
+          "oneOf": [
+            {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutText"
+            },
+            {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/pageNumber"
+            },
+            {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/pageCount"
+            },
+            {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/lineBreak"
+            },
+            {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/leader"
+            },
+            {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutAnswerMark"
+            },
+            {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutStatement"
+            }
+          ]
+        },
+        "layoutParagraphBlock": {
+          "x-kn-profile": "form",
+          "type": "object",
+          "description": "A paragraph.",
+          "required": [
+            "type",
+            "content"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "paragraph"
+            },
+            "content": {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutInlines"
+            },
+            "align": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/textAlign"
+            }
+          }
+        },
+        "layoutListBlock": {
+          "x-kn-profile": "form",
+          "type": "object",
+          "description": "A bullet or numbered list of static items.",
+          "required": [
+            "type",
+            "items"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "list"
+            },
+            "ordered": {
+              "type": "boolean"
+            },
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "items": {
+                "type": "object",
+                "required": [
+                  "content"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "content": {
+                    "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutInlines"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "layoutColumnsBlock": {
+          "x-kn-profile": "form",
+          "type": "object",
+          "description": "Side-by-side blocks.",
+          "required": [
+            "type",
+            "columns"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "columns"
+            },
+            "columns": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "items": {
+                "type": "object",
+                "required": [
+                  "blocks"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "width": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 100,
+                    "description": "A fraction (fr); default 1."
+                  },
+                  "blocks": {
+                    "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutBlocks"
+                  }
+                }
+              }
+            },
+            "gap": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100,
+              "description": "The gap between columns in millimetres."
+            }
+          }
+        },
+        "layoutGridBlock": {
+          "x-kn-profile": "form",
+          "type": "object",
+          "description": "A static grid of the template's own cells (kn-dev spec p6/18 R1); `table` shows related records. Grids in a row touch (R5).",
+          "required": [
+            "type",
+            "columns",
+            "rows"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "grid"
+            },
+            "columns": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 24,
+              "description": "The columns' widths.",
+              "items": {
+                "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridWidth"
+              }
+            },
+            "rows": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 500,
+              "description": "Each row's cells take the columns no cell above spans into, from the first, and cover them exactly (`documentGridInvalid`, R2).",
+              "items": {
+                "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutGridRow"
+              }
+            }
+          }
+        },
+        "layoutGridRow": {
+          "x-kn-profile": "form",
+          "type": "object",
+          "required": [
+            "cells"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "cells": {
+              "type": "array",
+              "maxItems": 24,
+              "items": {
+                "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutGridCell"
+              }
+            },
+            "height": {
+              "description": "Default as tall as its content, and only such a row breaks across pages (R3).",
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "min"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number",
+                      "minimum": 0.1,
+                      "maximum": 1000,
+                      "description": "At least this, in millimetres."
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "exact"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "exact": {
+                      "type": "number",
+                      "minimum": 0.1,
+                      "maximum": 1000,
+                      "description": "This, in millimetres. Content that does not fit is the warning `cellOverflow`."
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "layoutGridCell": {
+          "x-kn-profile": "form",
+          "type": "object",
+          "description": "A cell; an empty one is `{\"blocks\": []}`. It takes `size` and `lineHeight` from the cell around its grid, else from the template (R6).",
+          "required": [
+            "blocks"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "blocks": {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutBlocks"
+            },
+            "colSpan": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24,
+              "description": "Columns covered; default 1."
+            },
+            "rowSpan": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "description": "Rows covered; default 1."
+            },
+            "borders": {
+              "type": "object",
+              "description": "The lines of its edges; default none. Of two cells that name one edge, the later in reading order wins (R4).",
+              "additionalProperties": false,
+              "properties": {
+                "top": {
+                  "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridBorder"
+                },
+                "right": {
+                  "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridBorder"
+                },
+                "bottom": {
+                  "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridBorder"
+                },
+                "left": {
+                  "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridBorder"
+                }
+              }
+            },
+            "padding": {
+              "type": "object",
+              "description": "Millimetres; default 1 on each side.",
+              "additionalProperties": false,
+              "properties": {
+                "top": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 50
+                },
+                "right": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 50
+                },
+                "bottom": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 50
+                },
+                "left": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 50
+                }
+              }
+            },
+            "fill": {
+              "type": "object",
+              "description": "Its background.",
+              "required": [
+                "color"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "color": {
+                  "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/color"
+                }
+              }
+            },
+            "align": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/align"
+            },
+            "verticalAlign": {
+              "type": "string",
+              "enum": [
+                "top",
+                "middle",
+                "bottom"
+              ],
+              "description": "Default `top`."
+            },
+            "size": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/textSize"
+            },
+            "lineHeight": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 2,
+              "description": "A multiple of the font size."
+            },
+            "spacing": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 50,
+              "description": "Millimetres between its blocks; default 0. Two blocks of text also keep the space between two lines."
+            }
+          }
+        },
+        "layoutText": {
+          "x-kn-profile": "form",
+          "type": "object",
+          "description": "Static text.",
+          "required": [
+            "type",
+            "text"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "text"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 10000,
+              "description": "Static text, placed as text and never as markup (C19)."
+            },
+            "marks": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/marks"
+            },
+            "color": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/color"
+            },
+            "size": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/textSize"
+            }
+          }
+        },
+        "layoutAnswer": {
+          "x-kn-profile": "form",
+          "type": "object",
+          "description": "The box of a form field: every type but a `checkbox` and a `choice`. Never split across pages.",
+          "required": [
+            "type",
+            "field",
+            "height"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "answer"
+            },
+            "field": {
+              "type": "string",
+              "pattern": "^[a-z][a-zA-Z0-9]{0,62}$",
+              "description": "The form field's name."
+            },
+            "height": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "Millimetres."
+            },
+            "width": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "Millimetres; default as wide as its cell."
+            },
+            "border": {
+              "type": "string",
+              "enum": [
+                "none",
+                "box",
+                "comb"
+              ],
+              "default": "none",
+              "description": "`box` draws a frame, `comb` one cell per character of the field's `maxLength` (`combNeedsLength`)."
+            }
+          }
+        },
+        "layoutSignature": {
+          "x-kn-profile": "form",
+          "type": "object",
+          "description": "Where the signature goes: exactly once.",
+          "required": [
+            "type",
+            "height"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "signature"
+            },
+            "height": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "Millimetres."
+            },
+            "width": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "Millimetres; default as wide as its cell."
+            }
+          }
+        },
+        "layoutSignedOn": {
+          "x-kn-profile": "form",
+          "type": "object",
+          "description": "Where the date of signing goes: at most once.",
+          "required": [
+            "type",
+            "height"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "signedOn"
+            },
+            "height": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "Millimetres."
+            },
+            "width": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "Millimetres; default as wide as its cell."
+            }
+          }
+        },
+        "layoutAnswerMark": {
+          "x-kn-profile": "form",
+          "type": "object",
+          "description": "A drawn square, crossed when its `checkbox` is ticked or its option of a `choice` is chosen.",
+          "required": [
+            "type",
+            "field"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "answerMark"
+            },
+            "field": {
+              "type": "string",
+              "pattern": "^[a-z][a-zA-Z0-9]{0,62}$",
+              "description": "The form field's name."
+            },
+            "option": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "A `choice`'s option, by its `value`."
+            },
+            "size": {
+              "type": "number",
+              "minimum": 4,
+              "maximum": 40,
+              "description": "The square's side in points; default 8."
+            }
+          }
+        },
+        "layoutStatement": {
+          "x-kn-profile": "form",
+          "type": "object",
+          "description": "The template's `signature.statement`, so the page and the evidence hold the same words: exactly once.",
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "statement"
+            }
+          }
         }
       }
     },
     "schemas/documents/form-template.v1.schema.json#/$defs/field": {
       "type": "object",
-      "description": "One field of the form. A `choice` has `options`, each with its box; every other type has one `place`.",
+      "description": "One field of the form. With a `source`, a `choice` has a `place` on each option and every other type has one `place` (`formPlaceInvalid`, `meta.reason` `missing`); with a `layout`, its `answer` or `answerMark` stands in the layout and it carries none (`formLayoutInvalid`, `placeNotAllowed`).",
       "required": [
         "name",
         "label",
@@ -17720,6 +18261,10 @@
         "format": {
           "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/format"
         },
+        "labels": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/labels",
+          "description": "`text` prefilled from a boolean: its two words."
+        },
         "align": {
           "type": "string",
           "enum": [
@@ -17757,9 +18302,6 @@
             }
           },
           "else": {
-            "required": [
-              "place"
-            ],
             "not": {
               "required": [
                 "options"
@@ -17992,13 +18534,647 @@
         "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/field"
       }
     },
+    "schemas/documents/form-template.v1.schema.json#/$defs/layout": {
+      "type": "object",
+      "description": "A form's own design (kn-dev spec p6/18 R12-R17): kn-core draws it once, at the save, into the PDF people sign. Its blocks are the `form` profile of a document's (`profiles.json`): nothing in it depends on a record, a reader or the time.",
+      "required": [
+        "body"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/page"
+        },
+        "style": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/style"
+        },
+        "theme": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100,
+          "description": "A `ui-themes` name whose light colours the tokens resolve to; absent: the tenant's default.",
+          "x-kn-ref": {
+            "type": "ui-themes",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict"
+          }
+        },
+        "header": {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutBlocks"
+        },
+        "footer": {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutBlocks"
+        },
+        "firstPage": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/firstPage"
+        },
+        "body": {
+          "allOf": [
+            {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutBlocks"
+            }
+          ],
+          "minItems": 1,
+          "description": "The content, with every answer box and the signature."
+        },
+        "redraw": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000,
+          "description": "Means nothing but \"draw again\": raised to take up an edited image or theme (R20)."
+        }
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/layoutAnswer": {
+      "x-kn-profile": "form",
+      "type": "object",
+      "description": "The box of a form field: every type but a `checkbox` and a `choice`. Never split across pages.",
+      "required": [
+        "type",
+        "field",
+        "height"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "answer"
+        },
+        "field": {
+          "type": "string",
+          "pattern": "^[a-z][a-zA-Z0-9]{0,62}$",
+          "description": "The form field's name."
+        },
+        "height": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "Millimetres."
+        },
+        "width": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "Millimetres; default as wide as its cell."
+        },
+        "border": {
+          "type": "string",
+          "enum": [
+            "none",
+            "box",
+            "comb"
+          ],
+          "default": "none",
+          "description": "`box` draws a frame, `comb` one cell per character of the field's `maxLength` (`combNeedsLength`)."
+        }
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/layoutAnswerMark": {
+      "x-kn-profile": "form",
+      "type": "object",
+      "description": "A drawn square, crossed when its `checkbox` is ticked or its option of a `choice` is chosen.",
+      "required": [
+        "type",
+        "field"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "answerMark"
+        },
+        "field": {
+          "type": "string",
+          "pattern": "^[a-z][a-zA-Z0-9]{0,62}$",
+          "description": "The form field's name."
+        },
+        "option": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "A `choice`'s option, by its `value`."
+        },
+        "size": {
+          "type": "number",
+          "minimum": 4,
+          "maximum": 40,
+          "description": "The square's side in points; default 8."
+        }
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/layoutBlock": {
+      "x-kn-profile": "form",
+      "oneOf": [
+        {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutHeadingBlock"
+        },
+        {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutParagraphBlock"
+        },
+        {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutListBlock"
+        },
+        {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutColumnsBlock"
+        },
+        {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/imageBlock"
+        },
+        {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/spacerBlock"
+        },
+        {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/dividerBlock"
+        },
+        {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/pageBreakBlock"
+        },
+        {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutGridBlock"
+        },
+        {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutAnswer"
+        },
+        {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutSignature"
+        },
+        {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutSignedOn"
+        }
+      ]
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/layoutBlocks": {
+      "x-kn-profile": "form",
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutBlock"
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/layoutColumnsBlock": {
+      "x-kn-profile": "form",
+      "type": "object",
+      "description": "Side-by-side blocks.",
+      "required": [
+        "type",
+        "columns"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "columns"
+        },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "required": [
+              "blocks"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "width": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 100,
+                "description": "A fraction (fr); default 1."
+              },
+              "blocks": {
+                "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutBlocks"
+              }
+            }
+          }
+        },
+        "gap": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "The gap between columns in millimetres."
+        }
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/layoutGridBlock": {
+      "x-kn-profile": "form",
+      "type": "object",
+      "description": "A static grid of the template's own cells (kn-dev spec p6/18 R1); `table` shows related records. Grids in a row touch (R5).",
+      "required": [
+        "type",
+        "columns",
+        "rows"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "grid"
+        },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 24,
+          "description": "The columns' widths.",
+          "items": {
+            "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridWidth"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 500,
+          "description": "Each row's cells take the columns no cell above spans into, from the first, and cover them exactly (`documentGridInvalid`, R2).",
+          "items": {
+            "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutGridRow"
+          }
+        }
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/layoutGridCell": {
+      "x-kn-profile": "form",
+      "type": "object",
+      "description": "A cell; an empty one is `{\"blocks\": []}`. It takes `size` and `lineHeight` from the cell around its grid, else from the template (R6).",
+      "required": [
+        "blocks"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "blocks": {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutBlocks"
+        },
+        "colSpan": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24,
+          "description": "Columns covered; default 1."
+        },
+        "rowSpan": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "description": "Rows covered; default 1."
+        },
+        "borders": {
+          "type": "object",
+          "description": "The lines of its edges; default none. Of two cells that name one edge, the later in reading order wins (R4).",
+          "additionalProperties": false,
+          "properties": {
+            "top": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridBorder"
+            },
+            "right": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridBorder"
+            },
+            "bottom": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridBorder"
+            },
+            "left": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridBorder"
+            }
+          }
+        },
+        "padding": {
+          "type": "object",
+          "description": "Millimetres; default 1 on each side.",
+          "additionalProperties": false,
+          "properties": {
+            "top": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 50
+            },
+            "right": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 50
+            },
+            "bottom": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 50
+            },
+            "left": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 50
+            }
+          }
+        },
+        "fill": {
+          "type": "object",
+          "description": "Its background.",
+          "required": [
+            "color"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "color": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/color"
+            }
+          }
+        },
+        "align": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/align"
+        },
+        "verticalAlign": {
+          "type": "string",
+          "enum": [
+            "top",
+            "middle",
+            "bottom"
+          ],
+          "description": "Default `top`."
+        },
+        "size": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/textSize"
+        },
+        "lineHeight": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 2,
+          "description": "A multiple of the font size."
+        },
+        "spacing": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 50,
+          "description": "Millimetres between its blocks; default 0. Two blocks of text also keep the space between two lines."
+        }
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/layoutGridRow": {
+      "x-kn-profile": "form",
+      "type": "object",
+      "required": [
+        "cells"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "cells": {
+          "type": "array",
+          "maxItems": 24,
+          "items": {
+            "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutGridCell"
+          }
+        },
+        "height": {
+          "description": "Default as tall as its content, and only such a row breaks across pages (R3).",
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "min"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "min": {
+                  "type": "number",
+                  "minimum": 0.1,
+                  "maximum": 1000,
+                  "description": "At least this, in millimetres."
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "exact"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "exact": {
+                  "type": "number",
+                  "minimum": 0.1,
+                  "maximum": 1000,
+                  "description": "This, in millimetres. Content that does not fit is the warning `cellOverflow`."
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/layoutHeadingBlock": {
+      "x-kn-profile": "form",
+      "type": "object",
+      "description": "A heading.",
+      "required": [
+        "type",
+        "level",
+        "content"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "heading"
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "content": {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutInlines"
+        },
+        "align": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/textAlign"
+        }
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/layoutInline": {
+      "x-kn-profile": "form",
+      "oneOf": [
+        {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutText"
+        },
+        {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/pageNumber"
+        },
+        {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/pageCount"
+        },
+        {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/lineBreak"
+        },
+        {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/leader"
+        },
+        {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutAnswerMark"
+        },
+        {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutStatement"
+        }
+      ]
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/layoutInlines": {
+      "x-kn-profile": "form",
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutInline"
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/layoutListBlock": {
+      "x-kn-profile": "form",
+      "type": "object",
+      "description": "A bullet or numbered list of static items.",
+      "required": [
+        "type",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "list"
+        },
+        "ordered": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "required": [
+              "content"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "content": {
+                "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutInlines"
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/layoutParagraphBlock": {
+      "x-kn-profile": "form",
+      "type": "object",
+      "description": "A paragraph.",
+      "required": [
+        "type",
+        "content"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "paragraph"
+        },
+        "content": {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/layoutInlines"
+        },
+        "align": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/textAlign"
+        }
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/layoutSignature": {
+      "x-kn-profile": "form",
+      "type": "object",
+      "description": "Where the signature goes: exactly once.",
+      "required": [
+        "type",
+        "height"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "signature"
+        },
+        "height": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "Millimetres."
+        },
+        "width": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "Millimetres; default as wide as its cell."
+        }
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/layoutSignedOn": {
+      "x-kn-profile": "form",
+      "type": "object",
+      "description": "Where the date of signing goes: at most once.",
+      "required": [
+        "type",
+        "height"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "signedOn"
+        },
+        "height": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "Millimetres."
+        },
+        "width": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "Millimetres; default as wide as its cell."
+        }
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/layoutStatement": {
+      "x-kn-profile": "form",
+      "type": "object",
+      "description": "The template's `signature.statement`, so the page and the evidence hold the same words: exactly once.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "statement"
+        }
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/layoutText": {
+      "x-kn-profile": "form",
+      "type": "object",
+      "description": "Static text.",
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "text"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000,
+          "description": "Static text, placed as text and never as markup (C19)."
+        },
+        "marks": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/marks"
+        },
+        "color": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/color"
+        },
+        "size": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/textSize"
+        }
+      }
+    },
     "schemas/documents/form-template.v1.schema.json#/$defs/option": {
       "type": "object",
-      "description": "One option of a `choice`; its box is marked when it is chosen.",
+      "description": "One option of a `choice`; its box is marked when it is chosen. With a `source` it has a `place` (`formPlaceInvalid`), with a `layout` an `answerMark` in it.",
       "required": [
         "value",
-        "label",
-        "place"
+        "label"
       ],
       "additionalProperties": false,
       "properties": {
@@ -18188,8 +19364,7 @@
     "schemas/documents/form-template.v1.schema.json#/$defs/signature": {
       "type": "object",
       "required": [
-        "statement",
-        "place"
+        "statement"
       ],
       "additionalProperties": false,
       "properties": {
@@ -22172,6 +23347,919 @@
         "id": {
           "type": "string",
           "format": "uuid"
+        }
+      }
+    },
+    "schemas/notify/message-body.v1.schema.json#": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/notify/message-body.v1.schema.json",
+      "title": "Message body v1",
+      "description": "A mail designed from blocks: the `body` of a `message-templates` item, in place of its `html`. kn-core turns it into the `html` and `text` sources of `kn-template` at every save and every read, so kn-notify never sees it. This schema checks the shape; the save checks names (`undeclaredVariable`), addresses (`messageLinkInvalid`), at most 500 nodes and 8 levels.",
+      "type": "object",
+      "required": [
+        "blocks"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "blocks": {
+          "allOf": [
+            {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/blocks"
+            }
+          ],
+          "minItems": 1,
+          "title": "Blocks",
+          "x-kn-order": 1
+        }
+      },
+      "$defs": {
+        "variableName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*(\\.[a-zA-Z_][a-zA-Z0-9_]*)*$",
+          "description": "A declared top-level variable whose type is a string, a number, an integer or a boolean, or one of `tenant.name`, `tenant.brand.name`, `tenant.appUrl` and `recipient.email` (`undeclaredVariable`)."
+        },
+        "variableRef": {
+          "type": "object",
+          "required": [
+            "variable"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "variable": {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/variableName"
+            }
+          }
+        },
+        "href": {
+          "description": "An `https:` or `mailto:` URL without user information, or a declared string variable or `tenant.appUrl` (`messageLinkInvalid`).",
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/variableRef"
+            }
+          ]
+        },
+        "when": {
+          "type": "object",
+          "description": "Without `equals`: present, and for a string not empty, for a boolean true; a present number counts, 0 included. With it: the same value. An absent or null variable makes either false.",
+          "required": [
+            "variable"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "variable": {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/variableName"
+            },
+            "equals": {
+              "oneOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "string",
+                  "maxLength": 100,
+                  "pattern": "^[A-Za-z0-9 _.-]+$"
+                }
+              ]
+            }
+          }
+        },
+        "blocks": {
+          "x-kn-profile": "email",
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/block"
+          }
+        },
+        "block": {
+          "x-kn-profile": "email",
+          "oneOf": [
+            {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/headingBlock"
+            },
+            {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/paragraphBlock"
+            },
+            {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/listBlock"
+            },
+            {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/dividerBlock"
+            },
+            {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/button"
+            },
+            {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/logo"
+            },
+            {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/image"
+            },
+            {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/if"
+            }
+          ]
+        },
+        "headingBlock": {
+          "x-kn-profile": "email",
+          "type": "object",
+          "description": "A heading.",
+          "required": [
+            "type",
+            "level",
+            "content"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "heading"
+            },
+            "level": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2
+            },
+            "content": {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/inlines"
+            }
+          }
+        },
+        "inlines": {
+          "x-kn-profile": "email",
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/inline"
+          }
+        },
+        "inline": {
+          "x-kn-profile": "email",
+          "oneOf": [
+            {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/text"
+            },
+            {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/lineBreak"
+            },
+            {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/link"
+            },
+            {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/variable"
+            }
+          ]
+        },
+        "textAlign": {
+          "x-kn-profile": "email",
+          "type": "string",
+          "enum": [
+            "start",
+            "center",
+            "end",
+            "justify"
+          ],
+          "description": "A paragraph's or heading's alignment."
+        },
+        "paragraphBlock": {
+          "x-kn-profile": "email",
+          "type": "object",
+          "description": "A paragraph.",
+          "required": [
+            "type",
+            "content"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "paragraph"
+            },
+            "content": {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/inlines"
+            }
+          }
+        },
+        "listBlock": {
+          "x-kn-profile": "email",
+          "type": "object",
+          "description": "A bullet or numbered list of static items.",
+          "required": [
+            "type",
+            "items"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "list"
+            },
+            "ordered": {
+              "type": "boolean"
+            },
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "items": {
+                "type": "object",
+                "required": [
+                  "content"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "content": {
+                    "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/inlines"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "dividerBlock": {
+          "x-kn-profile": "email",
+          "type": "object",
+          "description": "A horizontal rule.",
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "divider"
+            }
+          }
+        },
+        "text": {
+          "x-kn-profile": "email",
+          "type": "object",
+          "description": "Static text.",
+          "required": [
+            "type",
+            "text"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "text"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 10000,
+              "description": "Static text, placed as text and never as markup (C19)."
+            },
+            "marks": {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/marks"
+            }
+          }
+        },
+        "marks": {
+          "x-kn-profile": "email",
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "enum": [
+              "bold",
+              "italic",
+              "underline",
+              "strike"
+            ]
+          },
+          "description": "Text marks."
+        },
+        "color": {
+          "x-kn-profile": "email",
+          "description": "A theme colour token of @kn/ui's `COLOR_TOKENS` (the template's theme, light map) or a lower-case `#rrggbb`.",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "bg",
+                "surface",
+                "muted",
+                "accent",
+                "fg",
+                "muted-fg",
+                "border",
+                "input-border",
+                "primary",
+                "primary-hover",
+                "primary-fg",
+                "danger",
+                "danger-fg",
+                "success",
+                "warning",
+                "info",
+                "ring"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^#[0-9a-f]{6}$"
+            }
+          ]
+        },
+        "textSize": {
+          "x-kn-profile": "email",
+          "type": "number",
+          "minimum": 4,
+          "maximum": 72,
+          "description": "Points; default the size of the text around it (kn-dev spec p6/18 R6)."
+        },
+        "lineBreak": {
+          "x-kn-profile": "email",
+          "type": "object",
+          "description": "A line break.",
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "lineBreak"
+            }
+          }
+        },
+        "button": {
+          "x-kn-profile": "email",
+          "type": "object",
+          "description": "A link drawn as a button in the brand's primary colour, and as a plain link without a brand. Left out, label and all, when its address is absent or empty (R32).",
+          "required": [
+            "type",
+            "label",
+            "href"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "button"
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "href": {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/href"
+            }
+          }
+        },
+        "logo": {
+          "x-kn-profile": "email",
+          "type": "object",
+          "description": "The brand's logo, when the workspace has one.",
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "logo"
+            }
+          }
+        },
+        "image": {
+          "x-kn-profile": "email",
+          "type": "object",
+          "description": "An image at a public address. Many mail apps show it only when asked, so `alt` is required.",
+          "required": [
+            "type",
+            "src",
+            "alt"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "image"
+            },
+            "src": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048,
+              "description": "An `https:` URL without user information (`messageLinkInvalid`)."
+            },
+            "alt": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 600,
+              "description": "Pixels; default the image's own, at most the mail's width."
+            }
+          }
+        },
+        "if": {
+          "x-kn-profile": "email",
+          "type": "object",
+          "description": "One branch, by one variable (R33).",
+          "required": [
+            "type",
+            "when",
+            "then"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "if"
+            },
+            "when": {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/when"
+            },
+            "then": {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/blocks"
+            },
+            "else": {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/blocks"
+            }
+          }
+        },
+        "link": {
+          "x-kn-profile": "email",
+          "type": "object",
+          "description": "A link; its text alone when its address is absent or empty (R32).",
+          "required": [
+            "type",
+            "text",
+            "href"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "link"
+            },
+            "text": {
+              "description": "The words, or the value of a variable.",
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                },
+                {
+                  "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/variableRef"
+                }
+              ]
+            },
+            "href": {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/href"
+            }
+          }
+        },
+        "variable": {
+          "x-kn-profile": "email",
+          "type": "object",
+          "description": "A variable's value; `fallback`, else nothing, when it is absent or null (R29).",
+          "required": [
+            "type",
+            "name"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "variable"
+            },
+            "name": {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/variableName"
+            },
+            "fallback": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            }
+          }
+        }
+      }
+    },
+    "schemas/notify/message-body.v1.schema.json#/$defs/block": {
+      "x-kn-profile": "email",
+      "oneOf": [
+        {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/headingBlock"
+        },
+        {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/paragraphBlock"
+        },
+        {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/listBlock"
+        },
+        {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/dividerBlock"
+        },
+        {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/button"
+        },
+        {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/logo"
+        },
+        {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/image"
+        },
+        {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/if"
+        }
+      ]
+    },
+    "schemas/notify/message-body.v1.schema.json#/$defs/blocks": {
+      "x-kn-profile": "email",
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/block"
+      }
+    },
+    "schemas/notify/message-body.v1.schema.json#/$defs/button": {
+      "x-kn-profile": "email",
+      "type": "object",
+      "description": "A link drawn as a button in the brand's primary colour, and as a plain link without a brand. Left out, label and all, when its address is absent or empty (R32).",
+      "required": [
+        "type",
+        "label",
+        "href"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "button"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "href": {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/href"
+        }
+      }
+    },
+    "schemas/notify/message-body.v1.schema.json#/$defs/dividerBlock": {
+      "x-kn-profile": "email",
+      "type": "object",
+      "description": "A horizontal rule.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "divider"
+        }
+      }
+    },
+    "schemas/notify/message-body.v1.schema.json#/$defs/headingBlock": {
+      "x-kn-profile": "email",
+      "type": "object",
+      "description": "A heading.",
+      "required": [
+        "type",
+        "level",
+        "content"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "heading"
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2
+        },
+        "content": {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/inlines"
+        }
+      }
+    },
+    "schemas/notify/message-body.v1.schema.json#/$defs/href": {
+      "description": "An `https:` or `mailto:` URL without user information, or a declared string variable or `tenant.appUrl` (`messageLinkInvalid`).",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/variableRef"
+        }
+      ]
+    },
+    "schemas/notify/message-body.v1.schema.json#/$defs/if": {
+      "x-kn-profile": "email",
+      "type": "object",
+      "description": "One branch, by one variable (R33).",
+      "required": [
+        "type",
+        "when",
+        "then"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "if"
+        },
+        "when": {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/when"
+        },
+        "then": {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/blocks"
+        },
+        "else": {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/blocks"
+        }
+      }
+    },
+    "schemas/notify/message-body.v1.schema.json#/$defs/image": {
+      "x-kn-profile": "email",
+      "type": "object",
+      "description": "An image at a public address. Many mail apps show it only when asked, so `alt` is required.",
+      "required": [
+        "type",
+        "src",
+        "alt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "image"
+        },
+        "src": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "description": "An `https:` URL without user information (`messageLinkInvalid`)."
+        },
+        "alt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600,
+          "description": "Pixels; default the image's own, at most the mail's width."
+        }
+      }
+    },
+    "schemas/notify/message-body.v1.schema.json#/$defs/inline": {
+      "x-kn-profile": "email",
+      "oneOf": [
+        {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/text"
+        },
+        {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/lineBreak"
+        },
+        {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/link"
+        },
+        {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/variable"
+        }
+      ]
+    },
+    "schemas/notify/message-body.v1.schema.json#/$defs/inlines": {
+      "x-kn-profile": "email",
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/inline"
+      }
+    },
+    "schemas/notify/message-body.v1.schema.json#/$defs/lineBreak": {
+      "x-kn-profile": "email",
+      "type": "object",
+      "description": "A line break.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "lineBreak"
+        }
+      }
+    },
+    "schemas/notify/message-body.v1.schema.json#/$defs/link": {
+      "x-kn-profile": "email",
+      "type": "object",
+      "description": "A link; its text alone when its address is absent or empty (R32).",
+      "required": [
+        "type",
+        "text",
+        "href"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "link"
+        },
+        "text": {
+          "description": "The words, or the value of a variable.",
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            {
+              "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/variableRef"
+            }
+          ]
+        },
+        "href": {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/href"
+        }
+      }
+    },
+    "schemas/notify/message-body.v1.schema.json#/$defs/listBlock": {
+      "x-kn-profile": "email",
+      "type": "object",
+      "description": "A bullet or numbered list of static items.",
+      "required": [
+        "type",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "list"
+        },
+        "ordered": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "required": [
+              "content"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "content": {
+                "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/inlines"
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas/notify/message-body.v1.schema.json#/$defs/logo": {
+      "x-kn-profile": "email",
+      "type": "object",
+      "description": "The brand's logo, when the workspace has one.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "logo"
+        }
+      }
+    },
+    "schemas/notify/message-body.v1.schema.json#/$defs/marks": {
+      "x-kn-profile": "email",
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 4,
+      "items": {
+        "type": "string",
+        "enum": [
+          "bold",
+          "italic",
+          "underline",
+          "strike"
+        ]
+      },
+      "description": "Text marks."
+    },
+    "schemas/notify/message-body.v1.schema.json#/$defs/paragraphBlock": {
+      "x-kn-profile": "email",
+      "type": "object",
+      "description": "A paragraph.",
+      "required": [
+        "type",
+        "content"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "paragraph"
+        },
+        "content": {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/inlines"
+        }
+      }
+    },
+    "schemas/notify/message-body.v1.schema.json#/$defs/text": {
+      "x-kn-profile": "email",
+      "type": "object",
+      "description": "Static text.",
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "text"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000,
+          "description": "Static text, placed as text and never as markup (C19)."
+        },
+        "marks": {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/marks"
+        }
+      }
+    },
+    "schemas/notify/message-body.v1.schema.json#/$defs/variable": {
+      "x-kn-profile": "email",
+      "type": "object",
+      "description": "A variable's value; `fallback`, else nothing, when it is absent or null (R29).",
+      "required": [
+        "type",
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "variable"
+        },
+        "name": {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/variableName"
+        },
+        "fallback": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        }
+      }
+    },
+    "schemas/notify/message-body.v1.schema.json#/$defs/variableName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*(\\.[a-zA-Z_][a-zA-Z0-9_]*)*$",
+      "description": "A declared top-level variable whose type is a string, a number, an integer or a boolean, or one of `tenant.name`, `tenant.brand.name`, `tenant.appUrl` and `recipient.email` (`undeclaredVariable`)."
+    },
+    "schemas/notify/message-body.v1.schema.json#/$defs/variableRef": {
+      "type": "object",
+      "required": [
+        "variable"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "variable": {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/variableName"
+        }
+      }
+    },
+    "schemas/notify/message-body.v1.schema.json#/$defs/when": {
+      "type": "object",
+      "description": "Without `equals`: present, and for a string not empty, for a boolean true; a present number counts, 0 included. With it: the same value. An absent or null variable makes either false.",
+      "required": [
+        "variable"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "variable": {
+          "$ref": "schemas/notify/message-body.v1.schema.json#/$defs/variableName"
+        },
+        "equals": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "string",
+              "maxLength": 100,
+              "pattern": "^[A-Za-z0-9 _.-]+$"
+            }
+          ]
         }
       }
     },
@@ -30511,7 +32599,7 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json",
       "title": "Value format v1",
-      "description": "The format object of kn-dev spec p2/43 R33 and p8/14 R14: how one value is printed, by the one pure formatter (`@kn/blocks/src/format/value.ts`, kn-ui-core `format`) in the host's locale, with the vectors in `kn-protocol/ui/conformance/format/`. `kind` `percent` reads a fraction (or points, with `scale: points`), `duration` reads `unit`, `bytes` shows decimal units, `currency` takes an ISO 4217 code, `unit` names one of ECMA-402's sanctioned simple units (`kn-protocol/ui/units.json`) and `date` a calendar date. Each optional member fits only some kinds; kn-core refuses one that does not, and `minDigits` above `digits`, with `formatMismatch` at its pointer (p8/14 R16). There is no `style` member (ops/ui-portability R15). The blocks' `format` prop (`@kn/blocks` `descriptors/format-prop.ts`, served in the component catalog under `kn.stat`, `kn.chart` and the others) is this object; in a block the `currency` member may also be a binding (`x-kn-bindable`), which this literal form does not take. A metric's `format` (kn-dev spec p8/09 R3), a field's `display.format` and a list view column's (p8/14 R17, R24) `$ref` this file. `scripts/metric-contract.test.mjs` fails when the copies drift.",
+      "description": "The format object of kn-dev spec p2/43 R33 and p8/14 R14: how one value is printed, by the one pure formatter (`@kn/blocks/src/format/value.ts`, kn-ui-core `format`) in the host's locale, with the vectors in `kn-protocol/ui/conformance/format/`. `kind` `percent` reads a fraction (or points, with `scale: points`), `duration` reads `unit`, `bytes` shows decimal units, `currency` takes an ISO 4217 code, `unit` names one of ECMA-402's sanctioned simple units (`kn-protocol/ui/units.json`) and `date` a calendar date. Each optional member fits only some kinds; kn-core refuses one that does not, and `minDigits` above `digits`, with `formatMismatch` at its pointer (p8/14 R16). There is no `style` member (ops/ui-portability R15). A document's and a form's `format` is this object too, without `age` (kn-dev spec p8/45 R16). The blocks' `format` prop (`@kn/blocks` `descriptors/format-prop.ts`, served in the component catalog under `kn.stat`, `kn.chart` and the others) is this object; in a block the `currency` member may also be a binding (`x-kn-bindable`), which this literal form does not take. A metric's `format` (kn-dev spec p8/09 R3), a field's `display.format` and a list view column's (p8/14 R17, R24) `$ref` this file. `scripts/metric-contract.test.mjs` fails when the copies drift.",
       "type": "object",
       "required": [
         "kind"
@@ -30548,13 +32636,13 @@
         "digits": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 6,
+          "maximum": 10,
           "description": "At most this many fractional digits (number, percent, currency, unit, bytes)."
         },
         "minDigits": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 6,
+          "maximum": 10,
           "description": "At least this many fractional digits, at most `digits` (number, currency, percent, unit)."
         },
         "notation": {
@@ -30616,7 +32704,9 @@
         "dateForm": {
           "type": "string",
           "enum": [
+            "short",
             "medium",
+            "long",
             "full",
             "time",
             "monthDay",
@@ -30624,7 +32714,12 @@
             "year",
             "weekday"
           ],
-          "description": "datetime, date: the date's form (medium is the default; `time` is a datetime's hour and minute)."
+          "description": "datetime, date: the date's form (medium is the default, and a datetime's medium shows its time too; `time` is a datetime's hour and minute alone)."
+        },
+        "time": {
+          "type": "boolean",
+          "default": false,
+          "description": "datetime only, with `dateForm` `short`, `medium`, `long`, `full` or `monthDay`: the date in that form with hours and minutes (kn-dev spec p8/45 R17)."
         },
         "age": {
           "type": "boolean",
@@ -30668,6 +32763,11 @@
           "kind": "date",
           "dateForm": "monthDay",
           "age": false
+        },
+        {
+          "kind": "datetime",
+          "dateForm": "short",
+          "time": true
         }
       ]
     },

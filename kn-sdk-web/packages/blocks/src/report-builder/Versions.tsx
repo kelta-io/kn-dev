@@ -21,7 +21,8 @@ export function Versions({ port, open, onClose }: VersionsProps): ReactNode {
   const t = useBuilderT();
   const store = useBuilder();
   const locale = useLocale();
-  const { id, etag } = store.state;
+  const { id } = store.state;
+  const etag = store.session?.state.etag ?? null;
   const [chosen, setChosen] = useState<string | null>(null);
   useEffect(() => {
     if (!open) setChosen(null);

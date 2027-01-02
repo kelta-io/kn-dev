@@ -216,7 +216,7 @@ test.describe('P2.28 lists in the shell', forSlice('p2/28'), () => {
     await page.getByTestId('filter-add').click();
     await page.getByTestId('filter-field-0').click();
     await page.getByTestId('field-binder-row-stage').click();
-    await page.getByTestId('filter-row-0').getByLabel('Value').fill('open');
+    await page.getByTestId('filter-row-0').getByLabel('Value').selectOption('open');
     await page.getByTestId('filter-add').click();
     await page.getByTestId('filter-field-1').click();
     await page.getByTestId('field-binder-row-amount').click();

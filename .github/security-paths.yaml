@@ -276,6 +276,12 @@ paths:
   - path: /kn-core/crates/kn-core/src/connected_apps.rs
     spec: p5/08
     reason: "kn-identity's internal read of connected apps and callerCovers, the bound a secret mint checks (C4, C6)"
+  - path: /kn-core/crates/core-metadata/src/message_templates.rs
+    spec: p8/45
+    reason: "message templates: the checks of the save and of every read kn-notify sends from, the packaged secret floor (R27, R35)"
+  - path: /kn-core/crates/core-metadata/src/message_templates/
+    spec: p8/45
+    reason: "designed mail: a body's text never becomes template code, its addresses, and the renderer of every send (R29, R31, R36)"
   - path: /kn-core/crates/core-metadata/src/oidc_providers.rs
     spec: p5/06
     reason: "the rules of oidc-providers: the issuer, its uniqueness, the credential's type, and an issuer change that clears the endpoints (C1, C4)"
@@ -450,6 +456,9 @@ paths:
   - path: /kn-core/crates/documents-render/
     spec: p6/12
     reason: "the document renderer kn-core vendors and runs on every tenant's templates and records: Typst in the sandbox, importing nothing; its digest is committed and CI holds the build to it (kn-dev spec p6/12 C17-C19)"
+  - path: /kn-core/crates/kn-value-format/
+    spec: p8/45
+    reason: "the one server formatter: it is built into the document renderer, and what it prints is on signed forms (kn-dev spec p8/45 R19)"
   - path: /kn-core/scripts/build-renderer.sh
     spec: p6/12
     reason: "the renderer's reproducible build: what it does is what the committed digest proves (kn-dev spec p6/12 C17)"
@@ -621,6 +630,9 @@ paths:
   - path: /kn-sdk-web/packages/blocks/src/upload-button/
     spec: p4/16
     reason: "kn.upload-button sends a file straight to a presigned link: which headers, no cookie, no redirect, no referrer (kn-dev spec p4/16 G7)."
+  - path: /kn-shell/mfe/setup/src/blocks/mail/MailPreview.tsx
+    spec: p8/45
+    reason: "the one file that takes a mail preview's HTML, which passed no sanitizer: it goes into the frame that can do nothing (R38)"
   - path: /kn-sdk-web/packages/blocks/src/html-document/
     spec: p4/16
     reason: "kn.html-document's frame shows untrusted HTML: the empty sandbox, the srcdoc CSP, parked remote images (kn-dev spec p4/16 G8)."
@@ -840,6 +852,9 @@ paths:
   - path: /kn-core/crates/kn-core/src/form_documents/
     spec: p6/17
     reason: "form documents: the challenge, the signature's transaction, the records written as runAs, the sealed columns, the prefill read as the signer (R16-R24, R31)"
+  - path: /kn-core/crates/kn-core/src/message_template_previews.rs
+    spec: p8/45
+    reason: "the mail preview: who may ask, whose brand it reads, and that no value or source leaves it (R36)"
   - path: /kn-core/metadata/system/routes.json
     spec: p6/12
     reason: "core's edge routes: which paths need a signed-in caller and API_ACCESS, their timeouts and body caps (C38)"
@@ -1533,6 +1548,12 @@ paths:
   - path: /kn-core/crates/kn-core/migrations/0454_report_places.sql
     spec: p11/07
     reason: "the tenant policies of who sends for a flow, and what a kept result is asked by (R5, R17, R26)"
+  - path: /kn-core/crates/kn-core/migrations/0456_authoring.sql
+    spec: p8/45
+    reason: "the tenant policy of a designed form's kept drawing, and that a mail has a body or html, never both (p6/18 R17, p8/45 R27)"
+  - path: /kn-core/crates/kn-core/src/migrate/value_formats.rs
+    spec: p8/45
+    reason: "rewrites every tenant's stored formats in a PlatformTx, the one path around the form templates' save hook; it touches no answer, no signed file and no digest (R20)"
   - path: /kn-core/crates/core-reporting/src/condition.rs
     spec: p11/06
     reason: "when a schedule sends: what cannot be judged on a reader's own figures never does (R7, R13)"

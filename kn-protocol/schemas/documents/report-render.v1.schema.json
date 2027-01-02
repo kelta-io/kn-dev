@@ -85,35 +85,12 @@
         },
         {
           "type": "object",
-          "required": ["kind", "paragraphs"],
+          "description": "Words: the author's (`rich-text.v1`) or a summary's, in the shape a document's rich text takes (kn-dev spec p8/45 R22). A link is `https:` or `mailto:`.",
+          "required": ["kind", "blocks"],
           "additionalProperties": false,
           "properties": {
             "kind": { "const": "text" },
-            "paragraphs": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "required": ["spans"],
-                "additionalProperties": false,
-                "properties": {
-                  "style": { "enum": ["body", "heading", "quote"], "default": "body" },
-                  "marker": { "type": ["string", "null"], "description": "What stands before a list's item." },
-                  "depth": { "type": "integer", "minimum": 0, "maximum": 8, "default": 0 },
-                  "spans": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "required": ["text"],
-                      "additionalProperties": false,
-                      "properties": {
-                        "text": { "type": "string" },
-                        "marks": { "type": "array", "items": { "enum": ["bold", "italic", "underline", "strike"] } }
-                      }
-                    }
-                  }
-                }
-              }
-            }
+            "blocks": { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/render-values.v1.schema.json#/$defs/richBlocks" }
           }
         },
         {

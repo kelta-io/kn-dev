@@ -1,0 +1,8 @@
+{
+  "blocks": [
+    {
+      "type": "image",
+      "src": "https://example.com/a.png"
+    }
+  ]
+}

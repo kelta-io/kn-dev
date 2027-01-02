@@ -1,5 +1,5 @@
-// The document template editor's inspector (kn-dev spec p6/12 C32): the page setup when no block
-// is selected, else the selected block's form. Every control writes the stored member it shows;
+// The block editors' inspector (kn-dev specs p6/12 C32, p8/45 R26): the page setup when no block
+// is selected, else the selected block's form, as the editor's profile has it. Every control writes the stored member it shows;
 // a member the form has no control for stays as loaded.
 import { useApi } from '@kn/sdk/react';
 import { Button, ErrorMessage, Icon, Input, NativeSelect, useT } from '@kn/ui';
@@ -16,12 +16,14 @@ import {
   DEFAULT_MARGIN,
   FILE_NAME_INLINES,
   FONTS,
+  getAt,
   isObject,
   type Json,
   type JsonObject,
   PAGE_SIZES,
   type Path,
 } from './model.ts';
+import { has } from './profiles.ts';
 
 const ALIGNS = ['start', 'center', 'end'] as const;
 const TEXT_ALIGNS = ['start', 'center', 'end', 'justify'] as const;
@@ -120,20 +122,21 @@ function Rows({
 /** The page setup: size, orientation, margins, the base font, its size and colour, first page. */
 export function PageSetup({
   item,
-  collection,
+  children,
 }: {
   readonly item: JsonObject;
-  /** The collection whose fields are offered. */
-  readonly collection: string;
+  /** What the editor asks of the whole beside the page. */
+  readonly children?: ReactNode;
 }): ReactNode {
   const t = useT();
-  const { update } = useEditor();
-  const page = objectOf(item.page);
-  const style = objectOf(item.style);
+  const { update, profile } = useEditor();
+  const { root } = profile;
+  const page = objectOf(getAt(item, [...root, 'page']));
+  const style = objectOf(getAt(item, [...root, 'style']));
   const size = page.size;
   const custom = isObject(size);
   const margin = isObject(page.margin) ? page.margin : DEFAULT_MARGIN;
-  const firstPage = objectOf(item.firstPage);
+  const firstPage = objectOf(getAt(item, [...root, 'firstPage']));
   return (
     <div className="flex flex-col gap-3" data-testid="document-editor-page">
       <h3 className="font-semibold text-sm">{t('setup.documents.page')}</h3>
@@ -144,7 +147,7 @@ export function PageSetup({
             onChange={(event) => {
               const next = event.target.value;
               update(
-                ['page', 'size'],
+                [...root, 'page', 'size'],
                 next === '' ? undefined : next === 'custom' ? { width: 210, height: 297 } : next,
               );
             }}
@@ -166,14 +169,14 @@ export function PageSetup({
               value={size.width}
               min={50}
               max={1000}
-              onChange={(next) => update(['page', 'size', 'width'], next ?? 210)}
+              onChange={(next) => update([...root, 'page', 'size', 'width'], next ?? 210)}
             />
             <NumberInput
               label={t('setup.documents.height')}
               value={size.height}
               min={50}
               max={1000}
-              onChange={(next) => update(['page', 'size', 'height'], next ?? 297)}
+              onChange={(next) => update([...root, 'page', 'size', 'height'], next ?? 297)}
             />
           </>
         ) : null}
@@ -181,7 +184,7 @@ export function PageSetup({
           <NativeSelect
             value={typeof page.orientation === 'string' ? page.orientation : ''}
             onChange={(event) =>
-              update(['page', 'orientation'], event.target.value === '' ? undefined : event.target.value)
+              update([...root, 'page', 'orientation'], event.target.value === '' ? undefined : event.target.value)
             }
           >
             <option value="">{t('setup.documents.formatDefault')}</option>
@@ -198,7 +201,9 @@ export function PageSetup({
             value={(margin as JsonObject)[side]}
             min={0}
             max={100}
-            onChange={(next) => update(['page', 'margin'], { ...DEFAULT_MARGIN, ...margin, [side]: next ?? 0 })}
+            onChange={(next) =>
+              update([...root, 'page', 'margin'], { ...DEFAULT_MARGIN, ...margin, [side]: next ?? 0 })
+            }
           />
         ))}
       </div>
@@ -206,7 +211,9 @@ export function PageSetup({
         <Labeled label={t('setup.documents.font')}>
           <NativeSelect
             value={typeof style.font === 'string' ? style.font : ''}
-            onChange={(event) => update(['style', 'font'], event.target.value === '' ? undefined : event.target.value)}
+            onChange={(event) =>
+              update([...root, 'style', 'font'], event.target.value === '' ? undefined : event.target.value)
+            }
           >
             <option value="">{t('setup.documents.formatDefault')}</option>
             {FONTS.map((font) => (
@@ -221,13 +228,15 @@ export function PageSetup({
           value={style.size}
           min={6}
           max={72}
-          onChange={(next) => update(['style', 'size'], next)}
+          onChange={(next) => update([...root, 'style', 'size'], next)}
         />
         <Labeled label={t('setup.documents.color')}>
           <Input
             value={typeof style.color === 'string' ? style.color : ''}
             placeholder={t('setup.documents.colorExample')}
-            onChange={(event) => update(['style', 'color'], event.target.value === '' ? undefined : event.target.value)}
+            onChange={(event) =>
+              update([...root, 'style', 'color'], event.target.value === '' ? undefined : event.target.value)
+            }
           />
         </Labeled>
       </div>
@@ -237,10 +246,22 @@ export function PageSetup({
             key={region}
             label={t(`setup.documents.firstPage.${region}`)}
             checked={firstPage[region] !== false}
-            onCheckedChange={(checked) => update(['firstPage', region], checked === true ? undefined : false)}
+            onCheckedChange={(checked) => update([...root, 'firstPage', region], checked === true ? undefined : false)}
           />
         ))}
       </div>
+      {children}
+      <ProblemsAt path={[...root, 'page']} />
+      <ProblemsAt path={[...root, 'style']} />
+    </div>
+  );
+}
+
+/** The name of the PDF a document is given (C22). */
+export function FileName({ item, collection }: { readonly item: JsonObject; readonly collection: string }): ReactNode {
+  const t = useT();
+  return (
+    <>
       <h3 className="font-semibold text-sm">{t('setup.documents.fileName')}</h3>
       <InlinesEditor
         label={t('setup.documents.fileName')}
@@ -249,9 +270,7 @@ export function PageSetup({
         collection={collection}
         types={FILE_NAME_INLINES}
       />
-      <ProblemsAt path={['page']} />
-      <ProblemsAt path={['style']} />
-    </div>
+    </>
   );
 }
 
@@ -496,25 +515,28 @@ function TableInspector({
   );
 }
 
+const NO_PATHS: readonly PathOption[] = [];
+const noChild = () => undefined;
+
 /** The selected block's form. */
 export function BlockInspector({
   block,
   path,
-  collection,
-  many,
-  childOf,
+  collection = '',
+  many = NO_PATHS,
+  childOf = noChild,
 }: {
   readonly block: JsonObject;
   readonly path: Path;
-  /** The root collection's value paths. */
-  /** The collection whose fields are offered. */
-  readonly collection: string;
-  readonly many: readonly PathOption[];
-  readonly childOf: (path: string) => string | undefined;
+  /** The collection whose fields are offered, its to-many paths and what each leads to. */
+  readonly collection?: string;
+  readonly many?: readonly PathOption[];
+  readonly childOf?: (path: string) => string | undefined;
 }): ReactNode {
   const t = useT();
-  const { update } = useEditor();
+  const { update, profile, forms } = useEditor();
   const type = String(block.type);
+  const Own = forms[type];
   const set = (member: string, value: Json | undefined) => update([...path, member], value);
   return (
     <div className="flex flex-col gap-3" data-testid="document-editor-inspector" data-block={type}>
@@ -526,7 +548,7 @@ export function BlockInspector({
               value={String(block.level ?? 1)}
               onChange={(event) => set('level', Number(event.target.value))}
             >
-              {[1, 2, 3].map((level) => (
+              {profile.headingLevels.map((level) => (
                 <option key={level} value={level}>
                   {level}
                 </option>
@@ -539,7 +561,9 @@ export function BlockInspector({
             value={block.content}
             collection={collection}
           />
-          <AlignSelect path={[...path, 'align']} value={block.align} options={TEXT_ALIGNS} />
+          {has(profile, type, 'align') ? (
+            <AlignSelect path={[...path, 'align']} value={block.align} options={TEXT_ALIGNS} />
+          ) : null}
         </>
       ) : null}
       {type === 'paragraph' ? (
@@ -550,7 +574,9 @@ export function BlockInspector({
             value={block.content}
             collection={collection}
           />
-          <AlignSelect path={[...path, 'align']} value={block.align} options={TEXT_ALIGNS} />
+          {has(profile, type, 'align') ? (
+            <AlignSelect path={[...path, 'align']} value={block.align} options={TEXT_ALIGNS} />
+          ) : null}
         </>
       ) : null}
       {type === 'list' ? (
@@ -647,7 +673,8 @@ export function BlockInspector({
         </>
       ) : null}
       {type === 'grid' ? <GridInspector block={block} path={path} /> : null}
-      {type === 'image' ? (
+      {Own === undefined ? null : <Own node={block} path={path} />}
+      {type === 'image' && Own === undefined ? (
         <>
           <AssetPicker path={[...path, 'asset']} value={typeof block.asset === 'string' ? block.asset : ''} />
           <div className="flex flex-wrap gap-2">
@@ -692,7 +719,9 @@ export function BlockInspector({
       ) : null}
       {type === 'if' ? (
         <>
-          <ConditionEditor path={[...path, 'when']} value={block.when} collection={collection} />
+          {Own === undefined ? (
+            <ConditionEditor path={[...path, 'when']} value={block.when} collection={collection} />
+          ) : null}
           <CheckField
             label={t('setup.documents.hasElse')}
             checked={block.else !== undefined}

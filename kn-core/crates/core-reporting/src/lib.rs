@@ -37,6 +37,7 @@ pub use access::{Clock, Facts, Limits, Needs};
 pub use answer::{Halt, Names, answer, collections as collections_read};
 pub use check::{Checked, check};
 pub use drill::{Asked, Drilled, drill};
+pub use filter::operators;
 pub use page::{Paged, page};
 pub use params::ParameterProblem;
 pub use run::{Labels, Ran, Reads, RunError, Stopped, admits, noting, run};

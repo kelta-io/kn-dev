@@ -1,7 +1,8 @@
 // What a click, a drop and a menu do with a field or a metric (kn-dev spec p11/04 R11), in one place so
 // each way says the same.
 import type { Translate } from '@kn/ui';
-import { addPart, conditionOn, filterOf, roomFor } from './filters.ts';
+import { type FilterTree, roomFor } from '../filter/model.ts';
+import { addCondition, filterOf } from './filters.ts';
 import {
   addCount,
   addField,
@@ -43,11 +44,11 @@ export function put(store: BuilderStore, t: Translate, source: Source, target?: 
       store.refuse('notFilter');
       return;
     }
-    if (!roomFor(filterOf(dataset), 'condition', [])) {
+    if (!roomFor(filterOf(dataset) as FilterTree | undefined, 'condition', [])) {
       store.refuse('full');
       return;
     }
-    store.edit((report) => addPart(report, key, [], conditionOn(source.field)), {
+    store.edit((report) => addCondition(report, key, source.field), {
       say: t('blocks.reportBuilder.added', { name, shelf: t('blocks.reportBuilder.shelf.filters') }),
     });
     store.select({ kind: 'filters' });

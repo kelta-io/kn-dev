@@ -11,8 +11,8 @@ import {
   START,
   settle,
 } from '../testing/reportBuilder.ts';
-import { draftKey } from './draft.ts';
-import { addPart, conditionOn } from './filters.ts';
+import { reportKey } from './draft.ts';
+import { addCondition } from './filters.ts';
 import { addDataset, addField, changeDataset, datasetAt, type Edit, layoutOf } from './model.ts';
 import { type BuilderPort, NotEditable } from './port.ts';
 import { CHECK_AFTER_MS } from './run.ts';
@@ -82,7 +82,7 @@ describe('editing', () => {
   it('asks about a finished filter only, and about nothing when the title changes', async () => {
     const check = vi.fn<BuilderPort['check']>(async (definition) => checkedOf(definition));
     const { store, timers } = await open({ check });
-    store.edit((report) => addPart(report, 'orders', [], conditionOn(field('region'))));
+    store.edit((report) => addCondition(report, 'orders', field('region')));
     store.rename('Another');
     await timers.pass(CHECK_AFTER_MS);
     expect(check).toHaveBeenCalledTimes(1);
@@ -115,7 +115,7 @@ describe('saving (R3)', () => {
     await store.save();
     expect(update.mock.calls[0]?.slice(0, 2)).toEqual(['rpt_1', '"1"']);
     expect(store.dirty).toBe(false);
-    expect(store.state.savedAt).not.toBeNull();
+    expect(store.savedAt).not.toBeNull();
     expect(storage.kept.size).toBe(0);
     expect(store.canUndo).toBe(true);
   });
@@ -124,10 +124,10 @@ describe('saving (R3)', () => {
     const { store, onSaved, storage } = await open();
     store.begin({ title: '', description: null, definition: START });
     await store.save();
-    expect(store.state.naming).toBe(true);
+    expect(store.state.naming).toBe('first');
     await store.create('Orders by region', 'For Monday');
     expect(onSaved).toHaveBeenCalledWith('rpt_2');
-    expect(store.state).toMatchObject({ id: 'rpt_2', naming: false });
+    expect(store.state).toMatchObject({ id: 'rpt_2', naming: null });
     expect(store.dirty).toBe(false);
     expect(storage.kept.size).toBe(0);
   });
@@ -174,12 +174,38 @@ describe('saving (R3)', () => {
     theirs = changeDataset(START, 'orders', { title: 'Theirs' });
     store.edit(edited);
     await store.save();
-    expect(store.state.conflict?.written.definition).toBe(theirs);
-    store.takeTheirs();
+    expect(store.session?.state.conflict?.theirs.value.definition).toBe(theirs);
+    store.session?.takeTheirs();
     expect(datasetAt(store.report as Report, 'orders')?.title).toBe('Theirs');
     expect(store.dirty).toBe(false);
     store.undo();
     expect(datasetAt(store.report as Report, 'orders')?.title).toBe('Mine');
+  });
+
+  it('a copy of mine is a new report, and theirs stays as it is (p8/45 R8)', async () => {
+    const create = vi.fn(fakePort().create);
+    const update = vi.fn<BuilderPort['update']>(() => Promise.reject(stale()));
+    let theirs = START;
+    const { store, storage, onSaved } = await open({
+      create,
+      update,
+      load: async () => loadedOf(theirs, { etag: '"9"', shared: true }),
+    });
+    theirs = changeDataset(START, 'orders', { title: 'Theirs' });
+    store.edit(edited);
+    await store.save();
+    store.copy();
+    expect(store.session?.state.conflict).toBeNull();
+    expect(store.state.naming).toBe('copy');
+    await store.create('Orders (copy)', null);
+    expect(create.mock.calls[0]?.[0]).toMatchObject({
+      title: 'Orders (copy)',
+      definition: { datasets: [{ title: 'Mine' }] },
+    });
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(onSaved).toHaveBeenCalledWith('rpt_2');
+    expect(store.state).toMatchObject({ id: 'rpt_2', shared: false, naming: null });
+    expect([store.dirty, storage.kept.size]).toEqual([false, 0]);
   });
 
   it('keeps what the server refused', async () => {
@@ -187,7 +213,8 @@ describe('saving (R3)', () => {
     const { store } = await open({ update: async () => Promise.reject(refusal) });
     store.edit(edited);
     await store.save();
-    expect(store.state).toMatchObject({ saving: false, notice: { text: 'Too long' } });
+    expect(store.state).toMatchObject({ notice: { text: 'Too long' } });
+    expect(store.saving).toBe(false);
     expect(store.dirty).toBe(true);
   });
 
@@ -214,16 +241,16 @@ describe('a kept draft (R4)', () => {
     const first = await open();
     first.store.rename('Kept');
     const again = await open({}, first.storage);
-    expect(again.store.state.offered?.written.title).toBe('Kept');
-    again.store.resume(true);
+    expect(again.store.session?.state.offered?.changes.title).toBe('Kept');
+    again.store.session?.restore();
     expect(again.store.written?.title).toBe('Kept');
     again.store.undo();
     expect(again.store.dirty).toBe(false);
 
     first.store.rename('Kept again');
     const left = await open({}, first.storage);
-    left.store.resume(false);
-    expect(first.storage.kept.has(draftKey('rpt_1', 'u1'))).toBe(false);
+    left.store.session?.discardDraft();
+    expect(first.storage.kept.has(reportKey('rpt_1', 'u1'))).toBe(false);
   });
 });
 
@@ -243,12 +270,12 @@ describe('the page (R21)', () => {
   it('takes the blocks of a data set that was added, as part of adding it', async () => {
     const { store, timers } = await open();
     store.arrange((blocks) => [...blocks]);
-    const steps = store.state.history?.past.length;
+    const steps = store.session?.state.history.past.length;
     store.attempt((report) => addDataset(report, START) as Edit);
     store.added('orders_2');
     await timers.pass(CHECK_AFTER_MS);
     expect(layoutOf(store.report as Report)).toHaveLength(2);
-    expect(store.state.history?.past.length).toBe((steps ?? 0) + 1);
+    expect(store.session?.state.history.past.length).toBe((steps ?? 0) + 1);
   });
 });
 
@@ -268,9 +295,9 @@ describe('a new report (R2, R4, R5)', () => {
     await store.startFrom(async () => START);
     expect(store.state.phase).toBe('ready');
     store.rename('Mine');
-    expect(store.atRisk).toBe(true);
+    expect(store.session?.atRisk).toBe(true);
     const again = begun({}, storage);
-    expect(again.keptNew()?.written.title).toBe('Mine');
+    expect(again.keptNew()?.title).toBe('Mine');
     again.continueNew();
     expect(again.written?.title).toBe('Mine');
   });

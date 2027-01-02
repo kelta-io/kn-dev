@@ -6,8 +6,24 @@ import { draftPrefix } from '../auth/keys.ts';
 import { MemoryStorage, SLUG } from '../testing/fakes.ts';
 import { shellEditing } from './editing.tsx';
 
+const EDITING = shellEditing(SLUG, new MemoryStorage());
+
+const answers: boolean[] = [];
+
+function Asking() {
+  const { Leaving } = EDITING;
+  return (
+    <Leaving
+      when={() => true}
+      asked
+      description="The field is changed."
+      onAnswer={(discard) => answers.push(discard)}
+    />
+  );
+}
+
 function open(unsaved: () => boolean) {
-  const { Leaving } = shellEditing(SLUG, new MemoryStorage());
+  const { Leaving } = EDITING;
   const router = createMemoryRouter(
     [
       {
@@ -64,6 +80,22 @@ describe('leaving a page with unsaved work (kn-dev spec p11/04 R4)', () => {
     expect(close()).toBe(true);
     unsaved = false;
     expect(close()).toBe(false);
+  });
+});
+
+describe('a step inside the page that loses work (kn-dev spec p8/45 R5)', () => {
+  it('is asked the same question, in the words of what is lost, and hears the answer', async () => {
+    const user = userEvent.setup();
+    const router = createMemoryRouter([{ path: '/', element: <Asking /> }]);
+    render(<RouterProvider router={router} />);
+    const dialog = await screen.findByTestId('kn-unsaved');
+    expect(dialog).toHaveTextContent('The field is changed.');
+    const [keep, discard] = [...dialog.querySelectorAll('button')];
+    await user.click(keep as HTMLElement);
+    expect(answers).toEqual([false]);
+    await user.click(discard as HTMLElement);
+    expect(answers.at(-1)).toBe(true);
+    expect(router.state.location.pathname).toBe('/');
   });
 });
 

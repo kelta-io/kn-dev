@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+pub(crate) use kn_value_format::time_zone;
 use serde_json::{Map, Value};
 
 const SECOND: i64 = 1000;
@@ -29,15 +30,6 @@ fn preset_by_key(key: &str) -> Option<&'static Value> {
     PRESETS
         .iter()
         .find(|preset| preset.get("key").and_then(Value::as_str) == Some(key))
-}
-
-/// The zone of `name`: an IANA zone from the bundled database, `UTC`, or none.
-pub(crate) fn time_zone(name: &str) -> Option<TimeZone> {
-    if name == "UTC" {
-        return Some(TimeZone::UTC);
-    }
-    let (canonical, bytes) = jiff_tzdb::get(name)?;
-    TimeZone::tzif(canonical, bytes).ok()
 }
 
 /// The zone a view computes in: the first known zone, else UTC (kn-dev spec p2/43 Q1).

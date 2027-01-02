@@ -80,20 +80,8 @@ pub struct Shaped {
     pub records: BTreeSet<RecordUsed>,
 }
 
-/// Replaces every C0 and C1 control character but tab and line feed with U+FFFD (C19, R3).
-pub fn clean_text(text: &str) -> String {
-    text.chars()
-        .map(|c| {
-            let code = u32::from(c);
-            let control = code < 0x20 || (0x7f..=0x9f).contains(&code);
-            if control && c != '\t' && c != '\n' {
-                '\u{FFFD}'
-            } else {
-                c
-            }
-        })
-        .collect()
-}
+/// What a drawn text holds (C19, R3).
+pub use kn_rich_text::clean_text;
 
 /// The time zone `name` from the bundled database, never the host's (C14); `None` when the
 /// database does not know it.

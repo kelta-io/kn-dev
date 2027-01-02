@@ -38,7 +38,7 @@ test.describe('P2.19 generated administration workflows', forSlice('p2/19'), () 
       const refused = second.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(`/api/${TYPE}/${id}`));
       await other.getByRole('button', { name: /^save$/i }).click();
       expect((await refused).status()).toBe(409);
-      await expect(second.getByTestId('record-conflict-dialog')).toBeVisible();
+      await expect(second.getByTestId('kn-edit-conflict')).toBeVisible();
       // The conflict dialog is modal, so the form behind it is hidden from the accessibility tree.
       await expect(other.getByRole('textbox', { name: /^description\b/i, includeHidden: true })).toHaveValue('retained loser');
       const current = await api(request, 'GET', `/api/${TYPE}/${id}`);

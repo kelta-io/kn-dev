@@ -225,10 +225,10 @@ pub fn plain(typed: &Value, labels: Option<(&str, &str)>) -> String {
     }
 }
 
-/// The `boolean` words of a `format`.
-pub fn words(format: Option<&Value>) -> Option<(&str, &str)> {
-    let format = format.filter(|f| f.get("style").and_then(Value::as_str) == Some("boolean"))?;
-    Some((format.get("true")?.as_str()?, format.get("false")?.as_str()?))
+/// The two words of `labels`.
+pub fn words(labels: Option<&Value>) -> Option<(&str, &str)> {
+    let labels = labels?;
+    Some((labels.get("true")?.as_str()?, labels.get("false")?.as_str()?))
 }
 
 /// What the record gives `field`: `raw`, the served value of `source` (R4, R11). A `choice`
@@ -259,7 +259,7 @@ pub fn prefilled(
         ),
         FieldKind::Number | FieldKind::Date => (draw.get("value").cloned().unwrap_or(Value::Null), draw),
         FieldKind::Text => {
-            let text = plain(&draw, words(field.format.as_ref()));
+            let text = plain(&draw, words(field.labels.as_ref()));
             let formatted = matches!(
                 draw.get("type").and_then(Value::as_str),
                 Some("integer" | "decimal" | "currency" | "date" | "datetime")
@@ -619,11 +619,11 @@ pub fn holds(form: &Form, when: &Value, values: &BTreeMap<String, Filled>) -> bo
 /// label and the record's display value.
 pub fn file_name(item: &Map<String, Value>, model: &Model, snapshot: &Snapshot<'_>, zone: &TimeZone) -> String {
     let label = item.get("label").and_then(Value::as_str).unwrap_or("Form");
-    let shown = |path: &str, format: Option<&Value>| -> String {
+    let shown = |path: &str, labels: Option<&Value>| -> String {
         let (Found::Value(field, raw), Some(root)) = (snapshot.find(path), model.get(snapshot.root)) else {
             return String::new();
         };
-        plain(&typed(root, field, raw, &Map::new(), zone, 0), words(format))
+        plain(&typed(root, field, raw, &Map::new(), zone, 0), words(labels))
     };
     let texts: Vec<String> = match item.get("fileName").and_then(Value::as_array) {
         Some(inlines) => inlines
@@ -631,7 +631,7 @@ pub fn file_name(item: &Map<String, Value>, model: &Model, snapshot: &Snapshot<'
             .filter_map(|inline| match inline.get("type").and_then(Value::as_str) {
                 Some("text") => inline.get("text").and_then(Value::as_str).map(str::to_owned),
                 Some("field") => {
-                    let text = shown(inline.get("path")?.as_str()?, inline.get("format"));
+                    let text = shown(inline.get("path")?.as_str()?, inline.get("labels"));
                     let empty = inline.get("empty").and_then(Value::as_str).unwrap_or_default();
                     Some(if text.is_empty() { empty.to_owned() } else { text })
                 }

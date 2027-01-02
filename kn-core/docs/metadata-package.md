@@ -252,6 +252,21 @@ downgrade/remove it. Fresh runtime reads revalidate existing overrides and fail 
 without returning unsafe sources. The key namespace `user.*` is reserved
 for packaged keys; tenants can add locale variants to those keys or use their own other keys.
 
+A template's source is `html` with an optional `text`, or a `body` (`message-body.v1`, kn-dev spec
+p8/45 R27–R35): a tree of blocks, never HTML. `message_templates::body::compile` makes the `html` and
+`text` sources from it, each of its own errors at the node's pointer, and what it makes passes the
+checks above. Only the body is stored; the save compiles it, and the internal read compiles it again,
+so kn-notify is answered sources whichever a template has and does not know of bodies. A body that no
+longer compiles is a `503`, as an unsafe source is. The packaged account and report mails are bodies
+(kn-notify 3.7.0); `report.delivery` and the pages `notify.unsubscribe.*` and `notify.stop.*` stay HTML.
+
+`message_templates::render` is the one renderer: kn-notify renders each send with it and
+`POST /{slug}/api/message-template-previews` (R36, `CUSTOMIZE_APPLICATION`) an unsaved template, with
+the workspace's brand, a send's limits (`notify.render.fuel`, `notify.message.max-bytes`) and
+`message_templates::samples` for every variable the caller gives no value for (its first `examples`
+entry, its first `enum` value, else one by its type). It stores and sends nothing, and no value or
+source is logged.
+
 Locales preserve authored spelling and are unique ignoring case per tenant/key. The unique
 expression index keeps the normal composite-key name so concurrent create/update collisions map
 to the generic locale uniqueness error. Config natural keys retain the authored locale. Storage

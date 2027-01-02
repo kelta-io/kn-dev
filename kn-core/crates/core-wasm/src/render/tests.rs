@@ -191,6 +191,13 @@ async fn a_request_crosses_and_an_output_comes_back() {
             }
         ]
     );
+    let placed = &output.boxes[0];
+    assert_eq!((placed.pointer.as_str(), placed.page), ("/body/1", 2));
+    assert_eq!((placed.x, placed.y, placed.width, placed.height), (1.0, 2.0, 3.0, 4.5));
+    assert_eq!(
+        output.overflows.iter().map(|o| o.reason.as_str()).collect::<Vec<_>>(),
+        ["cell", "margin", "page"]
+    );
 }
 
 /// C18: the same request gives the same bytes and spends the same fuel.

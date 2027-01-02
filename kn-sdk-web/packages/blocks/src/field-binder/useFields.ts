@@ -62,6 +62,19 @@ export function usePathDefinitions(
 }
 
 /**
+ * The field a stored path ends at, as an editor of its format needs it: undefined while its
+ * definitions are read, null when there is none the caller can see.
+ */
+export function usePathField(root: string, path: string): CollectionSchemaField | null | undefined {
+  const named = root !== '' && path !== '';
+  const definitions = usePathDefinitions(named ? root : null, named ? [path] : []);
+  if (!named) return null;
+  const resolved = resolvePath(path, root, definitions);
+  if (resolved.state === 'pending') return undefined;
+  return resolved.state === 'known' ? (resolved.segments.at(-1) ?? null) : null;
+}
+
+/**
  * `sample` with the records of the opened relationships: one read of the same record with `include`
  * per relationship not already there (R15). Without a record, or for a record not saved, none.
  */

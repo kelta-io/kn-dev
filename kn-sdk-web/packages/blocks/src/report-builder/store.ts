@@ -1,27 +1,16 @@
 // The state of one open builder (kn-dev spec p11/04). React draws it and the tests drive it; it has no
 // DOM, no React and no timer of its own (R36).
-import { redo, undo } from '../design/history.ts';
+import type { DraftStorage } from '../context.tsx';
+import { NO_PICTURES, PagePictures, type PicturesState } from '../design/pages.ts';
+import { canonical, EditSession, type Outcome } from '../design/session.ts';
 import { type CatalogState, depthOf, knownFields, missingCards } from './catalog.ts';
-import {
-  canonical,
-  type DraftStorage,
-  draftKey,
-  dropDraft,
-  type History,
-  type Kept,
-  keepDraft,
-  readDraft,
-  sameWritten,
-  startWriting,
-  type Written,
-  write,
-} from './draft.ts';
+import { keptNew, reportKey, type Written } from './draft.ts';
 import { sendable } from './filters.ts';
 import { automaticBlocks, blocksOf, fitted, idsIn, namedPage, setLayout, withBlocks } from './layout.ts';
 import type { NewMetric } from './metric-from-value.ts';
 import { type ChipPlace, datasetAt, type Edit, type Refusal } from './model.ts';
-import { breakBefore, NO_PAPER, Paper, type PaperState } from './paper.ts';
-import { type BuilderPort, isGone, isStale, type Loaded, NotEditable } from './port.ts';
+import { breakBefore, PAGES_AT_ONCE, type PaperPages, type Printed } from './paper.ts';
+import { type BuilderPort, isGone, type Loaded, NotEditable } from './port.ts';
 import { errorsOf, repaired, type Spot, spotOf } from './problems.ts';
 import { type RunState, Runs, type RunTimers } from './run.ts';
 import type { Block, Card, CardField, Checked, Dataset, Fix, Report, Shape } from './types.ts';
@@ -35,21 +24,10 @@ export type Selected = { readonly kind: 'chip'; readonly place: ChipPlace } | { 
 export interface BuilderState {
   readonly phase: Phase;
   readonly id: string | null;
-  /** What the server has, as far as this tab knows; `null` for a report not saved yet. */
-  readonly base: Written | null;
-  readonly etag: string | null;
   /** Others may open the report (R3). */
   readonly shared: boolean;
-  readonly history: History | null;
-  readonly saving: boolean;
-  /** When this tab last saved it. */
-  readonly savedAt: number | null;
-  /** A draft this tab kept from before, offered once. */
-  readonly offered: Kept | null;
-  /** Somebody saved another version meanwhile: what it says now. */
-  readonly conflict: Loaded | null;
-  /** The first save asks what the report is called. */
-  readonly naming: boolean;
+  /** What it is called is asked: at the first save, or of a copy. */
+  readonly naming: 'first' | 'copy' | null;
   readonly screen: Screen;
   /** The open data set. */
   readonly dataset: string;
@@ -63,7 +41,7 @@ export interface BuilderState {
   readonly failedCards: ReadonlySet<string>;
   readonly runs: RunState;
   /** The pages on the PDF screen. */
-  readonly paper: PaperState;
+  readonly paper: PicturesState<PaperPages>;
   /** What was just done, said aloud. */
   readonly said: { readonly text: string; readonly n: number };
   /** Something to read: a refusal or a failure. Gone with the next edit. */
@@ -98,15 +76,8 @@ const EMPTY_RUNS: RunState = {
 const FIRST: BuilderState = {
   phase: 'start',
   id: null,
-  base: null,
-  etag: null,
   shared: false,
-  history: null,
-  saving: false,
-  savedAt: null,
-  offered: null,
-  conflict: null,
-  naming: false,
+  naming: null,
   screen: 'data',
   dataset: '',
   selected: null,
@@ -116,16 +87,26 @@ const FIRST: BuilderState = {
   cards: new Map(),
   failedCards: new Set(),
   runs: EMPTY_RUNS,
-  paper: NO_PAPER,
+  paper: NO_PICTURES,
   said: { text: '', n: 0 },
   notice: null,
 };
 
+/** What a save of a new report, or of a copy, says beside what is written. */
+type Named = Pick<Written, 'title' | 'description'>;
+
 export class BuilderStore {
   private value: BuilderState = FIRST;
+  /** What is written, its undo steps and its draft (kn-dev spec p8/45); null until a report is open. */
+  private editing: EditSession<Written> | null = null;
+  private unfollow: () => void = () => undefined;
+  /** What the screen was last settled for. */
+  private settled: Written | null = null;
+  /** An edit of this store's own is under way: a data set just added still waits for its blocks. */
+  private own = false;
   private readonly listeners = new Set<() => void>();
   private readonly runs: Runs;
-  private readonly paper: Paper;
+  private readonly paper: PagePictures<Printed, PaperPages>;
   /** Data sets just added, whose blocks join the page with the next good check (R21). */
   private readonly adding = new Set<string>();
   private readonly asked = new Set<string>();
@@ -135,7 +116,13 @@ export class BuilderStore {
 
   constructor(private readonly deps: BuilderDeps) {
     this.runs = new Runs(deps.port, deps.timers, () => this.ran());
-    this.paper = new Paper(deps.port, deps.timers, () => this.set({ paper: this.paper.state }));
+    this.paper = new PagePictures({
+      draw: (what, pages, signal) => deps.port.paper(what, pages, signal),
+      timers: deps.timers,
+      changed: () => this.set({ paper: this.paper.state }),
+      atOnce: PAGES_AT_ONCE,
+      when: 'open',
+    });
   }
 
   get state(): BuilderState {
@@ -155,6 +142,7 @@ export class BuilderStore {
 
   close(): void {
     this.closed = true;
+    this.unfollow();
     this.runs.close();
     this.paper.close();
     this.listeners.clear();
@@ -162,8 +150,12 @@ export class BuilderStore {
 
   // ---- what is being written ----
 
+  get session(): EditSession<Written> | null {
+    return this.editing;
+  }
+
   get written(): Written | null {
-    return this.value.history?.present ?? null;
+    return this.editing?.present ?? null;
   }
 
   get report(): Report | null {
@@ -177,14 +169,16 @@ export class BuilderStore {
   }
 
   get dirty(): boolean {
-    const { base } = this.value;
-    const now = this.written;
-    return now !== null && (base === null || !sameWritten(base, now));
+    return this.editing?.dirty ?? false;
   }
 
-  /** Leaving would lose something: a report just started has nothing of this person's in it yet. */
-  get atRisk(): boolean {
-    return this.dirty && (this.value.base !== null || this.canUndo);
+  get saving(): boolean {
+    return this.editing?.state.saving ?? false;
+  }
+
+  /** When this tab last saved it. */
+  get savedAt(): number | null {
+    return this.editing?.state.savedAt ?? null;
   }
 
   /** The last check that is about the report as it stands. */
@@ -203,11 +197,11 @@ export class BuilderStore {
   }
 
   get canUndo(): boolean {
-    return (this.value.history?.past.length ?? 0) > 0;
+    return this.editing?.canUndo ?? false;
   }
 
   get canRedo(): boolean {
-    return (this.value.history?.future.length ?? 0) > 0;
+    return this.editing?.canRedo ?? false;
   }
 
   // ---- opening ----
@@ -227,10 +221,8 @@ export class BuilderStore {
       this.set({ phase: 'readOnly' });
       return;
     }
-    const kept = readDraft(this.deps.storage, this.keyOf(loaded.id));
-    const offered = kept !== null && !sameWritten(kept.written, loaded.written) ? kept : null;
-    this.set({ id: loaded.id, base: loaded.written, etag: loaded.etag, shared: loaded.shared, offered });
-    this.start(loaded.written);
+    this.set({ id: loaded.id, shared: loaded.shared });
+    this.start(loaded.written, loaded.etag);
   }
 
   /**
@@ -238,23 +230,19 @@ export class BuilderStore {
    * is offered beside it, so a reload of the same address loses nothing.
    */
   begin(written: Written): void {
-    const kept = this.keptNew();
-    const offered = kept !== null && !sameWritten(kept.written, written) ? kept : null;
-    this.set({ id: null, base: null, etag: null, shared: false, offered });
-    this.start(written);
+    this.set({ id: null, shared: false });
+    this.start(written, null);
   }
 
   /** Takes up the report this tab kept and never saved. */
   continueNew(): void {
     const kept = this.keptNew();
-    if (kept === null) return;
-    this.set({ id: null, base: null, etag: null, shared: false, offered: null });
-    this.start(kept.written);
+    if (kept !== null) this.begin(kept);
   }
 
-  /** The draft this tab kept of a report never saved, if any. */
-  keptNew(): Kept | null {
-    return readDraft(this.deps.storage, this.keyOf(null));
+  /** The report this tab kept and never saved, if any. */
+  keptNew(): Written | null {
+    return keptNew(this.deps.storage, this.deps.user);
   }
 
   /** Begins a new report with what a source gives; one that gives nothing leaves the question open (R2). */
@@ -298,10 +286,41 @@ export class BuilderStore {
     this.warn(this.deps.text('blocks.reportBuilder.ask.gone'));
   }
 
-  private start(written: Written): void {
+  private start(written: Written, etag: string | null): void {
+    const { deps } = this;
+    const { id } = this.value;
+    const session = new EditSession<Written>(
+      {
+        port: {
+          load: async () => {
+            const loaded = await deps.port.load(this.value.id as string);
+            this.set({ shared: loaded.shared });
+            return { value: loaded.written, etag: loaded.etag };
+          },
+          save: async ({ value, etag, extra }) => {
+            const sent = { ...value, definition: sendable(value.definition) };
+            if (extra !== undefined) {
+              const named = { ...sent, ...(extra as Named) };
+              const made = await deps.port.create(named);
+              this.set({ id: made.id, shared: false });
+              return { value: named, etag: made.etag, key: reportKey(made.id, deps.user) };
+            }
+            const saved = await deps.port.update(this.value.id as string, etag, sent);
+            return { value: saved.written, etag: saved.etag };
+          },
+        },
+        storage: deps.storage,
+        now: () => deps.timers.now(),
+      },
+      { value: written, etag },
+      { key: reportKey(id, deps.user), isNew: id === null },
+    );
+    this.unfollow();
+    this.editing = session;
+    this.settled = written;
+    this.unfollow = session.subscribe(() => this.followed());
     this.set({
       phase: 'ready',
-      history: startWriting(written),
       dataset: written.definition.datasets[0]?.key ?? '',
       selected: null,
       block: null,
@@ -310,37 +329,26 @@ export class BuilderStore {
     this.wanted();
   }
 
-  /** Takes up the kept draft, as one step that can be undone, or leaves it. */
-  resume(take: boolean): void {
-    const { offered } = this.value;
-    this.set({ offered: null });
-    if (offered === null) return;
-    if (take) this.step(offered.written, true);
-    else dropDraft(this.deps.storage, this.keyOf(this.value.id));
+  /** The session moved: by an edit here, or by undo, a draft taken up or somebody else's version. */
+  private followed(): void {
+    this.set({});
+    const now = this.written;
+    if (now === this.settled) return;
+    this.settled = now;
+    if (!this.own) this.adding.clear();
+    this.settle();
   }
 
   // ---- editing ----
 
-  private keyOf(id: string | null): string {
-    return draftKey(id, this.deps.user);
-  }
-
-  private keep(): void {
-    const now = this.written;
-    if (now === null) return;
-    const { id, base, etag } = this.value;
-    if (this.dirty) keepDraft(this.deps.storage, this.keyOf(id), { written: now, base, etag });
-    else dropDraft(this.deps.storage, this.keyOf(id));
-  }
-
   private step(next: Written, whole: boolean): void {
-    const { history } = this.value;
-    if (history === null) return;
-    this.set({ history: write(history, next, this.deps.timers.now(), whole), notice: null });
-    this.settle();
+    this.set({ notice: null });
+    this.own = true;
+    this.editing?.edit(next, whole);
+    this.own = false;
   }
 
-  /** After any change of the present: the check, the kept draft and what stands open. */
+  /** After any change of what is written: the check and what stands open. */
   private settle(): void {
     const report = this.report;
     if (report === null) return;
@@ -350,7 +358,6 @@ export class BuilderStore {
     if (this.value.block !== null && !idsIn(blocksOf(report, this.lastChecked)).has(this.value.block)) {
       this.set({ block: null });
     }
-    this.keep();
     this.check();
     this.wanted();
   }
@@ -425,21 +432,18 @@ export class BuilderStore {
   }
 
   undo(): void {
-    this.back(undo, 'blocks.reportBuilder.undone');
+    this.back('undo', 'blocks.reportBuilder.undone');
   }
 
   redo(): void {
-    this.back(redo, 'blocks.reportBuilder.redone');
+    this.back('redo', 'blocks.reportBuilder.redone');
   }
 
-  private back(move: (history: History) => History, said: string): void {
-    const { history } = this.value;
-    if (history === null) return;
-    const next = move(history);
-    if (next === history) return;
-    this.adding.clear();
-    this.set({ history: next, notice: null });
-    this.settle();
+  private back(move: 'undo' | 'redo', said: string): void {
+    const before = this.written;
+    this.editing?.[move]();
+    if (this.written === before) return;
+    this.set({ notice: null });
     this.say(this.deps.text(said));
   }
 
@@ -603,13 +607,10 @@ export class BuilderStore {
   /** The blocks of a data set just added, once a check made them: part of the step that added it. */
   private followAdded(): void {
     const { checked } = this;
-    const { history } = this.value;
-    if (this.adding.size === 0 || history === null || checked === null || !checked.valid) return;
+    if (this.adding.size === 0 || this.editing === null || checked === null || !checked.valid) return;
     const blocks = [...this.adding].flatMap((key) => (checked.blocks?.[key] ?? []) as unknown as Block[]);
     this.adding.clear();
-    const definition = withBlocks(history.present.definition, blocks);
-    this.set({ history: { ...history, present: { ...history.present, definition } } });
-    this.settle();
+    this.editing.amend((now) => ({ ...now, definition: withBlocks(now.definition, blocks) }));
   }
 
   /** What the checker says of an edit that is not done yet: a calculated value while it is written (R15). */
@@ -684,118 +685,45 @@ export class BuilderStore {
 
   /** Saves what is written; a report not saved yet is asked for its title first. */
   async save(): Promise<void> {
-    const now = this.written;
-    if (now === null || this.value.saving || !this.dirty) return;
+    if (this.editing === null || this.saving || !this.dirty) return;
     const [error] = errorsOf(this.checked?.problems ?? []);
     if (error !== undefined) {
       this.reveal(error.pointer);
       this.warn(error.detail);
       return;
     }
-    if (this.value.id === null) this.set({ naming: true });
-    else await this.send(now, this.value.etag);
+    if (this.value.id === null) this.set({ naming: 'first' });
+    else this.ended(await this.editing.save());
+  }
+
+  /** In place of saving over somebody else's version: a report of this person's own (R3). */
+  copy(): void {
+    this.editing?.keepEditing();
+    this.set({ naming: 'copy' });
   }
 
   cancelNaming(): void {
-    this.set({ naming: false });
+    this.set({ naming: null });
   }
 
   /** The first save, or a copy: a private report of this person's. */
   async create(title: string, description: string | null): Promise<void> {
-    const now = this.written;
-    if (now === null || this.value.saving) return;
-    const written = { title, description, definition: sendable(now.definition) };
-    this.set({ saving: true });
-    try {
-      const before = this.keyOf(this.value.id);
-      const loaded = await this.deps.port.create(written);
-      dropDraft(this.deps.storage, before);
-      this.set({ shared: false });
-      this.saved(now, { ...loaded, written });
-      this.deps.onSaved?.(loaded.id);
-    } catch (error) {
-      this.failed(error);
+    if (this.editing === null || this.saving) return;
+    const outcome = await this.editing.save({ title, description } satisfies Named);
+    this.ended(outcome);
+    if (outcome === 'saved') this.deps.onSaved?.(this.value.id as string);
+  }
+
+  /** Says how a save ended; a conflict is asked about. */
+  private ended(outcome: Outcome): void {
+    if (outcome === 'saved') {
+      this.set({ naming: null, notice: null });
+      this.say(this.deps.text('blocks.reportBuilder.status.saved'));
+    } else if (outcome === 'refused') {
+      const detail = (this.editing?.state.refusal?.error as { detail?: unknown } | null)?.detail;
+      this.warn(
+        typeof detail === 'string' && detail !== '' ? detail : this.deps.text('blocks.reportBuilder.saveFailed'),
+      );
     }
-  }
-
-  private async send(now: Written, etag: string | null): Promise<void> {
-    const { id, base } = this.value;
-    if (id === null) return;
-    const written = { ...now, definition: sendable(now.definition) };
-    this.set({ saving: true });
-    try {
-      this.saved(now, await this.deps.port.update(id, etag, written));
-    } catch (error) {
-      if (!isStale(error)) {
-        this.failed(error);
-        return;
-      }
-      try {
-        const theirs = await this.deps.port.load(id);
-        this.set({ saving: false });
-        // Something beside what this page edits changed: a share, a folder. Nothing is lost by saving.
-        if (base !== null && sameWritten(theirs.written, base) && theirs.etag !== etag) {
-          this.set({ etag: theirs.etag });
-          await this.send(now, theirs.etag);
-        } else this.set({ conflict: theirs });
-      } catch (again) {
-        this.failed(again);
-      }
-    }
-  }
-
-  private saved(sent: Written, loaded: Pick<Loaded, 'id' | 'etag' | 'written'>): void {
-    const { history } = this.value;
-    this.set({
-      id: loaded.id,
-      etag: loaded.etag,
-      base: loaded.written,
-      saving: false,
-      naming: false,
-      conflict: null,
-      notice: null,
-      savedAt: this.deps.timers.now(),
-      // What was typed while it was saved stays, and is not saved yet.
-      ...(history === null ? {} : { history: { ...history, at: Number.NEGATIVE_INFINITY } }),
-    });
-    this.tidy(sent, loaded.written);
-    this.keep();
-    this.say(this.deps.text('blocks.reportBuilder.status.saved'));
-  }
-
-  /** What was saved stands where nothing was typed since: a title just given, a filter without its unfinished part. */
-  private tidy(sent: Written, written: Written): void {
-    const { history } = this.value;
-    if (history === null) return;
-    const { present } = history;
-    const stands = <K extends keyof Written>(name: K): Written[K] =>
-      present[name] === sent[name] ? written[name] : present[name];
-    const next = { title: stands('title'), description: stands('description'), definition: stands('definition') };
-    this.set({ history: { ...history, present: next } });
-  }
-
-  private failed(error: unknown): void {
-    const detail = (error as { detail?: unknown } | null)?.detail;
-    this.set({ saving: false });
-    this.warn(typeof detail === 'string' && detail !== '' ? detail : this.deps.text('blocks.reportBuilder.saveFailed'));
-  }
-
-  /** After a conflict: what the other saved, as one step that can be undone. */
-  takeTheirs(): void {
-    const { conflict } = this.value;
-    if (conflict === null) return;
-    this.set({ conflict: null, base: conflict.written, etag: conflict.etag });
-    this.replace(conflict.written, this.deps.text('blocks.reportBuilder.conflict.taken'));
-  }
-
-  keepEditing(): void {
-    this.set({ conflict: null });
-  }
-
-  /** Leaves the kept draft behind: the report is what the server has. */
-  discard(): void {
-    dropDraft(this.deps.storage, this.keyOf(this.value.id));
-    const { base } = this.value;
-    if (base !== null) this.replace(base, this.deps.text('blocks.reportBuilder.discarded'));
   }
 }

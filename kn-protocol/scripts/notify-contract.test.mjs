@@ -8,6 +8,7 @@ const read = path => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.u
 const ajv = new Ajv({ strict: false })
 addFormats(ajv)
 const templateSchema = read('schemas/notify/message-template.v1.schema.json')
+ajv.addSchema(read('schemas/notify/message-body.v1.schema.json'))
 const template = ajv.compile(templateSchema)
 const collectionSchema = read('schemas/metadata/package.v1.schema.json')
 ajv.addSchema(read('schemas/metadata/picklist-options.v1.schema.json'))
@@ -41,10 +42,9 @@ test('fifteen English identity defaults validate with optional firstName and sec
     if (row.key === 'user.portal_signup') {
       // kn-dev spec p5/11 finding 7: the signup mail carries no name; the requester chose it.
       assert.ok(!('firstName' in row.variables.properties))
-      for (const body of [row.subject, row.html, row.text]) assert.ok(!body.includes('firstName'))
+      assert.ok(!`${row.subject}${JSON.stringify(row.body)}`.includes('firstName'))
     } else {
-      assert.match(row.html, /firstName\|default\('there'\)/)
-      assert.match(row.text, /firstName\|default\('there'\)/)
+      assert.equal(nodes(row.body).find(node => node.name === 'firstName')?.fallback, 'there')
     }
     const validateVariables = ajv.compile(row.variables)
     const variables = Object.fromEntries(row.variables.required.map(name => [name, name === 'actionUrl' ? 'https://example.com/claim#secret' : name === 'email' ? 'ada@example.com' : '2030-01-01T00:00:00Z']))
@@ -57,6 +57,13 @@ test('fifteen English identity defaults validate with optional firstName and sec
   }
 })
 
+/** Every node of a designed mail (kn-dev spec p8/45 R40), its blocks and inlines in reading order. */
+const nodes = value => value === null || typeof value !== 'object' ? []
+  : [...(value.type ? [value] : []), ...Object.values(value).flatMap(nodes)]
+const words = body => nodes(body).map(node => node.text ?? node.label ?? '').join('')
+const names = body => nodes(body).flatMap(node => [node.name, node.when?.variable, node.href?.variable].filter(Boolean))
+const buttons = body => nodes(body).filter(node => node.type === 'button')
+
 test('the access-granted notice is linkless and names the node and the sign-in page (kn-dev spec p9/07 R22)', () => {
   const rows = Object.fromEntries(read(`${root}/records/message-templates.json`).records.map(record => [record.key, record]))
   const notice = rows['user.access_granted']
@@ -66,10 +73,7 @@ test('the access-granted notice is linkless and names the node and the sign-in p
   assert.ok(!('actionUrl' in notice.variables.properties), 'no authorization link')
   assert.ok(!('expiresAt' in notice.variables.properties), 'no expiry')
   for (const property of Object.values(notice.variables.properties)) assert.equal(property['x-kn-secret'], undefined)
-  for (const body of [notice.html, notice.text]) {
-    assert.match(body, /\{\{ nodeName \}\}/)
-    assert.match(body, /\{\{ signInUrl \}\}/)
-  }
+  for (const name of ['nodeName', 'signInUrl']) assert.ok(names(notice.body).includes(name), name)
   const example = { firstName: 'Ada', nodeName: 'Northwind', signInUrl: 'https://app.example.com/acme' }
   const validateVariables = ajv.compile(notice.variables)
   assert.equal(validateVariables(example), true, JSON.stringify(validateVariables.errors))
@@ -83,12 +87,10 @@ test('the impersonation notice names no actor and no reason (kn-dev spec p10/14 
   assert.equal(template(notice), true, JSON.stringify(template.errors))
   assert.deepEqual(notice.variables.required, ['openedAt', 'until', 'mode'])
   assert.ok(!('actionUrl' in notice.variables.properties), 'no authorization link')
-  for (const body of [notice.subject, notice.html, notice.text]) {
-    assert.ok(!/actor|reason|staffName/.test(body.replace(/staff opened/, '')), body)
+  for (const said of [notice.subject, words(notice.body), names(notice.body).join(' ')]) {
+    assert.ok(!/actor|reason|staffName/.test(said.replace(/staff opened/, '')), said)
   }
-  for (const body of [notice.html, notice.text]) {
-    for (const name of ['openedAt', 'until', 'mode']) assert.match(body, new RegExp(`\\{\\{ ${name}|${name} ==`))
-  }
+  for (const name of ['openedAt', 'until', 'mode']) assert.ok(names(notice.body).includes(name), name)
   const validateVariables = ajv.compile(notice.variables)
   assert.equal(validateVariables({ openedAt: '2030-01-01T00:00:00Z', until: '2030-01-01T01:00:00Z', mode: 'read-only' }), true)
   assert.equal(validateVariables({ openedAt: '2030-01-01T00:00:00Z', until: '2030-01-01T01:00:00Z', mode: 'read-only', actor: 'x' }), false)
@@ -99,16 +101,16 @@ test('the recovery and verification mails name the tenant and keep the link out 
   const recovery = rows['user.password_recovery']
   assert.equal(recovery.subject, 'Reset your {{ tenant.name }} password')
   assert.deepEqual(recovery.variables.required, ['actionUrl', 'expiresAt'])
-  assert.match(recovery.html, />Reset password<\/a>/)
-  for (const body of [recovery.html, recovery.text]) assert.match(body, /If you did not ask for this, ignore this mail\. Your password has not changed\./)
+  assert.deepEqual(buttons(recovery.body).map(button => [button.label, button.href]), [['Reset password', { variable: 'actionUrl' }]])
+  assert.match(words(recovery.body), /If you did not ask for this, ignore this mail\. Your password has not changed\./)
   const verification = rows['user.email_verification']
   assert.equal(verification.subject, 'Verify your email for {{ tenant.name }}')
   assert.deepEqual(verification.variables.required, ['email', 'actionUrl', 'expiresAt'])
-  assert.match(verification.html, />Verify my email<\/a>/)
+  assert.deepEqual(buttons(verification.body).map(button => [button.label, button.href]), [['Verify my email', { variable: 'actionUrl' }]])
   for (const row of [recovery, verification]) {
     assert.equal(row.transactional, undefined, 'transactional is the default')
     assert.doesNotMatch(row.subject, /actionUrl|token/)
-    assert.match(row.html, /tenant\.brand\.primaryColor/)
+    assert.ok(nodes(row.body).some(node => node.type === 'logo'), 'the brand')
   }
 })
 
@@ -118,7 +120,7 @@ test('the relay test template has no variables and names the tenant (kn-dev spec
   assert.equal(row.locale, 'en')
   assert.deepEqual(row.variables, { type: 'object', properties: {}, additionalProperties: false })
   assert.equal(row.subject, 'Test message from {{ tenant.name }}')
-  assert.match(row.text, /tenant\.name/)
+  assert.ok(names(row.body).includes('tenant.name'))
 })
 
 test('the tenant relay is five tenant settings and a platform port list (kn-dev spec p5/12 Annex A)', () => {
@@ -180,6 +182,7 @@ test('notification work carries only the message ID and rejects mail content', (
 test('internal template responses are limited to three bounded variants', () => {
   const responseSchema = read('schemas/internal/message-template-variants.v1.schema.json')
   const internalAjv = new Ajv({ strict: false }); addFormats(internalAjv)
+  internalAjv.addSchema(read('schemas/notify/message-body.v1.schema.json'))
   internalAjv.addSchema(read('schemas/notify/message-template.v1.schema.json'))
   const response = internalAjv.compile(responseSchema)
   const example = structuredClone(responseSchema.examples[0])
@@ -313,7 +316,7 @@ test('push: the apns credential is platform-only and bound to its app id (kn-dev
 test('push: a device registration and the APNs payload match their schemas (kn-dev spec p8/02 R52, R53)', () => {
   const push = new Ajv({ strict: false })
   addFormats(push)
-  for (const path of ['schemas/jsonapi/document.schema.json', 'schemas/notify/message-template.v1.schema.json', 'schemas/notify/push-device.v1.schema.json', 'schemas/notify/push-message.v1.schema.json']) push.addSchema(read(path))
+  for (const path of ['schemas/jsonapi/document.schema.json', 'schemas/notify/message-body.v1.schema.json', 'schemas/notify/message-template.v1.schema.json', 'schemas/notify/push-device.v1.schema.json', 'schemas/notify/push-message.v1.schema.json']) push.addSchema(read(path))
   const create = push.getSchema('https://schemas.kelta.io/kn-protocol/schemas/notify/push-device.v1.schema.json#/$defs/create')
   const body = { data: { type: 'push-devices', attributes: { platform: 'apple', token: 'a'.repeat(64), environment: 'sandbox', appId: 'ABCDE12345.io.example.app', locale: 'en-US' } } }
   assert.equal(create(body), true, JSON.stringify(create.errors))
@@ -337,7 +340,7 @@ test('push: a device registration and the APNs payload match their schemas (kn-d
 test('port version 5: notify takes report files to attach, by id alone (kn-dev spec p11/05 R20)', () => {
   const port = new Ajv({ strict: false })
   addFormats(port)
-  for (const path of ['jsonapi/document', 'notify/message-template.v1', 'notify/email-message.v1', 'notify/notification.v1']) port.addSchema(read(`schemas/${path}.schema.json`))
+  for (const path of ['jsonapi/document', 'notify/message-body.v1', 'notify/message-template.v1', 'notify/email-message.v1', 'notify/notification.v1']) port.addSchema(read(`schemas/${path}.schema.json`))
   for (const version of [1, 2, 3, 4, 5]) port.addSchema(read(`schemas/ports/kn-notify.send.v${version}.schema.json`))
   const notify = port.getSchema('https://schemas.kelta.io/kn-protocol/schemas/ports/kn-notify.send.v5.schema.json#/$defs/notifyInput')
   const file = { kind: 'report-file', id: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0e01', name: 'Won deals 2026-12-30.pdf' }
@@ -364,7 +367,7 @@ test('the two stop pages have no variables and say that only this report stops (
 test('port version 6: a delivery of a report, and the states of own notifications (kn-dev spec p11/06 R11, R14, R19, R20, R25)', () => {
   const port = new Ajv({ strict: false })
   addFormats(port)
-  for (const path of ['jsonapi/document', 'notify/message-template.v1', 'notify/email-message.v1', 'notify/notification.v1']) port.addSchema(read(`schemas/${path}.schema.json`))
+  for (const path of ['jsonapi/document', 'notify/message-body.v1', 'notify/message-template.v1', 'notify/email-message.v1', 'notify/notification.v1']) port.addSchema(read(`schemas/${path}.schema.json`))
   for (const version of [1, 2, 3, 4, 5, 6]) port.addSchema(read(`schemas/ports/kn-notify.send.v${version}.schema.json`))
   const schema = name => port.getSchema(`https://schemas.kelta.io/kn-protocol/schemas/ports/kn-notify.send.v6.schema.json#/$defs/${name}`)
   const notify = schema('notifyInput')
@@ -398,5 +401,5 @@ test('the report messages keep figures and the title out of the subject and figu
   }
   assert.deepEqual(rows[0].variables.required, ['report'])
   assert.match(rows[0].html, /cid:chart/)
-  for (const problem of rows[1].variables.properties.problem.enum) assert.ok(rows[1].text.includes(`problem == '${problem}'`), problem)
+  for (const problem of rows[1].variables.properties.problem.enum) assert.ok(nodes(rows[1].body).some(node => node.when?.variable === 'problem' && node.when.equals === problem), problem)
 })

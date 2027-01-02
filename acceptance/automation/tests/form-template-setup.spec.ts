@@ -161,3 +161,39 @@ test.describe('P6.17 PDF form templates in setup', forSlice('p6/17'), () => {
     }
   });
 });
+
+test.describe('P6.18 forms designed as a layout in setup', forSlice('p8/45'), () => {
+  test('setup › a form designed from scratch opens in its editor', async ({ page, request }) => {
+    test.setTimeout(180_000);
+    let scratch: Scratch | null = null;
+    let id: string | null = null;
+    try {
+      scratch = await membership(request);
+      const key = templateKey('acc-form');
+      await signIn(page);
+      await page.goto(uiPath('/document-templates/new'));
+      await page.getByTestId('document-new-kind-layout').check();
+      await expect(page.getByTestId('form-new-pdf'), 'no PDF is asked for').toHaveCount(0);
+      await page.getByTestId('document-new-name').fill(key.replaceAll('-', ' '));
+      await page.getByTestId('document-new-collection').selectOption(scratch.name);
+      const answered = page.waitForResponse(
+        (reply) => reply.request().method() === 'POST' && new URL(reply.url()).pathname.endsWith(FORM_TEMPLATES),
+      );
+      await page.getByTestId('document-new-create').click();
+      const created = await answered;
+      expect(created.status(), await created.text()).toBe(201);
+      id = ((await created.json()) as { data: { id: string } }).data.id;
+      await expect(page).toHaveURL(uiPath(`/form-templates/${id}`));
+      await expect(page.getByTestId('form-editor')).toBeVisible();
+      await expect(page.getByTestId('document-editor-palette')).toBeVisible();
+
+      const read = await call(request, admin, 'GET', `${FORM_TEMPLATES}/${id}`);
+      expect(read.status, show(read)).toBe(200);
+      const { layout, source, active } = resourceOf(read).attributes;
+      expect([isRecord(layout), source ?? null, active]).toEqual([true, null, false]);
+    } finally {
+      if (id !== null) await deleted(request, admin, `${FORM_TEMPLATES}/${id}`);
+      await dropScratch(request, admin, scratch);
+    }
+  });
+});

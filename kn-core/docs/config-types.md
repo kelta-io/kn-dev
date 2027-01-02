@@ -402,10 +402,25 @@ a single read answers it (`CollectionSpec.listOmit`, core-api `records`).
 ## Form templates (kn-dev spec p6/17)
 
 `form-templates` (table `form_template`, migration `0442`) is keyed by `key`, read with `VIEW_SETUP`, written with
-`CUSTOMIZE_APPLICATION`, `listOmit: ["source"]`. Its layout is kn-protocol's `documents/form-template.v1`. `runAs`, `writes`, `signer`,
+`CUSTOMIZE_APPLICATION`, `listOmit: ["source"]`. Its shape is kn-protocol's `documents/form-template.v1`. An item holds one of `source`
+(an uploaded PDF) and `layout` (a designed form, kn-dev spec p6/18 part B; an `image`'s `asset` and the `theme` in it are `x-kn-ref`s). `runAs`, `writes`, `signer`,
 `permission` and `readPermission` are access attributes: `runAs` passes `RunAsCovered`, and a delegated caller's save is inactive
 (`DelegatedDraft`). The save check is `core_documents::forms::hook`, which also draws the blank form in the sandbox. Each version is in
 the item's history; a started form keeps the version it began with.
+
+## Message templates (kn-dev specs p2/07, p8/45)
+
+`message-templates` (table `message_template`) is keyed by `key` and `locale`, read with `VIEW_SETUP` and
+written with `CUSTOMIZE_APPLICATION`. An item has `html` (and `text`) or a `body`, never both; an
+export carries the one it has, and changing one to the other in a patch sets the old one `null`. The
+save check is `core_metadata::message_templates::errors`, the same for an import, a plan's apply and a
+module's packaged rows. [`metadata-package.md`](metadata-package.md) → Notification templates.
+
+In setup, `/message-templates` (`core.message-templates`, `VIEW_SETUP`) lists them, and its `/new` and
+`/:id` (`CUSTOMIZE_APPLICATION`) are kn-shell's `kn.message-template-new` and
+`kn.message-template-editor`. The generic config page still edits an item as its fields. The editor's
+preview is `POST /message-template-previews`; its `source` is the HTML and text templates a `body`
+makes, from which an author may go on in HTML.
 
 ## Metrics (kn-dev spec p8/09)
 

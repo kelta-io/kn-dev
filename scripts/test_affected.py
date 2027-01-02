@@ -392,6 +392,10 @@ version = "9.0.0"
                 self.assertFalse(res.everything)
                 self.assertEqual(res.jobs, {"guards", "renderer"})
                 self.assertEqual(res.rust, set())
+        # The formatter it is built with is a crate of the root workspace too (spec p8/45 R19).
+        res = affected.compute(["kn-core/crates/kn-value-format/src/lib.rs"])
+        self.assertIn("renderer", res.jobs)
+        self.assertIn("kn-value-format", res.rust)
         # kn-core's vendored copy: the job, and core-documents, which embeds it.
         res = affected.compute(["kn-core/crates/core-documents/engine/kn-render.wasm"])
         self.assertIn("renderer", res.jobs)

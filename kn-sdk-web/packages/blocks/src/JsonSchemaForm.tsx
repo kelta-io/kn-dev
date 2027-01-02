@@ -576,9 +576,6 @@ function CollectionFieldsField({
   );
 }
 
-/** The message-templates config collection the template widgets read (kn-dev spec p2/07). */
-const TEMPLATES = 'message-templates';
-
 /**
  * `template-key` (kn-dev spec p3/10 C15): one option per template key, labelled with the name of
  * the variant the tenant's default locale chooses, and a link that opens a new template in a new
@@ -647,11 +644,7 @@ function TemplateKeyField({
               ))}
             </NativeSelect>
             <Button asChild variant="secondary" size="sm">
-              <a
-                href={navigation.href('core.config.new', { collection: TEMPLATES })}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
+              <a href={navigation.href('core.message-templates.new')} target="_blank" rel="noopener noreferrer">
                 {t('blocks.schemaForm.newTemplate')}
               </a>
             </Button>

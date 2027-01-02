@@ -77,6 +77,12 @@ impl Sealer {
         })
     }
 
+    /// The sealer of `tenant` over `keys`.
+    #[cfg(test)]
+    pub(crate) fn with_keys(keys: Arc<FieldKeys>, tenant: Uuid) -> Self {
+        Self { keys, tenant }
+    }
+
     /// Makes the tenant's active key ready, before the transaction that seals with it.
     pub(crate) async fn ready(&self) -> Result<(), ApiError> {
         self.keys

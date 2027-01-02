@@ -226,6 +226,7 @@ flows delete-guard reference-guard
 flows delete-guard active-runs
 form-templates validator form-template
 form-templates validator reference-guard
+form-templates effect form-template-drawing
 form-templates delete-guard reference-guard
 fx-rates validator money
 global-picklists access ddl-lock-first

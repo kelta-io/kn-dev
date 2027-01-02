@@ -12,9 +12,9 @@ use crate::check::walk_nodes;
 use crate::controller::{Controller, Env};
 use crate::daterange::{preset, preset_keys};
 use crate::display::message;
-use crate::exact::Decimal;
 use crate::format::{Locale, format_value};
 use crate::json::{empty_object, object, str_of};
+use kn_value_format::Decimal;
 
 /// The page's one top node.
 pub(crate) const KEY: &str = "kn.report-page";

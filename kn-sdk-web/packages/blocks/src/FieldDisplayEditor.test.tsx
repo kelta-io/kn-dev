@@ -151,6 +151,22 @@ describe('FieldDisplayEditor', () => {
     ).not.toContain('time');
   });
 
+  it('a date and time in a form of its date takes its time too (p8/45 R17)', async () => {
+    const user = userEvent.setup();
+    const onValue = vi.fn();
+    renderBlock(<Harness type="DATETIME" initial={{ format: { kind: 'datetime' } }} onValue={onValue} />);
+    const form = screen.getByTestId('field-display-editor-dateForm');
+    // Medium shows its time already, so there is nothing to ask.
+    expect(screen.queryByTestId('field-display-editor-time')).toBeNull();
+    await user.selectOptions(form, 'long');
+    expect(previewTexts()[0]).toBe('March 14, 2026');
+    await user.click(screen.getByTestId('field-display-editor-time'));
+    expect(onValue).toHaveBeenLastCalledWith({ format: { kind: 'datetime', dateForm: 'long', time: true } });
+    expect(previewTexts()[0]).toMatch(/^March 14, 2026 at \d/);
+    await user.selectOptions(form, 'year');
+    expect(onValue).toHaveBeenLastCalledWith({ format: { kind: 'datetime', dateForm: 'year' } });
+  });
+
   it('edits rules: at most ten, each with an icon or a tone', async () => {
     const user = userEvent.setup();
     const onValue = vi.fn();

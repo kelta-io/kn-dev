@@ -522,6 +522,304 @@
       "locale": "en-US",
       "timeZone": "UTC",
       "expected": "Mar 1, 2026"
+    },
+    {
+      "name": "a date, short",
+      "value": "2026-03-01",
+      "format": {
+        "kind": "date",
+        "dateForm": "short"
+      },
+      "locale": "en-US",
+      "timeZone": "America/New_York",
+      "expected": "3/1/26"
+    },
+    {
+      "name": "a date, long",
+      "value": "2026-03-01",
+      "format": {
+        "kind": "date",
+        "dateForm": "long"
+      },
+      "locale": "en-US",
+      "timeZone": "America/New_York",
+      "expected": "March 1, 2026"
+    },
+    {
+      "name": "a datetime, short: its date alone",
+      "value": "2026-03-29T13:05:00Z",
+      "format": {
+        "kind": "datetime",
+        "dateForm": "short"
+      },
+      "locale": "en-US",
+      "timeZone": "America/New_York",
+      "expected": "3/29/26"
+    },
+    {
+      "name": "a datetime, long: its date alone",
+      "value": "2026-03-29T13:05:00Z",
+      "format": {
+        "kind": "datetime",
+        "dateForm": "long"
+      },
+      "locale": "en-US",
+      "timeZone": "America/New_York",
+      "expected": "March 29, 2026"
+    },
+    {
+      "name": "a datetime, short with its time",
+      "value": "2026-03-29T13:05:00Z",
+      "format": {
+        "kind": "datetime",
+        "dateForm": "short",
+        "time": true
+      },
+      "locale": "en-US",
+      "timeZone": "America/New_York",
+      "expected": "3/29/26, 9:05 AM"
+    },
+    {
+      "name": "a datetime, medium with its time",
+      "value": "2026-03-29T13:05:00Z",
+      "format": {
+        "kind": "datetime",
+        "dateForm": "medium",
+        "time": true
+      },
+      "locale": "en-US",
+      "timeZone": "America/New_York",
+      "expected": "Mar 29, 2026, 9:05 AM"
+    },
+    {
+      "name": "a datetime, long with its time",
+      "value": "2026-03-29T13:05:00Z",
+      "format": {
+        "kind": "datetime",
+        "dateForm": "long",
+        "time": true
+      },
+      "locale": "en-US",
+      "timeZone": "America/New_York",
+      "expected": "March 29, 2026 at 9:05 AM"
+    },
+    {
+      "name": "a datetime, full with its time",
+      "value": "2026-03-29T13:05:00Z",
+      "format": {
+        "kind": "datetime",
+        "dateForm": "full",
+        "time": true
+      },
+      "locale": "en-US",
+      "timeZone": "America/New_York",
+      "expected": "Sunday, March 29, 2026 at 9:05 AM"
+    },
+    {
+      "name": "a datetime, monthDay with its time",
+      "value": "2026-03-29T13:05:00Z",
+      "format": {
+        "kind": "datetime",
+        "dateForm": "monthDay",
+        "time": true
+      },
+      "locale": "en-US",
+      "timeZone": "America/New_York",
+      "expected": "Mar 29, 9:05 AM"
+    },
+    {
+      "name": "a datetime, medium without `time` shows it as before",
+      "value": "2026-03-29T13:05:00Z",
+      "format": {
+        "kind": "datetime",
+        "dateForm": "medium"
+      },
+      "locale": "en-US",
+      "timeZone": "America/New_York",
+      "expected": "Mar 29, 2026, 9:05 AM"
+    },
+    {
+      "name": "a datetime, full without `time` is its date alone",
+      "value": "2026-03-29T13:05:00Z",
+      "format": {
+        "kind": "datetime",
+        "dateForm": "full"
+      },
+      "locale": "en-US",
+      "timeZone": "America/New_York",
+      "expected": "Sunday, March 29, 2026"
+    },
+    {
+      "name": "number with ten digits, exact",
+      "value": "0.12345678915",
+      "format": {
+        "kind": "number",
+        "digits": 10
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "0.1234567892"
+    },
+    {
+      "name": "number padded to eight digits",
+      "value": "2.5",
+      "format": {
+        "kind": "number",
+        "digits": 10,
+        "minDigits": 8
+      },
+      "locale": "en-US",
+      "timeZone": "UTC",
+      "expected": "2.50000000"
+    },
+    {
+      "name": "a date, short",
+      "value": "2026-03-01",
+      "format": {
+        "kind": "date",
+        "dateForm": "short"
+      },
+      "locale": "de-DE",
+      "timeZone": "America/New_York",
+      "expected": "01.03.26"
+    },
+    {
+      "name": "a date, long",
+      "value": "2026-03-01",
+      "format": {
+        "kind": "date",
+        "dateForm": "long"
+      },
+      "locale": "de-DE",
+      "timeZone": "America/New_York",
+      "expected": "1. März 2026"
+    },
+    {
+      "name": "a datetime, short: its date alone",
+      "value": "2026-03-29T13:05:00Z",
+      "format": {
+        "kind": "datetime",
+        "dateForm": "short"
+      },
+      "locale": "de-DE",
+      "timeZone": "America/New_York",
+      "expected": "29.03.26"
+    },
+    {
+      "name": "a datetime, long: its date alone",
+      "value": "2026-03-29T13:05:00Z",
+      "format": {
+        "kind": "datetime",
+        "dateForm": "long"
+      },
+      "locale": "de-DE",
+      "timeZone": "America/New_York",
+      "expected": "29. März 2026"
+    },
+    {
+      "name": "a datetime, short with its time",
+      "value": "2026-03-29T13:05:00Z",
+      "format": {
+        "kind": "datetime",
+        "dateForm": "short",
+        "time": true
+      },
+      "locale": "de-DE",
+      "timeZone": "America/New_York",
+      "expected": "29.03.26, 09:05"
+    },
+    {
+      "name": "a datetime, medium with its time",
+      "value": "2026-03-29T13:05:00Z",
+      "format": {
+        "kind": "datetime",
+        "dateForm": "medium",
+        "time": true
+      },
+      "locale": "de-DE",
+      "timeZone": "America/New_York",
+      "expected": "29.03.2026, 09:05"
+    },
+    {
+      "name": "a datetime, long with its time",
+      "value": "2026-03-29T13:05:00Z",
+      "format": {
+        "kind": "datetime",
+        "dateForm": "long",
+        "time": true
+      },
+      "locale": "de-DE",
+      "timeZone": "America/New_York",
+      "expected": "29. März 2026 um 09:05"
+    },
+    {
+      "name": "a datetime, full with its time",
+      "value": "2026-03-29T13:05:00Z",
+      "format": {
+        "kind": "datetime",
+        "dateForm": "full",
+        "time": true
+      },
+      "locale": "de-DE",
+      "timeZone": "America/New_York",
+      "expected": "Sonntag, 29. März 2026 um 09:05"
+    },
+    {
+      "name": "a datetime, monthDay with its time",
+      "value": "2026-03-29T13:05:00Z",
+      "format": {
+        "kind": "datetime",
+        "dateForm": "monthDay",
+        "time": true
+      },
+      "locale": "de-DE",
+      "timeZone": "America/New_York",
+      "expected": "29. März, 9:05"
+    },
+    {
+      "name": "a datetime, medium without `time` shows it as before",
+      "value": "2026-03-29T13:05:00Z",
+      "format": {
+        "kind": "datetime",
+        "dateForm": "medium"
+      },
+      "locale": "de-DE",
+      "timeZone": "America/New_York",
+      "expected": "29.03.2026, 09:05"
+    },
+    {
+      "name": "a datetime, full without `time` is its date alone",
+      "value": "2026-03-29T13:05:00Z",
+      "format": {
+        "kind": "datetime",
+        "dateForm": "full"
+      },
+      "locale": "de-DE",
+      "timeZone": "America/New_York",
+      "expected": "Sonntag, 29. März 2026"
+    },
+    {
+      "name": "number with ten digits, exact",
+      "value": "0.12345678915",
+      "format": {
+        "kind": "number",
+        "digits": 10
+      },
+      "locale": "de-DE",
+      "timeZone": "UTC",
+      "expected": "0,1234567892"
+    },
+    {
+      "name": "number padded to eight digits",
+      "value": "2.5",
+      "format": {
+        "kind": "number",
+        "digits": 10,
+        "minDigits": 8
+      },
+      "locale": "de-DE",
+      "timeZone": "UTC",
+      "expected": "2,50000000"
     }
   ]
 }

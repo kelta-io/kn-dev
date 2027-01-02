@@ -1,8 +1,10 @@
 // A value of a data set as a metric of the workspace (kn-dev spec p11/07 R14): the row `metrics` takes, or
 // why there is none. What a metric can hold is kn-dev spec p8/09 R2 to R5; whatever its write check would
 // refuse, or would read differently from the report, is refused here.
+
+import { fieldOf } from '../filter/model.ts';
 import type { ValueFormat } from '../format/value.ts';
-import { fieldOf, isAsked, isCondition, isRelative, parameterOf, partsOf, sendable } from './filters.ts';
+import { isAsked, isCondition, isRelative, parameterOf, partsOf, sendable } from './filters.ts';
 import { datasetAt } from './model.ts';
 import {
   type CardField,

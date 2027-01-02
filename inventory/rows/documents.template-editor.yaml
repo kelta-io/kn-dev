@@ -1,0 +1,24 @@
+id: documents.template-editor
+name: Document template editor with live preview
+area: documents
+decision: change
+decisionSource: reviewed
+why: 'new job (Craig, 2026-11-23): a WYSIWYG editor for page setup, header and footer,
+  merge fields, related-list tables, images and conditions, with a preview rendered
+  by the same renderer against a sample record; a setup-bundle block on the template''s
+  edit view (spec p6/12 C32, C33)'
+target:
+  repo: kn-shell
+  phase: 6
+status: complete
+owns: []
+docs: []
+tests:
+- kn-dev:acceptance/automation/tests/documents.spec.ts
+- kn-dev:acceptance/automation/tests/document-template-new.spec.ts
+- kn-dev:acceptance/ui/tests/admin/editor-session.spec.ts
+notes: 'planned: slice p6/12
+
+  built: slice p8/45 (2027-01-02): undo, a kept draft, history and a conflict that loses no work, shared with the form and mail editors.
+
+  '

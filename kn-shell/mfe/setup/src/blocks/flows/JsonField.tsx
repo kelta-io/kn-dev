@@ -1,8 +1,8 @@
 // A JSON value edited as text: a change that parses is written at once, one that does not shows
 // its error in place and changes nothing (kn-dev spec p3/13 C13). Empty text removes the value.
+import { same } from '@kn/blocks/design';
 import { Field, Textarea, useT } from '@kn/ui';
 import { type ReactNode, useEffect, useState } from 'react';
-import { canonical } from './draft.ts';
 
 export interface JsonFieldProps {
   readonly id: string;
@@ -36,7 +36,7 @@ export function JsonField({
   useEffect(() => {
     setDraft((current) => {
       try {
-        if (current.trim() !== '' && canonical(JSON.parse(current)) === canonical(value)) return current;
+        if (current.trim() !== '' && same(JSON.parse(current), value)) return current;
       } catch {
         // The text does not parse: the new value replaces it.
       }

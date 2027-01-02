@@ -150,13 +150,27 @@ impl World {
 
 /// The page document is the contract's. Nobody else reads it before the real renderer does.
 fn as_the_renderer_takes_it(page: &[u8]) {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../kn-protocol/schemas/documents/report-render.v1.schema.json"
-    );
-    let schema: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    /// Kn-protocol's `schemas/documents/`: the page's formatted text is a document's.
+    struct Documents;
+    impl Documents {
+        fn read(name: &str) -> Value {
+            let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../kn-protocol/schemas/documents/");
+            serde_json::from_str(&std::fs::read_to_string(format!("{folder}{name}")).unwrap()).unwrap()
+        }
+    }
+    impl jsonschema::Retrieve for Documents {
+        fn retrieve(&self, uri: &jsonschema::Uri<String>) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
+            match uri.as_str().trim_end_matches('#').rsplit('/').next() {
+                Some(name) if uri.as_str().contains("/schemas/documents/") => Ok(Self::read(name)),
+                _ => Err("no other schema".into()),
+            }
+        }
+    }
     let page: Value = serde_json::from_slice(page).unwrap();
-    let validator = jsonschema::draft202012::options().build(&schema).unwrap();
+    let validator = jsonschema::draft202012::options()
+        .with_retriever(Documents)
+        .build(&Documents::read("report-render.v1.schema.json"))
+        .unwrap();
     let wrong: Vec<String> = validator
         .iter_errors(&page)
         .map(|error| format!("{}: {error}", error.instance_path()))

@@ -1543,6 +1543,20 @@
       "toolset": "me"
     },
     {
+      "area": "core/message-template-previews",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/message-template-previews",
+      "operationId": "previewMessageTemplate",
+      "expose": "tool",
+      "tier": "read",
+      "detail": "Renders a mail with sample values; sends and stores nothing.",
+      "gate": {
+        "system": "CUSTOMIZE_APPLICATION"
+      },
+      "toolset": "checks"
+    },
+    {
       "area": "core/metrics",
       "server": "/{tenantSlug}",
       "method": "GET",

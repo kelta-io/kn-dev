@@ -1,0 +1,39 @@
+id: notify.email-templates
+name: Email templates with tenant overrides
+area: notify
+decision: change
+decisionSource: reviewed
+why: system email wording → `message-templates` catalog with locale variants; tenants
+  override per template
+target:
+  repo: kn-notify
+  phase: 2
+status: complete
+owns:
+- system-collection:email-templates
+- table:email_template
+- endpoint:worker:GET /api/admin/email-templates
+- endpoint:worker:POST /api/admin/email-templates/{templateKey}/override
+- endpoint:worker:DELETE /api/admin/email-templates/{templateKey}/override
+- route:gateway:email-templates
+- ui-route:/:tenantSlug/email-templates
+docs: []
+tests:
+- e2e:admin/automation/email-templates.spec.ts › *
+- 'kn-acc:api/tests/endpoints/admin-email-templates.spec.ts › Endpoint index: email
+  templates › DELETE /api/admin/email-templates/{templateKey}/override'
+- 'kn-acc:api/tests/endpoints/admin-email-templates.spec.ts › Endpoint index: email
+  templates › GET /api/admin/email-templates'
+- 'kn-acc:api/tests/endpoints/admin-email-templates.spec.ts › Endpoint index: email
+  templates › POST /api/admin/email-templates/{templateKey}/override'
+- kn-acc:platform/tests/email.spec.ts › Email › sends a template with its merge fields
+  to the recipient
+- kn-acc:ui/tests/admin/automation/email-templates.spec.ts
+- kn-dev:acceptance/platform/tests/email.spec.ts
+- kn-dev:acceptance/ui/tests/admin/message-template-editor.spec.ts
+- kn-dev:acceptance/ui/tests/admin/editor-session.spec.ts
+notes: 'planned: slice p2/07
+
+  built: slice p8/45 part F (2027-01-02): a mail designed from blocks, its preview and its editor; the packaged mails are designed.
+
+  '

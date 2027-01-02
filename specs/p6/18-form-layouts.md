@@ -1,7 +1,7 @@
 # P6.18 — Form layouts: design a form from scratch, then fill and sign it (security)
 
 > **Status:** ✅ Built. Part A (R1–R11, R23's grid tools in the document editor) was built on 2026-12-30 and passed the [Phase 6 Documents gate](../../reports/p6-documents-gate.json) on 2027-01-02: spike S1 is a **go** (§4), and §10 lists what the
-> build changed in this spec. Part B (R12–R22, R24–R27) is built in slice [p8/45](../p8/45-one-authoring-system.md) (Craig, 2027-01-01, in place of the 2026-12-30 decision to wait for a later phase); §11 lists what that changes here. The Phase 6 gate certifies existing forms and Part A layouts; the separate Part B implementation belongs to the Phase 8 gate. §5 is decided (Craig, 2026-12-30). The security reviewer bot
+> build changed in this spec. Part B (R12–R22, R24–R27) is built, 2027-01-02, in slice [p8/45](../p8/45-one-authoring-system.md), whose PR waits for Craig's review (Craig, 2027-01-01, in place of the 2026-12-30 decision to wait for a later phase); §11 lists what that changes here. The Phase 6 gate certifies existing forms and Part A layouts; the separate Part B implementation belongs to the Phase 8 gate. §5 is decided (Craig, 2026-12-30). The security reviewer bot
 > reviewed it on kelta-io/kn-dev#1276 (1 blocker, 9 should-fix, 7 nits) and reviewed the fixes (6 should-fix, 4 nits); §9 answers each finding. §4 names what a scratch prototype proved and what it did not.
 > **Security slice:** it adds a second source for the PDF a person signs, and changes the renderer every tenant's documents run
 > on. Craig reviews the spec and its PRs (CLAUDE.md rule 10); the reviewer bot reviews the spec.
@@ -215,7 +215,7 @@ Each was decided as recommended.
 ## 6. Test map
 
 Black-box cases of part A go in `acceptance/automation/tests/documents.spec.ts` (`D ›`), those of part B in
-`form-documents.spec.ts` (`F ›`), both `forSlice('p6/18')`. Fixtures are small made-up layouts; no official form is committed.
+`form-documents.spec.ts` (`F ›`), part A `forSlice('p6/18')`, part B `forSlice('p8/45')`, so that the Phase 6 gate keeps its cases. Fixtures are small made-up layouts; no official form is committed.
 
 | Rule | Test |
 |---|---|
@@ -229,14 +229,14 @@ Black-box cases of part A go in `acceptance/automation/tests/documents.spec.ts` 
 | R11 | `D › templates › an encrypted field cannot be merged inside a grid` |
 | R12 | `F › layouts › exactly one of a PDF and a layout`; `› changing a template from a PDF to a layout leaves a started form as it was` |
 | R13 | kn-protocol's invalid examples, one per refused node and one for `text` with a `link`; `F › layouts › a record value in the text is refused` |
-| R14, R15 | `core_documents::forms::tests::{every_box_once, a_place_belongs_to_a_source}` (each `meta.reason`); `F › layouts › an unplaced field is refused at the field` |
-| R16 | `F › layouts › too many pages, an overflowing row and an unknown character are refused`; `› a statement off the page is refused`; `› overlapping answer boxes are refused`; `documents_render::tests::every_way_off_the_page_is_named` (S1's cases, kept); `core_documents::forms::tests::each_render_failure_has_its_code`; `kn_core::authz_it::form_documents::{a_layout_save_with_no_slot_is_busy, a_layout_is_drawn_in_one_locale}` |
-| R17, R20 | `kn_core::authz_it::form_documents::{a_revision_copies_the_kept_drawing, an_edited_asset_stops_no_start, redraw_makes_a_version_and_an_unchanged_save_does_not, switching_off_never_renders, a_locale_change_redraws, a_refused_drawing_rolls_the_save_back, a_config_apply_keeps_a_drawing, turning_to_a_source_drops_the_drawing, a_used_asset_is_not_deleted, a_start_races_a_save}`, on the fake renderer extended to answer boxes and to vary with its input; `documents_render::tests::boxes_match_where_a_form_draws` (S1's comparison, kept) |
+| R14, R15 | `core_documents::forms::layout::tests::{every_box_once, a_layout_carries_no_place, a_comb_needs_a_length, a_layout_has_a_documents_limits}` (each `meta.reason`); `core_documents::forms::tests::a_place_belongs_to_a_source`; `F › layouts › an unplaced field is refused at the field` |
+| R16 | `F › layouts › too many pages, an overflowing row and an unknown character are refused`; `› a statement off the page is refused`; `› overlapping answer boxes are refused`; `documents_render::tests::every_way_off_the_page_is_named` (S1's cases, kept); `core_documents::forms::layout::tests::{each_render_failure_has_its_code, what_a_signer_could_not_see_is_refused, a_layout_is_drawn_in_one_locale}`; `kn_core::form_documents::render::tests::the_vendored_renderer_draws_a_designed_form`; `kn_core::authz_it::form_documents::layouts::{switching_off_never_renders, a_refused_drawing_rolls_the_save_back}` (a layout cannot be saved with no renderer; a refusal stores nothing) |
+| R17, R20 | `kn_core::authz_it::form_documents::layouts::{a_revision_copies_the_kept_drawing` (an edited image stops no start)`, redraw_makes_a_version_and_an_unchanged_save_does_not` (a locale redraws)`, switching_off_never_renders, a_refused_drawing_rolls_the_save_back, a_config_apply_keeps_a_drawing, turning_to_a_source_drops_the_drawing` (a used image is not deleted)`, a_start_races_a_save}`, on the fake renderer extended to answer boxes and to vary with its input; `documents_render::tests::boxes_match_where_a_form_draws` (S1's comparison, kept) |
 | R27 | `F › layouts › an encrypted prefill is a hint in the form and dots in the preview`; `core_documents::forms::tests::an_item_that_does_not_parse_is_not_pinned` |
 | R18 | `F › layouts › a form with a layout is prefilled, answered, reviewed, signed, written and downloaded` (an encrypted field and a write included); `F › sign › the signed PDF has no form fields, scripts or links` (a layout too); `kn_core::scans::form_paths_do_not_read_layout` (only the save's check and hook, the preview and the start's copy name it) |
 | R19 | `F › layouts › the form definition is the same shape for both sources` |
 | R21 | `documents_render::tests` of p6/17, unchanged |
-| R22–R24, R26 | `F › layouts › the New page's first layout saves as it is`; kn-shell unit (`document-template-new.test.tsx`, `form-template-editor.test.tsx`, `grid-editor.test.tsx`: merge and split, keyboard only, place a choice, an unplaced field, no upload offered); `form-template-setup.spec.ts › setup › a form designed from scratch opens in its editor` |
+| R22–R24, R26 | `F › layouts › the New page's first layout saves as it is`; kn-shell unit (`document-template-new.test.tsx`, `form-template-editor.test.tsx`, `form-layout-editor.test.tsx`, `layout.test.ts`, `grid-editor.test.tsx`: merge and split, keyboard only, place a choice, an unplaced field, no upload offered); `form-template-setup.spec.ts › setup › a form designed from scratch opens in its editor` |
 | R20, R25 | `F › layouts › a preview says when an image changed since the drawing`; `› a preview of an unsaved layout stores nothing and hides protected values` |
 
 ## 7. Contracts touched
@@ -340,4 +340,5 @@ Checked against `main` at `452464532`.
 | §1 | The two inventory rows were never added | p8/45 adds them |
 | Storage | "No path writes `form_template` around" the hook | One named exception: the migrate step that rewrites formats (p8/45 R20), which changes nothing that is drawn in a layout |
 | R18 | Signing draws again from the revision, with no check that it is what was reviewed | A review made with another definition or renderer cannot be signed (p8/45 R20a), for both sources |
-| §9 | The fixes to the second review had no review of their own; part A's build checked those of part A | p8/45's review (its §8) read part B's and found the hook, the pinning rule and the storage sound against the code. It did not check the overflow geometry of R14 to R16 |
+| §9 | The fixes to the second review had no review of their own; part A's build checked those of part A | p8/45's review (its §8) read part B's and found the hook, the pinning rule and the storage sound against the code. It did not check the overflow geometry of R14 to R16; the build did, and it holds. What leaves the header, footer or body area has the reason `margin` |
+| R17 | | A start uses the page sizes of the kept drawing; it reads nothing of the layout (`kn_core::scans::form_paths_do_not_read_layout`) |

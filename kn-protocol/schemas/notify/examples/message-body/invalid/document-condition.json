@@ -1,0 +1,12 @@
+{
+  "blocks": [
+    {
+      "type": "if",
+      "when": {
+        "path": "a",
+        "op": "isNull"
+      },
+      "then": []
+    }
+  ]
+}

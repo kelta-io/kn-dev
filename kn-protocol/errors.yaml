@@ -984,7 +984,7 @@ codes:
     detail: "Template '<key>' (<locale>) could not be rendered: <reason>"
     source: pointer
     since: p2/07
-    description: "kn-notify's send: the chosen variant failed to render with the given variables (a filter error, a subject with a line break, the render fuel or `notify.message.max-bytes` exceeded). `meta.part` is `subject`, `html` or `text`; the reason never carries a variable's value. Pointer `/data/attributes/templateKey`. Nothing is queued."
+    description: "kn-notify's send: the chosen variant failed to render with the given variables (a filter error, a subject with a line break, the render fuel or `notify.message.max-bytes` exceeded). `meta.part` is `subject`, `html` or `text`; the reason never carries a variable's value. Pointer `/data/attributes/templateKey`. Nothing is queued. (kn-dev spec p8/45 R36) Also `422` from `POST /api/message-template-previews`, when an unsaved template does not render with its sample values; the pointer is then the part's, `/data/attributes/template/<part>`."
   - code: SEND_LIMIT_EXCEEDED
     status: 429
     title: Too Many Requests
@@ -3116,6 +3116,18 @@ constraints:
   - code: undeclaredVariable
     since: p2/07
     description: "A `message-templates` part that names a variable its `variables` schema does not declare and that is not `tenant` or `recipient`: `Variable '<name>' is not declared` (validator rule 3). (kn-dev spec p3/10 C8) A flow's literal `notify.email` variable name that the variant chosen by the tenant's default locale does not declare: `Template '<key>' declares no variable '<name>'`, `FLOW_PARAMETERS_INVALID` at `variables/<name>`."
+  - code: messageSourceRequired
+    since: p8/45
+    description: "A message template with both a `body` and `html`, or with neither (kn-dev spec p8/45 R27). Pointer `/data/attributes/body`."
+  - code: messageTextDerived
+    since: p8/45
+    description: "A message template with a `body` and a `text`: the plain part is made from the same blocks (kn-dev spec p8/45 R27). Pointer `/data/attributes/text`."
+  - code: messageLinkInvalid
+    since: p8/45
+    description: "An address of a mail's body that is not allowed (kn-dev spec p8/45 R32): an `href` that is not an `https:` or `mailto:` URL without user information, nor a declared string variable or `tenant.appUrl`; an image's `src` that is not an `https:` URL without user information. Pointer at the address."
+  - code: messageBodyTooComplex
+    since: p8/45
+    description: "A mail's body of more than 500 blocks and inlines, or deeper than 8 levels (kn-dev spec p8/45 R28): `meta.reason` `nodes` or `depth`, `meta.limit`. Pointer at the node, else `/data/attributes/body`."
   - code: templateUnknown
     since: p3/10
     description: "A flow's literal `notify.email` `templateKey` that no `message-templates` variant of the tenant has: `Template '<key>' does not exist`, `FLOW_PARAMETERS_INVALID` at the `templateKey` parameter (kn-dev spec p3/10 C8). The key is not a reference: deleting a template a flow names is not refused."
@@ -3418,7 +3430,7 @@ constraints:
     description: "A template field of a type that is not mergeable (`JSON`, `ARRAY`, `GEOLOCATION`, `ENTITLEMENTS`), or with `meta.reason` `protected` an encrypted field or a formula or rollup whose dependencies reach one, in any source of the fields used (kn-dev spec p6/12 C6). (kn-dev spec p6/17 R4) A form's `prefill` may reach an encrypted field; with `meta.reason` `secret` it reaches a secret or server-only one."
   - code: documentFormatInvalid
     since: p6/12
-    description: "A `format` that does not fit the field's type, or a `BOOLEAN` field without a `boolean` format naming both labels (kn-dev spec p6/12 C6, C12)."
+    description: "A `format` that does not fit the field's type, at the member that does not, `age` included; or a `BOOLEAN` field without `labels`, or `labels` on another type, at the inline or the form's field (kn-dev spec p6/12 C6, C12; spec p8/45 R16, R18)."
   - code: documentConditionInvalid
     since: p6/12
     description: "A condition operator that does not apply to its path's field type, or a value of the wrong kind for it (kn-dev spec p6/12 C6)."
@@ -3448,7 +3460,22 @@ constraints:
     description: "Two form fields with one `name`, or two options of a `choice` with one `value` (kn-dev spec p6/17 R3). Pointer at the second."
   - code: formPlaceInvalid
     since: p6/17
-    description: "A `place` on a page the source does not have, or not inside it (kn-dev spec p6/17 R3). Pointer at the place."
+    description: "A `place` on a page the source does not have, or not inside it (kn-dev spec p6/17 R3). Pointer at the place. With `meta.reason` `missing`, a field, an option or the signature of a form with a `source` that has none (kn-dev spec p6/18 R15). Pointer at the field, the option or `signature`."
+  - code: formSourceRequired
+    since: p8/45
+    description: "A form template with both a `source` and a `layout`, or with neither (kn-dev spec p6/18 R12). Pointer `/data/attributes/source`."
+  - code: formLayoutInvalid
+    since: p8/45
+    description: "A form's layout that does not place each thing once (kn-dev spec p6/18 R15, R16). `meta.reason` is `unknownField`, `unknownOption`, `notPlaced` (at the field, the option or `signature`), `placedTwice`, `wrongKind` (an `answer` for a `checkbox` or a `choice`, an `answerMark` for another type), `repeated` (an answer box, the signature or the statement in the header or footer), `placeNotAllowed` (a `place`, `datePlace` or `pdfField` beside a layout), `combNeedsLength` or `overlaps` (two answer boxes that intersect)."
+  - code: formLayoutOverflow
+    since: p8/45
+    description: "A node of a form's layout, static text included, whose drawn extent leaves its cell, its margin or its page: `meta.reason` `cell`, `margin` or `page` (kn-dev spec p6/18 R16). Pointer at the node."
+  - code: formLayoutGlyphs
+    since: p8/45
+    description: "Characters of a form's layout that its font cannot draw: `meta.count` (kn-dev spec p6/18 R16). Pointer `/data/attributes/layout`."
+  - code: formLayoutNotDrawable
+    since: p8/45
+    description: "A form's layout the renderer cannot draw: `meta.reason` `limit` (fuel, memory or time), `image` or `layout` (kn-dev spec p6/18 R16). Pointer at the node the renderer names, else at `layout`."
   - code: formLockedWithoutPrefill
     since: p6/17
     description: "A `mode: locked` form field without a `prefill` (kn-dev spec p6/17 R3)."

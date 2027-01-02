@@ -1,15 +1,15 @@
 // Spec p2/35 R29–R31: the stage's marks sit on the node they mark. The runtime wraps every node in
 // a `display: contents` element, whose own rectangle is empty at the window's corner; jsdom has no
 // layout, so each test gives the drawn elements their boxes.
-import { drawnBox } from '@kn/blocks/design';
+import { drawnBox, StageSurface } from '@kn/blocks/design';
 import type { ApiClient, ViewDefinition } from '@kn/sdk';
-import { I18nProvider } from '@kn/ui';
+import { I18nProvider, useT } from '@kn/ui';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { type ReactNode, useRef } from 'react';
+import { type ReactNode, useMemo } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { SETUP_MESSAGES } from '../../i18n.ts';
-import { BuilderContext } from './context.tsx';
-import { StageOverlay } from './StageOverlay.tsx';
+import { BuilderContext, useBuilderStore } from './context.tsx';
+import { stageHost } from './edits.ts';
 import { BuilderStore } from './store.ts';
 
 const definition = {
@@ -48,9 +48,11 @@ const BOXES: Readonly<Record<string, readonly [number, number, number, number]>>
 };
 
 function Stage(): ReactNode {
-  const surface = useRef<HTMLDivElement>(null);
+  const store = useBuilderStore();
+  const t = useT();
+  const host = useMemo(() => stageHost(store, t), [store, t]);
   return (
-    <div ref={surface} data-box="stage">
+    <StageSurface host={host} className="stage">
       <div data-testid="view-node-first">
         <header data-box="first">First</header>
       </div>
@@ -61,14 +63,15 @@ function Stage(): ReactNode {
         <p data-box="secondB">B</p>
       </div>
       <div data-testid="view-node-nothing" />
-      <StageOverlay surface={surface} />
-    </div>
+    </StageSurface>
   );
 }
 
 async function shown(): Promise<BuilderStore> {
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    return new DOMRect(...(BOXES[this.getAttribute('data-box') ?? ''] ?? []));
+    return new DOMRect(
+      ...(BOXES[this.hasAttribute('data-designing') ? 'stage' : (this.getAttribute('data-box') ?? '')] ?? []),
+    );
   });
   const store = new BuilderStore(api, 'accounts', { setTimeout: () => 0, clearTimeout: () => {}, now: () => 0 });
   await act(() => store.load());

@@ -1,0 +1,15 @@
+{
+  "blocks": [
+    {
+      "type": "heading",
+      "level": 1,
+      "align": "center",
+      "content": [
+        {
+          "type": "text",
+          "text": "x"
+        }
+      ]
+    }
+  ]
+}

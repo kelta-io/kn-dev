@@ -1,5 +1,5 @@
 {
-  "description": "A host's Locale (kn-dev spec p2/46 R11, R33): format(spec) and plural(n), the two synchronous calls the core makes into a host. The core has already chosen the kind, rounded `value` exactly (decimal text) and decided nulls, durations and byte units; a host only draws the locale's glyphs. Styles: a number's `fixed` draws exactly `digits`; kn-dev spec p8/14 R15's members: `minDigits` (at least that many fraction digits), `notation` `compact` (with no `digits`, the locale's compact rounding), `grouping` false, `signDisplay` (`auto`, `always`, `exceptZero`, `negative`), a currency's `currencyDisplay` (`symbol`, `narrowSymbol`, `code`, `name`) and `accounting` (a negative in the locale's accounting form), and the kind `unit` (`unit` an ECMA-402 simple unit, `unitDisplay` `short` (default), `narrow` or `long`); a datetime's or a date's `time`, `monthDay`, `monthYear`, `year`, `weekday` and `full` (none: a medium date, with a short time for a datetime). A date is a calendar date, never moved by a zone. Expected texts are ICU's (Node 24) for these locales: runners compare with U+00A0 and U+202F read as a plain space, since ICU versions differ there. `plurals` are CLDR categories of decimal text, its fraction digits counted.",
+  "description": "A host's Locale (kn-dev spec p2/46 R11, R33): format(spec) and plural(n), the two synchronous calls the core makes into a host. The core has already chosen the kind, rounded `value` exactly (decimal text) and decided nulls, durations and byte units; a host only draws the locale's glyphs. Styles: a number's `fixed` draws exactly `digits`; kn-dev spec p8/14 R15's members: `minDigits` (at least that many fraction digits), `notation` `compact` (with no `digits`, the locale's compact rounding), `grouping` false, `signDisplay` (`auto`, `always`, `exceptZero`, `negative`), a currency's `currencyDisplay` (`symbol`, `narrowSymbol`, `code`, `name`) and `accounting` (a negative in the locale's accounting form), and the kind `unit` (`unit` an ECMA-402 simple unit, `unitDisplay` `short` (default), `narrow` or `long`); a datetime's or a date's `time`, `monthDay`, `monthYear`, `year`, `weekday`, `short`, `long` and `full` (none: a medium date, with a short time for a datetime); a datetime's `time` true adds hours and minutes to `short`, `long`, `full` and `monthDay` (kn-dev spec p8/45 R17). A date is a calendar date, never moved by a zone. Expected texts are ICU's (Node 24) for these locales: runners compare with U+00A0 and U+202F read as a plain space, since ICU versions differ there. `plurals` are CLDR categories of decimal text, its fraction digits counted.",
   "cases": [
     {
       "name": "a number at its digits",
@@ -794,6 +794,228 @@
         "digits": 3
       },
       "expected": "1,5 l"
+    },
+    {
+      "name": "a date, style short",
+      "locale": "en-US",
+      "spec": {
+        "kind": "date",
+        "value": "2026-03-01",
+        "style": "short"
+      },
+      "expected": "3/1/26"
+    },
+    {
+      "name": "a date, style long",
+      "locale": "en-US",
+      "spec": {
+        "kind": "date",
+        "value": "2026-03-01",
+        "style": "long"
+      },
+      "expected": "March 1, 2026"
+    },
+    {
+      "name": "style short",
+      "locale": "en-US",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-03-29T13:05:00Z",
+        "timeZone": "America/New_York",
+        "style": "short"
+      },
+      "expected": "3/29/26"
+    },
+    {
+      "name": "style long",
+      "locale": "en-US",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-03-29T13:05:00Z",
+        "timeZone": "America/New_York",
+        "style": "long"
+      },
+      "expected": "March 29, 2026"
+    },
+    {
+      "name": "style short with its time",
+      "locale": "en-US",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-03-29T13:05:00Z",
+        "timeZone": "America/New_York",
+        "style": "short",
+        "time": true
+      },
+      "expected": "3/29/26, 9:05 AM"
+    },
+    {
+      "name": "style long with its time",
+      "locale": "en-US",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-03-29T13:05:00Z",
+        "timeZone": "America/New_York",
+        "style": "long",
+        "time": true
+      },
+      "expected": "March 29, 2026 at 9:05 AM"
+    },
+    {
+      "name": "style full with its time",
+      "locale": "en-US",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-03-29T13:05:00Z",
+        "timeZone": "America/New_York",
+        "style": "full",
+        "time": true
+      },
+      "expected": "Sunday, March 29, 2026 at 9:05 AM"
+    },
+    {
+      "name": "style monthDay with its time",
+      "locale": "en-US",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-03-29T13:05:00Z",
+        "timeZone": "America/New_York",
+        "style": "monthDay",
+        "time": true
+      },
+      "expected": "Mar 29, 9:05 AM"
+    },
+    {
+      "name": "a number at ten digits",
+      "locale": "en-US",
+      "spec": {
+        "kind": "number",
+        "value": "1234.0123456789",
+        "digits": 10
+      },
+      "expected": "1,234.0123456789"
+    },
+    {
+      "name": "a percent padded to eight digits",
+      "locale": "en-US",
+      "spec": {
+        "kind": "percent",
+        "value": "0.125",
+        "digits": 10,
+        "minDigits": 8
+      },
+      "expected": "12.50000000%"
+    },
+    {
+      "name": "a date, style short",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "date",
+        "value": "2026-03-01",
+        "style": "short"
+      },
+      "expected": "01.03.26"
+    },
+    {
+      "name": "a date, style long",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "date",
+        "value": "2026-03-01",
+        "style": "long"
+      },
+      "expected": "1. März 2026"
+    },
+    {
+      "name": "style short",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-03-29T13:05:00Z",
+        "timeZone": "America/New_York",
+        "style": "short"
+      },
+      "expected": "29.03.26"
+    },
+    {
+      "name": "style long",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-03-29T13:05:00Z",
+        "timeZone": "America/New_York",
+        "style": "long"
+      },
+      "expected": "29. März 2026"
+    },
+    {
+      "name": "style short with its time",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-03-29T13:05:00Z",
+        "timeZone": "America/New_York",
+        "style": "short",
+        "time": true
+      },
+      "expected": "29.03.26, 09:05"
+    },
+    {
+      "name": "style long with its time",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-03-29T13:05:00Z",
+        "timeZone": "America/New_York",
+        "style": "long",
+        "time": true
+      },
+      "expected": "29. März 2026 um 09:05"
+    },
+    {
+      "name": "style full with its time",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-03-29T13:05:00Z",
+        "timeZone": "America/New_York",
+        "style": "full",
+        "time": true
+      },
+      "expected": "Sonntag, 29. März 2026 um 09:05"
+    },
+    {
+      "name": "style monthDay with its time",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "datetime",
+        "value": "2026-03-29T13:05:00Z",
+        "timeZone": "America/New_York",
+        "style": "monthDay",
+        "time": true
+      },
+      "expected": "29. März, 9:05"
+    },
+    {
+      "name": "a number at ten digits",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "number",
+        "value": "1234.0123456789",
+        "digits": 10
+      },
+      "expected": "1.234,0123456789"
+    },
+    {
+      "name": "a percent padded to eight digits",
+      "locale": "de-DE",
+      "spec": {
+        "kind": "percent",
+        "value": "0.125",
+        "digits": 10,
+        "minDigits": 8
+      },
+      "expected": "12,50000000 %"
     }
   ],
   "plurals": [

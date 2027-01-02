@@ -87,6 +87,7 @@ kn-revocation.workspace = true
 kn-service.workspace = true
 kn-settings.workspace = true
 kn-telemetry.workspace = true
+kn-template.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

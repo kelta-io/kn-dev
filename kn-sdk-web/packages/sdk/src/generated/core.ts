@@ -16,27 +16,27 @@
  * currencies: 1e245bf9def36ebb1fff31c400a6bdb9f0ebbdf730b1ecc3e38c5c55b6cfd291
  * decision-tables: ec39863b530151de7cd85c91951309e024e396587127caf834ef3aab59e1eafc
  * document-assets: 17a704b90d22bdf86b9a0fc28bdf120319805b50b59355ce588c0b94419a5138
- * document-templates: 6ce0eff6b6c6464255b5aa5833695c64f042192cd05e62145ebb07d843100692
+ * document-templates: c41ba6dc2b8fe50785733c454dedde0a7953b0e0c00ed99029e28fe388955645
  * egress-hosts: fd8b8569fd760241a8020acc0a2610c37d3b07dc314530a8e5ceaf76655644a7
  * erasure-reasons: 284c71c0bf2e7ce5cfa7998ae1daf119a5a64243fda2d91a0f0bbcab2dc2b86c
  * erasure-rules: 9980a65f84817e9544037bfa7f49c60cc472d7a6dec229ec3bc65e03ca76fbc0
  * event-types: 39293ac4ea6829aea165ecab42e17d6fbb6c16578c2429abdde7654dd840db10
  * field-types: 594ecde689f648f7a8700426e5918617360c7265abfb0250690ef8168c8acf8f
- * fields: 3fb8445221e9086f8c0a3225bfe234a4e446ed6faf588f22f3a211b3161b2575
+ * fields: 8fa2ab390a2209205443eda89ac3720ae259774dc791470d1c428b94b3087404
  * flow-tools: 9cc08764510754ef60fe96b21e1e0ea562409a94716f3ff6e39b22b27dd537ae
  * flows: 721adf98b1e0c71ea537cbe107db58422eb08c48abf5ef4d5659d1510c525362
- * form-templates: b61b5d5780b6354f88eaac8ee0c139e73b97317729b1e79436321f4736e76988
+ * form-templates: 6aca45b069458e3fd1d441c968e61bd1d0e402fead276753cc792b40c94768e2
  * global-picklists: 61cfedffae3316d3a799d4f9918041fea23637f7a9ee250ed24e9d62cbc4d290
  * job-types: c531abc66c5f0f194c85b6710894f604b5acb419df557db0fdfedea693310753
  * lifecycles: 900383ef7378931c808089444c10899300ecdd3afeb642c9983b88a4d2587c92
- * list-views: 51f4f8803779de2db99d72781f1a60430cfffd7309b0b247024ba432c945129a
+ * list-views: 7ca72bc7fa016a4224334c220bd03e1b2f700b4e54e429e2f5a02c519cd043dc
  * llm-models: 151ae0d9ed085b09c589b1bbee563f42847a0fc5ab2747cdac2dff92b91bc170
  * llm-prompts: db064032911675bc5506417dae44c1b515512be50eb2c3df2e66aa1092fe45b4
  * llm-protocols: 51846dad7c2c6841f11144f973e7704957e08dd2d34108d1410f575c2f5bdf5c
  * llm-recordings: dd7d79420a5ffa7cf29faa0c1ca81f0c2526adecde40f2c1de79be2163e9c2ff
  * member-quotas: e05d93926ff7da67a880fd9e045af0287b5c5b039b170c46b745bd0386047412
- * message-templates: 9106170c4d1834b094806b8c8df3a9f28153d54a81c31472c71f010f7d56b255
- * metrics: b0022b02483ecd02830bb8ed916f1755b0fc51719ad4502c0db95a2f93071274
+ * message-templates: 72d48b4ac187c2c75938ce8d7d6bafd541255b26aee21627e67d110fc3b5e7ee
+ * metrics: 18601e1054641a12e5b8d6a9f77f5abeab4d04a85d5d812a4d7584b7da24c451
  * node-quotas: d12cf94641adbefc9c5c411459d8cb0a542f4821a1d990fd61eedcfa795d71d7
  * notification-categories: 2e26dd15c8819eeeaeef7e42e27b981988761d5610efcff498ad7b36b2ca3880
  * notification-channels: 565f54de17609ab2e9974f7995a2eab5f7ac02edfdf23e31b2839b12ae6237de
@@ -50,7 +50,7 @@
  * profiles: 7d99f0db06fa3ebf2062520a2056e7aa2a84ee342a92c9b9fff3fa85fa3d19f0
  * reach-relations: 71d99d71f74ba92ec9ea2c973644d4fb21efc750eda89e255e09654b5c645fd8
  * report-folders: 68e70f3ed05e184aaa18baf433962722ced0e6dca28b93acd819a6784f487327
- * reports: ad5f69f79c7f4b0bace4f84370b62b4924bcb3acaf64f8bbb1a6e494f3717503
+ * reports: 42c12301286df5ca612a2e0255db0f62128ca9eafdb2be5711314f2617c8d303
  * retention-policies: 779d3c83498b2c38e25c0050f337a0eca7f4790e78caa14ba9ac9eaa6e461431
  * scheduled-jobs: e4d89760ea404debad98f08145b0ac23e5b76d3b15cebe6d80479a9881816e4c
  * seal-rules: 9771fbaae34d3a09e2c3f0b00cce57c24aef982175384ec5e783a9e0c13ffdf6
@@ -69,7 +69,7 @@
  * ui-views: be46f33c01d7f22dfcee5d3f379f8c27eddd904b38dc61cf61b62f6e4f02fd7d
  * validation-rules: 65547d8768fc5614533d6c49759ff936304f003896a0e1a414aa9d978b49f12c
  */
-import type { AutoNumberDefinition, ComponentDescriptor, DocumentTemplate, FieldDisplay, FormulaDefinition, Identifier, JsonValue, ListViewColumns, ListViewFilters, ListViewModes, ListViewSort, PicklistOptions, ReportDefinition, ResourceObject, RollupDefinition, ToOne, UiMenuItems, UiRouteTarget, UiThemeLogo, UiThemeTokens, ViewDefinition } from '@kn/sdk';
+import type { AutoNumberDefinition, ComponentDescriptor, DocumentTemplate, FieldDisplay, FormulaDefinition, Identifier, JsonValue, ListViewColumns, ListViewFilters, ListViewModes, ListViewSort, MessageBody, PicklistOptions, ReportDefinition, ResourceObject, RollupDefinition, ToOne, UiMenuItems, UiRouteTarget, UiThemeLogo, UiThemeTokens, ViewDefinition } from '@kn/sdk';
 
 export interface ActivitySourcesAttributes {
   /**
@@ -5584,11 +5584,16 @@ export interface FormTemplatesAttributes {
   readonly active: boolean | null;
   /**
    * Source
-   * The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer. Never in a list.
+   * The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer. Never in a list. A form has this or a layout, never both.
    * @minLength 1
    * @maxLength 2796204
    */
-  readonly source: string;
+  readonly source: string | null;
+  /**
+   * Layout
+   * The form's own design, in place of a PDF: blocks, its answer boxes and the signature. A save draws it once, and that drawing is what people sign.
+   */
+  readonly layout: NonNullable<JsonValue> | null;
   /**
    * Signer
    * A to-one path ending in a reference to users: who answers and signs. An access attribute.
@@ -5714,11 +5719,16 @@ export interface FormTemplatesCreate {
     readonly active?: boolean | null;
   /**
    * Source
-   * The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer. Never in a list.
+   * The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer. Never in a list. A form has this or a layout, never both.
    * @minLength 1
    * @maxLength 2796204
    */
-    readonly source: string;
+    readonly source?: string | null;
+  /**
+   * Layout
+   * The form's own design, in place of a PDF: blocks, its answer boxes and the signature. A save draws it once, and that drawing is what people sign.
+   */
+    readonly layout?: NonNullable<JsonValue> | null;
   /**
    * Signer
    * A to-one path ending in a reference to users: who answers and signs. An access attribute.
@@ -5830,11 +5840,16 @@ export interface FormTemplatesUpdate {
     readonly active?: boolean | null;
   /**
    * Source
-   * The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer. Never in a list.
+   * The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer. Never in a list. A form has this or a layout, never both.
    * @minLength 1
    * @maxLength 2796204
    */
-    readonly source?: string;
+    readonly source?: string | null;
+  /**
+   * Layout
+   * The form's own design, in place of a PDF: blocks, its answer boxes and the signature. A save draws it once, and that drawing is what people sign.
+   */
+    readonly layout?: NonNullable<JsonValue> | null;
   /**
    * Signer
    * A to-one path ending in a reference to users: who answers and signs. An access attribute.
@@ -7464,13 +7479,20 @@ export interface MessageTemplatesAttributes {
    */
   readonly subject: string;
   /**
+   * Body
+   * The mail, designed from blocks. A template has this or html, never both.
+   */
+  readonly body: NonNullable<MessageBody> | null;
+  /**
    * HTML
+   * The mail's HTML source, in place of a body.
    * @minLength 1
    * @maxLength 524288
    */
-  readonly html: string;
+  readonly html: string | null;
   /**
    * Text
+   * The plain part beside html. With a body it is made from the same blocks.
    * @maxLength 524288
    */
   readonly text: string | null;
@@ -7538,13 +7560,20 @@ export interface MessageTemplatesCreate {
    */
     readonly subject: string;
   /**
+   * Body
+   * The mail, designed from blocks. A template has this or html, never both.
+   */
+    readonly body?: NonNullable<MessageBody> | null;
+  /**
    * HTML
+   * The mail's HTML source, in place of a body.
    * @minLength 1
    * @maxLength 524288
    */
-    readonly html: string;
+    readonly html?: string | null;
   /**
    * Text
+   * The plain part beside html. With a body it is made from the same blocks.
    * @maxLength 524288
    */
     readonly text?: string | null;
@@ -7605,13 +7634,20 @@ export interface MessageTemplatesUpdate {
    */
     readonly subject?: string;
   /**
+   * Body
+   * The mail, designed from blocks. A template has this or html, never both.
+   */
+    readonly body?: NonNullable<MessageBody> | null;
+  /**
    * HTML
+   * The mail's HTML source, in place of a body.
    * @minLength 1
    * @maxLength 524288
    */
-    readonly html?: string;
+    readonly html?: string | null;
   /**
    * Text
+   * The plain part beside html. With a body it is made from the same blocks.
    * @maxLength 524288
    */
     readonly text?: string | null;

@@ -3,10 +3,12 @@ import { classifyError, fieldErrors, isApiError } from '@kn/sdk';
 import { Button, Dialog, Field, Icon, Input, Textarea, useLocale } from '@kn/ui';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useBlocks } from '../context.tsx';
+import { controlFor, fieldOf, movedDay } from '../filter/model.ts';
+import { RecordName } from '../filter/Value.tsx';
 import { formatValue } from '../format/value.ts';
 import { useBuilder, useBuilderT } from './context.tsx';
-import { RecordName } from './Filters.tsx';
-import { controlFor, fieldOf, movedDay } from './filters.ts';
+import { operatorWords } from './Filters.tsx';
+import { filterField } from './filters.ts';
 import {
   LONGEST_NAME,
   METRIC_NAME,
@@ -355,12 +357,13 @@ function ConditionWords({
 }): ReactNode {
   const t = useBuilderT();
   const locale = useLocale() ?? 'en';
-  const control = controlFor(field?.type ?? 'text', op);
+  const known = field === undefined ? { type: 'text' as const } : filterField(field);
+  const control = controlFor(known, op);
   // An instant is said in UTC, the zone it is kept in; a day has none.
   const moment = (text: string): string =>
     formatValue(text, { kind: text.length > 10 ? 'datetime' : 'date' }, { locale, timeZone: 'UTC' });
   const words = (): ReactNode => {
-    if (control === 'flag' || control === 'boolean') return t(`blocks.reportBuilder.${control}.${String(value)}`);
+    if (control === 'boolean') return t(`blocks.filterBuilder.${String(value)}`);
     if (control === 'range') {
       const { from, to } = value as unknown as { readonly from: string; readonly to: string };
       // A range ends before its `to`; a person names its last day.
@@ -385,7 +388,14 @@ function ConditionWords({
   };
   return (
     <li>
-      {field?.label ?? path} {t(`blocks.reportBuilder.op.${control === 'moment' ? `moment.${op}` : op}`)} {words()}
+      {field?.label ?? path}{' '}
+      {control === 'flag' ? (
+        t(`blocks.reportBuilder.flag.${String(value)}`)
+      ) : (
+        <>
+          {t(operatorWords(op, known))} {words()}
+        </>
+      )}
     </li>
   );
 }

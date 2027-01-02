@@ -91,7 +91,7 @@ fn resource(state: &Forms, slug: &str, row: &FormRow, record: &str) -> Value {
 }
 
 /// The members of a field an app needs; never `prefill`, `pdfField` or `protected`.
-const FIELD_MEMBERS: [&str; 19] = [
+const FIELD_MEMBERS: [&str; 20] = [
     "name",
     "label",
     "help",
@@ -108,6 +108,7 @@ const FIELD_MEMBERS: [&str; 19] = [
     "max",
     "decimals",
     "format",
+    "labels",
     "align",
     "lines",
     "currency",

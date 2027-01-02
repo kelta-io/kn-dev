@@ -356,7 +356,7 @@ test.describe('P3.13 flow designer', forSlice('p3/13'), () => {
       expect(json(json(await statesOf(request, flow.id)).Start).resultPath, 'nothing was stored').toBeUndefined();
 
       await page.reload();
-      await page.getByTestId('flow-draft-restore').getByRole('button', { name: /^Restore/ }).click();
+      await page.getByTestId('kn-edit-draft-restore').click();
       await selectState(page, 'Start');
       const resultPath = page.getByTestId('flow-inspector').getByLabel(/^Result path/);
       await expect(resultPath).toHaveValue('$.a[?@.b]');
@@ -378,9 +378,9 @@ test.describe('P3.13 flow designer', forSlice('p3/13'), () => {
       const theirs = await update(request, admin, `/api/flows/${flow.id}`, 'flows', flow.id, { displayName: 'Theirs' });
       expect(theirs.status, show(theirs)).toBe(200);
       expect((await save(page)).status()).toBe(409);
-      await expect(page.getByTestId('flow-conflict')).toBeVisible();
+      await expect(page.getByTestId('kn-edit-conflict')).toBeVisible();
       const overwrite = flowWrite(page);
-      await page.getByTestId('flow-conflict-overwrite').click();
+      await page.getByTestId('kn-edit-conflict-mine').click();
       expect((await overwrite).status()).toBe(200);
       expect((await readFlow(request, flow.id)).displayName).toBe('Mine');
     } finally {

@@ -9,12 +9,18 @@ use core_catalogs::json_schema;
 use core_model::Collection;
 use futures::{FutureExt as _, future::BoxFuture};
 use serde_json::{Map, Value};
-use std::{collections::BTreeSet, sync::Arc};
+use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
+
+pub mod body;
+pub mod render;
+pub mod samples;
 
 /// The notification module's config collection.
 pub const COLLECTION: &str = "message-templates";
 /// Maximum compact JSON bytes in the variables schema (before regex/schema compilation).
 pub const MAX_VARIABLE_SCHEMA_BYTES: usize = 262_144;
+/// The most bytes of one template source, written or made from a body.
+pub const MAX_SOURCE_BYTES: usize = 524_288;
 /// Maximum variants in one internal response.
 pub const MAX_VARIANTS: usize = 3;
 /// The tenant's default locale: the first tag of a send without a locale (spec p2/07).
@@ -109,6 +115,16 @@ pub fn errors(
     required_secrets: &BTreeSet<String>,
     backtrack_limit: usize,
 ) -> Vec<FieldError> {
+    checked(record, packaged_keys, required_secrets, backtrack_limit).0
+}
+
+/// [`errors`], and the sources a `body` made, so a read that sends them does not make them twice.
+fn checked(
+    record: &Record,
+    packaged_keys: &BTreeSet<String>,
+    required_secrets: &BTreeSet<String>,
+    backtrack_limit: usize,
+) -> (Vec<FieldError>, Option<body::Sources>) {
     let mut errors = Vec::new();
     if let Some(key) = record.get("key").and_then(Value::as_str)
         && key.starts_with("user.")
@@ -121,7 +137,7 @@ pub fn errors(
         ));
     }
     let Some(schema) = record.get("variables") else {
-        return errors;
+        return (errors, None);
     };
     if !schema_size_ok(schema) {
         errors.push(FieldError::new(
@@ -129,7 +145,7 @@ pub fn errors(
             "maxBytes",
             "Variables schema exceeds 256 KiB compact JSON",
         ));
-        return errors;
+        return (errors, None);
     }
     for problem in json_schema::check_schema(schema, backtrack_limit) {
         errors.push(FieldError::new("variables", "schema", problem));
@@ -173,15 +189,28 @@ pub fn errors(
         .map(|(name, _)| name.as_str())
         .collect();
     secrets.extend(required_secrets.iter().map(String::as_str));
-    for part in ["subject", "html", "text"] {
-        let Some(source) = record.get(part).and_then(Value::as_str) else {
+    let sources = designed(record, schema, &mut errors);
+    let written = |part: &str| record.get(part).and_then(Value::as_str).map(Cow::Borrowed);
+    // Kn-dev spec p8/45 R30: what a body made goes through every check a written source does.
+    let parts = [
+        ("subject", written("subject")),
+        ("html", written("html")),
+        ("text", written("text")),
+        (BODY, sources.as_ref().map(|made| Cow::Borrowed(made.html.as_str()))),
+        (BODY, sources.as_ref().map(|made| Cow::Borrowed(made.text.as_str()))),
+    ];
+    for (part, source) in parts {
+        let Some(source) = source else {
             continue;
         };
-        if part != "subject" && source.len() > 524_288 {
+        if part != "subject" && source.len() > MAX_SOURCE_BYTES {
             errors.push(FieldError::new(part, "maxBytes", "Template part exceeds 512 KiB"));
+            if part == BODY {
+                break;
+            }
             continue;
         }
-        match kn_template::undeclared_variables(source) {
+        match kn_template::undeclared_variables(&source) {
             Err(kn_template::Error::Syntax { line, message }) => {
                 let mut meta = Map::new();
                 meta.insert("line".into(), Value::from(line));
@@ -218,7 +247,103 @@ pub fn errors(
             }
         }
     }
-    errors
+    if !errors.is_empty() {
+        return (errors, None);
+    }
+    (errors, sources)
+}
+
+/// The member a designed mail is in.
+pub const BODY: &str = "body";
+
+/// The sources of a designed mail. A template has a `body` or `html`, and a plain part of its own
+/// only beside `html` (kn-dev spec p8/45 R27).
+fn designed(record: &Record, variables: &Value, errors: &mut Vec<FieldError>) -> Option<body::Sources> {
+    let given = |member: &str| record.get(member).filter(|value| !value.is_null());
+    let body = given(BODY);
+    if body.is_some() == given("html").is_some() {
+        errors.push(FieldError::new(
+            BODY,
+            "messageSourceRequired",
+            "A template has either a body or HTML",
+        ));
+    }
+    let body = body?;
+    if given("text").is_some() {
+        errors.push(FieldError::new(
+            "text",
+            "messageTextDerived",
+            "The plain part of a template with a body is made from the body",
+        ));
+    }
+    match body::compile(body, variables) {
+        Ok(sources) => Some(sources),
+        Err(found) => {
+            errors.extend(found);
+            None
+        }
+    }
+}
+
+/// What a mail is made from: the sources kn-notify is answered, whatever they were written as.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Parts {
+    /// The subject's template.
+    pub subject: String,
+    /// The HTML part's template.
+    pub html: String,
+    /// The plain part's template; a body always makes one.
+    pub text: Option<String>,
+}
+
+/// The members of a template an unsaved one has.
+pub const DRAFT: [&str; 5] = ["subject", BODY, "html", "text", "variables"];
+
+/// The parts of the unsaved `template` (its [`DRAFT`] members), or what a save would refuse: the
+/// field rules, then the template's own (kn-dev spec p8/45 R36). It has no key, so nothing packaged
+/// is a floor for it.
+///
+/// # Errors
+/// One per problem, at the member.
+pub fn draft(registry: &core_model::SystemCollectionRegistry, template: &Record) -> Result<Parts, Vec<FieldError>> {
+    let mut errors = Vec::new();
+    let fields = registry.get(COLLECTION);
+    for name in DRAFT {
+        match fields.and_then(|collection| collection.field(name)) {
+            Some(field) => {
+                let value = template.get(name).unwrap_or(&Value::Null);
+                crate::validate::check_value(field, value, &mut errors);
+            }
+            None => errors.push(FieldError::new(name, "schema", "Templates are not installed")),
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    let (errors, made) = checked(template, &BTreeSet::new(), &BTreeSet::new(), backtrack_limit(registry));
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    let written = |name: &str| template.get(name).and_then(Value::as_str).map(str::to_owned);
+    let (html, text) = match made {
+        Some(made) => (made.html, Some(made.text)),
+        None => (written("html").unwrap_or_default(), written("text")),
+    };
+    Ok(Parts {
+        subject: written("subject").unwrap_or_default(),
+        html,
+        text,
+    })
+}
+
+/// The regex budget of a template's variables.
+pub fn backtrack_limit(registry: &core_model::SystemCollectionRegistry) -> usize {
+    registry
+        .get(COLLECTION)
+        .and_then(|collection| collection.field("key"))
+        .map_or(core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT, |field| {
+            field.backtrack_limit()
+        })
 }
 
 /// The ceiling of one channel part's source (spec p10/13 R9: `notify.channel.part.max-bytes`,
@@ -425,7 +550,8 @@ pub async fn read(
     type Row = (
         String,
         String,
-        String,
+        Option<String>,
+        Option<String>,
         Option<String>,
         String,
         Option<i64>,
@@ -434,7 +560,7 @@ pub async fn read(
         Option<String>,
     );
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT m.locale, m.subject, m.html, m.text, m.variables::text, \
+        "SELECT m.locale, m.subject, m.body::text, m.html, m.text, m.variables::text, \
           (SELECT max(v.version_number)::bigint FROM record_version v \
            JOIN collection c ON c.tenant_id = v.tenant_id AND c.id = v.collection_id \
            WHERE v.tenant_id = $1 AND v.record_id = m.id AND c.name = 'message-templates'), \
@@ -455,21 +581,14 @@ pub async fn read(
     }
     let keys = packaged_keys(registry);
     let required_secrets = packaged_secrets(registry, key);
-    let limit = registry
-        .get(COLLECTION)
-        .and_then(|collection| collection.field("key"))
-        .map_or(core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT, |field| {
-            field.backtrack_limit()
-        });
+    let limit = backtrack_limit(registry);
     let mut variants = Vec::with_capacity(rows.len());
-    for (locale, subject, html, text, variables, version, transactional, channels, category) in rows {
+    for (locale, subject, designed, html, text, variables, version, transactional, channels, category) in rows {
         let version = version
             .filter(|version| *version >= 1)
             .ok_or_else(|| WriteError::Internal("Message template has no committed metadata version".into()))?;
-        if html.len() > 524_288
-            || text.as_ref().is_some_and(|text| text.len() > 524_288)
-            || variables.len() > MAX_VARIABLE_SCHEMA_BYTES * 2
-        {
+        let too_long = |source: &Option<String>| source.as_ref().is_some_and(|source| source.len() > MAX_SOURCE_BYTES);
+        if too_long(&html) || too_long(&text) || variables.len() > MAX_VARIABLE_SCHEMA_BYTES * 2 {
             return Err(WriteError::Internal("Template source exceeds transport bounds".into()));
         }
         let variables: Value = serde_json::from_str(&variables)
@@ -477,18 +596,29 @@ pub async fn read(
         if !schema_size_ok(&variables) {
             return Err(WriteError::Internal("Template schema exceeds transport bounds".into()));
         }
+        let designed: Option<Value> = designed
+            .map(|body| serde_json::from_str(&body))
+            .transpose()
+            .map_err(|_| WriteError::Internal("Message template body is corrupt".into()))?;
         let record: Record =
-            serde_json::json!({"key":key,"variables":variables,"subject":subject,"html":html,"text":text})
+            serde_json::json!({"key":key,"variables":variables,"subject":subject,"body":designed,"html":html,"text":text})
                 .as_object()
                 .cloned()
                 .unwrap_or_default();
-        if !errors(&record, &keys, &required_secrets, limit).is_empty() {
+        let (found, made) = checked(&record, &keys, &required_secrets, limit);
+        if !found.is_empty() {
             return Err(WriteError::Unavailable {
                 code: "SERVICE_UNAVAILABLE",
                 detail: "Template configuration is unavailable".into(),
                 retry_after_secs: 1,
             });
         }
+        // Kn-dev spec p8/45 R30: a body is made into its sources at every read, so what is sent is
+        // what this release makes of it, and kn-notify's answer has one shape.
+        let (html, text) = match made {
+            Some(made) => (Some(made.html), Some(made.text)),
+            None => (html, text),
+        };
         // Kn-dev spec p5/13 C2: a variant with `transactional: false` renders bulk mail.
         // Kn-dev spec p10/13 R9, R13: the channel parts and the category ride with the variant.
         let channels: Value = match channels {
@@ -567,6 +697,7 @@ impl ValidatorHook for Rules {
                 "key",
                 "variables",
                 "subject",
+                "body",
                 "html",
                 "text",
                 "channels",

@@ -7,12 +7,12 @@ use serde_json::{Map, Value};
 
 use crate::controller::{Controller, Env};
 use crate::display::message;
-use crate::exact::{Decimal, Rounding};
 use crate::format::format_value;
 use crate::io::{Io, Reply};
 use crate::json::{object, str_of};
 use crate::models::report_page::write;
 use crate::report::{datum_text, key_label, number_of};
+use kn_value_format::{Decimal, Rounding};
 
 const PATH: &str = "/api/report-drivers";
 

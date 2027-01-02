@@ -1,0 +1,77 @@
+{
+  "blocks": [
+    {
+      "type": "logo"
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "Hi "
+        },
+        {
+          "type": "variable",
+          "name": "firstName",
+          "fallback": "there"
+        },
+        {
+          "type": "text",
+          "text": ","
+        }
+      ]
+    },
+    {
+      "type": "if",
+      "when": {
+        "variable": "late"
+      },
+      "then": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "This is overdue.",
+              "marks": [
+                "bold"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "Please return "
+        },
+        {
+          "type": "variable",
+          "name": "item"
+        },
+        {
+          "type": "text",
+          "text": " by "
+        },
+        {
+          "type": "variable",
+          "name": "dueOn"
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    },
+    {
+      "type": "button",
+      "label": "See the loan",
+      "href": {
+        "variable": "link"
+      }
+    }
+  ]
+}

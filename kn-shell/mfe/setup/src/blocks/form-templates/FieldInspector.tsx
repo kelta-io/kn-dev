@@ -3,7 +3,8 @@
 // stored member it shows.
 import { Button, Icon, Input, NativeSelect, Textarea, useT } from '@kn/ui';
 import { type ReactNode, useId, useState } from 'react';
-import { FormatEditor, NumberInput, ProblemsAt, useEditor } from '../documents/editors.tsx';
+import { NumberInput, ProblemsAt, useEditor } from '../documents/editors.tsx';
+import { FormatEditor, PAPER_KINDS, PathFormat } from '../documents/Format.tsx';
 import { type PathOption, PathSelect } from '../documents/fields.tsx';
 import { CheckField, Labeled } from '../documents/labels.tsx';
 import type { JsonObject, Path } from '../documents/model.ts';
@@ -67,6 +68,7 @@ export function FieldInspector({
   count,
   selected,
   names,
+  collection,
   paths,
   isEncrypted,
   guarded,
@@ -77,12 +79,15 @@ export function FieldInspector({
   onMove,
   onChecked,
   onSelect,
+  onField,
 }: {
   readonly field: JsonObject;
   readonly index: number;
   readonly count: number;
   readonly selected: Path;
   readonly names: ReadonlySet<string>;
+  /** The collection whose records fill the form. */
+  readonly collection: string;
   readonly paths: readonly PathOption[];
   readonly isEncrypted: (path: string) => boolean;
   /** Whether the template has a `readPermission` (R5). */
@@ -94,10 +99,14 @@ export function FieldInspector({
   readonly onMove: (delta: number) => void;
   readonly onChecked: (places: readonly Place[]) => void;
   readonly onSelect: (path: Path) => void;
+  /** In a layout: a changed type or options, which the field's boxes there follow. */
+  readonly onField?: (next: JsonObject) => void;
 }): ReactNode {
   const t = useT();
   const { update } = useEditor();
   const at: Path = ['fields', index];
+  const inLayout = onField !== undefined;
+  const put = onField ?? ((next: JsonObject) => update(at, next));
   const type = FIELD_TYPES.find((entry) => entry === field.type) ?? 'text';
   const prefill = textOf(field.prefill);
   const encrypted = prefill !== '' && isEncrypted(prefill);
@@ -179,8 +188,9 @@ export function FieldInspector({
               field,
               event.target.value as FieldType,
               place === undefined ? undefined : sizeAt(place),
+              !inLayout,
             );
-            update(at, next);
+            put(next);
             onSelect(next.type === 'choice' ? [...at, 'options', 0, 'place'] : [...at, 'place']);
           }}
           testId="form-editor-type"
@@ -199,8 +209,9 @@ export function FieldInspector({
         empty={t('setup.forms.signerFills')}
         onChange={(next) => {
           // A locked field needs a prefill (R3).
-          const { prefill: _prefill, mode, ...rest } = field;
-          update(at, next === '' ? rest : { ...rest, ...(mode === undefined ? {} : { mode }), prefill: next });
+          const { prefill: _prefill, mode, labels, ...rest } = field;
+          const kept = labels === undefined ? rest : { ...rest, labels };
+          update(at, next === '' ? rest : { ...kept, ...(mode === undefined ? {} : { mode }), prefill: next });
         }}
         testId="form-editor-prefill"
       />
@@ -294,7 +305,13 @@ export function FieldInspector({
           onChange={(next) => update([...at, 'decimals'], next)}
         />
       ) : null}
-      {numeric || type === 'date' ? <FormatEditor path={[...at, 'format']} format={field.format} /> : null}
+      {type === 'number' || type === 'money' || type === 'date' ? (
+        <FormatEditor path={[...at, 'format']} format={field.format} kinds={PAPER_KINDS[type]} />
+      ) : null}
+      {/* The words of a yes-or-no value it is filled from (kn-dev spec p8/45 R18). */}
+      {type === 'text' && prefill !== '' ? (
+        <PathFormat node={field} path={at} collection={collection} source={prefill} wordsOnly />
+      ) : null}
       {type === 'checkbox' || type === 'choice' ? null : (
         <Labeled label={t('setup.documents.align')}>
           <NativeSelect
@@ -346,7 +363,13 @@ export function FieldInspector({
                       <Input
                         value={textOf(option.value)}
                         maxLength={100}
-                        onChange={(event) => update([...path, 'value'], event.target.value)}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          put({
+                            ...field,
+                            options: options.map((other, at) => (at === position ? { ...other, value } : other)),
+                          });
+                        }}
                       />
                     </Labeled>
                   </div>
@@ -354,10 +377,7 @@ export function FieldInspector({
                     <RemoveButton
                       label={t('setup.documents.remove')}
                       onClick={() => {
-                        update(
-                          [...at, 'options'],
-                          options.filter((_, other) => other !== position),
-                        );
+                        put({ ...field, options: options.filter((_, other) => other !== position) });
                         onSelect([...at, 'options', 0, 'place']);
                       }}
                     />
@@ -381,7 +401,8 @@ export function FieldInspector({
               while (values.has(String(number))) number += 1;
               const text = String(number);
               const moved = movePlace(place, 0, place.height + 4, sizeAt(place));
-              update([...at, 'options'], [...options, { value: text, label: text, place: moved }]);
+              const added = { value: text, label: text, ...(inLayout ? {} : { place: moved }) };
+              put({ ...field, options: [...options, added] });
               onSelect([...at, 'options', options.length, 'place']);
             }}
           >

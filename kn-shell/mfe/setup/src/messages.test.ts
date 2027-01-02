@@ -6,18 +6,13 @@ import { MESSAGES } from '../../../src/i18n/messages.ts';
 import { GRANT_HEADERS } from './blocks/config/AnalyticsGrants.tsx';
 import { PUSH_CODES, pushCodeSegment } from './blocks/config/configGit.ts';
 import { BORDER_PRESETS, SIDES } from './blocks/documents/grid.ts';
-import {
-  BLOCK_TYPES,
-  FONTS,
-  FORMAT_STYLES,
-  INLINE_TYPES,
-  MARKS,
-  OPERATORS,
-  REGIONS,
-} from './blocks/documents/model.ts';
+import { FONTS, MARKS, OPERATORS } from './blocks/documents/model.ts';
+import { NEW_KINDS } from './blocks/documents/NewTemplate.tsx';
+import { DOCUMENT_PROFILE, EMAIL_PROFILE, FORM_PROFILE } from './blocks/documents/profiles.ts';
 import { STATE_TYPES } from './blocks/flows/document.ts';
 import { STEP_LOGGING } from './blocks/flows/model.ts';
 import { BORDERS, FIELD_TYPES, MISSING, SET_SOURCES } from './blocks/form-templates/model.ts';
+import { VARIABLE_TYPES } from './blocks/mail/mail.ts';
 import { SANDBOX_CODES, codeSegment as sandboxCodeSegment } from './blocks/sandboxes/sandboxes.ts';
 import { PARTS } from './core/connectorTest.tsx';
 import { codeSegment, TEST_CODES } from './core/credentials.ts';
@@ -37,6 +32,8 @@ function sourceFiles(dir: string): string[] {
       : [];
   });
 }
+
+const PROFILES = [DOCUMENT_PROFILE, FORM_PROFILE, EMAIL_PROFILE];
 
 /** Keys built from a template: every value the code can pass. */
 const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
@@ -68,21 +65,18 @@ const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
   'core.mfaRule.amr.': ACCEPT_AMR,
   'setup.documents.': ['locale', 'timeZone'],
   'setup.documents.align.': ['start', 'center', 'end', 'justify'],
-  'setup.documents.block.': BLOCK_TYPES,
+  'setup.documents.block.': PROFILES.flatMap((profile) => profile.blocks),
   'setup.documents.condition.': ['compare', 'all', 'any', 'not'],
   'setup.documents.firstPage.': ['header', 'footer'],
   'setup.documents.fontName.': FONTS,
-  'setup.documents.format.': FORMAT_STYLES,
   'setup.documents.grid.border.': BORDER_PRESETS,
   'setup.documents.grid.padding.': SIDES,
   'setup.documents.grid.vertical.': ['top', 'middle', 'bottom'],
-  'setup.documents.inline.': INLINE_TYPES,
-  'setup.documents.length.': ['short', 'medium', 'long', 'full'],
+  'setup.documents.inline.': PROFILES.flatMap((profile) => profile.inlines),
   'setup.documents.margin.': ['top', 'right', 'bottom', 'left'],
   'setup.documents.mark.': MARKS,
-  'setup.documents.newKind.': ['document', 'form'],
+  'setup.documents.newKind.': NEW_KINDS,
   'setup.documents.op.': OPERATORS,
-  'setup.documents.region.': REGIONS,
   'setup.documents.source.': ['tenant', 'generator', 'field', 'fixed'],
   'setup.documents.warning.': ['missingGlyphs', 'cellOverflow', 'localeFallback'],
   'setup.forms.': ['min', 'max'],
@@ -91,6 +85,9 @@ const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
   'setup.forms.source.': SET_SOURCES,
   'setup.forms.type.': FIELD_TYPES,
   'setup.forms.unfinished.': MISSING,
+  'setup.mail.part.': ['html', 'text'],
+  'setup.mail.type.': VARIABLE_TYPES,
+  'setup.mail.width.': ['phone', 'desktop'],
   'setup.sandboxes.code.': SANDBOX_CODES.map(sandboxCodeSegment),
 };
 
@@ -127,6 +124,7 @@ describe('setup messages', () => {
         used.add(`${prefix}${value}`);
       }
     }
+    for (const list of PROFILES.flatMap((profile) => profile.lists)) used.add(list.label);
     expect(used.size).toBeGreaterThan(50);
     const missing = [...used].filter((key) => !Object.hasOwn(SETUP_MESSAGES, key) && !Object.hasOwn(MESSAGES, key));
     expect(missing).toEqual([]);

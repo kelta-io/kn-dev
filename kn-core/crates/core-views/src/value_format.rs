@@ -31,7 +31,7 @@ pub fn is_unit(unit: &str) -> bool {
 }
 
 /// The kinds each optional member fits. `unit` is judged by kind (below), `kind` is the schema's.
-const FITS: [(&str, &[&str]); 13] = [
+const FITS: [(&str, &[&str]); 14] = [
     ("currency", &["currency"]),
     (
         "digits",
@@ -46,6 +46,7 @@ const FITS: [(&str, &[&str]); 13] = [
     ("scale", &["percent"]),
     ("unitDisplay", &["unit"]),
     ("dateForm", &["datetime", "date"]),
+    ("time", &["datetime"]),
     ("age", &["datetime", "date"]),
     ("unit", &["duration", "unit"]),
 ];
@@ -110,6 +111,16 @@ pub fn problems(format: &Value) -> Vec<Problem> {
             "dateForm" if value.as_str() == Some("time") && kind == "date" => {
                 out.push(problem(member, "A date has no time form"));
             }
+            // The other forms have a time already, or leave the day out (kn-dev spec p8/45 R17).
+            "time"
+                if value.as_bool() == Some(true)
+                    && !matches!(
+                        members.get("dateForm").and_then(Value::as_str),
+                        None | Some("short" | "medium" | "long" | "full" | "monthDay")
+                    ) =>
+            {
+                out.push(problem(member, "This date form takes no time"));
+            }
             _ => {}
         }
     }
@@ -138,6 +149,17 @@ mod tests {
         assert!(pointers(json!({"kind": "duration", "unit": "s", "digits": 1})).is_empty());
         assert!(pointers(json!({"kind": "unit", "unit": "kilogram", "unitDisplay": "short"})).is_empty());
         assert!(pointers(json!({"kind": "date", "dateForm": "monthDay", "age": false})).is_empty());
+        for form in ["short", "medium", "long", "full", "monthDay"] {
+            assert!(pointers(json!({"kind": "datetime", "dateForm": form, "time": true})).is_empty());
+        }
+        assert!(pointers(json!({"kind": "datetime", "time": true})).is_empty());
+        for form in ["monthYear", "time"] {
+            assert_eq!(
+                pointers(json!({"kind": "datetime", "dateForm": form, "time": true})),
+                ["/time"]
+            );
+        }
+        assert_eq!(pointers(json!({"kind": "date", "time": true})), ["/time"]);
         assert_eq!(
             pointers(json!({"kind": "integer", "currencyDisplay": "code"})),
             ["/currencyDisplay"]

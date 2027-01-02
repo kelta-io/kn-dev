@@ -89,7 +89,7 @@ test('the public request, the internal request and the result (C8, C9)', () => {
 test('kn-notify provides kn-notify.send v6 (which serves v1 to v5), kn-identity requires v1 optionally (C19, C22; p6/06 C13; p6/08 C14)', () => {
   const notify = read('modules/kn-notify/kn-module.json')
   const identity = read('modules/kn-identity/kn-module.json')
-  assert.equal(notify.version, '3.6.1') // p11/06: report deliveries
+  assert.equal(notify.version, '3.7.0') // p8/45: designed mails
   assert.deepEqual(notify.provides, [
     {
       port: 'kn-notify.send',
@@ -117,7 +117,7 @@ test('the kn-notify.send contract: a closed input without tenant, source or key,
   const port = read('schemas/ports/kn-notify.send.v1.schema.json')
   const portAjv = new Ajv2020({ strict: false })
   addFormats(portAjv)
-  for (const path of ['schemas/notify/message-template.v1.schema.json', 'schemas/jsonapi/document.schema.json', 'schemas/notify/email-message.v1.schema.json']) portAjv.addSchema(read(path))
+  for (const path of ['schemas/notify/message-body.v1.schema.json', 'schemas/notify/message-template.v1.schema.json', 'schemas/jsonapi/document.schema.json', 'schemas/notify/email-message.v1.schema.json']) portAjv.addSchema(read(path))
   portAjv.addSchema(port)
   const input = portAjv.getSchema(port.$id)
   const output = portAjv.getSchema(`${port.$id}#/$defs/output`)
@@ -136,7 +136,7 @@ test('kn-notify.send v2: v1 plus six checked header members, and messageId in th
   const port = read('schemas/ports/kn-notify.send.v2.schema.json')
   const portAjv = new Ajv2020({ strict: false })
   addFormats(portAjv)
-  for (const path of ['schemas/notify/message-template.v1.schema.json', 'schemas/jsonapi/document.schema.json', 'schemas/notify/email-message.v1.schema.json']) portAjv.addSchema(read(path))
+  for (const path of ['schemas/notify/message-body.v1.schema.json', 'schemas/notify/message-template.v1.schema.json', 'schemas/jsonapi/document.schema.json', 'schemas/notify/email-message.v1.schema.json']) portAjv.addSchema(read(path))
   portAjv.addSchema(v1)
   portAjv.addSchema(port)
   const input = portAjv.getSchema(port.$id)
@@ -248,7 +248,7 @@ test('kn-notify.send v3: v2 plus statuses, ids in, the caller\'s own states out 
   const port = read('schemas/ports/kn-notify.send.v3.schema.json')
   const portAjv = new Ajv2020({ strict: false })
   addFormats(portAjv)
-  for (const path of ['schemas/notify/message-template.v1.schema.json', 'schemas/jsonapi/document.schema.json', 'schemas/notify/email-message.v1.schema.json']) portAjv.addSchema(read(path))
+  for (const path of ['schemas/notify/message-body.v1.schema.json', 'schemas/notify/message-template.v1.schema.json', 'schemas/jsonapi/document.schema.json', 'schemas/notify/email-message.v1.schema.json']) portAjv.addSchema(read(path))
   for (const schema of [v1, v2, port]) portAjv.addSchema(schema)
   const send = portAjv.getSchema(port.$id)
   const input = portAjv.getSchema(`${port.$id}#/$defs/statusesInput`)

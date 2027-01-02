@@ -19,7 +19,6 @@ use serde_json::{Map, Value};
 
 use crate::controller::{Controller, Env};
 use crate::display::message;
-use crate::exact::Decimal;
 use crate::fields::{FieldTypes, field_named, matches_pattern, renderer_of};
 use crate::format::format_value;
 use crate::io::Io;
@@ -27,6 +26,7 @@ use crate::json::{object, str_of};
 use crate::models::record_detail::schema_types;
 use crate::models::slider::{Range, number};
 use crate::models::{record_form, tag_input};
+use kn_value_format::Decimal;
 
 pub(crate) const TOGGLE: &str = "kn.toggle-input";
 pub(crate) const SLIDER: &str = "kn.slider-input";
@@ -459,7 +459,7 @@ fn position(range: &Range, value: &Decimal) -> Value {
     let span = range.max.subtract(&range.min);
     let fraction = value
         .subtract(&range.min)
-        .divide(&span, 6, crate::exact::Rounding::HalfExpand)
+        .divide(&span, 6, kn_value_format::Rounding::HalfExpand)
         .unwrap_or_else(Decimal::zero);
     number(&fraction)
 }

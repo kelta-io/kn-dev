@@ -17,10 +17,24 @@ import {
   type Shape,
 } from '../report-builder/types.ts';
 
+const SAME = ['eq', 'neq', 'isnull', 'in'];
+const ORDERED = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'isnull', 'in'];
+const TEXT = [...ORDERED.slice(0, -1), 'contains', 'starts', 'ends', 'icontains', 'istarts', 'iends', 'ieq', 'in'];
+/** As the source card serves them, in its order (kn-dev spec p8/45 R12). */
+const OPERATORS: Partial<Record<Card['fields'][number]['type'], string[]>> = {
+  text: TEXT,
+  picklist: TEXT,
+  number: ORDERED,
+  money: ORDERED,
+  date: [...ORDERED, 'within'],
+  datetime: [...ORDERED, 'within'],
+};
+
 const field = (path: string, label: string, type: Card['fields'][number]['type'], more: object = {}) => ({
   path,
   label,
   type,
+  operators: OPERATORS[type] ?? SAME,
   use: (type === 'number' || type === 'money'
     ? ['value', 'filter', 'column']
     : ['key', 'value', 'filter', 'column']) as Card['fields'][number]['use'],

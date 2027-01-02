@@ -1,7 +1,7 @@
 // `kn.document-template-new` (kn-dev spec p6/17 R36): asks what to make, a name, a collection and a
 // key made from the name, creates an inactive template and opens its editor. A document starts with
-// one paragraph holding its name; a form also takes its PDF and its signer
-// (`form-templates/NewFormTemplate.tsx`). The server is the only validator: a refusal shows at its
+// one paragraph holding its name; a form, designed here (p6/18 R22) or over a PDF, also takes its
+// signer (`form-templates/NewFormTemplate.tsx`). The server is the only validator: a refusal shows at its
 // field, else above the buttons.
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { useApi } from '@kn/sdk/react';
@@ -11,7 +11,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { DOCUMENT_TEMPLATES } from '../../api.ts';
 import { detailOf } from '../flows/model.ts';
-import { createFormTemplate, EMPTY_FORM, isFormReady, NewFormFields } from '../form-templates/NewFormTemplate.tsx';
+import {
+  createDesignedForm,
+  createFormTemplate,
+  EMPTY_FORM,
+  isFormReady,
+  NewFormFields,
+} from '../form-templates/NewFormTemplate.tsx';
 import { routeOf } from '../pages/props.ts';
 import { deriveKey, newTemplate } from './model.ts';
 import { type Problem, problemsOfError } from './Preview.tsx';
@@ -19,7 +25,7 @@ import { type Problem, problemsOfError } from './Preview.tsx';
 /** The form's inputs by the pointer a refusal names them with. */
 const FIELDS = ['/label', '/collection', '/key', '/source', '/signer'];
 
-const KINDS = ['document', 'form'] as const;
+export const NEW_KINDS = ['document', 'layout', 'form'] as const;
 
 export function NewTemplate({ props }: ViewComponentProps): ReactNode {
   const t = useT();
@@ -29,7 +35,7 @@ export function NewTemplate({ props }: ViewComponentProps): ReactNode {
   const kindName = useId();
   // Active and not a system collection: the ones a template may name (spec p6/12 C3).
   const collections = useCollections('app');
-  const [kind, setKind] = useState<(typeof KINDS)[number]>('document');
+  const [kind, setKind] = useState<(typeof NEW_KINDS)[number]>('document');
   const [form, setForm] = useState(EMPTY_FORM);
   const [name, setName] = useState('');
   const [collection, setCollection] = useState('');
@@ -42,7 +48,8 @@ export function NewTemplate({ props }: ViewComponentProps): ReactNode {
   const label = name.trim();
   const formEditRoute = routeOf(props.formEditRoute);
   const documentListRoute = routeOf(props.listRoute);
-  const isForm = kind === 'form';
+  const isForm = kind !== 'document';
+  const pdf = kind === 'form';
   const editRoute = isForm ? formEditRoute : routeOf(props.editRoute);
   const listRoute = isForm ? (routeOf(props.formListRoute) ?? documentListRoute) : documentListRoute;
   const errorAt = (pointer: string) => problems.find((problem) => problem.pointer === pointer)?.message;
@@ -57,7 +64,9 @@ export function NewTemplate({ props }: ViewComponentProps): ReactNode {
     setRefusal(null);
     try {
       if (isForm) {
-        const id = await createFormTemplate(api, queries, t, { ...form, label, collection, key });
+        const id = pdf
+          ? await createFormTemplate(api, queries, t, { ...form, label, collection, key })
+          : await createDesignedForm(api, t, { signer: form.signer, label, collection, key });
         navigation.navigate(editRoute, { id });
         return;
       }
@@ -86,7 +95,7 @@ export function NewTemplate({ props }: ViewComponentProps): ReactNode {
       {formEditRoute === undefined ? null : (
         <fieldset className="grid gap-1">
           <legend className="mb-1 font-medium text-sm">{t('setup.documents.newKind')}</legend>
-          {KINDS.map((option) => (
+          {NEW_KINDS.map((option) => (
             <label key={option} className="flex items-center gap-2 text-sm">
               <input
                 type="radio"
@@ -155,6 +164,7 @@ export function NewTemplate({ props }: ViewComponentProps): ReactNode {
       </Field>
       {isForm ? (
         <NewFormFields
+          pdf={pdf}
           collection={collection}
           value={form}
           onChange={(next) => {
@@ -190,7 +200,7 @@ export function NewTemplate({ props }: ViewComponentProps): ReactNode {
       <div className="flex gap-2">
         <Button
           type="submit"
-          disabled={busy || label === '' || collection === '' || key === '' || (isForm && !isFormReady(form))}
+          disabled={busy || label === '' || collection === '' || key === '' || (isForm && !isFormReady(form, pdf))}
           testId="document-new-create"
         >
           {t('setup.documents.create')}

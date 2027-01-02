@@ -533,6 +533,9 @@ fn direct_store_reads_are_the_checked_list() {
             // Kn-dev spec p8/14 C2: migrate reads each tenant's rows of the types that mark an icon
             // member to clear unknown names; it serves no record field.
             "kn-core/src/migrate/unknown_icons.rs",
+            // Kn-dev spec p8/45 R20: migrate reads each tenant's document and form templates to
+            // rewrite their formats; it serves no record field.
+            "kn-core/src/migrate/value_formats.rs",
             // Kn-dev spec p2/18 → Contracts: `kn rate-admission clear --tenant` reads the one
             // `setting-values` row it writes, before and after, for its `record_version`; an operator
             // command that serves no record field.
@@ -1155,6 +1158,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p9/02 C8: migrate reads each tenant's users without a root assignment
             // and its unbound PATs; it serves no record field.
             "kn-core/src/migrate/org_tree.rs",
+            // Kn-dev spec p8/45 R20: migrate reads each tenant's document and form templates to
+            // rewrite their formats; it serves no record field.
+            "kn-core/src/migrate/value_formats.rs",
             // Kn-dev spec p4/16 C7, C8: migrate's rewrite of retired module placements and its
             // delete of a module's `components` rows, per tenant; it serves no record field.
             "kn-core/src/migrate/retired_module_ui.rs",

@@ -277,6 +277,10 @@
             },
             "content": {
               "$ref": "#/$defs/richInlines"
+            },
+            "quote": {
+              "type": "boolean",
+              "description": "A paragraph of a quote: drawn as one."
             }
           }
         },

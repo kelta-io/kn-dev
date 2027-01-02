@@ -733,6 +733,18 @@
       "maxBodyBytes": 8388608
     },
     {
+      "id": "core.message-template-previews",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/message-template-previews",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "maxBodyBytes": 2097152
+    },
+    {
       "id": "core.form-templates",
       "base": "root",
       "tenant": true,

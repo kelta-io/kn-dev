@@ -2108,7 +2108,7 @@ pub(crate) mod tests {
     }
 
     /// One thing's own document, a check's or a preview's answer, or a list without pages.
-    const UNNARROWED: [&str; 50] = [
+    const UNNARROWED: [&str; 51] = [
         "describe_collection",
         "list_config_types",
         "describe_config_type",
@@ -2134,6 +2134,7 @@ pub(crate) mod tests {
         "inspect_form_template",
         "preview_document",
         "preview_form_template",
+        "preview_message_template",
         "get_me",
         "get_my_permissions",
         "get_my_setting",

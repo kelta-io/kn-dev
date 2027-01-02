@@ -8,9 +8,6 @@
   "one-option": {
     "pointer": "/fields/1/options"
   },
-  "text-without-place": {
-    "pointer": "/fields/0"
-  },
   "field-name": {
     "pointer": "/fields/0/name"
   },
@@ -37,5 +34,32 @@
   },
   "keep-too-long": {
     "pointer": "/keepDays"
+  },
+  "layout-field": {
+    "pointer": "/layout/body/0"
+  },
+  "layout-fields": {
+    "pointer": "/layout/body/0"
+  },
+  "layout-table": {
+    "pointer": "/layout/body/0"
+  },
+  "layout-rich-text": {
+    "pointer": "/layout/body/0"
+  },
+  "layout-if": {
+    "pointer": "/layout/body/0"
+  },
+  "layout-checkbox": {
+    "pointer": "/layout/body/0"
+  },
+  "layout-generated-at": {
+    "pointer": "/layout/body/0"
+  },
+  "layout-text-link": {
+    "pointer": "/layout/body/0"
+  },
+  "layout-field-in-a-cell": {
+    "pointer": "/layout/body/0/rows/0/cells/0/blocks/0"
   }
 }

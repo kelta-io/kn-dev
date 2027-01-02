@@ -115,7 +115,7 @@ export function ActionEditor(): ReactNode {
   const t = useT();
   const control = useId();
   const store = useBuilderStore();
-  const actions = useBuilder((state) => state.history.present.actions);
+  const actions = useBuilder((state) => state.view.definition.actions);
   const [name, setName] = useState('');
   return (
     <div className="grid gap-2">

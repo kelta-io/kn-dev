@@ -13,6 +13,8 @@ afterEach(() => {
   cleanup();
   // Boot's mount is module state (kn-dev spec p9/10 R26): every test starts on a platform host.
   resetMount();
+  // Every test starts in a fresh tab: an editor keeps what was not saved there (spec p8/45 R3).
+  if (typeof window !== 'undefined') window.sessionStorage.clear();
 });
 
 // A `@vitest-environment node` file (the build plugins' tests) has no DOM to stub.

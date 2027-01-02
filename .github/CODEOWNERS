@@ -183,6 +183,10 @@
 /kn-core/crates/core-identity-data/src/connected_apps/ @cklinker
 # spec p5/08: kn-identity's internal read of connected apps and callerCovers, the bound a secret mint checks (C4, C6)
 /kn-core/crates/kn-core/src/connected_apps.rs @cklinker
+# spec p8/45: message templates: the checks of the save and of every read kn-notify sends from, the packaged secret floor (R27, R35)
+/kn-core/crates/core-metadata/src/message_templates.rs @cklinker
+# spec p8/45: designed mail: a body's text never becomes template code, its addresses, and the renderer of every send (R29, R31, R36)
+/kn-core/crates/core-metadata/src/message_templates/ @cklinker
 # spec p5/06: the rules of oidc-providers: the issuer, its uniqueness, the credential's type, and an issuer change that clears the endpoints (C1, C4)
 /kn-core/crates/core-metadata/src/oidc_providers.rs @cklinker
 # spec p5/06: the tests of the oidc-providers rules (C1, C4)
@@ -299,6 +303,8 @@
 /kn-core/crates/kn-rich-text/ @cklinker
 # spec p6/12: the document renderer kn-core vendors and runs on every tenant's templates and records: Typst in the sandbox, importing nothing; its digest is committed and CI holds the build to it (kn-dev spec p6/12 C17-C19)
 /kn-core/crates/documents-render/ @cklinker
+# spec p8/45: the one server formatter: it is built into the document renderer, and what it prints is on signed forms (kn-dev spec p8/45 R19)
+/kn-core/crates/kn-value-format/ @cklinker
 # spec p6/12: the renderer's reproducible build: what it does is what the committed digest proves (kn-dev spec p6/12 C17)
 /kn-core/scripts/build-renderer.sh @cklinker
 # spec rule 10: kn-core security path (rule 10)
@@ -413,6 +419,8 @@
 /kn-sdk-web/packages/blocks/src/module-route-button/ @cklinker
 # spec p4/16: kn.upload-button sends a file straight to a presigned link: which headers, no cookie, no redirect, no referrer (kn-dev spec p4/16 G7).
 /kn-sdk-web/packages/blocks/src/upload-button/ @cklinker
+# spec p8/45: the one file that takes a mail preview's HTML, which passed no sanitizer: it goes into the frame that can do nothing (R38)
+/kn-shell/mfe/setup/src/blocks/mail/MailPreview.tsx @cklinker
 # spec p4/16: kn.html-document's frame shows untrusted HTML: the empty sandbox, the srcdoc CSP, parked remote images (kn-dev spec p4/16 G8).
 /kn-sdk-web/packages/blocks/src/html-document/ @cklinker
 # spec p1/11: kn-sdk-web's dependency manifests
@@ -559,6 +567,8 @@
 /kn-core/crates/kn-core/src/form_documents.rs @cklinker
 # spec p6/17: form documents: the challenge, the signature's transaction, the records written as runAs, the sealed columns, the prefill read as the signer (R16-R24, R31)
 /kn-core/crates/kn-core/src/form_documents/ @cklinker
+# spec p8/45: the mail preview: who may ask, whose brand it reads, and that no value or source leaves it (R36)
+/kn-core/crates/kn-core/src/message_template_previews.rs @cklinker
 # spec p6/12: core's edge routes: which paths need a signed-in caller and API_ACCESS, their timeouts and body caps (C38)
 /kn-core/metadata/system/routes.json @cklinker
 # spec p6/09: the record entry every write path shares: Origin::Bulk and its admissions (review S6)
@@ -1021,6 +1031,10 @@
 /kn-core/crates/kn-core/migrations/0453_report_schedules.sql @cklinker
 # spec p11/07: the tenant policies of who sends for a flow, and what a kept result is asked by (R5, R17, R26)
 /kn-core/crates/kn-core/migrations/0454_report_places.sql @cklinker
+# spec p8/45: the tenant policy of a designed form's kept drawing, and that a mail has a body or html, never both (p6/18 R17, p8/45 R27)
+/kn-core/crates/kn-core/migrations/0456_authoring.sql @cklinker
+# spec p8/45: rewrites every tenant's stored formats in a PlatformTx, the one path around the form templates' save hook; it touches no answer, no signed file and no digest (R20)
+/kn-core/crates/kn-core/src/migrate/value_formats.rs @cklinker
 # spec p11/06: when a schedule sends: what cannot be judged on a reader's own figures never does (R7, R13)
 /kn-core/crates/core-reporting/src/condition.rs @cklinker
 # spec p11/06: the one clock of jobs and report schedules: a slot runs once, for a schedule whose owner may still have it (R5, R16)

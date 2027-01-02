@@ -47,6 +47,8 @@ pub const COMPUTE_ONLY: &[&str] = &[
     "/api/document-previews",
     "/api/form-template-inspections",
     "/api/form-template-previews",
+    // Kn-dev spec p8/45 R36: a mail drawn with sample values, neither sent nor kept.
+    "/api/message-template-previews",
     "/api/tenant-module-health-checks",
     // Kn-dev spec p11/01 R46: a report is checked and run, and nothing is kept.
     "/api/report-checks",

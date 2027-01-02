@@ -13,6 +13,7 @@ const root = join(import.meta.dirname, '..')
 const read = (path) => JSON.parse(readFileSync(join(root, path), 'utf8'))
 const ajv = new Ajv({ strict: false, allErrors: true })
 addFormats(ajv)
+ajv.addSchema(read('schemas/ui/value-format.v1.schema.json'))
 const schema = read('schemas/documents/document-template.v1.schema.json')
 const validate = ajv.compile(schema)
 const dir = 'schemas/documents/examples'

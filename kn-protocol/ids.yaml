@@ -39,6 +39,7 @@ resources:
   - { type: form-signatures, prefix: fsg }
   - { type: form-template-inspections, prefix: fti }
   - { type: form-template-previews, prefix: ftp }
+  - { type: message-template-previews, prefix: mtp }
 events:
   - { name: event, prefix: evt }
   - { name: audit-entry, prefix: aud }

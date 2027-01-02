@@ -16,7 +16,6 @@ use serde_json::{Map, Value};
 
 use crate::controller::{Catalog, Controller, Env, Resolved};
 use crate::display::{Reference, References, field_display, message};
-use crate::exact::{Decimal, Rounding};
 use crate::fields::{
     Converted, FieldTypes, collection_label, companion_attribute, companions_of, field_label,
     field_named, from_control_value, name_of, object_permission, renderer_of, storage_of,
@@ -28,6 +27,7 @@ use crate::models::line_grid::{Position, can_add, cell_editable, judge, scale_of
 use crate::models::record_detail::{KEY as DETAIL_KEY, collection_of};
 use crate::models::record_form::{self, Control, control_of, local_object, local_strings};
 use crate::models::record_page::{RELATED_KEY, Related, related_of, shown_columns};
+use kn_value_format::{Decimal, Rounding};
 
 /// `atomic.max-operations`' default (kn-dev spec p8/32 R18).
 const MAX_OPERATIONS: u64 = 100;

@@ -1,0 +1,12 @@
+{
+  "blocks": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "pageNumber"
+        }
+      ]
+    }
+  ]
+}

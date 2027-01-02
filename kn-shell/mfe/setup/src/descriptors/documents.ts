@@ -1,5 +1,6 @@
 // The document template setup blocks: the editor (kn-dev spec p6/12 C32, C33) and the New page's
 // form (spec p6/17 R36).
+import { EDIT_SESSION_PARTS, pagePreviewParts } from './sharedParts.ts';
 import type { SetupDescriptor } from './types.ts';
 
 const part = (id: string, description: string) => ({ id, description });
@@ -10,10 +11,10 @@ export const documentTemplateEditorDescriptor: SetupDescriptor = {
   key: 'kn.document-template-editor',
   displayName: 'Document template editor',
   description:
-    "Edits one document template in place: the page setup, the header, body and footer on a page-sized canvas with the margins drawn, a palette of the template's blocks, each block's form with a field picker of the fields the admin may read, a table editor, a condition builder and an image picker with upload, a live preview against a sample record 600 ms after the last edit, the template's settings and its versions; saves the changed members with If-Match and shows each refusal at its block.",
+    "Edits one document template in place: the page setup, the header, body and footer on a page-sized canvas with the margins drawn, a palette of the template's blocks, each block's form with a field picker of the fields the admin may read, a table editor, a condition builder and an image picker with upload, a live preview against a sample record 600 ms after the last edit, the template's settings and its versions; keeps an unsaved draft in the tab, with undo and redo; saves the changed members with If-Match and shows each refusal at its block.",
   category: 'setup',
   icon: 'file',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   codeExport: null,
   propsSchema: {
@@ -44,9 +45,7 @@ export const documentTemplateEditorDescriptor: SetupDescriptor = {
     parts: [
       part('document-editor-save', 'Saves the changed members with If-Match; disabled without changes.'),
       part('document-editor-dirty', 'Shown while the draft differs from the saved version.'),
-      part('document-editor-conflict', 'Says a newer version was saved, with reload and overwrite.'),
-      part('document-editor-reload', 'Loads the saved version, dropping the draft.'),
-      part('document-editor-overwrite', 'Saves the draft over the newer version.'),
+      ...EDIT_SESSION_PARTS,
       part('document-editor-problem-count', "The number of the save's or the preview's problems."),
       part('document-editor-problem', 'The problems at a block, a field or the page.'),
       part('document-editor-palette', 'The block palette.'),
@@ -65,12 +64,11 @@ export const documentTemplateEditorDescriptor: SetupDescriptor = {
       part('document-editor-asset', "An image's asset."),
       part('document-editor-asset-upload', 'Uploads a PNG or JPEG as a new asset and picks it.'),
       part('document-editor-settings', 'The Settings tab.'),
+      ...pagePreviewParts('document-editor-preview'),
       part('document-editor-preview', 'The preview pane.'),
       part('document-editor-sample-search', 'Searches the sample record.'),
       part('document-editor-sample', 'The sample record.'),
-      part('document-editor-page-count', "The preview's page count."),
       part('document-editor-warnings', "The preview's warnings."),
-      part('document-editor-preview-page', 'One previewed page image.'),
     ],
   },
   a11y: {

@@ -1,7 +1,7 @@
 // Undo and redo over any value a builder edits (kn-dev specs p2/35 R11, p11/04 R4). Pure.
 
-/** The steps undo keeps, and the window that merges edits into one (kn-dev spec p2/35 R11). */
-export const UNDO_DEPTH = 50;
+/** The steps undo keeps, and the window that merges edits into one (kn-dev spec p8/45 R2). */
+export const UNDO_DEPTH = 100;
 export const COALESCE_MS = 400;
 
 export interface EditHistory<T> {

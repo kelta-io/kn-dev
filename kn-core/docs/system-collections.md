@@ -2739,8 +2739,9 @@ Message templates · table `message_template` · core package · kind `config` �
 | `name` | `STRING` | `name` | required, ≤ 200 chars |  |
 | `description` | `TEXT` | `description` | ≤ 2000 chars |  |
 | `subject` | `STRING` | `subject` | required, ≤ 500 chars |  |
-| `html` | `TEXT` | `html` | required, ≤ 524288 chars |  |
-| `text` | `TEXT` | `text` | ≤ 524288 chars |  |
+| `body` | `JSON` | `body` |  | The mail, designed from blocks. A template has this or html, never both. |
+| `html` | `TEXT` | `html` | ≤ 524288 chars | The mail's HTML source, in place of a body. |
+| `text` | `TEXT` | `text` | ≤ 524288 chars | The plain part beside html. With a body it is made from the same blocks. |
 | `variables` | `JSON` | `variables` | required | Object JSON Schema, at most 256KiB compact UTF-8 JSON; x-kn-secret variables cannot appear in subjects. tenant and recipient are reserved render context roots. |
 | `transactional` | `BOOLEAN` | `transactional` | required, default `true` | False: the message is bulk mail, which a suppressed recipient declines. |
 | `channels` | `JSON` | `channels` |  | Per-channel template parts beyond email: an object from a channel key other than email to its parts, sms {text}, push {title, body}, in-app {title, body, route}, chat {text}. Each part is a template source under the email rules; no channel part may use a secret variable. |
@@ -3242,7 +3243,7 @@ Immutable: `key`.
 
 ## `form-templates`
 
-An official PDF a person fills, reviews and signs through the API: the PDF, its fields and where each goes, rules, the signature and the records a signature creates. A save reads and draws the PDF in the sandboxed renderer. A started form keeps the version it was started with.
+An official PDF or a designed layout a person fills, reviews and signs through the API: its fields and where each goes, rules, the signature and the records a signature creates. A save reads and draws it in the sandboxed renderer. A started form keeps the version it was started with.
 
 Form templates · table `form_template` · core package · kind `config` · tenancy `tenant` · natural key `key`
 
@@ -3259,7 +3260,8 @@ Immutable: `key`.
 | `description` | `STRING` | `description` | ≤ 500 chars |  |
 | `collection` | `STRING` | `collection` | required, ≤ 63 chars | The root collection, by name: a collection of kind data (documentCollectionNotAllowed). It cannot be deleted while a template names it. |
 | `active` | `BOOLEAN` | `active` | required, default `false` | Only an active template starts forms; deactivating it also stops the review and the signature of its open forms. |
-| `source` | `TEXT` | `source` | required, ≤ 2796204 chars | The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer. Never in a list. |
+| `source` | `TEXT` | `source` | ≤ 2796204 chars | The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer. Never in a list. A form has this or a layout, never both. |
+| `layout` | `JSON` | `layout` |  | The form's own design, in place of a PDF: blocks, its answer boxes and the signature. A save draws it once, and that drawing is what people sign. |
 | `signer` | `STRING` | `signer` | required, ≤ 512 chars | A to-one path ending in a reference to users: who answers and signs. An access attribute. |
 | `permission` | `STRING` | `permission` | ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]*$` | A permission a starter holds besides START_FORM_DOCUMENTS, and a reader of a form's status holds in its place. |
 | `readPermission` | `STRING` | `read_permission` | ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]*$` | A permission a reader of a signed form other than its signer holds. |

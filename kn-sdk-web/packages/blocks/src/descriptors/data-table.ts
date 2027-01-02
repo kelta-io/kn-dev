@@ -19,7 +19,7 @@ export const dataTableDescriptor: ComponentDescriptor = {
     "A table of a view source's rows, a query or a module route: columns are a label, a path into the row and a format. Load more follows the source's next page; a row can open a page, call a module route or save a module route's file.",
   category: 'data',
   icon: 'table',
-  version: '1.4.1',
+  version: '1.5.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],

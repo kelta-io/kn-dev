@@ -309,9 +309,7 @@
                     {
                       "type": "field",
                       "path": "total",
-                      "format": {
-                        "style": "currency"
-                      }
+                      "format": { "kind": "currency" }
                     }
                   ]
                 }

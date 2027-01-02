@@ -896,57 +896,70 @@
       "kind": "columns"
     },
     {
-      "kind": "text",
-      "paragraphs": [
+      "blocks": [
         {
-          "depth": 0,
-          "spans": [
+          "content": [
             {
-              "marks": [],
-              "text": "Amounts are in "
+              "text": "Amounts are in ",
+              "type": "text"
             },
             {
               "marks": [
                 "bold"
               ],
-              "text": "euros"
+              "text": "euros",
+              "type": "text"
             },
             {
-              "marks": [],
-              "text": ". "
+              "text": ". ",
+              "type": "text"
             },
             {
-              "marks": [],
-              "text": "Terms"
-            }
-          ],
-          "style": "body"
-        },
-        {
-          "depth": 1,
-          "marker": "•",
-          "spans": [
-            {
-              "marks": [],
-              "text": "Won deals count once."
-            }
-          ],
-          "style": "body"
-        },
-        {
-          "depth": 1,
-          "marker": "•",
-          "spans": [
-            {
-              "marks": [
-                "italic"
+              "content": [
+                {
+                  "text": "Terms",
+                  "type": "text"
+                }
               ],
-              "text": "Lost deals stay in the total."
+              "href": "https://example.com/terms",
+              "type": "link"
             }
           ],
-          "style": "body"
+          "type": "paragraph"
+        },
+        {
+          "items": [
+            [
+              {
+                "content": [
+                  {
+                    "text": "Won deals count once.",
+                    "type": "text"
+                  }
+                ],
+                "type": "paragraph"
+              }
+            ],
+            [
+              {
+                "content": [
+                  {
+                    "marks": [
+                      "italic"
+                    ],
+                    "text": "Lost deals stay in the total.",
+                    "type": "text"
+                  }
+                ],
+                "type": "paragraph"
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
         }
-      ]
+      ],
+      "kind": "text"
     },
     {
       "figures": [

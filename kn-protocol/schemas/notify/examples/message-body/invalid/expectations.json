@@ -1,0 +1,77 @@
+{
+  "grid": {
+    "pointer": "/blocks/0"
+  },
+  "table": {
+    "pointer": "/blocks/0"
+  },
+  "fields": {
+    "pointer": "/blocks/0"
+  },
+  "columns": {
+    "pointer": "/blocks/0"
+  },
+  "spacer": {
+    "pointer": "/blocks/0"
+  },
+  "page-break": {
+    "pointer": "/blocks/0"
+  },
+  "document-image": {
+    "pointer": "/blocks/0"
+  },
+  "document-condition": {
+    "pointer": "/blocks/0"
+  },
+  "rich-text": {
+    "pointer": "/blocks/0"
+  },
+  "raw-html": {
+    "pointer": "/blocks/0"
+  },
+  "heading-level-three": {
+    "pointer": "/blocks/0"
+  },
+  "heading-align": {
+    "pointer": "/blocks/0"
+  },
+  "text-link": {
+    "pointer": "/blocks/0"
+  },
+  "text-color": {
+    "pointer": "/blocks/0"
+  },
+  "text-size": {
+    "pointer": "/blocks/0"
+  },
+  "field": {
+    "pointer": "/blocks/0"
+  },
+  "page-number": {
+    "pointer": "/blocks/0"
+  },
+  "generated-at": {
+    "pointer": "/blocks/0"
+  },
+  "checkbox": {
+    "pointer": "/blocks/0"
+  },
+  "leader": {
+    "pointer": "/blocks/0"
+  },
+  "image-without-alt": {
+    "pointer": "/blocks/0"
+  },
+  "equals-below-zero": {
+    "pointer": "/blocks/0"
+  },
+  "equals-with-a-quote": {
+    "pointer": "/blocks/0"
+  },
+  "condition-and": {
+    "pointer": "/blocks/0"
+  },
+  "empty": {
+    "pointer": "/blocks"
+  }
+}

@@ -2,6 +2,7 @@
 import { Button, Icon, Input, TabList, TabsPanel, useLocale } from '@kn/ui';
 import type { ReactNode } from 'react';
 import { RouteLink, useBlocks } from '../context.tsx';
+import { UndoRedo } from '../design/EditSession.tsx';
 import { useBuilder, useBuilderT } from './context.tsx';
 import { errorsOf } from './problems.ts';
 import type { Screen } from './store.ts';
@@ -19,7 +20,8 @@ export interface HeaderProps {
 export function Header({ mayAsk, onAsk, onVersions, data, layout, pdf, notice }: HeaderProps): ReactNode {
   const t = useBuilderT();
   const store = useBuilder();
-  const { id, saving, shared, screen } = store.state;
+  const { saving } = store;
+  const { id, shared, screen } = store.state;
   const errors = errorsOf(store.checked?.problems ?? []).length;
   return (
     <>
@@ -47,26 +49,7 @@ export function Header({ mayAsk, onAsk, onVersions, data, layout, pdf, notice }:
         />
         <Status />
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Button
-            variant="ghost"
-            size="icon"
-            testId="kn-report-builder-undo"
-            aria-label={t('blocks.reportBuilder.undo')}
-            disabled={!store.canUndo}
-            onClick={() => store.undo()}
-          >
-            <Icon name="undo" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            testId="kn-report-builder-redo"
-            aria-label={t('blocks.reportBuilder.redo')}
-            disabled={!store.canRedo}
-            onClick={() => store.redo()}
-          >
-            <Icon name="redo" />
-          </Button>
+          <UndoRedo of={store} testIds="kn-report-builder" />
           {id === null ? null : (
             <Button variant="secondary" testId="kn-report-builder-versions" onClick={onVersions}>
               <Icon name="history" />
@@ -121,7 +104,8 @@ function Status(): ReactNode {
   const t = useBuilderT();
   const locale = useLocale();
   const store = useBuilder();
-  const { id, savedAt } = store.state;
+  const { savedAt } = store;
+  const { id } = store.state;
   const timeZone = useBlocks().editing?.timeZone;
   const text =
     id === null

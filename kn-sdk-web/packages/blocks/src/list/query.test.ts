@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEALS, field } from '../testing/fixtures.ts';
-import { conditionCriteria, groupKey, isComplete, operatorsOf, takesList } from './query.ts';
+import { conditionCriteria, groupKey, operatorsOf, takesList } from './query.ts';
 
 const fields = DEALS.fields;
 
@@ -45,12 +45,9 @@ describe('conditionCriteria', () => {
 });
 
 describe('condition helpers', () => {
-  it('knows list operators and complete conditions', () => {
+  it('knows list operators', () => {
     expect(takesList(undefined, 'in')).toBe(true);
     expect(takesList(undefined, 'eq')).toBe(false);
-    expect(isComplete({ field: 'a', op: 'eq', value: ' ' })).toBe(false);
-    expect(isComplete({ field: 'a', op: 'in', value: [] })).toBe(false);
-    expect(isComplete({ field: 'a', op: 'isnull', value: false })).toBe(true);
   });
 
   it('keys a group by its value', () => {

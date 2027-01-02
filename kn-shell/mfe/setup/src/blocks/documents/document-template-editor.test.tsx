@@ -2,7 +2,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { type ApiHandler, type ApiRequest, jsonApi } from '../../../../../src/testing/shell.tsx';
+import { type ApiHandler, type ApiRequest, apiError, jsonApi } from '../../../../../src/testing/shell.tsx';
 import { renderBlock } from '../../testing.tsx';
 import { DocumentTemplateEditor } from './DocumentTemplateEditor.tsx';
 import { BLOCK_TYPES, newBlock } from './model.ts';
@@ -17,9 +17,9 @@ const BODY = [
   {
     type: 'paragraph',
     content: [
-      { type: 'field', path: 'total', format: { style: 'currency', currency: 'EUR' }, marks: ['bold'] },
+      { type: 'field', path: 'total', format: { kind: 'currency', currency: 'EUR' }, marks: ['bold'] },
       { type: 'lineBreak' },
-      { type: 'generatedAt', format: { style: 'date', length: 'long' } },
+      { type: 'generatedAt', format: { kind: 'date', dateForm: 'long' } },
     ],
   },
   { type: 'list', ordered: true, items: [{ content: [text('One')] }] },
@@ -249,7 +249,7 @@ describe('kn.document-template-editor', () => {
     ).data;
     expect(attributes.record).toBe('o1');
     expect(attributes.definition.body).toHaveLength(BODY.length + 2);
-    expect(screen.getByTestId('document-editor-page-count')).toHaveTextContent('1 page');
+    expect(screen.getByTestId('document-editor-preview-where')).toHaveTextContent('Page 1 of 1');
   });
 
   it('a_newer_preview_replaces_the_older', async () => {
@@ -269,11 +269,11 @@ describe('kn.document-template-editor', () => {
     await userEvent.click(screen.getByTestId('document-editor-add-divider'));
     await waitFor(() => expect(posts(requests)).toHaveLength(2), { timeout: 3000 });
     expect(posts(requests)[0]?.signal?.aborted).toBe(true);
-    await waitFor(() => expect(screen.getByTestId('document-editor-page-count')).toHaveTextContent('2 pages'));
+    await waitFor(() => expect(screen.getByTestId('document-editor-preview-where')).toHaveTextContent('Page 1 of 2'));
     // The older answer arriving late changes nothing.
     release(preview(1));
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.getByTestId('document-editor-page-count')).toHaveTextContent('2 pages');
+    expect(screen.getByTestId('document-editor-preview-where')).toHaveTextContent('Page 1 of 2');
   });
 
   it('shows_errors_at_their_blocks', async () => {
@@ -316,5 +316,48 @@ describe('kn.document-template-editor', () => {
     await waitFor(() => expect(block('/body/1')).toHaveAttribute('data-problem', 'true'), { timeout: 3000 });
     await selectBlock('/body/1');
     expect(screen.getByTestId('document-editor-inspector')).toHaveTextContent('A currency format needs a MONEY field.');
+  });
+
+  it('undoes, keeps the draft over a reload, and answers a conflict (p8/45)', async () => {
+    let label = 'Theirs';
+    let etag = '"v1"';
+    const saves: [string | null, object][] = [];
+    const overrides: Record<string, ApiHandler> = {
+      [`GET /api/document-templates/${ID}`]: () =>
+        jsonApi(200, { data: { type: 'document-templates', id: ID, attributes: { ...ITEM, label } } }, { ETag: etag }),
+      [`PATCH /api/document-templates/${ID}`]: (request) => {
+        const { attributes } = (request.body as { data: { attributes: object } }).data;
+        saves.push([request.ifMatch ?? null, attributes]);
+        if (request.ifMatch !== etag) return apiError(409, 'STALE_WRITE', 'Another version was saved.');
+        return jsonApi(
+          200,
+          { data: { type: 'document-templates', id: ID, attributes: { ...ITEM, label, ...attributes } } },
+          { ETag: '"v3"' },
+        );
+      },
+    };
+    const blocks = (count: number) =>
+      waitFor(() => expect(screen.getAllByTestId('document-editor-block')).toHaveLength(count));
+    const first = render(overrides);
+    await blocks(13);
+    await userEvent.click(screen.getByTestId('document-editor-add-divider'));
+    await blocks(14);
+    await userEvent.click(screen.getByTestId('kn-edit-undo'));
+    await blocks(13);
+    expect(screen.queryByTestId('document-editor-dirty')).toBeNull();
+    await userEvent.click(screen.getByTestId('kn-edit-redo'));
+    await blocks(14);
+    first.unmount();
+    render(overrides);
+    await userEvent.click(await screen.findByTestId('kn-edit-draft-restore'));
+    await blocks(14);
+    etag = '"v2"';
+    label = 'Renamed meanwhile';
+    await userEvent.click(screen.getByTestId('document-editor-save'));
+    await userEvent.click(await screen.findByTestId('kn-edit-conflict-mine'));
+    await waitFor(() => expect(screen.queryByTestId('document-editor-dirty')).toBeNull());
+    expect(saves.map(([sent]) => sent)).toEqual(['"v1"', '"v2"']);
+    // Only the changed member goes, so the other person's name stays.
+    expect(Object.keys(saves[1]?.[1] ?? {})).toEqual(['body']);
   });
 });

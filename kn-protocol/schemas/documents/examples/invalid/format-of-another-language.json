@@ -10,7 +10,7 @@
           "type": "field",
           "path": "ok",
           "format": {
-            "style": "boolean"
+            "style": "decimal"
           }
         }
       ]

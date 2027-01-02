@@ -959,3 +959,35 @@ fn no_crate_links_a_pdf_reader() {
         "a PDF is read only in documents-render: {readers:?}"
     );
 }
+
+/// Kn-dev spec p6/18 R18: once a form is started, nothing branches on where its page came from. Only
+/// the save, the preview and the start's copy name a layout.
+#[test]
+fn form_paths_do_not_read_layout() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let named = |directory: &str| -> Vec<String> {
+        let mut files: Vec<PathBuf> = std::fs::read_dir(root.join(directory))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|extension| extension == "rs"))
+            .collect();
+        files.sort();
+        files
+            .iter()
+            .filter(|path| {
+                let source = std::fs::read_to_string(path).unwrap();
+                source
+                    .lines()
+                    .filter(|line| !line.trim_start().starts_with("//"))
+                    .any(|line| line.contains("layout"))
+            })
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect()
+    };
+    // `render` lays one out for the save and the preview; `store` keeps the save's drawing.
+    assert_eq!(
+        named("src/form_documents"),
+        ["layouts.rs", "render.rs", "setup.rs", "start.rs", "store.rs"]
+    );
+    assert_eq!(named("../core-documents/src/forms"), ["hook.rs", "layout.rs"]);
+}

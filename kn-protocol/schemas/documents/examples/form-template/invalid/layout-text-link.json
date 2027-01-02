@@ -1,0 +1,30 @@
+{
+  "key": "t",
+  "label": "T",
+  "collection": "loan",
+  "signer": "borrower.user",
+  "fields": [
+    {
+      "name": "a",
+      "label": "A",
+      "type": "text"
+    }
+  ],
+  "signature": {
+    "statement": "Yes."
+  },
+  "layout": {
+    "body": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "x",
+            "link": "https://example.com"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -33,7 +33,7 @@
       "content": {
         "type": "value",
         "value": { "type": "currency", "value": "25.5", "currency": "USD" },
-        "format": { "style": "currency", "display": "symbol" }
+        "format": { "kind": "currency", "currencyDisplay": "symbol" }
       }
     },
     {
@@ -61,7 +61,7 @@
       "content": {
         "type": "value",
         "value": { "type": "date", "value": "2027-02-01" },
-        "format": { "style": "date", "length": "short" }
+        "format": { "kind": "date", "dateForm": "short" }
       }
     }
   ]

@@ -6,11 +6,12 @@ import { Button, Checkbox, Field, Icon, Input, Label, NativeSelect, useLocale } 
 import { type ReactNode, useId, useState } from 'react';
 import { FormatControls } from '../field-display/FormatControls.tsx';
 import { formatKindsFor } from '../field-display/model.ts';
+import { WholeNumber } from '../filter/WholeNumber.tsx';
 import type { ValueFormat } from '../format/value.ts';
 import { takeAway } from './actions.ts';
 import { useBuilder, useBuilderT } from './context.tsx';
-import { FilterEditor, ReaderControls } from './Filters.tsx';
-import { filterOf, OWN, ownFilter } from './filters.ts';
+import { ReaderControls, ReportFilter } from './Filters.tsx';
+import { editedFilter, editFilter } from './filters.ts';
 import { totalsShown } from './layout.ts';
 import {
   ALSO_SHOW,
@@ -20,7 +21,6 @@ import {
   changeChip,
   changeDataset,
   type Direction,
-  datasetAt,
   entriesOf,
   functionsFor,
   orderBy,
@@ -45,7 +45,6 @@ import {
   type Value,
 } from './types.ts';
 import { useLabels } from './useLabels.ts';
-import { WholeNumber } from './WholeNumber.tsx';
 
 export function Inspector({ onCalculate }: { readonly onCalculate: (index: number) => void }): ReactNode {
   const t = useBuilderT();
@@ -86,14 +85,13 @@ function FilterSettings(): ReactNode {
     <>
       <ReaderControls />
       <h3 className="m-0 font-medium text-sm">{t('blocks.reportBuilder.shelf.filters')}</h3>
-      <FilterEditor
+      <ReportFilter
         testId="kn-report-builder-filters"
         report={report}
-        dataset={dataset.key}
-        collection={dataset.collection}
+        filter={dataset.filter}
         fields={store.fields()}
         asks
-        change={(change, whole) => store.edit(change, { whole })}
+        onEdit={(edit, whole) => store.edit((now) => editFilter(now, dataset.key, edit, dataset.collection), { whole })}
       />
     </>
   );
@@ -173,7 +171,7 @@ function ChipSettings({ dataset, place, onCalculate }: ChipProps): ReactNode {
         <AlsoShowBoxes dataset={dataset} value={entry.key} />
       ) : null}
       {place.shelf === 'values' && isGroups(dataset) && isFunction(entry as Value) ? (
-        <OwnFilter dataset={dataset} value={entry as FunctionValue} set={set} />
+        <OwnFilter value={entry as FunctionValue} set={set} />
       ) : null}
       {place.shelf === 'values' ? <SaveAsMetric value={entry.key} label={name} /> : null}
       <Button
@@ -565,32 +563,22 @@ function AlsoShowBoxes({ dataset, value }: { readonly dataset: Groups; readonly 
   );
 }
 
-function OwnFilter({
-  dataset,
-  value,
-  set,
-}: {
-  readonly dataset: Groups;
-  readonly value: FunctionValue;
-  readonly set: SetEntry;
-}): ReactNode {
+function OwnFilter({ value, set }: { readonly value: FunctionValue; readonly set: SetEntry }): ReactNode {
   const t = useBuilderT();
   const store = useBuilder();
   const { report } = store;
   if (report === null) return null;
-  const own = ownFilter(report, dataset.collection, value.filter);
   return (
     <details open={value.filter !== undefined}>
       <summary className="cursor-pointer font-medium text-sm">{t('blocks.reportBuilder.measure.only')}</summary>
       <div className="pt-2">
-        <FilterEditor
+        <ReportFilter
           testId="kn-report-builder-own-filter"
-          report={own}
-          dataset={OWN}
-          collection={dataset.collection}
+          report={report}
+          filter={value.filter}
           fields={store.fields()}
           asks={false}
-          change={(change, whole) => set({ filter: filterOf(datasetAt(change(own), OWN)) }, whole)}
+          onEdit={(edit, whole) => set({ filter: editedFilter(report, value.filter, edit) }, whole)}
         />
       </div>
     </details>

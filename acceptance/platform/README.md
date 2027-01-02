@@ -793,6 +793,7 @@ the mail as the stack's Mailpit received it. Kelta Next only. Not run yet (2026-
 |---|---|---|
 | `support/email.ts` | the send, the log reads, template fixtures, a Mailpit API reader | — |
 | `tests/email.spec.ts` | Playwright `request` spec + Mailpit | R1–R4, R6–R9, R11, R12, R14; C1–C4, C6, C7, C9, C11, C12 |
+| `tests/email.spec.ts › Designed mail` | the same, `forSlice('p8/45')` ([spec p8/45](../../specs/p8/45-one-authoring-system.md)): a template's `body`, its refusals, the preview and the mail as it arrived | p8/45 R27–R30, R32–R36, R40 |
 
 Validation cases require the exact protocol field code, status/title and source pointer:
 `required`, `templateSyntax`, `undeclaredVariable`, `secretVariable`. Syntax detail carries its

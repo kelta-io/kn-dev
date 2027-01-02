@@ -123,6 +123,7 @@ kn-outbox = {path = "kn-sdk-rust/crates/kn-outbox"}
 kn-rate = {path = "kn-sdk-rust/crates/kn-rate"}
 kn-revocation = {path = "kn-sdk-rust/crates/kn-revocation"}
 kn-rich-text = {path = "kn-core/crates/kn-rich-text"}
+kn-value-format = {path = "kn-core/crates/kn-value-format"}
 kn-routes = {path = "kn-sdk-rust/crates/kn-routes"}
 kn-service = {path = "kn-sdk-rust/crates/kn-service"}
 kn-settings = {path = "kn-sdk-rust/crates/kn-settings"}

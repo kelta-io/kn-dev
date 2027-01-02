@@ -2,10 +2,14 @@
 //
 // - Fields: the PDF's page as core draws it with a box per field, the field list with the PDF's
 //   fields that are not on the form yet first, the chosen box's form, and the preview.
+// - A form designed as a layout (p6/18 R24) has the block canvas in place of the page image
+//   (`LayoutDesign.tsx`) and no PDF to upload (R26).
 // - Rules, Records, Settings and History.
 // - A new edition: another PDF moves the draft's boxes and marks the changed ones; a copy starts
 //   the next year's form under its own key.
-// - Save: one `PATCH` of the changed members with `If-Match`, as the document template editor.
+// - Save, undo, the kept draft and the answer to a `409`: the edit session (p8/45), as the document
+//   template editor.
+import { EditSessionParts, UndoRedo } from '@kn/blocks/design';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { useApi } from '@kn/sdk/react';
 import { useNavigation } from '@kn/shell-api';
@@ -19,14 +23,18 @@ import { EditorContext, type EditorContextValue, ProblemsAt } from '../documents
 import { useCollectionPaths } from '../documents/fields.tsx';
 import { getAt, isObject, type JsonObject, moveAt, type Path, pointerOf, removeAt } from '../documents/model.ts';
 import { type Problem, problemsOfError } from '../documents/Preview.tsx';
-import { type Loaded, loadTemplate, useTemplateDraft } from '../documents/useTemplateDraft.ts';
+import { DOCUMENT_PROFILE, FORM_PROFILE } from '../documents/profiles.ts';
+import { useBlockEditing } from '../documents/useBlockEditing.ts';
+import { type LoadedTemplate, loadTemplate, useTemplateDraft } from '../documents/useTemplateDraft.ts';
 import { detailOf } from '../flows/model.ts';
 import { routeOf, text } from '../pages/props.ts';
 import { CopyDialog } from './CopyDialog.tsx';
 import { FieldInspector, SignatureInspector } from './FieldInspector.tsx';
 import { FieldList } from './FieldList.tsx';
-import { FormPreview } from './FormPreview.tsx';
+import { FormPreview, LayoutPreview } from './FormPreview.tsx';
 import { inspect, useInspection } from './inspection.ts';
+import { LAYOUT_FORMS, LayoutDesign } from './LayoutDesign.tsx';
+import { isDesigned } from './layout.ts';
 import {
   addAll,
   addField,
@@ -59,13 +67,21 @@ import { Settings } from './Settings.tsx';
 const LETTER = { width: 612, height: 792 };
 const NOTHING: ReadonlySet<never> = new Set();
 
-/** What an upload left for the admin to look at; the draft's save or reload ends it. */
+/**
+ * What an upload left for the admin to look at: of that PDF, until the next save. Undoing the upload
+ * takes them away, and redoing it brings them back.
+ */
 interface EditionNotes {
+  readonly source: string;
+  readonly savedAt: number | null;
   readonly check: ReadonlySet<Place>;
   readonly gone: readonly JsonObject[];
   readonly added: ReadonlySet<string>;
 }
-const NO_NOTES: EditionNotes = { check: NOTHING, gone: [], added: NOTHING };
+const NO_NOTES: EditionNotes = { source: '', savedAt: null, check: NOTHING, gone: [], added: NOTHING };
+
+/** How often the admin asked to draw the layout again (p6/18 R20). */
+const redrawOf = (item: JsonObject): number => Number(getAt(item, ['layout', 'redraw']) ?? 0);
 
 /** The path of a field's first box. */
 const boxPath = (item: JsonObject, index: number): Path => {
@@ -76,11 +92,13 @@ const boxPath = (item: JsonObject, index: number): Path => {
 };
 
 function Editor({
+  id,
   initial,
   listRoute,
   editRoute,
 }: {
-  readonly initial: Loaded;
+  readonly id: string;
+  readonly initial: LoadedTemplate;
   readonly listRoute: string | undefined;
   readonly editRoute: string | undefined;
 }): ReactNode {
@@ -92,7 +110,7 @@ function Editor({
   const [focus, setFocus] = useState<{ readonly pointer: string } | null>(null);
   const [page, setPage] = useState(1);
   const [tab, setTab] = useState('fields');
-  const [notes, setNotes] = useState<EditionNotes>(NO_NOTES);
+  const [noted, setNotes] = useState<EditionNotes>(NO_NOTES);
   const [allPages, setAllPages] = useState(false);
   const [declined, setDeclined] = useState<ReadonlySet<string>>(NOTHING);
   const [previewProblems, setPreviewProblems] = useState<readonly Problem[]>([]);
@@ -100,16 +118,13 @@ function Editor({
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | undefined>(undefined);
   const explain = useWriteProblems();
-  const { saved, draft, setDraft, update, dirty, busy, conflict, refusal, saveProblems, save, reload, overwrite } =
-    useTemplateDraft(
-      FORM_TEMPLATES,
-      initial,
-      (by) => {
-        setNotes(NO_NOTES);
-        if (by === 'reload') setSelected(null);
-      },
-      explain,
-    );
+  const { session, state, saved, draft, change, update, dirty, busy, refusal, saveProblems } = useTemplateDraft(
+    FORM_TEMPLATES,
+    id,
+    initial,
+    explain,
+  );
+  const notes = noted.source === textOf(draft.source) && noted.savedAt === state.savedAt ? noted : NO_NOTES;
   const collection = textOf(draft.collection);
   const paths = useCollectionPaths(collection);
   const pdf = useInspection(textOf(draft.source), page);
@@ -118,7 +133,18 @@ function Editor({
   const size = sizes.find((entry) => entry.number === page) ?? { number: page, ...LETTER };
 
   const problems = useMemo(() => [...saveProblems, ...previewProblems], [saveProblems, previewProblems]);
-  const context: EditorContextValue = useMemo(() => ({ update, problems, values: new Map() }), [update, problems]);
+  const designed = isDesigned(draft);
+  const editing = useBlockEditing(draft, change, FORM_PROFILE);
+  const context: EditorContextValue = useMemo(
+    () => ({
+      profile: designed ? FORM_PROFILE : DOCUMENT_PROFILE,
+      forms: designed ? LAYOUT_FORMS : {},
+      update,
+      problems,
+      values: new Map(),
+    }),
+    [designed, update, problems],
+  );
   const boxes = useMemo(() => boxesOf(draft), [draft]);
   const left = useMemo(() => (inspection === undefined ? [] : unmapped(draft, inspection)), [draft, inspection]);
   const offers = useMemo(
@@ -135,7 +161,7 @@ function Editor({
   };
   /** Puts a changed draft in place with one field selected and its box focused, ready for the arrows. */
   const show = (next: { readonly item: JsonObject; readonly index: number }) => {
-    setDraft(next.item);
+    change(next.item);
     const path = boxPath(next.item, next.index);
     select(path, next.item);
     setFocus({ pointer: pointerOf(path) });
@@ -179,8 +205,14 @@ function Editor({
       const edition = newEdition(draft, inspection ?? null, after, source);
       const before = new Set(inspection?.fields.map((field) => field.name));
       const added = inspection === undefined ? [] : after.fields.filter((field) => !before.has(field.name));
-      setDraft(edition.item);
-      setNotes({ check: edition.check, gone: edition.gone, added: new Set(added.map((field) => field.name)) });
+      change(edition.item);
+      setNotes({
+        source,
+        savedAt: state.savedAt,
+        check: edition.check,
+        gone: edition.gone,
+        added: new Set(added.map((field) => field.name)),
+      });
       setDeclined(NOTHING);
       setSelected(null);
       setPage(1);
@@ -224,7 +256,8 @@ function Editor({
                   {t('setup.forms.copy')}
                 </Button>
               )}
-              <Button onClick={() => void save()} disabled={!dirty || busy} testId="form-editor-save">
+              <UndoRedo of={session} />
+              <Button onClick={() => void session.save()} disabled={!dirty || busy} testId="form-editor-save">
                 {t('setup.documents.save')}
               </Button>
             </div>
@@ -232,7 +265,7 @@ function Editor({
         />
         {copying && editRoute !== undefined ? (
           <CopyDialog
-            item={saved.attributes}
+            item={saved}
             onClose={() => setCopying(false)}
             onCopied={(id) => {
               setCopying(false);
@@ -240,21 +273,7 @@ function Editor({
             }}
           />
         ) : null}
-        {conflict ? (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center gap-2 rounded border border-warning p-2 text-sm"
-            data-testid="form-editor-conflict"
-          >
-            {t('setup.documents.conflict')}
-            <Button variant="secondary" size="sm" onClick={() => void reload()} testId="form-editor-reload">
-              {t('setup.documents.reload')}
-            </Button>
-            <Button variant="secondary" size="sm" onClick={() => void overwrite()} testId="form-editor-overwrite">
-              {t('setup.documents.overwrite')}
-            </Button>
-          </div>
-        ) : null}
+        <EditSessionParts session={session} onSave={() => void session.save()} />
         {refusal === null ? null : <ErrorMessage detail={refusal} />}
         {problems.length === 0 ? null : (
           <p role="status" className="text-danger text-sm" data-testid="form-editor-problem-count">
@@ -290,155 +309,176 @@ function Editor({
           ]}
         >
           <TabsPanel value="fields">
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-[16rem_minmax(0,1fr)_20rem]">
-              <FieldList
+            {designed ? (
+              <LayoutDesign
                 item={draft}
-                page={page}
-                allPages={allPages}
-                onAllPages={setAllPages}
-                unmapped={left}
-                offers={offers}
-                added={notes.added}
-                gone={notes.gone}
-                check={notes.check}
-                selected={selected}
-                onSelect={select}
-                onMap={map}
-                onMapAll={(entries) => {
-                  if (inspection !== undefined) setDraft(addAll(draft, inspection, entries, offers));
-                }}
-                onChoice={(group) => {
-                  if (inspection !== undefined) show(makeChoice(draft, group, inspection));
-                }}
-                onSeparate={(group) => setDeclined((current) => new Set([...current, group.key]))}
-                onRestore={(at) => {
-                  const back = notes.gone[at];
-                  if (back === undefined) return;
-                  // The new PDF has no such field: the box is on its own now, and to be checked.
-                  const { pdfField: _pdfField, ...rest } = back;
-                  const next = addField(draft, rest);
-                  setDraft(next.item);
-                  const kept = boxesOf({ fields: [rest] }).map((box) => box.place);
-                  setNotes((current) => ({
-                    ...current,
-                    check: new Set([...current.check, ...kept]),
-                    gone: current.gone.filter((_, other) => other !== at),
-                  }));
-                }}
+                editing={editing}
+                change={change}
+                edit={(next) => session.edit(next)}
+                paths={paths.values}
+                isEncrypted={isEncrypted}
+                preview={
+                  <LayoutPreview
+                    item={draft}
+                    collection={collection}
+                    dirty={dirty}
+                    onProblems={(found) => setPreviewProblems(explain(found, draft))}
+                    onRedraw={() => update(['layout', 'redraw'], redrawOf(draft) + 1)}
+                  />
+                }
               />
-              <div className="flex min-w-0 flex-col gap-4">
-                <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label={t('setup.forms.tools')}>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => addAt(onPage({ page, x: 40, y: 40, width: 120, height: 14 }, size))}
-                    testId="form-editor-add"
-                  >
-                    <Icon name="plus" />
-                    {t('setup.forms.addField')}
-                  </Button>
-                  {isPlace(signature.datePlace) ? null : (
-                    <Button variant="ghost" size="sm" onClick={addDate} testId="form-editor-add-date">
-                      <Icon name="plus" />
-                      {t('setup.forms.addDate')}
-                    </Button>
-                  )}
-                  <span className="grow" />
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t('setup.forms.previousPage')}
-                    disabled={page <= 1}
-                    onClick={() => setPage(page - 1)}
-                  >
-                    <Icon name="chevron-left" />
-                  </Button>
-                  <span className="text-sm" data-testid="form-editor-page-number">
-                    {t('setup.forms.pageOf', { page, count: pageCount })}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t('setup.forms.nextPage')}
-                    disabled={page >= pageCount}
-                    onClick={() => setPage(page + 1)}
-                  >
-                    <Icon name="chevron-right" />
-                  </Button>
-                </div>
-                {pdf.error === null ? null : (
-                  <ErrorMessage title={t('setup.forms.pdfError')} detail={detailOf(pdf.error)} onRetry={pdf.retry} />
-                )}
-                <PageCanvas
-                  size={size}
-                  image={pdf.image}
-                  boxes={boxes}
-                  unmapped={left}
-                  selected={selected}
-                  check={notes.check}
-                  focus={focus}
-                  nameOf={nameOf}
-                  onSelect={select}
-                  onPlace={(path, place) => update(path, place)}
-                  onDraw={addAt}
-                  onMap={map}
-                />
-                <PdfInput
-                  label={t('setup.forms.newEdition')}
-                  disabled={uploading}
-                  error={uploadError}
-                  once
-                  onFile={(file) => void upload(file)}
-                  testId="form-editor-new-edition"
-                />
-                <FormPreview
+            ) : (
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-[16rem_minmax(0,1fr)_20rem]">
+                <FieldList
                   item={draft}
-                  collection={collection}
-                  onProblems={(found) => setPreviewProblems(explain(found, draft))}
+                  page={page}
+                  allPages={allPages}
+                  onAllPages={setAllPages}
+                  unmapped={left}
+                  offers={offers}
+                  added={notes.added}
+                  gone={notes.gone}
+                  check={notes.check}
+                  selected={selected}
+                  onSelect={select}
+                  onMap={map}
+                  onMapAll={(entries) => {
+                    if (inspection !== undefined) change(addAll(draft, inspection, entries, offers));
+                  }}
+                  onChoice={(group) => {
+                    if (inspection !== undefined) show(makeChoice(draft, group, inspection));
+                  }}
+                  onSeparate={(group) => setDeclined((current) => new Set([...current, group.key]))}
+                  onRestore={(at) => {
+                    const back = notes.gone[at];
+                    if (back === undefined) return;
+                    // The new PDF has no such field: the box is on its own now, and to be checked.
+                    const { pdfField: _pdfField, ...rest } = back;
+                    const next = addField(draft, rest);
+                    change(next.item);
+                    const kept = boxesOf({ fields: [rest] }).map((box) => box.place);
+                    setNotes((current) => ({
+                      ...current,
+                      check: new Set([...current.check, ...kept]),
+                      gone: current.gone.filter((_, other) => other !== at),
+                    }));
+                  }}
                 />
-              </div>
-              <div>
-                {isObject(field) && selected !== null ? (
-                  <FieldInspector
-                    field={field}
-                    index={index}
-                    count={listOf(draft.fields).length}
+                <div className="flex min-w-0 flex-col gap-4">
+                  <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label={t('setup.forms.tools')}>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => addAt(onPage({ page, x: 40, y: 40, width: 120, height: 14 }, size))}
+                      testId="form-editor-add"
+                    >
+                      <Icon name="plus" />
+                      {t('setup.forms.addField')}
+                    </Button>
+                    {isPlace(signature.datePlace) ? null : (
+                      <Button variant="ghost" size="sm" onClick={addDate} testId="form-editor-add-date">
+                        <Icon name="plus" />
+                        {t('setup.forms.addDate')}
+                      </Button>
+                    )}
+                    <span className="grow" />
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t('setup.forms.previousPage')}
+                      disabled={page <= 1}
+                      onClick={() => setPage(page - 1)}
+                    >
+                      <Icon name="chevron-left" />
+                    </Button>
+                    <span className="text-sm" data-testid="form-editor-page-number">
+                      {t('setup.forms.pageOf', { page, count: pageCount })}
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t('setup.forms.nextPage')}
+                      disabled={page >= pageCount}
+                      onClick={() => setPage(page + 1)}
+                    >
+                      <Icon name="chevron-right" />
+                    </Button>
+                  </div>
+                  {pdf.error === null ? null : (
+                    <ErrorMessage title={t('setup.forms.pdfError')} detail={detailOf(pdf.error)} onRetry={pdf.retry} />
+                  )}
+                  <PageCanvas
+                    size={size}
+                    image={pdf.image}
+                    boxes={boxes}
+                    unmapped={left}
                     selected={selected}
-                    names={namesOf(draft)}
-                    paths={paths.values}
-                    isEncrypted={isEncrypted}
-                    guarded={textOf(draft.readPermission) !== ''}
-                    sizes={sizes}
                     check={notes.check}
-                    onRename={(name) => setDraft((current) => renameField(current, index, name))}
-                    onRemove={() => {
-                      setDraft((current) => removeAt(current, ['fields', index]) as JsonObject);
-                      setSelected(null);
-                    }}
-                    onMove={(delta) => {
-                      setDraft((current) => moveAt(current, ['fields', index], delta) as JsonObject);
-                      setSelected(['fields', index + delta, ...selected.slice(2)]);
-                    }}
-                    onChecked={checked}
-                    onSelect={setSelected}
+                    focus={focus}
+                    nameOf={nameOf}
+                    onSelect={select}
+                    onPlace={(path, place) => update(path, place)}
+                    onDraw={addAt}
+                    onMap={map}
                   />
-                ) : selected?.[0] === 'signature' ? (
-                  <SignatureInspector
-                    signature={signature}
-                    member={selected[1] === 'datePlace' ? 'datePlace' : 'place'}
-                    sizes={sizes}
-                    check={notes.check}
-                    onChecked={checked}
-                    onRemove={() => {
-                      update(['signature', 'datePlace'], undefined);
-                      setSelected(null);
-                    }}
+                  <PdfInput
+                    label={t('setup.forms.newEdition')}
+                    disabled={uploading}
+                    error={uploadError}
+                    once
+                    onFile={(file) => void upload(file)}
+                    testId="form-editor-new-edition"
                   />
-                ) : (
-                  <p className="text-muted-fg text-sm">{t('setup.forms.chooseBox')}</p>
-                )}
+                  <FormPreview
+                    item={draft}
+                    collection={collection}
+                    onProblems={(found) => setPreviewProblems(explain(found, draft))}
+                  />
+                </div>
+                <div>
+                  {isObject(field) && selected !== null ? (
+                    <FieldInspector
+                      field={field}
+                      index={index}
+                      count={listOf(draft.fields).length}
+                      selected={selected}
+                      names={namesOf(draft)}
+                      collection={collection}
+                      paths={paths.values}
+                      isEncrypted={isEncrypted}
+                      guarded={textOf(draft.readPermission) !== ''}
+                      sizes={sizes}
+                      check={notes.check}
+                      onRename={(name) => change((current) => renameField(current, index, name))}
+                      onRemove={() => {
+                        change((current) => removeAt(current, ['fields', index]) as JsonObject);
+                        setSelected(null);
+                      }}
+                      onMove={(delta) => {
+                        change((current) => moveAt(current, ['fields', index], delta) as JsonObject);
+                        setSelected(['fields', index + delta, ...selected.slice(2)]);
+                      }}
+                      onChecked={checked}
+                      onSelect={setSelected}
+                    />
+                  ) : selected?.[0] === 'signature' ? (
+                    <SignatureInspector
+                      signature={signature}
+                      member={selected[1] === 'datePlace' ? 'datePlace' : 'place'}
+                      sizes={sizes}
+                      check={notes.check}
+                      onChecked={checked}
+                      onRemove={() => {
+                        update(['signature', 'datePlace'], undefined);
+                        setSelected(null);
+                      }}
+                    />
+                  ) : (
+                    <p className="text-muted-fg text-sm">{t('setup.forms.chooseBox')}</p>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
           </TabsPanel>
           <TabsPanel value="rules">
             <Rules item={draft} />
@@ -456,9 +496,9 @@ function Editor({
           <TabsPanel value="history">
             <ConfigHistory
               configType={FORM_TEMPLATES}
-              id={saved.id}
+              id={id}
               readOnly={false}
-              onReverted={() => void reload()}
+              onReverted={() => void session.reload()}
             />
           </TabsPanel>
         </TabList>
@@ -484,6 +524,12 @@ export function FormTemplateEditor({ props }: ViewComponentProps): ReactNode {
     return <ErrorMessage title={t('setup.documents.loadError')} onRetry={() => void loaded.refetch()} />;
   }
   return (
-    <Editor key={id} initial={loaded.data} listRoute={routeOf(props.listRoute)} editRoute={routeOf(props.editRoute)} />
+    <Editor
+      key={id}
+      id={id}
+      initial={loaded.data}
+      listRoute={routeOf(props.listRoute)}
+      editRoute={routeOf(props.editRoute)}
+    />
   );
 }

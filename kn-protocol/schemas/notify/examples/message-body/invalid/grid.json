@@ -1,0 +1,21 @@
+{
+  "blocks": [
+    {
+      "type": "grid",
+      "columns": [
+        {
+          "fr": 1
+        }
+      ],
+      "rows": [
+        {
+          "cells": [
+            {
+              "blocks": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

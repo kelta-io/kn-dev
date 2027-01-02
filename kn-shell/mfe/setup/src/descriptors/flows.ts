@@ -1,5 +1,6 @@
 // The flow designer's setup blocks (kn-dev spec p3/13 C2, §7): the designer, the run screen and a
 // scheduled job's runs.
+import { EDIT_SESSION_PARTS } from './sharedParts.ts';
 import type { SetupDescriptor } from './types.ts';
 
 const routeRef = { type: 'ui-routes', by: 'key', scope: 'tenant', onDelete: 'restrict' } as const;
@@ -116,10 +117,7 @@ export const flowDesignerDescriptor: SetupDescriptor = {
       part('flow-problem', 'One problem, with data-code and data-state; selects its state.'),
       part('flow-json', 'The definition as JSON.'),
       part('flow-json-apply', "Replaces the draft's definition with the parsed JSON."),
-      part('flow-conflict', 'The stale-save dialog.'),
-      part('flow-conflict-load', 'Loads the saved version, dropping the draft.'),
-      part('flow-conflict-overwrite', 'Saves the draft over the newer version.'),
-      part('flow-draft-restore', 'Offers back the draft kept in the tab.'),
+      ...EDIT_SESSION_PARTS,
       part('flow-confirm', 'Confirms deleting states, naming the states that lead to them.'),
       part('flow-new', 'The create form (mode new).'),
       part('flow-new-create', 'Creates the flow.'),
@@ -141,7 +139,10 @@ export const flowDesignerDescriptor: SetupDescriptor = {
       { keys: 'Enter', action: 'On a palette entry: adds that state after the selected one. On a node: selects it.' },
       { keys: 'Arrow keys', action: 'Move the focused node (Shift: further).' },
       { keys: 'Delete', action: 'Deletes the focused node after a confirmation.' },
-      { keys: 'Ctrl/Cmd+Z', action: 'Undoes the last change of the draft; Shift+Z or Y redoes it.' },
+      {
+        keys: 'Ctrl/Cmd+Z',
+        action: 'Undoes the last change of the draft; Shift+Z or Y redoes it. A text field undoes its own typing.',
+      },
       { keys: 'Ctrl/Cmd+C, Ctrl/Cmd+V', action: 'Copies the selected state and pastes it with a free name.' },
       { keys: 'Ctrl/Cmd+S', action: 'Saves.' },
     ],

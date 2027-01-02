@@ -1,7 +1,7 @@
 {
   "name": "form-templates",
   "displayName": "Form templates",
-  "description": "An official PDF a person fills, reviews and signs through the API: the PDF, its fields and where each goes, rules, the signature and the records a signature creates. A save reads and draws the PDF in the sandboxed renderer. A started form keeps the version it was started with.",
+  "description": "An official PDF or a designed layout a person fills, reviews and signs through the API: its fields and where each goes, rules, the signature and the records a signature creates. A save reads and draws it in the sandboxed renderer. A started form keeps the version it was started with.",
   "moduleWrite": "user",
   "table": "form_template",
   "idPrefix": "fte",
@@ -82,12 +82,17 @@
     {
       "name": "source",
       "type": "TEXT",
-      "required": true,
       "validation": {
         "minLength": 1,
         "maxLength": 2796204
       },
-      "description": "The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer. Never in a list."
+      "description": "The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer. Never in a list. A form has this or a layout, never both."
+    },
+    {
+      "name": "layout",
+      "type": "JSON",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json#/$defs/layout",
+      "description": "The form's own design, in place of a PDF: blocks, its answer boxes and the signature. A save draws it once, and that drawing is what people sign."
     },
     {
       "name": "signer",

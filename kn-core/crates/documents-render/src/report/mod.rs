@@ -51,10 +51,18 @@ fn lay_out(report: String, fonts: Vec<FontFile>, moment: &Moment) -> Result<(Pag
     drop(report);
     let report = read;
     let fonts = load_fonts(fonts)?;
-    let page::Sheet { source, strings } = page::write(&report, &fonts);
+    let page::Sheet {
+        source,
+        strings,
+        targets,
+    } = page::write(&report, &fonts);
     drop(report);
 
-    let missing_glyphs = crate::missing_glyphs(&fonts, &strings, &vec![true; strings.len()]);
+    let mut shown = vec![true; strings.len()];
+    for target in targets {
+        shown[target] = false;
+    }
+    let missing_glyphs = crate::missing_glyphs(&fonts, &strings, &shown);
     let inputs = inputs(&strings);
     drop(strings);
     let world = RenderWorld::new(source, inputs, fonts, BTreeMap::new(), moment.today);
