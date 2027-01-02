@@ -15,5 +15,5 @@ docs:
 tests:
 - kn-dev:acceptance/api/tests/erasure.spec.ts
 - kn-dev:kn-core/crates/kn-core/src/records_it/erasure.rs
-- kn-dev:acceptance/api/tests/erasure-copies.spec.ts
+- kn-dev:acceptance/api/tests/erasure-report.spec.ts
 notes: 'Built (2026-12-16): spec p10/08 Status and section 9.'

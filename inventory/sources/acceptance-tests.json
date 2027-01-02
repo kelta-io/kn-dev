@@ -157,7 +157,7 @@
     "tags": []
   },
   {
-    "id": "kn-dev:acceptance/api/tests/erasure-copies.spec.ts",
+    "id": "kn-dev:acceptance/api/tests/erasure-report.spec.ts",
     "file": "acceptance/api/README.md",
     "line": 159,
     "suite": "acceptance/api",
