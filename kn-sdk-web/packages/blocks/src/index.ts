@@ -160,6 +160,7 @@ export {
   type FieldEditor,
   type FieldEditorProps,
   RecordForm,
+  type RecordFormConflictProps,
   type RecordFormControls,
   type RecordFormProps,
 } from './RecordForm.tsx';

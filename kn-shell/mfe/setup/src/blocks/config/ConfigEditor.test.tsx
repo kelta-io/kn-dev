@@ -73,7 +73,7 @@ describe('kn.config-editor item header', () => {
   });
 });
 
-// Spec p2/19 R14: unsaved input is guarded. Leaving for another path asks Stay or Leave; a query
+// Spec p2/19 R14: unsaved input is guarded. Leaving for another path asks first; a query
 // change alone, and leaving after a save, never ask.
 const PICK = '0190a8f2-7b3c-7d4e-8f5a-6b7c8d9e0f2b';
 const PICKLISTS = {
@@ -89,7 +89,7 @@ const PICKLISTS = {
     { name: 'description', displayName: 'Description', type: 'STRING' },
   ],
 };
-const pickRecord = (description: string) =>
+const pickRecord = (description: string, etag = '"v1"') =>
   jsonApi(
     200,
     {
@@ -100,7 +100,7 @@ const pickRecord = (description: string) =>
         links: { self: `/acme-co/api/global-picklists/${PICK}` },
       },
     },
-    { etag: '"v1"' },
+    { etag },
   );
 const guarded = {
   'GET /api/field-types': () =>
@@ -120,29 +120,29 @@ const GUARDED = {
 };
 
 describe('kn.config-editor unsaved input', () => {
-  it('asks before leaving unsaved input, stays on Stay and leaves on Leave', async () => {
+  it('asks before leaving unsaved input, stays on Keep editing and leaves on Discard', async () => {
     const { user, router } = renderBlock(ConfigEditor, GUARDED, { api: guarded });
     const field = await screen.findByTestId('field-description');
-    expect(screen.queryByTestId('config-unsaved-dialog')).toBeNull();
+    expect(screen.queryByTestId('kn-unsaved')).toBeNull();
     await user.clear(field);
     await user.type(field, 'edited');
     expect(field).toHaveValue('edited');
 
     // A change of query alone is not leaving.
     await act(() => router.navigate('/?sort=name'));
-    expect(screen.queryByTestId('config-unsaved-dialog')).toBeNull();
+    expect(screen.queryByTestId('kn-unsaved')).toBeNull();
     expect(router.state.location.search).toBe('?sort=name');
 
     await act(() => router.navigate('/elsewhere'));
-    const dialog = await screen.findByTestId('config-unsaved-dialog');
+    const dialog = await screen.findByTestId('kn-unsaved');
     expect(dialog).toHaveRole('alertdialog');
-    await user.click(within(dialog).getByRole('button', { name: 'Stay' }));
-    await waitFor(() => expect(screen.queryByTestId('config-unsaved-dialog')).toBeNull());
+    await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    await waitFor(() => expect(screen.queryByTestId('kn-unsaved')).toBeNull());
     expect(router.state.location.pathname).toBe('/');
     expect(screen.getByTestId('field-description')).toHaveValue('edited');
 
     await act(() => router.navigate('/elsewhere'));
-    await user.click(await screen.findByTestId('config-unsaved-leave'));
+    await user.click(within(await screen.findByTestId('kn-unsaved')).getByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/elsewhere'));
   });
 
@@ -155,7 +155,48 @@ describe('kn.config-editor unsaved input', () => {
     await waitFor(() => expect(screen.getByTestId('save-button')).toBeEnabled());
     await act(() => router.navigate('/elsewhere'));
     expect(router.state.location.pathname).toBe('/elsewhere');
-    expect(screen.queryByTestId('config-unsaved-dialog')).toBeNull();
+    expect(screen.queryByTestId('kn-unsaved')).toBeNull();
+  });
+});
+
+describe('kn.config-editor and somebody else', () => {
+  it('answers a conflict as every editor does, and mine keeps what else they changed', async () => {
+    const writes: (string | null)[] = [];
+    let version = 1;
+    const { user } = renderBlock(ConfigEditor, GUARDED, {
+      api: {
+        ...guarded,
+        [`GET /api/global-picklists/${PICK}`]: () => pickRecord(version === 1 ? 'first' : 'theirs', `"v${version}"`),
+        [`PATCH /api/global-picklists/${PICK}`]: (request) => {
+          const match = request.ifMatch;
+          writes.push(match);
+          if (match === '"v2"') return pickRecord('mine', '"v3"');
+          version = 2;
+          return jsonApi(409, { errors: [{ status: '409', code: 'STALE_WRITE', title: 'Stale' }] });
+        },
+      },
+    });
+    const field = await screen.findByTestId('field-description');
+    await user.clear(field);
+    await user.type(field, 'mine');
+    await user.click(screen.getByTestId('save-button'));
+    const dialog = await screen.findByTestId('kn-edit-conflict');
+    // A form has no undo, so the dialog says that theirs loses mine.
+    expect(dialog).toHaveTextContent('lost');
+    await user.click(within(dialog).getByTestId('kn-edit-conflict-mine'));
+    await waitFor(() => expect(writes).toEqual(['"v1"', '"v2"']));
+  });
+
+  it("a typed credential is never in the tab's storage", async () => {
+    const SECRET = 'typed-and-not-saved';
+    const { user } = renderBlock(ConfigEditor, GUARDED, { api: guarded });
+    const field = await screen.findByTestId('field-description');
+    await user.clear(field);
+    await user.type(field, SECRET);
+    window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    for (const storage of [sessionStorage, localStorage]) {
+      expect(JSON.stringify(Object.entries(storage))).not.toContain(SECRET);
+    }
   });
 });
 

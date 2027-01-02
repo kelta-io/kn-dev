@@ -10,8 +10,9 @@
 // `fieldEditors` (1.2.0, kn-dev spec p5/05 C14) maps a field to a component key whose code edits it
 // in place of its generic control (`FIELD_EDITORS`); a key without code keeps the generic control.
 // Unsaved input is guarded (spec p2/19 R14): while the form holds it, leaving the page for another
-// path asks first (Stay or Leave, an alert dialog), and closing or reloading the tab asks the
-// browser's question. A save, or a change of query alone, never asks.
+// path asks the shell's one question, and closing or reloading the tab asks the browser's. A save, or a
+// change of query alone, never asks. A conflict asks what every editor asks (kn-dev spec p8/45 R4, R7).
+// No draft is kept: a form here may hold a credential the person has just typed (R4).
 // 1.3.0 (kn-dev spec p2/33 R32, R33): every list has a provenance column and every item a
 // provenance line, each with the "Modified" mark on a package row the tenant changed
 // (`provenance.tsx`); `columnLayout`, `filters` and `defaultSort` shape the list as `kn.record-list`'s
@@ -25,17 +26,18 @@ import {
   type RecordAction,
   RecordDetail,
   RecordForm,
+  type RecordFormConflictProps,
   RecordList,
   type RouteNames,
   useBlocks,
 } from '@kn/blocks';
+import { ConflictDialog } from '@kn/blocks/design';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { fieldValue } from '@kn/sdk';
 import { useApi, useCollectionDefinition, useRecord } from '@kn/sdk/react';
-import { AlertDialog, Button, ErrorMessage, Skeleton, useT } from '@kn/ui';
+import { Button, ErrorMessage, Skeleton, useT } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
-import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useBlocker } from 'react-router';
+import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { schemaEditorsOf, schemaStartsOf } from '../../core/schemaFields.tsx';
 import { ConfigHistory } from './ConfigHistory.tsx';
 import { FIELD_EDITORS } from './fieldEditors.ts';
@@ -221,7 +223,10 @@ function Editor({
   );
 }
 
-/** The record form, with the unsaved-input guard mounted only while it holds unsaved input (R14). */
+/** An item that is edited as a form has no undo: taking theirs says that the changes are lost. */
+const ConflictPrompt = (props: RecordFormConflictProps): ReactNode => <ConflictDialog {...props} undoable={false} />;
+
+/** The record form, with the question before unsaved input is left (R14, kn-dev spec p8/45 R4, R5). */
 function GuardedForm({
   configType,
   id,
@@ -237,12 +242,11 @@ function GuardedForm({
   readonly starts: Readonly<Record<string, unknown>>;
   readonly newTitle: string;
 }): ReactNode {
-  // The ref answers the blocker at navigation time: a save reports clean before it navigates.
+  const Leaving = useBlocks().editing?.Leaving;
+  // The ref answers at navigation time: a save reports clean before it navigates.
   const unsaved = useRef(false);
-  const [dirty, setDirty] = useState(false);
   const onDirtyChange = useCallback((value: boolean) => {
     unsaved.current = value;
-    setDirty(value);
   }, []);
   return (
     <>
@@ -254,40 +258,10 @@ function GuardedForm({
         startValues={starts}
         newTitle={newTitle}
         onDirtyChange={onDirtyChange}
+        ConflictPrompt={ConflictPrompt}
       />
-      {dirty ? <UnsavedGuard unsaved={unsaved} /> : null}
+      {Leaving === undefined ? null : <Leaving when={() => unsaved.current} />}
     </>
-  );
-}
-
-/** Asks before leaving unsaved input: another path in the app, or the tab itself. */
-function UnsavedGuard({ unsaved }: { readonly unsaved: RefObject<boolean> }): ReactNode {
-  const t = useT();
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) => unsaved.current && currentLocation.pathname !== nextLocation.pathname,
-  );
-  useEffect(() => {
-    const onUnload = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener('beforeunload', onUnload);
-    return () => window.removeEventListener('beforeunload', onUnload);
-  }, []);
-  return (
-    <AlertDialog
-      open={blocker.state === 'blocked'}
-      onOpenChange={(open) => {
-        if (!open) {
-          blocker.reset?.();
-        }
-      }}
-      title={t('core.config.unsavedTitle')}
-      description={t('core.config.unsavedDescription')}
-      confirmLabel={t('core.config.leave')}
-      cancelLabel={t('core.config.stay')}
-      tone="danger"
-      onConfirm={() => blocker.proceed?.()}
-      testId="config-unsaved-dialog"
-      confirmTestId="config-unsaved-leave"
-    />
   );
 }
 
