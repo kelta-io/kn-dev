@@ -95,13 +95,26 @@ cargo deny check
 docker build -f kn-notify/Dockerfile -t kn-notify .   # the image; no SSH key or token
 ```
 
+## Rendering and designed mail (spec p8/45 R34, R36, R40)
+
+[Spec p8/45](../specs/p8/45-one-authoring-system.md) part F; operators:
+[`docs/runbooks/message-templates.md`](docs/runbooks/message-templates.md).
+
+- `template` is core-metadata's `message_templates::render` under its old name, with the packaged
+  mails' own tests: a send, an in-app or push part and core's preview
+  (`POST /{slug}/api/message-template-previews`) render with the same functions. Change them there.
+- A template may have a `body` of blocks in place of `html` and `text`. kn-notify never sees one:
+  core's internal read answers the sources a body makes.
+- The packaged account, report and notice mails are bodies (3.7.0). `report.delivery` (`cid:` chart,
+  tables) and the pages `notify.unsubscribe.*` and `notify.stop.*` stay HTML.
+
 ## The tenant's brand in mail (spec p5/02 C17)
 
 [Spec p5/02](../specs/p5/02-sign-in-methods.md) C17.
 
 - Core's template read (`message-template-variants.v1`) carries `brand: {logoUrl, primaryColor}`
   (`core_client::Templates::brand`); an answer without it, from an older core, is both `null`.
-- `template::Brand::checked` re-checks both before rendering, since the color lands in a CSS
+- `template::Brand::checked` (core-metadata's `message_templates::render`) re-checks both before rendering, since the color lands in a CSS
   context where HTML escaping protects nothing: `logoUrl` must parse (WHATWG, `url`) as `https`
   with a host and no userinfo, at most 2048 bytes, and the serialized URL is written;
   `primaryColor` must match `^#[0-9a-f]{6}$`. A failing value becomes `null`, never an error.
@@ -117,8 +130,9 @@ docker build -f kn-notify/Dockerfile -t kn-notify .   # the image; no SSH key or
 - The packaged identity templates (`user.invite`, `user.password_reset`,
   `user.password_changed`, `user.account_locked`, `user.account_unlocked` (spec p5/04 C10), `user.impersonation_notice` (kn-dev spec p10/14 R52: variables `openedAt`, `until`, `mode`; never names the staff user or the reason), `user.password_recovery` and `user.email_verification` (spec p5/03 C17: the self-service reset, "Reset password", and the verification mail, "Verify my email"; the link is never in a subject), `user.magic_link`, `user.portal_invite` (spec p5/10 C19), `user.mfa_enrolled`, `user.mfa_reset`, `user.mfa_locked` (spec p5/05 C12), `user.portal_signup` (spec p5/11), `user.access_granted` (kn-dev spec p9/07 R22: the linkless notice of an invitation to an org node, variables `nodeName`, `signInUrl` and optional `firstName`); kn-protocol `modules/kn-notify/` 2.11.0 (spec p6/06 C13: the port version 2; spec p6/08 C14: version 3; 2.12.0, spec p8/02 R52: push; 2.13.0, spec p9/07 R22: `user.access_granted`; 2.14.0, spec p9/08 R9: `notify.from.name` at a node; 2.15.0, kn-dev spec p9/10 R34: `notify.relay.from-address` at a node), so the crate is 2.15.0:
   `package::tests` requires the two to match) show
-  the logo (`alt` the tenant name) when set and color their one button (invite, reset, recovery,
-  verification, sign-in link and portal invite) with it; without a brand they render as before.
+  the logo (a `logo` block, `alt` the tenant name) when set and color their one button (invite, reset,
+  recovery, verification, sign-in link and portal invite) with it; without a brand the button is dark
+  grey and there is no logo.
 - Tests: `template::tests::tenant_brand_is_in_the_context`, `::an_invalid_brand_value_is_dropped`,
   `::recovery_and_verification_templates_render_the_brand`, `::portal_templates_render_the_brand`,
   `core_client::tests::template_answer_carries_the_brand`.

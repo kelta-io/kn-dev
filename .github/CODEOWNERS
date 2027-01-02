@@ -183,6 +183,10 @@
 /kn-core/crates/core-identity-data/src/connected_apps/ @cklinker
 # spec p5/08: kn-identity's internal read of connected apps and callerCovers, the bound a secret mint checks (C4, C6)
 /kn-core/crates/kn-core/src/connected_apps.rs @cklinker
+# spec p8/45: message templates: the checks of the save and of every read kn-notify sends from, the packaged secret floor (R27, R35)
+/kn-core/crates/core-metadata/src/message_templates.rs @cklinker
+# spec p8/45: designed mail: a body's text never becomes template code, its addresses, and the renderer of every send (R29, R31, R36)
+/kn-core/crates/core-metadata/src/message_templates/ @cklinker
 # spec p5/06: the rules of oidc-providers: the issuer, its uniqueness, the credential's type, and an issuer change that clears the endpoints (C1, C4)
 /kn-core/crates/core-metadata/src/oidc_providers.rs @cklinker
 # spec p5/06: the tests of the oidc-providers rules (C1, C4)
@@ -559,6 +563,8 @@
 /kn-core/crates/kn-core/src/form_documents.rs @cklinker
 # spec p6/17: form documents: the challenge, the signature's transaction, the records written as runAs, the sealed columns, the prefill read as the signer (R16-R24, R31)
 /kn-core/crates/kn-core/src/form_documents/ @cklinker
+# spec p8/45: the mail preview: who may ask, whose brand it reads, and that no value or source leaves it (R36)
+/kn-core/crates/kn-core/src/message_template_previews.rs @cklinker
 # spec p6/12: core's edge routes: which paths need a signed-in caller and API_ACCESS, their timeouts and body caps (C38)
 /kn-core/metadata/system/routes.json @cklinker
 # spec p6/09: the record entry every write path shares: Origin::Bulk and its admissions (review S6)

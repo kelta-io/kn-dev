@@ -407,6 +407,14 @@ a single read answers it (`CollectionSpec.listOmit`, core-api `records`).
 (`DelegatedDraft`). The save check is `core_documents::forms::hook`, which also draws the blank form in the sandbox. Each version is in
 the item's history; a started form keeps the version it began with.
 
+## Message templates (kn-dev specs p2/07, p8/45)
+
+`message-templates` (table `message_template`) is keyed by `key` and `locale`, read with `VIEW_SETUP` and
+written with `CUSTOMIZE_APPLICATION`. An item has `html` (and `text`) or a `body`, never both; an
+export carries the one it has, and changing one to the other in a patch sets the old one `null`. The
+save check is `core_metadata::message_templates::errors`, the same for an import, a plan's apply and a
+module's packaged rows. [`metadata-package.md`](metadata-package.md) → Notification templates.
+
 ## Metrics (kn-dev spec p8/09)
 
 `metrics` is a config type of the core package (`readPermission` `VIEW_SETUP`, `writePermission`
