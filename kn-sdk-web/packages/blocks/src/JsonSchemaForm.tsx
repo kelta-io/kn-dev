@@ -644,11 +644,7 @@ function TemplateKeyField({
               ))}
             </NativeSelect>
             <Button asChild variant="secondary" size="sm">
-              <a
-                href={navigation.href('core.message-templates.new')}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
+              <a href={navigation.href('core.message-templates.new')} target="_blank" rel="noopener noreferrer">
                 {t('blocks.schemaForm.newTemplate')}
               </a>
             </Button>

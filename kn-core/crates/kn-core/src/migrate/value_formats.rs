@@ -39,8 +39,10 @@ const TX: &str = "migrate: document value formats";
 const DOCUMENTS: &str = "document-templates";
 const FORMS: &str = "form-templates";
 
-/// Each collection, its table, and the attributes that hold formats with their columns.
-const TEMPLATES: [(&str, &[(&str, &str)], &str); 2] = [
+/// A collection, the attributes that hold formats with their columns, and the statement that writes them.
+type Template = (&'static str, &'static [(&'static str, &'static str)], &'static str);
+
+const TEMPLATES: [Template; 2] = [
     (
         DOCUMENTS,
         &[

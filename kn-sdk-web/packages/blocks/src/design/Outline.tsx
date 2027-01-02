@@ -149,10 +149,7 @@ function useDrop(host: StageHost, place: Place, own?: string) {
 
 function End({ host, place }: { readonly host: StageHost; readonly place: Place }): ReactNode {
   const { over, on } = useDrop(host, place);
-  return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: a pointer's drop target; keys move a node with Alt and the arrows.
-    <div className={cn('min-h-1.5 rounded', over && 'bg-primary')} {...on} />
-  );
+  return <div className={cn('min-h-1.5 rounded', over && 'bg-primary')} {...on} />;
 }
 
 /** Where the keys go on when a row leaves with all it holds: the next row, or the one before. */
@@ -230,7 +227,6 @@ function Row({ host, testIds, extras, afterLast, node, parent, slot, index }: It
     },
   ];
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: a pointer's drop target; keys move a node with Alt and the arrows.
     <div
       className={cn(
         'flex items-center rounded',
