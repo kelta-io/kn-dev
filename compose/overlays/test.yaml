@@ -16,8 +16,8 @@
 # kn/tests/compose.rs): never use this file outside the test stack. Nothing here signs a
 # Kn-Assertion: core and identity trust the edge's key alone, as on the dev stack.
 #
-# First access is by claim link (spec p1/09b Q9, X10): a password set by `kn bootstrap` must be
-# changed at the first sign-in, so the suites could not sign in with it. `kn-bootstrap` writes
+# First access is by claim link (spec p1/09b Q9, X10), as on a real install: the dev stack's
+# well-known password is not set here. `kn-bootstrap` writes
 # the admin's claim link to /tmp/kn-claim-link in its own container (never to its output), and
 # acceptance/platform/identity-first-access.sh copies it out of the exited container
 # (`docker compose … cp kn-bootstrap:/tmp/kn-claim-link -`) and redeems it with the password the
@@ -25,9 +25,9 @@
 # password, a rerun keeps it; an `up` before the link is redeemed finds the file and fails, so
 # `down` (a new container mints a new link, which supersedes the old one) and `up` again.
 #
-# The shell (spec p1/11) signs in on the stack's origin once scripts/stack-origin.sh has added
-# that origin to the SPA client (X4): run it after first access, with the admin's new password as
-# ADMIN_PASSWORD.
+# The shell (spec p1/11) signs in on the stack's origin, the platform's own address (spec
+# ops/dev-quickstart C3, C4). The suites still run scripts/stack-origin.sh after first access: a
+# gate may run a pinned `kn` from before that.
 
 services:
   kn-bootstrap:
@@ -36,6 +36,10 @@ services:
       # Empty is unset: with a password, bootstrap would store it (flagged) and write no link.
       # One way in, the link (kn/tests/compose.rs).
       KELTA_BOOTSTRAP_ADMIN_PASSWORD: ""
+      # Only the dev stack has a well-known password (spec ops/dev-quickstart C6). A name without a
+      # value is left out of the container. (`!reset` cannot do that: once two files have merged an
+      # `environment`, Compose ignores a reset of one of its names.)
+      KN_BOOTSTRAP_LOCAL_PASSWORD:
 
   kn:
     environment:

@@ -102345,7 +102345,7 @@
           ],
           "category": "platform",
           "default": "",
-          "description": "The public origin and base path for service links. Blank means no public base URL; claim links fall back here when platform.ui-base-url is blank. It is the module issuer too, so a PAT or a service token cannot change it.",
+          "description": "The public origin and base path for service links. Blank means no public base URL; claim links fall back here when platform.ui-base-url is blank. The shell signs in at this address, or at platform.ui-base-url, when it is a bare origin on https or a loopback host. It is the module issuer too, so a PAT or a service token cannot change it.",
           "exposure": "platform",
           "guard": true,
           "key": "platform.public-base-url",

@@ -1,6 +1,8 @@
 # ops — One command to a signed-in Kelta Next on a new developer's computer
 
-> **Status:** ⚪ Draft (2027-01-01), for Craig's review. Not built. §5 has three questions.
+> **Status:** 🟡 kn-dev part built (2027-01-01), in the PR that waits for Craig's security review. Open: the
+> next pin of `distribution.yaml`, then the website (C9). §5's three questions were built as recommended; Craig
+> has not answered them one by one and can still change them.
 > **Security slice:** it lets a known password work without a forced change on a local stack, and
 > changes `kn bootstrap`, a credential read and the shell client's redirect rule in `kn-identity/`
 > (a listed path). The PR waits for Craig's review (rule 10).
@@ -102,7 +104,7 @@ A throwaway prototype of `./dev` ran the tests of §6 on the published images. I
 claim link and `scripts/stack-origin.sh`. All 22 fast checks and all 6 end-to-end cases passed. A fresh clone
 to a signed-in Home took 24 s with the images on disk. The website's command, in an empty folder, had a ready
 stack in 16 s, and in 5 s when run again. It ran the version pinned today, whose `dev` was the prototype's.
-C1 to C4 themselves are not built or tried. The prototype is not in this PR.
+The prototype did not build C1 to C4. It was not merged.
 
 ## 2. Rules
 
@@ -128,7 +130,7 @@ C1 to C4 themselves are not built or tried. The prototype is not in this PR.
 | R11 | **A second run** keeps the ports, the account and the data. On a running stack it prints the sign-in and opens the browser again. After a `git pull` it starts the newer version on the same data |
 | R12 | `reset` deletes this stack's containers and volumes and nothing else. It asks for the word `yes`. With no terminal it refuses without `--yes` |
 | R13 | A service that stops shows its own last lines, and the command says where the full log is and names `reset`. No password is printed and no browser opens |
-| R14 | A linked git worktree has a stack of its own: its own compose project, ports and data. `dev` chooses the project and the ports, and `scripts/dev-native.sh` asks it, so there is one rule and `dev` stays one file (R20) |
+| R14 | A linked git worktree has a stack of its own: its own compose project, ports and data. `dev` chooses the project and the ports, and `scripts/dev-native.sh` asks it, so there is one rule and `dev` stays one file (R20): `./dev env` prints both as exports and needs no Docker. A port this stack had is tried first and moves like a default one when it is taken. A port that another worktree keeps is passed over, even while that stack is stopped |
 
 ### C. What does not change
 
@@ -155,12 +157,12 @@ C1 to C4 themselves are not built or tried. The prototype is not in this PR.
 | # | Change | Why |
 |---|---|---|
 | C1 | **`KN_BOOTSTRAP_LOCAL_PASSWORD=true`** makes `kn bootstrap` store `KELTA_BOOTSTRAP_ADMIN_PASSWORD` without `force_change` and marked **loopback-only** (a new column of `identity.password_credential`, default `false`). Unless the host of `KELTA_AUTH_ISSUER_URI` is a loopback host (`config::is_loopback_host`, which exists), it exits `78` and writes nothing. Without a password the variable does nothing. An admin who has a credential keeps it | The password in the README works as printed, with no form in between |
-| C2 | **A loopback-only credential counts only on this computer's own address.** The issuer's host must be a loopback host, and the request must have come to that same host and port (the edge's `X-Forwarded-Host`, which kn-identity already reads). Otherwise every password check treats it as a wrong password: the same answer and timing, and one security log line. Both reads of the credential go through one row mapper, where this check goes. Setting a password in any way clears the mark. The way back in is `kn bootstrap --reset-admin-credential --claim-link-out`, which exists | A stack that starts on a laptop can later get a public address, with its database. C1 alone would leave the known password working there. The host check stops a web page that points its own name at `127.0.0.1` (DNS rebinding) |
+| C2 | **A loopback-only credential counts only on this computer's own address.** The issuer's host must be a loopback host, and the request must have come to that same host and port (the edge's `X-Forwarded-Host`, which kn-identity already reads). Otherwise every password check treats it as a wrong password: the same answer and timing, and one security log line. Both reads of the credential go through one row mapper, which reads the mark. The check itself is in `signin::check_credential`, the one place that verifies a stored password: the form, direct login, both password changes and the federation link confirmation call it. Setting a password in any way clears the mark. The way back in is `kn bootstrap --reset-admin-credential --claim-link-out`, which exists | A stack that starts on a laptop can later get a public address, with its database. C1 alone would leave the known password working there. The host check stops a web page that points its own name at `127.0.0.1` (DNS rebinding) |
 | C3 | **The platform's own address is a sign-in address.** For the shell's client (first party, rule `origin-tenant-callback`), kn-identity also accepts `{base}/{slug}/auth/callback`, where `{base}` is `platform.ui-base-url`, or `platform.public-base-url` when that is blank, and `{slug}` is the issuer's tenant. The same origin counts as listed in `identity.cors.allowed-origins`, and for sign-out. `{base}` counts only as a bare origin, `https` or a loopback host. Lists that hold the address already keep working | Three settings had to agree, and two held a copy of the third. Storing `identity.clients` also freezes the whole list, so a client that a later version adds never appears. p9/10 R27 already accepts custom hosts this way |
 | C4 | **`KN_BOOTSTRAP_APP_URL`** (optional) makes `kn bootstrap` write `platform.public-base-url`, through core's settings service, audited as the other bootstrap writes. It writes when the setting is blank, or when both the stored and the new value are loopback addresses: a local stack may move its port. Otherwise it keeps the stored value and says so | Mail links, module calls and, from C3, sign-in need this one value. A production install can set it the same way |
 | C5 | **`compose.yaml`**: `kn-bootstrap` gets C1's and C4's variables. The images become `${KN_IMAGE:-kelta-next/kn:dev}` and `${KN_SHELL_IMAGE:-kelta-next/kn-shell:dev}`, the names the gate overlay uses | `./dev` picks an image without another compose file |
-| C6 | `compose/overlays/test.yaml` resets C1's variable. `compose/overlays/gate.yaml` resets C1's and C4's with `!reset`. `compose.split.yaml` gets neither | A gate may run an older pinned `kn`, which refuses a name it does not know (`78`). Installs copy the split file |
-| C7 | `scripts/dev-native.sh` needs `ADMIN_PASSWORD` only when its Vite port is not 5173 | C4 does the rest |
+| C6 | `compose/overlays/test.yaml` leaves out C1's variable. `compose/overlays/gate.yaml` leaves out C1's and C4's. Both name it with no value, which Compose does not pass to the container. `!reset` on one name does not work here: once two files have merged an `environment`, Compose ignores it (seen with v5.7.1). `compose.split.yaml` gets neither | A gate may run an older pinned `kn`, which refuses a name it does not know (`78`). Installs copy the split file |
+| C7 | `scripts/dev-native.sh` needs `ADMIN_PASSWORD` only when its Vite port is not 5173. It takes its project and ports from `./dev env`, so it is the stack of `./dev` with `kn` on the host | C4 does the rest |
 | C8 | `scripts/start.sh` (new, a security path), and `dev` learns to run from a folder that is not a checkout | R19 to R24 |
 | C9 | **The website**, in `kelta-io/kelta`: `/kn/start.sh` answers `302` to `https://raw.githubusercontent.com/kelta-io/kn-dev/main/scripts/start.sh`, and is not cached. The Kelta Next page shows the line with a copy button, how to read the script first, and how to stop and remove it. The `docker compose` line there goes | The website holds no copy that could grow old. The script has one home |
 
@@ -247,23 +249,20 @@ with no forced change.
 | R11 | `test_a_second_run_keeps_the_ports_and_opens_again` | same |
 | R12 | `test_reset_asks_first` | same |
 | R13 | `test_a_service_that_stops_shows_its_own_log` | same |
-| R14 | `test_a_linked_worktree_has_a_stack_of_its_own` | same |
+| R14 | `test_a_linked_worktree_has_a_stack_of_its_own`, `test_both_loops_of_a_checkout_share_one_stack`, `test_a_port_it_had_moves_when_another_program_took_it` | same |
 | R19, R20 | `test_it_runs_the_pinned_digests_with_the_files_of_their_commit` | same |
 | R21, R22 | `test_it_needs_no_source_code`, `test_building_needs_the_source` | same |
 | R23 | `test_running_it_again_moves_to_a_newer_pin` | same |
 | R24 | `test_half_a_script_runs_nothing`, `test_a_fetch_that_fails_starts_nothing` | same |
 | R3 | `test_every_script`, which then reads `dev` too | `scripts/test_portable_shell.py` |
-| R15, R16, R18, C5, C6 | `the_dev_stack_keeps_its_password_on_loopback_only`, `only_the_dev_stack_sets_the_local_password`, `the_gate_overlay_resets_the_bootstrap_names` | `kn/tests/compose.rs` (to write) |
-| R17, C1 | `bootstrap_password_sets_force_change` (exists), `a_local_password_needs_a_loopback_issuer`, `a_local_password_is_marked_and_not_forced` | `kn-identity-admin::bootstrap::tests` (to write) |
-| C2 | `a_loopback_only_credential_is_a_wrong_password_under_a_public_issuer` and `…_from_another_host`, each for the sign-in form, direct login and the password change; `setting_a_password_clears_the_mark` | `kn-identity::it::password` (to write) |
-| C3 | `the_platform_address_is_a_callback_for_the_shell_client_only`; refused: another path, slug, port or client, `http` off loopback, a base with a path | `kn-identity::oidc::redirect::tests` (to write) |
-| C3 | `a_fresh_install_signs_in_with_only_the_public_base_url` | `kn/tests/identity.rs` (to write) |
-| C4 | `the_app_url_is_written_when_blank_or_loopback`, `a_public_address_is_never_replaced` | `kn-identity-admin::bootstrap::tests` (to write) |
+| R15, R16, R18, C5, C6 | `the_dev_stack_keeps_its_password_on_loopback_only`, `only_the_dev_stack_sets_the_local_password`, `the_gate_overlay_resets_the_bootstrap_names` | `kn/tests/compose.rs` |
+| R17, C1 | `bootstrap_password_sets_force_change` (exists), `a_local_password_needs_a_loopback_issuer`, `a_local_password_is_marked_and_not_forced`, `a_password_without_the_variable_is_not_marked` | `kn-identity-admin::bootstrap::tests` |
+| C2 | `a_loopback_only_credential_is_a_wrong_password_under_a_public_issuer` and `…_from_another_host`, each for the sign-in form, direct login and the password change; `setting_a_password_clears_the_mark` | `kn-identity::it::password` |
+| C3 | `the_platform_address_is_a_callback_for_the_shell_client_only`; refused: another path, slug, port or client, `http` off loopback, a base with a path. `the_platform_address_is_listed_for_sign_out_and_cors` | `kn-identity::oidc::redirect::tests` |
+| C3 | `a_fresh_install_signs_in_with_only_the_public_base_url` | `kn/tests/identity.rs` |
+| C4 | `the_app_url_is_written_when_blank_or_loopback`, `a_public_address_is_never_replaced` | `kn-identity-admin::bootstrap::tests` |
 | C7 | By hand: `scripts/dev-native.sh` with no `ADMIN_PASSWORD`, then sign in through the Vite shell | recorded in the slice's PR |
 | C9 | The website's own tests: the address answers `302` to the script. By hand once: the line from the page, pasted on a computer with no clone | `kelta-io/kelta` |
-
-**What lands with this spec.** `scripts/test_dev.py` and `acceptance/quickstart/`. Both skip until the
-commands exist. The Rust tests are named here and land with the code: they cannot compile before it.
 
 **When they run.** The fast checks run with the other tooling tests on each PR that touches `scripts/`, and
 from this slice on one that touches `dev` (`monorepo/affects.toml`). The end-to-end suite runs every night on

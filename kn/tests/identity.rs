@@ -240,3 +240,58 @@ async fn core_runs_identity_retention_as_a_native_job(pool: PgPoolOptions, conne
     assert_eq!(kept, 2, "a dry run deletes nothing");
     serve.stop();
 }
+
+/// Spec ops/dev-quickstart C3, C4 on the whole `kn`: `kn bootstrap` with the platform's address and
+/// a local password is all the setup there is. The shell's own callback at that address signs in
+/// with that password and no forced change, and no origin was added to `identity.clients`. The same
+/// callback at another origin is refused.
+#[sqlx::test(migrations = false)]
+async fn a_fresh_install_signs_in_with_only_the_public_base_url(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let url = common::database_url(&tdb);
+    let nats = NatsServer::start();
+    assert!(common::migrate(&url, &nats).status.success());
+    let port = common::free_port();
+    let origin = common::origin(port);
+    let bootstrapped = common::kn()
+        .arg("bootstrap")
+        .env("DATABASE_URL", &url)
+        .env("KELTA_AUTH_ISSUER_URI", common::issuer_base(port))
+        .env("KN_BOOTSTRAP_TENANT_SLUG", SLUG)
+        .env("KN_BOOTSTRAP_TENANT_NAME", "Acme")
+        .env("KN_BOOTSTRAP_ADMIN_EMAIL", common::ADMIN_EMAIL)
+        .env("KELTA_BOOTSTRAP_ADMIN_PASSWORD", common::ADMIN_PASSWORD)
+        .env("KN_BOOTSTRAP_LOCAL_PASSWORD", "true")
+        .env("KN_BOOTSTRAP_APP_URL", &origin)
+        .output()
+        .unwrap();
+    assert!(
+        bootstrapped.status.success(),
+        "{}",
+        String::from_utf8_lossy(&bootstrapped.stderr)
+    );
+    let mut serve = Serve::start(&url, &nats, port, "warn");
+    serve.wait_ready(port);
+    let client = Client::new(port);
+    let (access, claims) = client.sign_in_at(&format!("{origin}/{SLUG}/auth/callback")).await;
+    assert_eq!(claims["iss"], format!("{}/{SLUG}", common::issuer_base(port)));
+    let me = client.get_as(&access, &format!("/{SLUG}/api/me")).await;
+    assert_eq!(me.status, 200, "{}", me.body);
+
+    let elsewhere = Client::issuer_path(&format!(
+        "/oauth2/authorize?{}",
+        form_urlencoded::Serializer::new(String::new())
+            .extend_pairs([
+                ("response_type", "code"),
+                ("client_id", CLIENT),
+                ("redirect_uri", "http://localhost:1/acme/auth/callback"),
+                ("scope", "openid"),
+                ("code_challenge", CHALLENGE),
+                ("code_challenge_method", "S256"),
+            ])
+            .finish()
+    ));
+    let refused = client.get_when_ready(&elsewhere, &[]).await;
+    assert_eq!((refused.status, refused.location), (400, None), "{}", refused.body);
+    serve.stop();
+}

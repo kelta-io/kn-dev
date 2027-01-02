@@ -18,6 +18,12 @@ use serde_json::Value;
 
 const DIRECT_LOGIN: &str = "KN_IDENTITY_DIRECT_LOGIN_ALLOWED";
 const BOOTSTRAP_PASSWORD: &str = "KELTA_BOOTSTRAP_ADMIN_PASSWORD";
+/// Spec ops/dev-quickstart C1, C4.
+const LOCAL_PASSWORD: &str = "KN_BOOTSTRAP_LOCAL_PASSWORD";
+const APP_URL: &str = "KN_BOOTSTRAP_APP_URL";
+/// What [`settings_of`] answers for a name without a value, which Compose leaves out of the
+/// container.
+const LEFT_OUT: &str = "null";
 const CLAIM_LINK_OUT: &str = "--claim-link-out";
 const SIGNING_KEY_FILE: &str = "KN_EDGE_ASSERTION_SIGNING_KEY_FILE";
 const SIGNING_KEY: &str = "KN_EDGE_ASSERTION_SIGNING_KEY";
@@ -457,11 +463,75 @@ fn command(file: &Value, service: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Spec ops/dev-quickstart R15, R16, C5: the dev stack's well-known password is stored
+/// loopback-only (`kn bootstrap` exits `78` under any other issuer), the address it writes is the
+/// one the edge is published at, and every port binds to loopback alone.
+#[test]
+fn the_dev_stack_keeps_its_password_on_loopback_only() {
+    let dev = load("compose.yaml");
+    assert_eq!(env(&dev, "kn-bootstrap", LOCAL_PASSWORD), "true");
+    assert!(!env(&dev, "kn-bootstrap", BOOTSTRAP_PASSWORD).is_empty());
+    let origin = "http://localhost:${KN_DEV_HTTP_PORT:-8080}";
+    assert_eq!(env(&dev, "kn-bootstrap", APP_URL), origin);
+    assert_eq!(dev["x-issuer"][ISSUER], format!("{origin}/auth"));
+    for (file, name) in [
+        (&dev, "compose.yaml"),
+        (&load("compose/infra.yaml"), "compose/infra.yaml"),
+    ] {
+        for (service, definition) in file["services"].as_object().unwrap() {
+            for port in definition["ports"].as_array().into_iter().flatten() {
+                let port = port.as_str().unwrap();
+                assert!(port.starts_with("127.0.0.1:"), "{name}: {service} publishes {port}");
+            }
+        }
+    }
+    // `./dev` picks the images without another compose file.
+    assert_eq!(dev["x-kn-image"]["image"], "${KN_IMAGE:-kelta-next/kn:dev}");
+    assert_eq!(
+        dev["services"]["kn-shell"]["image"],
+        "${KN_SHELL_IMAGE:-kelta-next/kn-shell:dev}"
+    );
+}
+
+/// Spec ops/dev-quickstart R18, C6: no other file sets the local password, the test overlay takes
+/// it out of the stack it starts from, and the split stack, which installs copy, names neither
+/// variable.
+#[test]
+fn only_the_dev_stack_sets_the_local_password() {
+    for name in compose_files() {
+        let set = settings_of(&load(&name), LOCAL_PASSWORD);
+        let here = format!("services.kn-bootstrap.environment.{LOCAL_PASSWORD}");
+        let expected = match name.as_str() {
+            "compose.yaml" => vec![(here, "true".to_owned())],
+            "compose/overlays/test.yaml" | "compose/overlays/gate.yaml" => vec![(here, LEFT_OUT.to_owned())],
+            _ => Vec::new(),
+        };
+        assert_eq!(set, expected, "{name}");
+    }
+    assert_eq!(settings_of(&load("compose.split.yaml"), APP_URL), Vec::new());
+}
+
+/// Spec ops/dev-quickstart C6: a gate may run an older pinned `kn`, which exits `78` on a name it
+/// does not know, so the gate overlay leaves both new names out. A name without a value is not
+/// `!reset`: Compose ignores a reset of one name once two files have merged the `environment`.
+#[test]
+fn the_gate_overlay_resets_the_bootstrap_names() {
+    let gate = load("compose/overlays/gate.yaml");
+    let environment = gate["services"]["kn-bootstrap"]["environment"].as_object().unwrap();
+    for name in [LOCAL_PASSWORD, APP_URL] {
+        assert!(environment.get(name).is_some_and(Value::is_null), "{name}");
+    }
+    let text = std::fs::read_to_string(root().join("compose/overlays/gate.yaml")).unwrap();
+    for line in text.lines().filter(|line| line.contains("KN_BOOTSTRAP_")) {
+        assert!(line.trim_end().ends_with(':'), "{line}");
+    }
+}
+
 /// Exactly one first credential per stack (spec p1/09b Q9, X10): each test override runs
 /// `kn bootstrap --claim-link-out <path>` with the password variable empty (unset: with a
 /// password, bootstrap stores it and writes no link), so the setup step can redeem the link with
-/// the suites' password; the dev stacks keep their dev password, changed at the first sign-in,
-/// and mint no link.
+/// the suites' password; the dev stacks keep their dev password (the split one's is changed at the
+/// first sign-in) and mint no link.
 #[test]
 fn the_test_stacks_give_first_access_by_claim_link() {
     for (dev_name, test_name) in [

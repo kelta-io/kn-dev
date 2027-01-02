@@ -1,7 +1,6 @@
 """`./dev` and the website's `scripts/start.sh` against a fake Docker and a fake registry: no stack, no network (spec ops/dev-quickstart).
 
-Written with the spec: every case skips until its command exists. `KN_DEV_COMMAND` and
-`KN_START_COMMAND` name other files to test. The real stack, from a fresh clone to a signed-in browser, is acceptance/quickstart.
+`KN_DEV_COMMAND` and `KN_START_COMMAND` name other files to test. The real stack, from a fresh clone to a signed-in browser, is acceptance/quickstart.
 """
 import json
 import os
@@ -129,7 +128,6 @@ class Case(unittest.TestCase):
         return path.read_text().splitlines() if path.exists() else []
 
 
-@unittest.skipUnless(COMMAND.is_file(), 'runs when spec ops/dev-quickstart is built (./dev)')
 class Dev(Case):
     def test_it_prints_the_sign_in_and_opens_the_browser_last(self):
         done = self.dev()
@@ -242,6 +240,43 @@ class Dev(Case):
         self.assertEqual(len(projects), 2)
         self.assertIn('kelta-next', projects)
 
+    def test_both_loops_of_a_checkout_share_one_stack(self):
+        """`./dev env`, which scripts/dev-native.sh asks: the project and the ports `./dev` starts with."""
+        def settings():
+            done = self.dev('env', ports=False)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return dict(line.removeprefix('export ').split('=', 1) for line in done.stdout.splitlines())
+        first = settings()
+        self.assertEqual(first['COMPOSE_PROJECT_NAME'], 'kelta-next')
+        self.assertEqual(len(set(first.values())), 6)
+        # A program on the port it already has is its own stack: the answer stays.
+        with socket.socket() as own:
+            own.bind(('127.0.0.1', int(first['KN_DEV_HTTP_PORT'])))
+            own.listen()
+            self.assertEqual(settings(), first)
+        self.assertEqual(self.dev('--no-open', ports=False).returncode, 0)
+        up = self.calls('up')[-1]['env']
+        for name in ['COMPOSE_PROJECT_NAME', *self.ports]:
+            self.assertEqual(up[name], first[name])
+        self.assertEqual(settings(), first, 'a start keeps the ports only dev-native uses')
+        # Another worktree never takes them, though nothing listens there now.
+        self.git('worktree', 'add', '-q', str(self.tmp / 'other'))
+        main, self.repo = self.repo, self.tmp / 'other'
+        other = settings()
+        self.repo = main
+        self.assertEqual(set(other.values()) & set(first.values()), set())
+
+    def test_a_port_it_had_moves_when_another_program_took_it(self):
+        self.assertEqual(self.dev('--no-open', ports=False).returncode, 0)
+        had = self.calls('up')[-1]['env']['KN_DEV_HTTP_PORT']
+        with socket.socket() as taken:
+            taken.bind(('127.0.0.1', int(had)))
+            taken.listen()
+            done = self.dev('--no-open', ports=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotEqual(self.calls('up')[-1]['env']['KN_DEV_HTTP_PORT'], had)
+        self.assertIn(f'Port {had} is in use', done.stderr)
+
     def test_a_service_that_stops_shows_its_own_log(self):
         self.fake['fail'] = 'kn-migrate'
         done = self.dev()
@@ -276,7 +311,6 @@ class Dev(Case):
         self.assertEqual(self.calls('up') + self.calls('down') + self.calls('stop'), [])
 
 
-@unittest.skipUnless(COMMAND.is_file() and START.is_file(), 'runs when spec ops/dev-quickstart is built (scripts/start.sh)')
 class Start(Case):
     """The website's command: `start.sh` on standard input, in an empty folder, with no source code."""
 

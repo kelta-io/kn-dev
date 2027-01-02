@@ -1142,9 +1142,25 @@ impl Values {
         self.clients().into_iter().find(|c| c.client_id == client_id)
     }
 
-    /// `identity.cors.allowed-origins`.
+    /// The origins that are listed: `identity.cors.allowed-origins`, and the platform's own address
+    /// ([`Self::platform_origin`]).
     pub fn cors_origins(&self) -> Vec<String> {
-        self.get::<Vec<String>>(CORS_ORIGINS)
+        let mut origins = self.get::<Vec<String>>(CORS_ORIGINS);
+        if let Some(own) = self.platform_origin().filter(|own| !origins.contains(own)) {
+            origins.push(own);
+        }
+        origins
+    }
+
+    /// The platform's own address as an origin (kn-dev spec ops/dev-quickstart C3): where the shell
+    /// signs in without being listed. It is [`Self::ui_base_url`] when that is a bare origin, on
+    /// `https` or on a loopback host; anything else is none.
+    pub fn platform_origin(&self) -> Option<String> {
+        let url = url::Url::parse(&self.ui_base_url()?).ok()?;
+        let safe = url.scheme() == "https" || (url.scheme() == "http" && crate::config::is_loopback_host(&url));
+        let origin = url.origin().ascii_serialization();
+        // The parser writes a bare origin with the path `/`.
+        (safe && url.as_str() == format!("{origin}/")).then_some(origin)
     }
 
     /// `identity.direct-login.enabled`.
@@ -1212,6 +1228,15 @@ impl Values {
         let ids = |key: &str| self.view.get::<Vec<String>>(key).unwrap_or_default();
         let (apple, android) = (ids(APPLE_APP_IDS), ids(ANDROID_APP_IDS));
         clients::native_schemes(apple.iter().map(String::as_str), android.iter().map(String::as_str))
+    }
+
+    /// `platform.public-base-url` as stored, without a trailing slash; `None` when blank.
+    pub fn public_base_url(&self) -> Option<String> {
+        self.view
+            .get::<String>(PUBLIC_BASE_URL)
+            .ok()
+            .map(|value| value.trim().trim_end_matches('/').to_owned())
+            .filter(|value| !value.is_empty())
     }
 
     /// UI link base, falling back to the public platform base; blank means no link.

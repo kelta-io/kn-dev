@@ -39,6 +39,16 @@ the sign-in form; an unknown or unready method shows the form. `prompt=login` an
 kept on the pending request and forwarded to the provider, whose `auth_time` must then be fresh
 (`.claude/docs/federation.md`).
 
+### The platform's own address (kn-dev spec ops/dev-quickstart C3)
+
+The shell's client (first party, `origin-tenant-callback`, in `identity.clients`) signs in at the
+platform's own address without being listed. `settings::Values::platform_origin` is
+`platform.ui-base-url`, or `platform.public-base-url` when that is blank, and counts only as a bare
+origin on `https` or a loopback host. Then `oidc::redirect::platform_callback` accepts exactly
+`{origin}/{slug}/auth/callback` for the issuer's tenant, `platform_post_logout` accepts any address
+of that origin after a sign-out, and `Values::cors_origins` lists it, for every CORS answer and the
+refresh cookie's `Origin` rule. `kn bootstrap` writes the setting from `KN_BOOTSTRAP_APP_URL`.
+
 ### Custom hosts (kn-dev spec p9/10 R19, R27–R31)
 
 A tenant may serve the shell on its own custom hosts (core's domains, `GET
@@ -210,7 +220,8 @@ permissions or platform-admin flag (C14).
 ## CORS and preflights
 
 Discovery, JWKS, token, userinfo, revocation, the password change and the claim-link mint answer
-CORS for the origins in `identity.cors.allowed-origins` (`web::cors`, R24): a listed `Origin`
+CORS for the origins in `identity.cors.allowed-origins` and the platform's own (`web::cors`, R24;
+above): a listed `Origin`
 gets `Access-Control-Allow-Origin` (that origin) and `Vary: Origin`; any other origin gets no
 CORS header at all. Only token and revocation add `Access-Control-Allow-Credentials: true`, for
 the refresh cookie (spec 09b). `https://<host>` of each `ACTIVE` custom host of the issuer's

@@ -21,6 +21,15 @@ paths:
   - path: /kn/src/serve.rs
     spec: p1/10
     reason: "kn serve's edge wiring: the edge's signing key is the key core and identity trust, and their loopback listener is the edge's upstream"
+  - path: /dev
+    spec: ops/dev-quickstart
+    reason: "the one command: it starts the stack whose password is well known, prints that password, and runs without a checkout for anyone who pastes the website's line (R19 to R22)"
+  - path: /scripts/start.sh
+    spec: ops/dev-quickstart
+    reason: "the website's command: it decides which code a visitor's computer runs (R19, R24)"
+  - path: /compose.yaml
+    spec: ops/dev-quickstart
+    reason: "the dev stack: the one file that stores a well-known password without a forced change, and the loopback ports that go with it (C1, C5, R16)"
   - path: /github-stand-in/certs/
     spec: p3/15
     reason: "the Phase 3 test stacks' kn-core trusts this CA, so it decides what their outbound TLS accepts"

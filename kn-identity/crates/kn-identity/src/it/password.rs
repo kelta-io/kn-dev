@@ -1237,3 +1237,160 @@ async fn expiry_takes_the_shortest_node_age(pool: PgPoolOptions, connect: PgConn
     s.h.core.remove_assignment(at_open);
     assert!(s.signs_in("ada@example.test", PASSWORD).await, "the tenant's 90 again");
 }
+
+/// The issuer base of a local stack, and the host its edge forwards.
+const LOCAL_ISSUER: &str = "http://localhost:8080/auth";
+const LOCAL_HOST: &str = "localhost:8080";
+
+/// A served stack under `issuer` whose edge forwards `host`, with direct login on.
+async fn stack_behind(issuer: &str, host: &str, pool: PgPoolOptions, connect: PgConnectOptions) -> Stack {
+    let values = vec![("identity.direct-login.enabled", json!(true))];
+    let mut s = stack_at(issuer, pool, connect, values, true, None, None).await;
+    s.host = Some(host.to_owned());
+    s
+}
+
+impl Stack {
+    /// Marks `user`'s credential as `kn bootstrap` stores a local stack's password (kn-dev spec
+    /// ops/dev-quickstart C1), or unmarks it, with no failure counted yet.
+    async fn mark_loopback_only(&self, user: Uuid, marked: bool) {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query(
+            "UPDATE identity.password_credential SET loopback_only = $2, failed_attempts = 0, locked_until = NULL \
+             WHERE user_id = $1",
+        )
+        .bind(user)
+        .bind(marked)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    }
+
+    /// The right password at the sign-in form, direct login and the password change: each answers
+    /// exactly as it does for a wrong one, and counts the failure. `access` is a live token.
+    async fn refused_everywhere(&self, email: &str, user: Uuid, access: &str, case: &str) {
+        // The form's page carries this attempt's own request id and nonces: compare without them.
+        let text = |answer: &Answer| {
+            let request = hidden(&answer.body, "auth_request");
+            let mut body = answer.body.replace(&request, "");
+            while let Some(start) = body.find("nonce=\"") {
+                let end = start + 7 + body[start + 7..].find('"').unwrap();
+                body.replace_range(start..=end, "");
+            }
+            body
+        };
+        let form = self.sign_in(&mut Jar::default(), email, PASSWORD).await;
+        let wrong = self.sign_in(&mut Jar::default(), email, "wrong password here").await;
+        assert_eq!(form.status, wrong.status, "{case}: {}", form.body);
+        assert_ne!(form.status, 303, "{case}");
+        assert_eq!(text(&form), text(&wrong), "{case}");
+
+        let direct = self.direct(email, PASSWORD).await;
+        assert_eq!(direct.status, 401, "{case}: {}", direct.body);
+        assert_eq!(direct.json()["error"], "invalid_credentials", "{case}");
+
+        let change = self.change(Some(access), PASSWORD, NEW_PASSWORD).await;
+        assert_eq!(change.status, 400, "{case}: {}", change.body);
+        assert_eq!(change.json()["errors"][0]["code"], "CURRENT_PASSWORD_INVALID", "{case}");
+
+        assert_eq!(self.failed_attempts(user).await, 4, "{case}: every attempt counts");
+        self.mark_loopback_only(user, true).await;
+    }
+}
+
+/// Kn-dev spec ops/dev-quickstart C2: under an issuer that is not this computer's own, the
+/// password of a local stack is a wrong password at every check, also at the issuer's own host and
+/// with a forwarded loopback one.
+#[sqlx::test(migrations = false)]
+async fn a_loopback_only_credential_is_a_wrong_password_under_a_public_issuer(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let mut s = stack_behind(ISSUER_BASE, "auth.example.test", pool, connect).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    let (tokens, _) = s.tokens(&mut Jar::default(), "ada@example.test").await;
+    let access = access_of(&tokens);
+    s.mark_loopback_only(ada.user_id, true).await;
+    for host in [Some("auth.example.test"), Some("localhost:8080"), None] {
+        s.host = host.map(str::to_owned);
+        s.refused_everywhere("ada@example.test", ada.user_id, &access, &format!("{host:?}"))
+            .await;
+    }
+    // The mark alone decided it.
+    s.mark_loopback_only(ada.user_id, false).await;
+    assert!(s.signs_in("ada@example.test", PASSWORD).await);
+}
+
+/// Kn-dev spec ops/dev-quickstart C2: on a local stack the password counts at the issuer's own
+/// host and port alone, so a page that points its own name at `127.0.0.1` cannot use it.
+#[sqlx::test(migrations = false)]
+async fn a_loopback_only_credential_is_a_wrong_password_from_another_host(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let captured = Captured::default();
+    let subscriber = tracing_subscriber::registry().with(
+        captured
+            .clone()
+            .with_filter(tracing_subscriber::filter::LevelFilter::WARN),
+    );
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let mut s = stack_behind(LOCAL_ISSUER, LOCAL_HOST, pool, connect).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    s.mark_loopback_only(ada.user_id, true).await;
+
+    // At the stack's own address it signs in, by the form and by direct login, with no change.
+    let (tokens, _) = s.tokens(&mut Jar::default(), "ada@example.test").await;
+    let access = access_of(&tokens);
+    let direct = s.direct("ada@example.test", PASSWORD).await;
+    assert_eq!(direct.status, 200, "{}", direct.body);
+    let refused = || {
+        let lines = captured.0.lock().unwrap();
+        lines
+            .iter()
+            .filter(|line| line.contains("credential.loopback-only-refused"))
+            .count()
+    };
+    assert_eq!(refused(), 0);
+
+    let hosts = [
+        Some("rebound.example.test:8080"),
+        Some("localhost:9090"),
+        Some("localhost"),
+        Some("127.0.0.1:8080"),
+        Some("localhost:8080@rebound.example.test"),
+        Some("localhost:8080/"),
+        Some(""),
+        None,
+    ];
+    for (done, host) in hosts.into_iter().enumerate() {
+        s.host = host.map(str::to_owned);
+        s.refused_everywhere("ada@example.test", ada.user_id, &access, &format!("{host:?}"))
+            .await;
+        assert!(refused() >= (done + 1) * 3, "{host:?}: a security line per refusal");
+    }
+    assert!(!captured.0.lock().unwrap().iter().any(|line| line.contains(PASSWORD)));
+
+    s.host = Some(LOCAL_HOST.to_owned());
+    assert!(s.signs_in("ada@example.test", PASSWORD).await);
+}
+
+/// Kn-dev spec ops/dev-quickstart C2: a password its user sets is an ordinary one, wherever the
+/// stack answers.
+#[sqlx::test(migrations = false)]
+async fn setting_a_password_clears_the_mark(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let mut s = stack_behind(LOCAL_ISSUER, LOCAL_HOST, pool, connect).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    s.mark_loopback_only(ada.user_id, true).await;
+    let (tokens, _) = s.tokens(&mut Jar::default(), "ada@example.test").await;
+    assert!(
+        s.credential(ada.user_id).await.unwrap().loopback_only,
+        "a sign-in keeps it"
+    );
+    let changed = s.change(Some(&access_of(&tokens)), PASSWORD, NEW_PASSWORD).await;
+    assert_eq!(changed.status, 201, "{}", changed.body);
+    assert!(!s.credential(ada.user_id).await.unwrap().loopback_only);
+    s.host = Some("other.example.test".to_owned());
+    assert!(s.signs_in("ada@example.test", NEW_PASSWORD).await);
+}

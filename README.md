@@ -26,17 +26,37 @@ done and redesigns how each is done; it is not API-compatible with the original.
 
 ## Quick start
 
-You need Docker with Compose v2. From the repository root:
+You need git, curl and Docker with Compose v2, on macOS, Linux or Windows (in WSL 2). Nothing else:
+no account, no token, no build.
 
 ```bash
-docker compose up --build --wait
+git clone --filter=blob:none https://github.com/kelta-io/kn-dev.git
 ```
 
-This builds `kn` (every service in one process) and the shell, and runs them on Postgres and
-NATS. Open <http://localhost:8080/dev/> and sign in as `admin@example.test` with the dev password
-`kn-dev-correct-horse-battery`; the first sign-in asks you to choose a new one. Every value is a
-dev default you can override (`KN_DEV_TENANT_SLUG`, `KN_DEV_ADMIN_EMAIL`,
-`KN_DEV_ADMIN_PASSWORD`, `KN_DEV_HTTP_PORT`). The stack and its options are described in
+```bash
+cd kn-dev && ./dev
+```
+
+It downloads the newest published version that fits your checkout (about 330 MB the first time),
+starts it, waits until sign-in works, prints this and opens your browser:
+
+```text
+Kelta Next is ready.
+
+  Address    http://localhost:8080/dev/
+  Username   admin@example.test
+  Password   kn-dev-correct-horse-battery
+```
+
+- **The password works on this computer only.** It is public, so the platform refuses it at any
+  address but the stack's own on `localhost`. Never put real data in this stack.
+- **Ports.** When 8080, 5432 or 4222 is in use, it takes the next free port and says so.
+  `KN_DEV_HTTP_PORT`, `KN_DEV_POSTGRES_PORT` and `KN_DEV_NATS_PORT` set them.
+- **After that**: `./dev stop` keeps your data, `./dev reset` deletes it, and `./dev status` and
+  `./dev logs` show what runs. Run `./dev` again after a `git pull` for the newer version.
+
+The published version does not hold your own changes: `./dev --build` builds your checkout (about 20
+minutes the first time). The stack and its options are described in
 [`.claude/docs/stacks.md`](.claude/docs/stacks.md).
 
 To build and test from source, see [CONTRIBUTING.md](CONTRIBUTING.md).

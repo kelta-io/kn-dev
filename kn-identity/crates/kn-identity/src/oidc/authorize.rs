@@ -115,7 +115,8 @@ pub fn check(pairs: &[(String, String)], slug: &str, values: &Values) -> Result<
 /// not in `identity.clients` to one of the tenant's active connected apps (kn-dev spec p5/08 C9).
 /// `hosts` answers the host node of an `ACTIVE` custom host of the issuer's tenant (kn-dev spec
 /// p9/10 R27): a first-party `origin-tenant-callback` client may redirect to
-/// `https://<host>/auth/callback` on one, and the grant keeps its node as `host_node` (R29).
+/// `https://<host>/auth/callback` on one, and the grant keeps its node as `host_node` (R29). Such a
+/// client may also redirect to the platform's own address (kn-dev spec ops/dev-quickstart C3).
 pub fn check_with(
     pairs: &[(String, String)],
     slug: &str,
@@ -135,7 +136,10 @@ pub fn check_with(
     // Kn-dev spec p9/10 R27: a custom host's callback is judged before the client's own rule,
     // which can never match it (the shell's own callback carries the slug).
     let host_node = super::redirect::callback_node(&client, redirect_uri, hosts);
-    if host_node.is_none() && !clients::redirect_allowed_in(&client, slug, redirect_uri, &values.native_schemes()) {
+    if host_node.is_none()
+        && !super::redirect::platform_callback(&client, slug, redirect_uri, values.platform_origin().as_deref())
+        && !clients::redirect_allowed_in(&client, slug, redirect_uri, &values.native_schemes())
+    {
         return Err(AuthError::Page(NOT_VALID));
     }
 

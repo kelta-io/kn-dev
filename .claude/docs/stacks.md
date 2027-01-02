@@ -28,7 +28,32 @@ trust the code and fix this file in the same PR.
 
 ## Dev stack (`compose.yaml`)
 
-`docker compose up --build --wait` runs `kn` on Postgres 15 and NATS. `kn/Dockerfile` builds the
+**`./dev`** (spec ops/dev-quickstart; a bash 3.2 script at the root) starts it on published images,
+waits until the admin can sign in, prints the address, username and password, and opens the browser.
+
+- **Commands**: `./dev [--build] [--no-open]`, `stop` (keeps the data), `status`, `logs [service]`,
+  `reset [--yes]` (deletes this stack's containers and volumes). Anything else exits `2`.
+- **Image** (R4 to R6): the newest first-parent commit from `HEAD` back, 30 at most, whose `kn` and
+  `kn-shell` images are on disk or in the registry, asked anonymously. It stops at a commit whose
+  `compose.yaml`, `compose/infra.yaml`, `compose/postgres/` or `compose/kn/` differ, since a `kn`
+  refuses a variable it does not know. `--build` builds the checkout.
+- **Ready** (R8): every service healthy, the tenant's page `200`, and the shell's own authorization
+  request on this address accepted (`302`).
+- **Project and ports** (R10, R14): the main checkout has the compose project `kelta-next`, a linked
+  worktree `kelta-next-<worktree>`. A port is what the caller set (never moved: taken is an error),
+  else what this stack had, else the first free one from the default, on both `127.0.0.1` and
+  `[::1]`, that no other worktree keeps. They are kept in the git directory's `kn-dev.env`, beside
+  the log of the last start, `kn-dev.log`. `./dev env` prints them as exports, for
+  `scripts/dev-native.sh`.
+- **Without a checkout** (R19 to R24): `scripts/start.sh`, which the website's command pipes to
+  `sh`, reads the commit and digests pinned in `distribution.yaml` on `main`, puts that commit's
+  `dev` in `~/.kelta-next` (`KN_DEV_HOME`) and runs it; `dev` fetches the four files the stack needs
+  from the same commit. Its project is `kelta-next-local`. A new file that `compose.yaml` reads joins
+  `stack_files` in `dev`.
+- **Tests**: `scripts/test_dev.py` (a fake Docker and registry) and `acceptance/quickstart` (a real
+  stack and browser, `nightly.yml`'s `Quick start`).
+
+By hand, `docker compose up --build --wait` runs `kn` on Postgres 15 and NATS. `kn/Dockerfile` builds the
 image from this checkout: a static musl binary on distroless, plus busybox's `wget` for the
 healthcheck. Every platform input is in the tree (spec ops/monorepo D10), so
 `docker build -f kn/Dockerfile -t kn .` from the repo root needs no key or token. `compose.yaml`
@@ -65,10 +90,12 @@ commands below keep `GH_TOKEN=$(gh auth token)` where they build a module.
   retain their existing signatures. Unknown `KN_*` names still exit `78` without logging values.
 - **`kn-bootstrap`**: a one-shot `kn bootstrap` after `kn-migrate` (spec p1/09a): the tenant
   `KN_DEV_TENANT_SLUG` (default `dev`), its admin `KN_DEV_ADMIN_EMAIL` with the platform-admin
-  grant, and the dev password `KN_DEV_ADMIN_PASSWORD` (at least 15 characters). It is stored
-  with `force_change`: the first sign-in shows the change form, and the new password continues
-  the sign-in (spec p1/09b → Forced change at sign-in); direct login with it answers `403
-  credentials_expired`. `kn` depends on it like on `kn-migrate`. A rerun changes nothing, and
+  grant, and the dev password `KN_DEV_ADMIN_PASSWORD` (at least 15 characters). With
+  `KN_BOOTSTRAP_LOCAL_PASSWORD=true` (only here; spec ops/dev-quickstart C1, C2) it is stored
+  loopback-only and with no forced change: it signs in at this stack's own address and is a wrong
+  password anywhere else, and bootstrap exits `78` under an issuer that is no loopback address.
+  `KN_BOOTSTRAP_APP_URL` (C4) is written as `platform.public-base-url`. `kn` depends on it like on
+  `kn-migrate`. A rerun changes nothing but that address when the port moved, and
   keeps the credential the admin has. A claim link instead of a password: `kn bootstrap
   --claim-link-out <path>` with `KELTA_BOOTSTRAP_ADMIN_PASSWORD` empty (with a password,
   bootstrap writes no link), for an admin without a credential; the link is written only to that
@@ -90,12 +117,13 @@ commands below keep `GH_TOKEN=$(gh auth token)` where they build a module.
   `/ui/shell/**` and the `/{slug}/…` pages to it at `KN_SHELL_URL` with the `shell` header
   profile (kn-core's `kn-shell` routes), and answers 502 `UPSTREAM_UNAVAILABLE` while it is down.
 - **The stack origin** (spec p1/11 X4): the shipped seed lists only `http://localhost:5173` (Vite)
-  in the SPA client `kelta-platform`'s redirect URIs and in `identity.cors.allowed-origins`.
-  `scripts/stack-origin.sh` adds the stack's origin to both and sets `platform.public-base-url`
-  (the claim-link fallback when `platform.ui-base-url` is blank) through core's settings API, signed in
-  as the platform admin with the CLI client: run it once per stack after the admin has a password
-  it may keep (`NEW_PASSWORD` changes the dev password at that first sign-in; on the test stack,
-  after `acceptance/platform/identity-first-access.sh`). A rerun changes nothing.
+  in the SPA client `kelta-platform`'s redirect URIs and in `identity.cors.allowed-origins`. The
+  platform's own address needs no entry (spec ops/dev-quickstart C3): kn-identity accepts
+  `platform.ui-base-url`, or `platform.public-base-url` when that is blank, and bootstrap writes the
+  latter. So the dev stack needs no setup step. `scripts/stack-origin.sh` adds another origin to
+  both lists and sets `platform.public-base-url` to it through core's settings API, signed in as the
+  platform admin with the CLI client; the test stacks run it after
+  `acceptance/platform/identity-first-access.sh`. A rerun changes nothing.
 - Dev values only (passwords, encryption key, internal token, identity's RSA signing key
   `JWK_SET` and `KN_IDENTITY_HASH_KEY`, the edge's P-256 signing key
   `compose/kn/edge-assertion-signing-key.test-only.pem`, mounted as the compose secret
@@ -120,31 +148,28 @@ and `serve` in turn. Their environment is compose.yaml's own, read with `docker 
 and rewritten for the host (service names → `localhost`, the edge's key → its test-only file), so
 the dev values keep one source. The shell is Vite: `pnpm dev` in `kn-shell/`, at
 `http://localhost:5173`, which the seed already admits; `KN_SHELL_URL` points the edge's page
-routes at it. The data volume is the compose stack's, and migrate and bootstrap are idempotent,
-so switching between the two keeps the admin's password.
+routes at it. It is the stack of `./dev` (above): the same project, ports and data, and migrate and
+bootstrap are idempotent, so switching between the two keeps the admin and the password. Sign in
+with the dev password.
 
-- **One stack per linked worktree.** In a linked git worktree the script uses its own compose
-  project `kn-native-<port>` and a block of five ports from 20000 to 29999 (edge, Postgres, NATS,
-  shell, CLI config), chosen at the first run and kept in the worktree's git directory
-  (`kn-dev-native-port`). `scripts/dev-native.sh env` prints them as exports. The main checkout
-  keeps the project `kelta-next` and the default ports. A `KN_DEV_*_PORT` or
-  `COMPOSE_PROJECT_NAME` the caller sets wins.
+- **One stack per linked worktree.** `./dev env` decides the compose project and the ports for both
+  commands (above), with two more ports here: Vite's (from 5173) and the CLI config's (from 8091).
+  `scripts/dev-native.sh env` prints them as exports. A `KN_DEV_*_PORT` or `COMPOSE_PROJECT_NAME`
+  the caller sets wins.
 - **Stopping.** A linked worktree's Postgres and NATS stop when the script exits, and keep their
   data. Run `scripts/dev-native.sh down` before you remove the worktree: it deletes that stack's
   containers and volumes. It refuses in the main checkout.
 - **The shell.** The script prints the command that serves it on the stack's shell port:
   `KN_SHELL_DEV_EDGE=<edge> pnpm --filter kn-shell run dev --port <port>`. The seed admits only
-  `http://localhost:5173`, so on another port sign in once the origin is added, by the
-  `ADMIN_PASSWORD` run below.
+  `http://localhost:5173`, so only when the shell's port is another one, start the script once with
+  `ADMIN_PASSWORD=<the admin's password>`: it then runs `scripts/stack-origin.sh` to add that origin.
 - **`/cli/config.json`** (what `kelta auth login` reads, spec p5/19): kn-cli's entrypoint
   (`--print`) writes it from the same issuer base, a static server on
   `127.0.0.1:${KN_DEV_CLI_PORT:-8091}` serves it, and `KN_CLI_URL` points the edge's `/cli/**` at
   it, so `kelta auth login --base-url http://localhost:8080/dev` needs no `--issuer`.
 - **`platform.public-base-url`**: native module calls (kn-mcp, kn-notify) are signed with
   `{platform.public-base-url}/api/modules`, so while it is blank they answer `503
-  MODULE_SIGNING_UNAVAILABLE`. With `ADMIN_PASSWORD` (and `NEW_PASSWORD` at the forced first
-  change) the script runs `scripts/stack-origin.sh` once serve is ready, which sets it and adds the
-  stack origin (and the shell's, when its port is not 5173); without it, it says to do that once.
+  MODULE_SIGNING_UNAVAILABLE`. `kn bootstrap` writes it (`KN_BOOTSTRAP_APP_URL`).
 - The script waits on its children (the static server and serve) and stops both on exit.
 
 ## Test stack (`compose/overlays/test.yaml`)
@@ -160,8 +185,10 @@ p1/10; the test edge of spec p1/09a §6 is retired).
 - The override sets `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true` on `kn` and gives the admin first
   access by claim link on `kn-bootstrap` (below). It signs nothing and trusts no other key: core
   and identity trust the edge alone, as on the dev stack.
-- **First access by claim link** (spec p1/09b Q9, X10): a bootstrap password must be changed at
-  the first sign-in, so the suites cannot use one. The override runs `kn bootstrap
+- **First access by claim link** (spec p1/09b Q9, X10), as on a real install: the override leaves
+  out `KN_BOOTSTRAP_LOCAL_PASSWORD` (a name without a value, since Compose ignores a `!reset` of one
+  name once two files have merged the `environment`; the gate overlay leaves out
+  `KN_BOOTSTRAP_APP_URL` too, for an older pinned `kn`). It runs `kn bootstrap
   --claim-link-out /tmp/kn-claim-link` with `KELTA_BOOTSTRAP_ADMIN_PASSWORD` empty: the admin
   gets a link, never a password. `acceptance/platform/identity-first-access.sh` copies
   the link out of the exited `kn-bootstrap` container (`docker compose … cp

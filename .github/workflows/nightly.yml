@@ -3,7 +3,8 @@
 # `pnpm -r test` and `test:browser`. It replaces kn-sdk-rust's and kn-identity's nightlies and
 # catches what the affected set missed (D7.4). It also archives the apple app unsigned
 # (apple-release.yml, spec p8/02 R58), runs acceptance/ui-runtime in a browser on the commit's
-# images (scripts/ui-runtime.sh), and runs the migration rehearsals (migration-acceptance.yml), which
+# images (scripts/ui-runtime.sh) and `./dev` on a fresh clone (acceptance/quickstart), and runs the
+# migration rehearsals (migration-acceptance.yml), which
 # a pull request runs only for the migration's own files. Its `nightly / Quality Gate` is not a required check.
 # The SDK mirror export joins it with the export (D13).
 name: nightly
@@ -309,6 +310,55 @@ jobs:
         timeout-minutes: 2
         run: docker logout ghcr.io > /dev/null 2>&1 || true
 
+  # A new developer's first hour (spec ops/dev-quickstart): `./dev` on a fresh clone and the website's
+  # command in an empty folder, each to a signed-in browser. A hosted runner, as the UI core benches:
+  # the project's own runners have a remote Docker daemon, whose ports are not on their `localhost`.
+  quickstart:
+    name: Quick start
+    needs: ui-runtime-images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: acceptance/quickstart
+    steps:
+      # The whole history on a branch: `./dev` looks for the nearest commit that has images.
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+        with:
+          fetch-depth: ${{ github.ref == 'refs/heads/main' && 1 || 0 }}
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version-file: .node-version
+      - name: Install
+        timeout-minutes: 8
+        run: npm ci && npx playwright install --with-deps chromium
+      - name: One command, then a signed-in browser
+        timeout-minutes: 20
+        env:
+          KN_QUICKSTART: "1"
+        run: |
+          set -euo pipefail
+          cases=()
+          # The website's command runs the version pinned on main, which has no `dev` until the first
+          # pin after this slice.
+          pin=$(sed -n 's/^platform: *{ *commit: \([0-9a-f]\{40\}\).*/\1/p' ../../distribution.yaml)
+          if ! curl -fsS -o /dev/null "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$pin/dev"; then
+            echo "::notice::the pinned version $pin has no ./dev yet: the website's case is left out"
+            cases=(--grep-invert 'from the website')
+          fi
+          npx playwright test ${cases[@]+"${cases[@]}"}
+      - name: Upload the results
+        if: failure()
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v7
+        with:
+          name: quickstart-${{ github.run_attempt }}
+          path: acceptance/quickstart/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
   # p8/02 R58: the apple app's release archives, unsigned and with no secret, so a broken release
   # build shows the next morning. apple-release.yml's signed run is dispatched on main.
   apple-release:
@@ -359,7 +409,7 @@ jobs:
 
   quality-gate:
     name: Quality Gate
-    needs: [plan, rust, typescript, browser, ui-core-bench, ui-runtime-images, ui-runtime, apple-release, migration-target, migration-acceptance]
+    needs: [plan, rust, typescript, browser, ui-core-bench, ui-runtime-images, ui-runtime, quickstart, apple-release, migration-target, migration-acceptance]
     if: always()
     runs-on: kelta-small
     timeout-minutes: 5

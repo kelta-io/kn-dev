@@ -38,6 +38,8 @@ on:
       - scripts/gate_test.sh
       - scripts/test-db.sh
       - scripts/stack-origin.sh
+      - scripts/start.sh
+      - dev
       - .github/workflows/distribution.yml
       - .github/workflows/gate.yml
   push:
@@ -65,6 +67,8 @@ on:
       - scripts/gate_test.sh
       - scripts/test-db.sh
       - scripts/stack-origin.sh
+      - scripts/start.sh
+      - dev
       - .github/workflows/distribution.yml
       - .github/workflows/gate.yml
 

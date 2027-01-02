@@ -4,7 +4,7 @@
     {
       "key": "identity.clients",
       "label": "OIDC clients",
-      "description": "The relying parties of the tenant issuers: ids, redirect rules, scopes, lifetimes and token audiences. The native app's client (kelta-native) redirects to the app schemes of native.apple.app-ids and native.android.app-ids and binds its refresh tokens with DPoP. Secrets are set with `kn identity-client-secret`, never here.",
+      "description": "The relying parties of the tenant issuers: ids, redirect rules, scopes, lifetimes and token audiences. The shell's client (kelta-platform) also signs in at the platform's own address, platform.ui-base-url or else platform.public-base-url, without listing it here. The native app's client (kelta-native) redirects to the app schemes of native.apple.app-ids and native.android.app-ids and binds its refresh tokens with DPoP. Secrets are set with `kn identity-client-secret`, never here.",
       "category": "identity",
       "schema": {
         "type": "array",
@@ -232,7 +232,7 @@
     {
       "key": "identity.cors.allowed-origins",
       "label": "Identity CORS origins",
-      "description": "Origins allowed to call discovery, JWKS, token, userinfo and the claim-link mint from a browser.",
+      "description": "Origins allowed to call discovery, JWKS, token, userinfo and the claim-link mint from a browser, beside the platform's own address (platform.ui-base-url, or else platform.public-base-url), which needs no entry.",
       "category": "identity",
       "schema": {
         "type": "array",

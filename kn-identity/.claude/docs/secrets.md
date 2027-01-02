@@ -5,7 +5,9 @@ use, and reaches no log line, trace attribute, metric label, error, snapshot, co
 
 - **Stored**: password hashes; claim-token hashes; client-secret hashes (HMAC-SHA-256); the code
   hash `identity.grant.code_hash`; the `JWK_SET` private key's DER; `KN_IDENTITY_HASH_KEY`;
-  `KN_INTERNAL_TOKEN`; `KELTA_BOOTSTRAP_ADMIN_PASSWORD`.
+  `KN_INTERNAL_TOKEN`; `KELTA_BOOTSTRAP_ADMIN_PASSWORD` (public on the dev stack alone, where it
+  signs in only at the stack's own loopback address: kn-dev spec ops/dev-quickstart C1, C2,
+  `passwords.md` → The password of a local stack).
 - **In transit**: the submitted password (sign-in, claim, direct login); the session cookie's
   value and the anonymous id; the `auth_request` id; the authorization code; the
   `code_verifier`; a client secret in a request; the claim token (the mint's `url`, the claim

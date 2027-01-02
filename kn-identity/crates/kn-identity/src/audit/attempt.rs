@@ -77,6 +77,8 @@ struct Admitted {
     tenant: Option<TenantId>,
     client: Option<IpAddr>,
     user_agent: Option<String>,
+    /// The request came to this computer's own address ([`crate::web::at_loopback_issuer`]).
+    at_loopback: bool,
     permit: Option<AdmissionPermit>,
 }
 
@@ -141,6 +143,7 @@ impl Attempt {
             tenant: Some(tenant),
             client,
             user_agent,
+            at_loopback: crate::web::at_loopback_issuer(&self.0.state.issuer, headers),
             permit: Some(permit),
         };
         true
@@ -221,6 +224,12 @@ impl Attempt {
         builder
             .client(Some(client))
             .correlation(Some(self.0.correlation.clone()))
+    }
+
+    /// Whether a loopback-only credential counts for this attempt (kn-dev spec ops/dev-quickstart
+    /// C2); never before it is admitted.
+    pub fn at_loopback(&self) -> bool {
+        self.admitted().at_loopback
     }
 
     /// The signed client address.
